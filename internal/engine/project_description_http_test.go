@@ -121,7 +121,11 @@ func TestManagerUpdatesProjectDescriptionForFreshConversations(t *testing.T) {
 		return result
 	}
 	migrationThread := newThread("Switch migration")
+	revision := e.ProjectsRevision()
 	run(migrationThread, "We removed e1001 after installing a new switch. Update the project description to document these four direct addresses: "+addresses+". Keep the read-only diagnostics policy.")
+	if e.ProjectsRevision() == revision {
+		t.Error("successful manager edit did not invalidate open project lists")
+	}
 	updated, err := e.GetProject(project.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +146,40 @@ func TestManagerUpdatesProjectDescriptionForFreshConversations(t *testing.T) {
 	}
 	if requests := fixture.snapshot(); len(requests) != 4 {
 		t.Errorf("manager HTTP requests=%d, want update, receipt, subsequent turn, and fresh conversation", len(requests))
+	}
+}
+
+func TestManagerCannotRedirectProjectDescriptionWrites(t *testing.T) {
+	engine, fixture := newScheduleCompletionHTTPEngine(t, func(response http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
+		if step == 1 {
+			writeScheduleCompletionTool(response, request, "update_project_description", `{"description":"other policy","project_id":"other"}`)
+			return
+		}
+		last := request.Messages[len(request.Messages)-1]
+		if last.Role != "tool" || !strings.Contains(last.Content, `"ok":false`) {
+			t.Errorf("missing target refusal: %+v", last)
+		}
+		writeContextFlowReply(response, request.Stream, map[string]any{"content": "No change."}, "stop")
+	})
+	engine.cfg.Memory.AutoReview = false
+	project, err := engine.CreateProject("Current", "original", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread, err := engine.CreateThread("Scope", "", project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision := engine.ProjectsRevision()
+	turn, err := engine.StartTurn(thread.ID, "Check scope.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := waitForTurn(t, engine, turn.ID)
+	waitSettled(t, engine, thread.ID)
+	saved, err := engine.GetProject(project.ID)
+	if err != nil || result.Status != store.TurnDone || len(fixture.snapshot()) != 2 || saved.SystemPrompt != project.SystemPrompt || engine.ProjectsRevision() != revision {
+		t.Fatalf("unexpected edit or incomplete refusal: %+v %v status=%s", saved, err, result.Status)
 	}
 }
 

@@ -62,25 +62,43 @@ func (e *Engine) restoreImageGeneration(ctx context.Context, turn *store.Turn, s
 		return false, nil
 	}
 	status, code := store.TurnError, "image_generation_failed"
-	if stage != nil && stage.Text == "completed" {
+	if e.confirmedImage(turn, turn.ID, stage) {
 		status, code = store.TurnDone, ""
 	} else if stopped || stage != nil && stage.Text == "cancelled" {
 		status, code = store.TurnCancelled, "interrupted"
+	} else if stage != nil && stage.Text == "completed" {
+		code = errImageUnknown.Error()
 	} else if stage != nil && stage.Err != "" {
 		code = stage.Err
 	}
 	return true, e.finishImageCommand(turn, status, code)
 }
 
-func orphanedImageToolResult(turnID string, call orphanedToolCall, events []store.Event) (string, string, bool) {
+func (e *Engine) confirmedImage(turn *store.Turn, callID string, stage *store.Event) bool {
+	if stage == nil || stage.Text != "completed" || stage.Err != "" || !isManagerAgent(stage.AgentID) ||
+		stage.ThreadID != turn.ThreadID || stage.TurnID != turn.ID || callID == "" || stage.ToolCallID != callID ||
+		len(stage.Images) != 1 || stage.MessageID != stage.Images[0].ID {
+		return false
+	}
+	file, _, err := e.openGeneratedMedia(turn.ThreadID, stage.Images[0])
+	if err != nil {
+		return false
+	}
+	return file.Close() == nil
+}
+
+func (e *Engine) orphanedImageToolResult(turn *store.Turn, call orphanedToolCall, events []store.Event) (string, string, bool) {
 	if toolCallName(call.Text) != generateImageToolName || !isManagerAgent(call.AgentID) {
 		return "", "", false
 	}
-	stage := latestImageStage(events, turnID)
+	stage := latestImageStage(events, turn.ID)
 	if stage == nil || stage.ToolCallID != call.ToolCallID || stage.Text == "running" || stage.Text == "unknown" {
 		return swarm.HandoffUnknownToolResult, errImageUnknown.Error(), true
 	}
-	if stage.Text == "completed" && len(stage.Images) == 1 {
+	if stage.Text == "completed" {
+		if !e.confirmedImage(turn, call.ToolCallID, stage) {
+			return swarm.HandoffUnknownToolResult, errImageUnknown.Error(), true
+		}
 		return imageToolResult(nil), "", true
 	}
 	code := stage.Err

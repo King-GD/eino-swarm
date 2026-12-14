@@ -1,12 +1,21 @@
 import { lastLine } from "./carriage"
 import { toolDisplayName, type Locale, type MessageKey, type Vars } from "./i18n"
 import { formatMCPProgress, isMCPTool } from "./mcp-progress"
-import { execCommand, summariseToolCall, toolRowSummary, viewTool } from "./tool-view"
+import { execCommand, imageToolFailed, summariseToolCall, toolRowSummary, viewTool } from "./tool-view"
 import type { Block } from "./transcript"
 import type { TranscriptModePref } from "./appearance"
 import { ASK_TOOL, visibleAskCard } from "./transcript-ask"
 
 const CHROME_TOOLS = new Set(["spawn_agent", "close_agent"])
+
+function toolFailed(tool: NonNullable<Block["tool"]>): boolean {
+  return tool.name === "generate_image" ? imageToolFailed(tool.result, tool.failed) : Boolean(tool.failed)
+}
+
+export function hasToolRow(tool: Block["tool"]): boolean {
+  return Boolean(tool && tool.name !== ASK_TOOL && !CHROME_TOOLS.has(tool.name) &&
+    (tool.name !== "generate_image" || toolFailed(tool)))
+}
 
 export type TurnItem =
   | { type: "block"; block: Block }
@@ -48,7 +57,7 @@ export function isOmittedBlock(block: Block): boolean {
   // A finished spawn_agent is bookkeeping: the roster row is the signal.
   // While its arguments are still streaming the call has not started, and
   // hiding it is what makes a long compose look like a frozen planner.
-  if (block.kind === "tool" && CHROME_TOOLS.has(block.tool?.name ?? "")) {
+  if (block.kind === "tool" && !hasToolRow(block.tool)) {
     return !block.tool?.pending
   }
   return false
@@ -125,7 +134,7 @@ export function workFoldStats(blocks: Block[]): WorkFoldStats {
     if (b.kind === "tool") {
       tools++
       if (b.tool?.pending) live = true
-      if (b.tool?.failed) failed = true
+      if (b.tool && toolFailed(b.tool)) failed = true
     }
     if (b.kind === "spawn" && b.streaming) live = true
   }

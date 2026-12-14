@@ -1,9 +1,27 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { setLocale } from "@/lib/i18n"
+import { installAndroidBack } from "@/lib/android-back"
 import { ModelPicker } from "./model-picker"
 
 describe("model refresh controls", () => {
+  it("keeps the picker above a covered page when a newer overlay is dismissed", () => {
+    const close = vi.fn()
+    const lower = vi.fn(() => true)
+    const removeLower = installAndroidBack(lower)
+    const picker = render(<ModelPicker models={[]} providerId="" model="" onSelect={vi.fn()} onClose={close} />)
+    try {
+      const dismiss = installAndroidBack(() => true)
+      dismiss()
+      expect(window.__zwaiAndroidBack?.()).toBe(true)
+      expect(close).toHaveBeenCalledOnce()
+      expect(lower).not.toHaveBeenCalled()
+    } finally {
+      picker.unmount()
+      removeLower()
+    }
+  })
+
   it("offers a local refresh even when no model is listed", () => {
     setLocale("en")
     const refresh = vi.fn()

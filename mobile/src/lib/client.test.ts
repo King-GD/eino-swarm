@@ -17,7 +17,7 @@ import { generateIdentity, respond } from "./crypto"
 import { bytesToB64url, bytesToHex, utf8 } from "./bytes"
 import { marshalFrame, TYPE_DATA, TYPE_HANDSHAKE, TYPE_LABEL, TYPE_PUNCH_PING, unmarshalFrame } from "./frame"
 import { hubDeviceFields } from "./device"
-import { OpAnswer, OpClients, OpFileChunk, OpHello, OpList, OpRefreshCatalog, OpSearchThreads, OpSend, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
+import { OpAnswer, OpClients, OpFileChunk, OpHello, OpHostUpdateCheck, OpList, OpRefreshCatalog, OpSearchThreads, OpSend, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
 import type { LANAdapter } from "./lan-stream"
 import type { LANControl } from "./lan-transport"
 
@@ -513,7 +513,7 @@ async function startLANPair() {
   await waitUntil(() => native.sent.length === 1)
   const [attach] = native.sent
   expect(attach.lan).toMatchObject({ type: "attach", token: "b".repeat(43) })
-  return { ...pair, native, readRelay, replyRelay, attach }
+  return { ...pair, native, readRelay, replyRelay, attach, helloNonce: hello.lan!.nonce }
 }
 
 async function admitLAN() {
@@ -526,6 +526,105 @@ async function admitLAN() {
 }
 
 describe("reliable LAN route", () => {
+  it("reports failed LAN attachment to the owning hub without waiting for telemetry", async () => {
+    const post = vi.fn(async (_url: string, _init: RequestInit) => { throw Error("unreachable") })
+    vi.stubGlobal("fetch", post)
+    const pair = await startLANPair()
+    try {
+      pair.native.drop()
+      const [fence] = pair.readRelay()
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      await pair.connected
+      expect(pair.link.path).toBe("relay")
+      expect(post).toHaveBeenCalledOnce()
+      const [url, init] = post.mock.calls[0]
+      expect(url).toBe("http://127.0.0.1:9/pairlink/v1/lan-failure")
+      expect(init.redirect).toBe("error")
+      expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tick")
+      expect(JSON.parse(String(init.body))).toEqual({side:"phone", session:bytesToHex(pair.sid), attempt:pair.helloNonce, reason:"socket_failed", stage:"attach"})
+    } finally { pair.link.close(); vi.unstubAllGlobals() }
+  })
+  it("checks updates only over acknowledged relay even if direct wins while waiting", async () => {
+    const pair = await startLANPair()
+    try {
+      const check = pair.link.rpc({ op: OpHostUpdateCheck })
+      pair.native.deliver(control({ type: "ready" }, pair.attach.id))
+      await pair.connected
+      await waitUntil(() => pair.link.path === "reconnecting")
+      const fence = pair.readRelay().find(frame => frame.lan?.type === "fallback")!
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      await waitUntil(() => pair.readRelay().some(frame => {
+        if (frame.op !== OpHostUpdateCheck) return false
+        pair.replyRelay({ v: 1, id: frame.id, ok: true })
+        return true
+      }))
+      await expect(check).resolves.toMatchObject({ ok: true })
+      expect(pair.native.sent.some(frame => frame.op === OpHostUpdateCheck)).toBe(false)
+    } finally { pair.link.close() }
+  })
+
+  it("serves requests when an older host ignores retries and cancels the next probe on close", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] })
+    const pair = await admitLAN()
+    try {
+      pair.native.drop()
+      const [fence] = pair.readRelay()
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      await vi.advanceTimersByTimeAsync(3_800)
+      expect(pair.readRelay().map(frame => frame.lan?.type)).toEqual(["retry"])
+      const list = pair.link.rpc({ op: OpList })
+      const [request] = pair.readRelay()
+      pair.replyRelay({ v: 1, id: request.id, ok: true })
+      await expect(list).resolves.toMatchObject({ ok: true })
+      expect(pair.link.path).toBe("relay")
+      pair.link.close()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(pair.readRelay()).toEqual([])
+    } finally { pair.link.close(); vi.useRealTimers() }
+  })
+
+  it("keeps relay writes alive while probing and upgrades the same session only when idle", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] })
+    const pair = await admitLAN()
+    try {
+      pair.native.drop()
+      const [fence] = pair.readRelay()
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      await vi.advanceTimersByTimeAsync(2_000)
+      const [retry] = pair.readRelay()
+      expect(retry?.lan?.type).toBe("retry")
+      const write = pair.link.rpc({ op: OpSend, text: "once" })
+      const [sent] = pair.readRelay()
+      expect(sent.op).toBe(OpSend)
+      const offer = { type: "offer", nonce: retry.lan!.nonce, endpoints: [{ host: "192.168.100.4", port: 4000 }],
+        pin: "a".repeat(64), token: "b".repeat(43) }
+      pair.replyRelay(control(offer, retry.id))
+      await vi.advanceTimersByTimeAsync(10)
+      expect(pair.native.sent.filter(frame => frame.lan?.type === "attach")).toHaveLength(1)
+      pair.replyRelay({ v: 1, id: sent.id, ok: true })
+      await expect(write).resolves.toMatchObject({ ok: true })
+      await vi.advanceTimersByTimeAsync(4_000)
+      const [next] = pair.readRelay()
+      expect(next.lan?.nonce).not.toBe(retry.lan?.nonce)
+      pair.replyRelay(control(offer, retry.id))
+      expect(pair.native.adapter.open).toHaveBeenCalledTimes(2)
+      pair.replyRelay(control({ ...offer, nonce: next.lan!.nonce }, next.id))
+      await vi.advanceTimersByTimeAsync(1)
+      const attach = pair.native.sent.at(-1)!
+      expect(attach.lan?.type).toBe("attach")
+      let refresh: Promise<RemoteResponse> | undefined
+      pair.link.onPathChange = path => {
+        if (path === "direct") refresh = pair.link.rpc({ op: OpList })
+      }
+      pair.native.deliver(control({ type: "ready" }, attach.id))
+      expect(pair.link.path).toBe("direct")
+      const directList = pair.native.sent.find(frame => frame.op === OpList)!
+      pair.native.deliver({ v: 1, id: directList.id, ok: true })
+      await expect(refresh).resolves.toMatchObject({ ok: true })
+      expect(pair.readRelay().map(frame => frame.lan?.type)).toEqual(["probe"])
+    } finally { pair.link.close(); vi.useRealTimers() }
+  })
+
   it("uses only the admitted stream for task responses and fences before restoring reads or checking exact write receipts", async () => {
     const pair = await admitLAN()
     const paths = vi.fn()

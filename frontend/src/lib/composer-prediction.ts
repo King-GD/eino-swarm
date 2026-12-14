@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react"
+import { predictionResetKinds } from "./composer-prediction-policy"
 
 export interface ComposerPrediction {
   /** 1-3 ranked suggestions. Order is the server's own ranking. */
@@ -8,17 +9,6 @@ export interface ComposerPrediction {
   text: string
   turnId: string
 }
-
-const CLEAR_KINDS = new Set([
-  "user_message",
-  "goal_continued",
-  "plan_implemented",
-  "schedule_fired",
-  "resumed",
-  "failure_continued",
-  "restart_resumed",
-  "compacted",
-])
 
 const MAX_SUGGESTIONS = 3
 
@@ -136,7 +126,7 @@ export function applyComposerPredictionEvent(
   state: { turns: { id: string }[]; prediction?: ComposerPrediction; predictingTurn?: string },
   ev: { kind: string; turn_id: string; text?: string; err?: string },
 ): void {
-  if (CLEAR_KINDS.has(ev.kind)) {
+  if (predictionResetKinds.has(ev.kind)) {
     delete state.prediction
     delete state.predictingTurn
     return
@@ -154,6 +144,6 @@ export function applyComposerPredictionEvent(
 /** Tab inserts only while the composer is empty. A typed draft wins. */
 export function predictionToInsert(text: string, prediction: string | undefined): string | null {
   const next = prediction?.trim() ?? ""
-  if (!next || text.trim() !== "") return null
+  if (!next || text !== "") return null
   return next
 }

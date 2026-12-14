@@ -552,8 +552,8 @@ export function PhoneApp() {
       }
     }
   }
-
   const closeThread = async () => {
+    resumedRef.current = true
     const id = viewRef.current.threadId
     loadGen.current += 1
     olderBusy.current = false
@@ -606,7 +606,7 @@ export function PhoneApp() {
     return false
   }
 
-  useEffect(() => installAndroidBack(() => backRef.current()), [])
+  useEffect(() => installAndroidBack(() => backRef.current(), "root"), [])
 
   const unlink = () => {
     bindGen.current += 1
@@ -889,7 +889,7 @@ export function PhoneApp() {
             }}
             onAnswer={(text, turnId, callId) =>
               answerPhoneQuestion(turnDeps, detail.id, { text, expected_turn_id: turnId, call_id: callId })}
-            onContinue={(proceed) => continuePhoneTurn(link, detail.id, proceed)}
+            onContinue={(proceed, target) => continuePhoneTurn(link, detail.id, proceed, target)}
             failureRetry={view.retryableTurnId ? { turnId: view.retryableTurnId,
               submit: (turnId) => retryPhoneTurn(turnDeps, detail.id, turnId) } : undefined}
             onAnswerStructured={(callId, answers, turnId) =>

@@ -155,9 +155,7 @@ func TestDeletingOrReplacingTheWorkspaceDropsTheFileScan(t *testing.T) {
 		t.Fatalf("search after delete = %+v, %v", afterDelete, err)
 	}
 
-	if _, err := e.SaveUpload(th.ID, "kept.txt", func(dst string) error {
-		return os.WriteFile(dst, []byte("xyz"), 0o600)
-	}); err != nil {
+	if _, err := e.SaveUpload(th.ID, "kept.txt", writeUpload("xyz")); err != nil {
 		t.Fatal(err)
 	}
 	uploaded, err := e.SearchFiles(context.Background(), th.ID, "kept.txt")

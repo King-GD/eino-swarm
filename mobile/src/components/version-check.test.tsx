@@ -30,6 +30,7 @@ import { AppUpdateProvider } from "./app-update-provider"
 import { HostChrome } from "./host-chrome"
 import { UpdateNotice } from "./update-notice"
 import { VersionCheck } from "./version-check"
+import { ModelPicker } from "./model-picker"
 
 const offer: UpdateOffer = {
   version: "2.4.0",
@@ -167,6 +168,20 @@ describe("VersionCheck", () => {
     expect(banner.getByRole("status")).toHaveTextContent(t("update.failed"))
     expect(banner.getByRole("button", { name: t("update.upgrade") })).toBeEnabled()
     expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it("does not restore an unmounted model picker after a version check", () => {
+    vi.mocked(checkAppVersionNow).mockResolvedValue({ status: "current" })
+    const root = vi.fn(() => false)
+    window.__zwaiAndroidBack = root
+    const stale = vi.fn()
+    const picker = render(<ModelPicker models={[]} providerId="" model="" onSelect={vi.fn()} onClose={stale} />)
+    const notice = render(<VersionCheck onClose={vi.fn()} />, { wrapper: AppUpdateProvider })
+    picker.unmount()
+    notice.unmount()
+    expect(window.__zwaiAndroidBack?.()).toBe(false)
+    expect(stale).not.toHaveBeenCalled()
+    expect(root).toHaveBeenCalledOnce()
   })
 
   it("closes on the Android back hook and puts the previous hook back", async () => {

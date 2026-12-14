@@ -214,6 +214,10 @@ func (s *Store) RearmScheduleForTurn(scope *GoalTurnScope, id string, cap int, f
 		if row.Status != ScheduleActive && row.Status != ScheduleDone {
 			return fmt.Errorf("store: that wait is no longer active")
 		}
+		now := time.Now().UTC()
+		if row.FireLimitReached(now) {
+			return fmt.Errorf("store: that wait reached its run limit or end time")
+		}
 		if row.Status == ScheduleDone {
 			n, err := countActive(tx)
 			if err != nil {
@@ -223,7 +227,7 @@ func (s *Store) RearmScheduleForTurn(scope *GoalTurnScope, id string, cap int, f
 				return ErrScheduleCap
 			}
 		}
-		fields["status"], fields["updated_at"] = ScheduleActive, time.Now().UTC()
+		fields["status"], fields["updated_at"] = ScheduleActive, now
 		if scope != nil {
 			fields["armed_turn_id"] = scope.TurnID
 		}

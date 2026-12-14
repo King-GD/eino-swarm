@@ -61,6 +61,11 @@ func collectQuery(ctx context.Context, tx *sql.Tx, statement string, params []an
 	if closeErr != nil {
 		return Result{}, closeErr
 	}
+	for _, label := range columns {
+		if !utf8.ValidString(label) {
+			return Result{}, fmt.Errorf("history column label is not valid UTF-8")
+		}
+	}
 	c := &collector{result: Result{Columns: columns, Rows: [][]any{}}, maxChars: maxChars}
 	reserve := c.result
 	reserve.Truncated = true
@@ -117,6 +122,10 @@ func (c *collector) append(values []driver.Value) (driver.Value, error) {
 				return nil, c.stop
 			}
 			if kind == "text" {
+				if !utf8.Valid(bytes[1:]) {
+					c.stop = fmt.Errorf("history TEXT is not valid UTF-8, select it as BLOB to preserve its bytes")
+					return nil, c.stop
+				}
 				row[i] = string(bytes[1:])
 			} else {
 				row[i] = bytes[1:]

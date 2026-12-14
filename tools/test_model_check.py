@@ -41,6 +41,21 @@ def family_cases(model: mc.Model) -> list[mc.Case]:
 
 
 class CaseTable(unittest.TestCase):
+    def test_every_module_is_in_the_acceptance_registry(self):
+        self.assertEqual(set((mc.ROOT / "models").rglob("*.tla")),
+                         {model.spec for model in mc.MODELS.values()})
+
+    def test_main_flow_composition_models_remain_in_the_full_suite(self):
+        for name, filename in (
+            ("schedule-fire-admission", "ScheduleFireAdmission.tla"),
+            ("one-shot-busy-boundary", "OneShotBusyBoundary.tla"),
+            ("human-continue-target", "HumanContinueTarget.tla"),
+            ("idle-work-admission", "IdleWorkAdmission.tla"),
+            ("client-turn-progress", "ClientTurnProgress.tla"),
+        ):
+            with self.subTest(model=name):
+                self.assertEqual(mc.MODELS[name].spec.name, filename)
+
     def test_schedule_failure_models_remain_in_the_full_suite(self):
         for name, filename in (("schedule-report-final", "ScheduleReportFinal.tla"),
                                ("scheduled-check-correction", "ScheduledCheckCorrection.tla")):
@@ -270,6 +285,16 @@ class RegistrationGuards(unittest.TestCase):
 
 
 class Config(unittest.TestCase):
+    def test_streaming_safety_matches_the_standalone_config_and_progress_requires_fairness(self):
+        model = mc.MODELS["streaming-playback"]
+        case = next(case for case in cases_of(model) if case.expected() is None)
+        config = mc.render_config(case)
+        self.assertTrue(config.startswith("SPECIFICATION ProgressSpec\n"))
+        self.assertTrue(config.endswith("PROPERTIES EventuallySettled\n"))
+        standalone = model.spec.with_suffix(".cfg").read_text().splitlines()
+        self.assertEqual(sorted(line.strip() for line in standalone[1:]),
+                         sorted(line.strip() for line in config.splitlines()[1:-1]))
+
     def test_speech_progress_cannot_be_dropped_from_the_acceptance_config(self):
         for name, property_name in (("speech-capture", "CaptureEventuallySettles"),
                                     ("speech-playback", "PlaybackEventuallySettles")):
@@ -428,6 +453,15 @@ def available_jar() -> Path | None:
 
 
 class RunningCase(unittest.TestCase):
+    def test_failed_jvm_cannot_supply_a_counterexample(self):
+        for status in (0, -9, 66, 12):
+            case = mc.Case(f"counterexample-{status}", "test", violates="CheckpointHasOwner")
+            with self.subTest(status=status), mock.patch.object(mc.subprocess, "run", return_value=mock.Mock(
+                    returncode=status, stdout=VIOLATION_OUT, stderr="")):
+                outcome, log = mc.run_case(case, Path("jar"), self.tmp)
+                self.assertEqual(mc.judge(case, outcome) is None, status == 12)
+                self.assertIn(VIOLATION_OUT, log.read_text())
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
@@ -514,7 +548,7 @@ class WithTLC(unittest.TestCase):
         out = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, out)
         for case in mc.CASES:
-            if not case.model.startswith("speech-"):
+            if not case.model.startswith("speech-") and case.model != "streaming-playback":
                 continue
             outcome, log = mc.run_case(case, jar, out)
             self.assertIsNone(mc.judge(case, outcome), log.read_text()[-3000:])

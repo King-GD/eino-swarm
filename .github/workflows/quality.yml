@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       go: ${{ steps.scope.outputs.go }}
+      go_inputs: ${{ steps.scope.outputs.go_inputs }}
+      offline_inputs: ${{ steps.scope.outputs.offline_inputs }}
       pc: ${{ steps.scope.outputs.pc }}
       phone: ${{ steps.scope.outputs.phone }}
       startup: ${{ steps.scope.outputs.startup }}
@@ -42,6 +44,7 @@ jobs:
             push) set -- --base "$PUSH_BASE" ;;
             *) set -- --base HEAD^1 ;;
           esac
+          python3 -B tools/quality_scope.py --audit-paths > /dev/null
           python3 -B tools/quality_scope.py "$@" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
 
   go:
@@ -64,9 +67,28 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/quality-go"
           tests='^(TestFailedContinuation|TestAutomaticGoalCharges|Test.*Goal.*(Resume|Admission)|Test.*Schedule.*(Admission|Bind)|TestRestoredVisibleFinalCandidate|Test.*(ManagedExec|PlanAdmission)|Test.*Followup.*(Recovery|Backup|Samples|Snapshot)|TestDeletingAConversationWhileEmbedding|TestEmbeddingCommit|TestOpeningALegacyDatabase|TestFileRootRefreshes|TestWorkspaceHTTPSearch|TestPairedThreadSearchFindsOldBody)'
-          go test -race -cover -timeout 4m -run "$tests" \
-            ./internal/engine ./internal/store ./internal/search ./internal/remote ./internal/server \
+          main_flow='^(TestIdle(Exit|Winner|Sample|Transfer|Handoff)|TestInitialRestoreInvalidates|TestDelayedContinue|TestInvalidScopeWitnessDoesNotReplaceTheRealManagerCap|TestStaleDueSnapshot|TestSchedule(Tick|FireHonors|RearmCannotOverride)|Test.*OneShot|TestBackup.*(Finish|Final|Terminal))'
+          go test -race -cover -timeout 4m -run "$tests|$main_flow" \
+            ./cmd/zwai ./internal/engine ./internal/store ./internal/search ./internal/remote ./internal/server \
             2>&1 | tee "$RUNNER_TEMP/quality-go/focused.log"
+      - name: Verify history, keyword repair and managed profiles
+        if: >-
+          github.event_name != 'workflow_dispatch' &&
+          (contains(needs.scope.outputs.model_cases, 'history-admission-current') ||
+           contains(needs.scope.outputs.model_cases, 'history-receipt-current') ||
+           contains(needs.scope.outputs.model_cases, 'keyword-repair-current') ||
+           contains(needs.scope.outputs.model_cases, 'profile-admission-current'))
+        shell: bash
+        run: |
+          tests='^Test(History(Read|Admission|Request|Receipt|NeverReports)|BoundHistory|ActualHistoryRead|ExplicitHistoryReport|KeywordRepair|PortableBackupRecreates|BackupRefusesIncompleteKeyword|UnsafeProfileRefresh|ProfileChecksKeep|OfficialProfile)'
+          go test -race -count=1 -timeout 4m -run "$tests" \
+            ./internal/history ./internal/store ./internal/backup ./internal/engine ./internal/remote \
+            2>&1 | tee "$RUNNER_TEMP/quality-go/history-and-profile.log"
+      - name: Check embedded icons and regression fixtures
+        if: needs.scope.outputs.go_inputs == 'true' && github.event_name != 'workflow_dispatch'
+        run: |
+          go test -race -timeout 3m ./internal/slash
+          go test -race -timeout 3m -run '^(TestDockIcon|TestFinderIcon|FuzzCronNextAfterIsTheFirstMatchingMinute)' ./internal/desktop ./internal/engine
       - name: Check installer handoff
         if: needs.scope.outputs.release == 'true' && github.event_name != 'workflow_dispatch'
         run: go test -race -cover -timeout 3m ./internal/release/...
@@ -115,6 +137,9 @@ jobs:
         run: |
           npm run build
           npm test -- --maxWorkers=2
+      - name: Check speech parser against bounded event partitions
+        if: contains(needs.scope.outputs.model_cases, 'dispatch-current')
+        run: node --experimental-transform-types frontend/scripts/check-speech-dispatch.mjs
       - name: Compile and test phone
         if: needs.scope.outputs.phone == 'true'
         working-directory: mobile
@@ -139,6 +164,8 @@ jobs:
         working-directory: frontend
         env:
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
+          SPEECH: ${{ contains(needs.scope.outputs.model_cases, 'dispatch-current') }}
+          BACKUP: ${{ contains(needs.scope.outputs.model_cases, 'backup-download-current') }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/quality-browser"
@@ -147,20 +174,54 @@ jobs:
           specs=()
           if [[ "$FULL" != true ]]; then
             specs=(plan.spec.ts task-workspace.spec.ts)
+            if [[ "$SPEECH" == true ]]; then specs+=(speech-stream.spec.ts); fi
+            if [[ "$BACKUP" == true ]]; then specs+=(backup.spec.ts); fi
           fi
           npm run e2e -- "${specs[@]}" --retries=0 --output="$RUNNER_TEMP/quality-browser/pc" \
             2>&1 | tee "$RUNNER_TEMP/quality-browser/pc.log"
+      - name: Desktop Retry and new pause
+        if: needs.scope.outputs.pc == 'true'
+        working-directory: frontend
+        env:
+          ZWAI_E2E_API_ERROR: '1'
+          ZWAI_E2E_PORT: '8800'
+        shell: bash
+        run: |
+          export ZWAI_E2E_DATA_DIR
+          ZWAI_E2E_DATA_DIR=$(mktemp -d "$RUNNER_TEMP/zwai-pc-retry.XXXXXX")
+          npm run e2e -- transcript-error-retry.spec.ts --grep 'a late Retry reply' --retries=0 \
+            --output="$RUNNER_TEMP/quality-browser/pc-retry" \
+            2>&1 | tee "$RUNNER_TEMP/quality-browser/pc-retry.log"
+      - name: Verify project history with the keyless provider
+        if: >-
+          needs.scope.outputs.pc == 'true' &&
+          (contains(needs.scope.outputs.model_cases, 'history-admission-current') ||
+           contains(needs.scope.outputs.model_cases, 'history-receipt-current'))
+        working-directory: frontend
+        env:
+          ZWAI_E2E_PROJECT_HISTORY: "1"
+        shell: bash
+        run: |
+          export ZWAI_E2E_DATA_DIR ZWAI_E2E_PORT
+          ZWAI_E2E_DATA_DIR=$(mktemp -d "$RUNNER_TEMP/zwai-history.XXXXXX")
+          ZWAI_E2E_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+          npm run e2e -- e2e/project-history.spec.ts --retries=0 --output="$RUNNER_TEMP/quality-browser/history" \
+            2>&1 | tee "$RUNNER_TEMP/quality-browser/history.log"
       - name: Phone browser checks
         if: needs.scope.outputs.phone == 'true'
         working-directory: mobile
         env:
           FULL: ${{ github.event_name == 'workflow_dispatch' }}
+          SPEECH: ${{ contains(needs.scope.outputs.model_cases, 'dispatch-current') }}
+          INBOX: ${{ contains(needs.scope.outputs.model_cases, 'inbox-current') }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/quality-browser"
           specs=()
           if [[ "$FULL" != true ]]; then
-            specs=(conversation-open.spec.ts engine-startup.spec.ts failed-turn-retry.spec.ts composer-layout.spec.ts)
+            specs=(conversation-open.spec.ts engine-startup.spec.ts failed-turn-retry.spec.ts composer-layout.spec.ts iteration-limit.spec.ts)
+            if [[ "$SPEECH" == true ]]; then specs+=(speech-stream.spec.ts); fi
+            if [[ "$INBOX" == true ]]; then specs+=(active-unread.spec.ts unread-completion.spec.ts); fi
           fi
           npm run e2e -- "${specs[@]}" --retries=0 --output="$RUNNER_TEMP/quality-browser/phone" \
             2>&1 | tee "$RUNNER_TEMP/quality-browser/phone.log"
@@ -208,7 +269,12 @@ jobs:
       - name: Check documentation and validation wiring
         run: |
           python3 -B tools/docs_check.py
-          PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable
+          PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable test_model_check.Config test_model_check.RunningCase
+      - name: Check offline evaluation fixtures and native adapters
+        if: needs.scope.outputs.offline_inputs == 'true' && github.event_name != 'workflow_dispatch'
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_agent_eval*.py'
+          python3 -B -m unittest discover -s tools -p 'test_native*.py'
       - name: Check publisher and native test harness
         if: needs.scope.outputs.release == 'true' && github.event_name != 'workflow_dispatch'
         env:

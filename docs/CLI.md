@@ -294,9 +294,11 @@ data directory is an error, not a second process.
 zwai web --addr 0.0.0.0:8787   # reachable from your LAN — see the warning below
 ```
 
-> No authentication and no CORS restrictions apply to a non-loopback bind, and
-> the agents run with full access to the machine. Bind to a public interface only
-> on a network you control.
+> An explicit non-loopback bind has no authentication. The API still checks
+> browser origins and sends no CORS headers. Clients can omit Origin on ordinary
+> API calls. Agents have full access to the machine. Keep the default loopback
+> bind for local use. A port with no host binds all interfaces and disables
+> the host browser and file-manager actions.
 
 ## `zwai engine`
 
@@ -430,6 +432,12 @@ its error in `--full`, including actual partial writes and `stale_candidates`.
 Completed moves use `promote` / `demote`; a failed move is not completion.
 
 Given a **conversation** id it prints every turn of that conversation in order.
+Each turn comes from a separate database snapshot. A failed read stops
+before printing that turn. Older model calls with unknown worker generation
+omit the field. A recorded worker generation appears as `generation=N`.
+Both output modes filter host-marked graph credentials from tool events and
+restart checkpoints before formatting text. `--full` removes the display
+length limit and keeps that filtering.
 Given an unknown id it fails with a message naming the data directory it looked
 in — usually the sign that you meant to pass `--data-dir`.
 

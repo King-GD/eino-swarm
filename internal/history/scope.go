@@ -7,6 +7,22 @@ import (
 	"strings"
 )
 
+// A parked worker can retain a tool built before a conversation moved.
+// Recheck the binding in the exact snapshot used for schema and data reads.
+func (r *Reader) checkThreadScope(ctx context.Context, tx *sql.Tx) error {
+	if r.threadID == "" || strings.ContainsRune(r.threadID, 0) {
+		return fmt.Errorf("history requires a bound conversation identity")
+	}
+	var actual string
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(project_id,'') FROM main.threads WHERE id=?", r.threadID).Scan(&actual); err != nil {
+		return fmt.Errorf("read bound history conversation: %w", err)
+	}
+	if actual != r.projectID {
+		return fmt.Errorf("history conversation changed projects")
+	}
+	return nil
+}
+
 // applyProjectScope replaces only this connection's temporary views. Its
 // membership reads share the existing source snapshot, and model SQL cannot
 // select main.* to bypass them. A missing bound project never means global.

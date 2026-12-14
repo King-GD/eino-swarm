@@ -49,8 +49,9 @@ type runtime struct {
 	// continueCh is set only while the manager is paused at its tool-round
 	// cap. true extends the run; false (or interrupt) ends it. Buffered so
 	// Interrupt cannot block on a receiver that has not reached the select.
-	continueCh      chan bool
-	collectionPause *workerCollectionPause
+	continueCh       chan bool
+	iterationPauseID string
+	collectionPause  *workerCollectionPause
 	// ask is set only while ask_user is blocked waiting for the human.
 	ask                *pendingAsk
 	askStash           *askReply
@@ -145,6 +146,7 @@ func (rt *runtime) status() Status {
 		st.GraphReplayMode = rt.graphReplayMode
 		st.ElapsedMS = time.Since(rt.startedAt).Milliseconds()
 		st.AwaitingContinue = rt.continueCh != nil
+		st.ContinuePauseID = rt.continuePauseIDLocked()
 		st.AwaitingAnswer = rt.ask != nil
 	}
 	return st

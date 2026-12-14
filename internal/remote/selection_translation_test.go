@@ -16,6 +16,46 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 )
 
+func TestPhoneCancelBeforePublicationSuppressesAnAlreadyComputedTranslation(t *testing.T) {
+	eng := testEngine(t)
+	if err := eng.Config().Update(func(settings *config.Config) error { settings.Swarm.SelectionTranslation = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	thread, err := eng.CreateThread("translation", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"other", "selected"} {
+		t.Run(target, func(t *testing.T) {
+			pump, replies := catalogPump(t, eng)
+			ready := make(chan Response, 1)
+			release := make(chan struct{})
+			defer close(release)
+			request := Request{ID: "selected", Op: OpTranslateSelection, ThreadID: thread.ID, Text: "Selected passage"}
+			pump.startTranslationWith(request, func(ctx context.Context, owner *engine.Engine, req Request, path, session string) Response {
+				result := handleSelectionTranslation(ctx, owner, req, path, session)
+				ready <- result
+				<-release
+				return result
+			})
+			computed := takeCatalogReply(t, ready)
+			if !computed.OK || computed.Translation == "" {
+				t.Fatal("missing provider result")
+			}
+			dispatchCatalog(pump, Request{ID: "cancel", Op: OpCancelTranslation, CallID: target})
+			if ack := takeCatalogReply(t, replies); !ack.OK || ack.ID != "cancel" {
+				t.Fatal(ack)
+			}
+			release <- struct{}{}
+			got := takeCatalogReply(t, replies)
+			if got.ID != request.ID || (target == request.ID && (got.OK || got.Translation != "" || got.Code != "selection_translation_cancelled")) ||
+				(target != request.ID && (!got.OK || got.Translation != computed.Translation)) {
+				t.Fatalf("wrong translation outcome: ok=%v code=%q hasText=%v", got.OK, got.Code, got.Translation != "")
+			}
+		})
+	}
+}
+
 func TestPhoneSelectionTranslationDoesNotCreateATurn(t *testing.T) {
 	e := testEngine(t)
 	if err := e.Config().Update(func(c *config.Config) error { c.Swarm.SelectionTranslation = true; return nil }); err != nil {

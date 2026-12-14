@@ -68,6 +68,21 @@ const rounds: Block = {
   confirm: { limit: 80, extendBy: 2000, pending: true },
 }
 
+it("binds the only actionable card to its displayed pause on the same turn", () => {
+  const extendTurn = vi.fn()
+  useApp.setState({
+    status: { running: true, turn_id: "turn", awaiting_continue: true, continue_pause_id: "current" },
+    extendTurn,
+  })
+  render(<>
+    <IterationLimitCard block={{ ...rounds, confirm: { ...rounds.confirm!, pauseId: "previous" } }} />
+    <IterationLimitCard block={{ ...block, confirm: { ...block.confirm!, waitId: "current" } }} />
+  </>)
+  expect(screen.queryByRole("button", { name: "Stop at the tool-round limit" })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: "Stop waiting for delegated results" }))
+  expect(extendTurn).toHaveBeenCalledExactlyOnceWith(false, { turnId: "turn", pauseId: "current" })
+})
+
 it("opens the manager tool-round setting without changing the offered continuation", () => {
   useApp.setState({ status: { running: true }, transcript: { ...emptyTranscript(), running: true }, locale: "en" })
   const { rerender } = render(<IterationLimitCard block={rounds} />)

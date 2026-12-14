@@ -143,8 +143,9 @@ type Request struct {
 	// Side chat carries its own temporary prompt and never changes composer input.
 	SideChat *engine.SideChatInput `json:"side_chat,omitempty"`
 	// Continue is explicit so a missing decision cannot decline a paused turn.
-	Continue *bool `json:"continue,omitempty"`
-	Since    int64 `json:"since,omitempty"`
+	Continue        *bool  `json:"continue,omitempty"`
+	ContinuePauseID string `json:"continue_pause_id,omitempty"`
+	Since           int64  `json:"since,omitempty"`
 	// GraphOwner is the graph owner the phone cached with since. An unchanged
 	// reply requires both because different scopes can have the same revision.
 	// A clear replay also requires the graph owner explicitly confirmed by the phone.
@@ -398,6 +399,7 @@ type WatchStatus struct {
 	GraphReplayMode  string                   `json:"graph_replay_mode,omitempty"`
 	AwaitingAnswer   bool                     `json:"awaiting_answer,omitempty"`
 	AwaitingContinue bool                     `json:"awaiting_continue"`
+	ContinuePauseID  string                   `json:"continue_pause_id,omitempty"`
 	Waiting          bool                     `json:"waiting,omitempty"`
 	Wake             *WakeView                `json:"wake,omitempty"`
 	Followups        *[]FollowupView          `json:"followups,omitempty"`
@@ -474,6 +476,7 @@ type RunningView struct {
 	Action           string `json:"action,omitempty"`
 	AskUser          bool   `json:"ask_user,omitempty"`
 	AwaitingContinue bool   `json:"awaiting_continue"`
+	ContinuePauseID  string `json:"continue_pause_id,omitempty"`
 	Waiting          bool   `json:"waiting,omitempty"`
 	// LastActiveAt dates the row. An In progress row is not in the
 	// `threads` list — `list` drops it so Recents does not repeat it and

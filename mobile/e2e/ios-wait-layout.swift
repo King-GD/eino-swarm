@@ -680,6 +680,25 @@ final class BindFlowTests: XCTestCase {
     }
   }
 
+  private func exportFilename(_ app: XCUIApplication) throws -> String {
+    let fields: XCUIElementQuery
+    if #available(iOS 26, *) {
+      fields = app.textFields.matching(identifier: "DOCPicker.filenameTextField")
+    } else {
+      fields = app.otherElements.matching(identifier: "Browse View (Picker)").textFields
+    }
+    guard fields.count == 1, let value = fields.element.value as? String else {
+      recordAgentPage(app, name: "file-export-filename-refusal")
+      throw NSError(domain: "NativeFileExport", code: 3)
+    }
+    return value
+  }
+
+  private func exportParent(_ navigation: XCUIElementQuery) -> XCUIElementQuery {
+    if #available(iOS 26, *) { return navigation.buttons.matching(identifier: "BackButton") }
+    return navigation.buttons.matching(NSPredicate(format: "label == 'Browse'"))
+  }
+
   func testPhoneLargeImageShowsProgressThenDecodes() throws {
     continueAfterFailure = false
     let app = XCUIApplication()
@@ -723,9 +742,9 @@ final class BindFlowTests: XCTestCase {
     let navigation = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
     let save = navigation.buttons["Save"]
     XCTAssertTrue(save.waitForExistence(timeout: 20) && save.isHittable, "the early tap must open the system export once loading completes")
-    XCTAssertEqual(app.textFields["DOCPicker.filenameTextField"].value as? String, "large-landscape")
+    XCTAssertEqual(try exportFilename(app), "large-landscape")
     recordAgentPage(app, name: "large-image-queued-download-native-export")
-    let browse = navigation.buttons["BackButton"]
+    let browse = exportParent(app.navigationBars.matching(identifier: "FullDocumentManagerViewControllerNavigationBar")).element
     XCTAssertTrue(browse.isHittable)
     browse.tap()
     let cancel = navigation.buttons["Cancel"]
@@ -804,6 +823,17 @@ final class BindFlowTests: XCTestCase {
     tap("Back to list")
     tap("clip.mp4")
     tap("Play")
+    let player = app.otherElements["clip.mp4, 3 seconds"].firstMatch
+    if player.exists && !pause.exists {
+      XCTAssertEqual(player.value as? String, "0 seconds", app.debugDescription)
+      let advancing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value MATCHES '[12] seconds?'"), object: player)
+      wait(for: [advancing], timeout: 5)
+      recordAgentPage(app, name: "phone-media-mp4-playing")
+      let ended = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '3 seconds'"), object: player)
+      wait(for: [ended], timeout: 5)
+      recordAgentPage(app, name: "phone-media-mp4-ended")
+      return
+    }
     let hasVideoControls = pause.waitForExistence(timeout: 8)
     let videoAdvanced = elapsed.waitForExistence(timeout: 5)
     recordAgentPage(app, name: "phone-media-mp4-playing")
@@ -871,7 +901,7 @@ final class BindFlowTests: XCTestCase {
     let navigation = app.navigationBars.matching(identifier: "FullDocumentManagerViewControllerNavigationBar")
     try press(app.buttons.matching(identifier: "Download"), "Download")
     _ = try unique(navigation.buttons.matching(identifier: "Save"), "initial native Save page")
-    try press(navigation.buttons.matching(identifier: "BackButton"), "native Browse parent")
+    try press(exportParent(navigation), "native Browse parent")
     _ = try unique(navigation.buttons.matching(identifier: "Cancel"), "native Cancel")
     recordAgentPage(app, name: "file-export-native-before-cancel")
     try press(navigation.buttons.matching(identifier: "Cancel"), "fresh native Cancel")
@@ -880,7 +910,7 @@ final class BindFlowTests: XCTestCase {
     recordAgentPage(app, name: "file-export-native-cancelled-preview-intact")
     try press(app.buttons.matching(identifier: "Download"), "second Download")
     _ = try unique(navigation.buttons.matching(identifier: "Save"), "native Save")
-    XCTAssertEqual(app.textFields["DOCPicker.filenameTextField"].value as? String, "report")
+    XCTAssertEqual(try exportFilename(app), "report")
     let localRoot = app.otherElements.matching(identifier: "DOC.browsingRoot Source: com.apple.FileProvider.LocalStorage, Title: On My iPhone")
     XCTAssertTrue(localRoot.element(boundBy: 0).waitForExistence(timeout: try remaining()))
     XCTAssertEqual(localRoot.count, 1, "Save must target the actual local Files provider root")

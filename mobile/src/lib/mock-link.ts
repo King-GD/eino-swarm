@@ -18,7 +18,7 @@ import { mockPCTimeouts } from "./mock-pc-timeouts"
 import { mockSearchReply, mockSearchThread } from "./mock-thread-search"
 import { mockFileRPC } from "./mock-file-rpc"
 import { mockWake, quietCheckSteps, quietWaitHistory, runQuietCheck } from "./mock-quiet-wait"
-import { iterationLimitHistory, iterationSnapshotOnly, mockAwaitingContinue, mockContinueIteration } from "./mock-iteration-limit"
+import { iterationLimitHistory, iterationSnapshotOnly, mockContinueStatus, mockContinueIteration } from "./mock-iteration-limit"
 import { askHistory, restartAskHistory } from "./mock-ask-restart"
 import { generationHistory, modelFailureHistory } from "./mock-generation"
 import { backoffHistory, invalidAnswerHistory, recoveredAnswerHistory } from "./mock-backoff"
@@ -244,8 +244,11 @@ export class MockHost {
       if (new URLSearchParams(location.search).get("history") === "timeout") {
         this.seed(done, [{ kind: "error", agentID: "manager", err: "swarm: worker worker-1 stopped after 3 consecutive watchdog timeouts; automatic recovery is exhausted. This recurring check is paused." }], false)
       }
-      if (new URLSearchParams(location.search).get("history") === "peers") {
-        this.seed(done, [{ kind: "task_message", sourceThreadID: "peer-task", sourceTurnID: "peer-turn", text: "Peer coordination request." }], false)
+      if (history === "peers" || history === "quiet-peers") {
+        const peer = { kind: "task_message", sourceThreadID: "peer-task", sourceTurnID: "peer-turn", text: "Peer coordination request." }
+        const check = quietCheckSteps("check", "")
+        check.splice(1, 0, { ...peer, turnID: "check" })
+        this.seed(done, history === "peers" ? [peer] : check, false)
       }
       if (new URLSearchParams(location.search).get("agents") === "1") {
         this.seed(done, [
@@ -509,7 +512,7 @@ export class MockHost {
       waiting: th.waiting,
       wake: mockWake(th),
       running: th.running
-        ? { thread_id: th.id, title: th.title, action: th.action, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), graph_replay_mode: th.graphReplayMode }
+        ? { thread_id: th.id, title: th.title, action: th.action, ...mockContinueStatus(th), turn_id: mockTurnID(th), graph_replay_mode: th.graphReplayMode }
         : undefined,
       provider_id: th.providerID ?? (mockPairedVoice() ? mockVoicePairing.desktopSourceID : undefined),
       model: th.model,
@@ -526,7 +529,7 @@ export class MockHost {
       events: compact?.events ?? (iterationSnapshotOnly(th) ? [] : hiddenHistory ? th.events.slice(-2) : streamedAgents ? th.events.slice(1).filter((event) => event.seq > 0) : th.events),
       seq: th.events[th.events.length - 1]?.seq ?? 0,
       history_before: compact?.seq,
-      status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
+      status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, ...mockContinueStatus(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
     }
   }
 
@@ -668,7 +671,7 @@ export class MockHost {
         op: OpEvent,
         thread_id: th.id,
         event: ev,
-        status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, awaiting_continue: mockAwaitingContinue(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
+        status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, ...mockContinueStatus(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
       })
     }
   }

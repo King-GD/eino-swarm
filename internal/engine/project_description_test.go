@@ -29,7 +29,11 @@ func TestProjectDescriptionToolRequiresAnExplicitDescription(t *testing.T) {
 		t.Fatalf("description tool does not say the success result is the saved text: %+v %v", info, err)
 	}
 	ctx := context.Background()
-	for _, args := range []string{`{}`, `{"description":null}`, `{"description":3}`, `{"description":"partial"`} {
+	for _, args := range []string{
+		`{}`, `{"description":null}`, `{"description":3}`, `{"description":"partial"`, `[]`,
+		`{"description":"first","description":"second"}`, `{"Description":"wrong case"}`,
+		`{"description":"first"} {}`, `{"description":"` + string([]byte{0xff}) + `"}`,
+	} {
 		out, err := writer.InvokableRun(ctx, args)
 		if err != nil || !strings.Contains(out, `"ok":false`) {
 			t.Fatalf("malformed input %q: %s %v", args, out, err)

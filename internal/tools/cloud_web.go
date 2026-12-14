@@ -105,6 +105,7 @@ func (t *accountWebTool) runCloud(ctx context.Context, cfg *config.Config, origi
 		return "", errors.New("cloud web tools: invalid tool arguments")
 	}
 	var body any
+	var focus string
 	path := "/client/desktop/v1/web/fetch"
 	if t.name == "web_search" {
 		if strings.TrimSpace(input.Query) == "" {
@@ -116,6 +117,7 @@ func (t *accountWebTool) runCloud(ctx context.Context, cfg *config.Config, origi
 		if strings.TrimSpace(input.URL) == "" {
 			return "", errors.New("cloud web tools: URL is required")
 		}
+		input.URL, focus = cloudPageTarget(input.URL)
 		request := map[string]any{"url": input.URL, "formats": []string{"markdown"}}
 		if input.Render {
 			request["actions"] = []map[string]any{{"type": "wait", "milliseconds": 1}}
@@ -184,7 +186,7 @@ func (t *accountWebTool) runCloud(ctx context.Context, cfg *config.Config, origi
 	if json.Unmarshal(envelope.Data, &data) != nil || data.Markdown == nil {
 		return "", errors.New("cloud web tools: invalid page response")
 	}
-	return *data.Markdown, nil
+	return focusCloudPage(*data.Markdown, focus, cfg.Tools.ToolResultLimit()), nil
 }
 
 func cloudSearchResult(raw json.RawMessage) (string, error) {

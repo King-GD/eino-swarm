@@ -71,7 +71,23 @@ ReadReceipt ==
     /\ state.writes = "pending"
     /\ state' = [state EXCEPT !.writes = "confirmed"]
 
+RetryOffer ==
+    /\ state.phone = "relay" /\ state.host = "relay" /\ state.lease > 0
+    /\ ~state.offer
+    /\ state' = [state EXCEPT !.offer = TRUE, !.attach = FALSE]
+
+RetryAttach ==
+    /\ state.phone = "relay" /\ state.host = "relay" /\ state.offer
+    /\ state.lease > 0 /\ state.writes # "pending"
+    /\ state' = [state EXCEPT !.phone = "pending", !.attach = TRUE]
+
+AcceptRetry ==
+    /\ state.phone = "pending" /\ state.host = "relay" /\ state.offer
+    /\ state.attach /\ state.lease > 0
+    /\ state' = [state EXCEPT !.host = "direct", !.offer = FALSE, !.attach = FALSE]
+
 Next == OpenSocket \/ AcceptSocket \/ LANReady \/ LANFailed \/ FallbackReady
+        \/ RetryOffer \/ RetryAttach \/ AcceptRetry
         \/ Authorize \/ Tick \/ Disconnect \/ SendWrite \/ ReadReceipt
         \/ \E p \in {"direct", "relay"} : Dispatch(p)
 

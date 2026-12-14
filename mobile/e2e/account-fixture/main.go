@@ -56,6 +56,7 @@ type flow struct {
 }
 
 type fixture struct {
+	lanReports                        []map[string]string
 	sideChat                          *sideChatFixture
 	speech                            speechFixture
 	speechStreaming                   bool
@@ -113,17 +114,11 @@ func (f *fixture) device() map[string]any {
 func (f *fixture) observe(w http.ResponseWriter) {
 	f.counts["inference"] = f.counts["model_calls"]
 	f.counts["qr_redeem"] = f.counts["anonymous_redeem"]
-	if f.relay != nil {
-		f.counts["peer_messages"] = len(f.relay.SniffedPayloads())
-	}
 	value := map[string]any{"origin": f.origin, "anonymous_origin": f.anonymous, "review": f.review, "api_enabled": f.api, "pc_visible": f.showPC, "host_name": "Native PC", "host_id": "native-pc", "counts": f.counts}
-	if f.lanTasks {
-		sizes := make([]int, 0, 64)
-		for _, frame := range f.relay.SniffedPayloads() {
-			sizes = append(sizes, len(frame))
-		}
-		value["relayed_ciphertext_sizes"] = sizes
+	if f.relay != nil {
+		f.observeRelay(value, f.relay.SniffedPayloads())
 	}
+	value["lan_reports"] = f.lanReports
 	f.observeBindings(value)
 	f.observeWebRouting(value)
 	if f.flow != nil {
@@ -131,6 +126,22 @@ func (f *fixture) observe(w http.ResponseWriter) {
 		value["device_confirm_url"] = f.origin + "/mobile-login?code=" + f.flow.PublicCode
 	}
 	data(w, value)
+}
+
+// Pairlink keeps a rolling window. Its length stops changing after 64
+// frames, so native tests compare the latest ciphertext digest as well.
+func (f *fixture) observeRelay(value map[string]any, frames [][]byte) {
+	f.counts["peer_messages"] = len(frames)
+	if len(frames) > 0 {
+		value["last_peer_frame"] = fmt.Sprintf("%x", sha256.Sum256(frames[len(frames)-1]))
+	}
+	if f.lanTasks {
+		sizes := make([]int, 0, len(frames))
+		for _, frame := range frames {
+			sizes = append(sizes, len(frame))
+		}
+		value["relayed_ciphertext_sizes"] = sizes
+	}
 }
 
 func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -159,6 +170,20 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/pairlink/") {
+		if r.URL.Path == "/pairlink/v1/lan-failure" {
+			var event map[string]string
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") || json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&event) != nil {
+				w.WriteHeader(400)
+				return
+			}
+			f.mu.Lock()
+			if len(f.lanReports) < 16 {
+				f.lanReports = append(f.lanReports, map[string]string{"attempt": event["attempt"], "side": event["side"], "reason": event["reason"]})
+			}
+			f.mu.Unlock()
+			w.WriteHeader(204)
+			return
+		}
 		if r.URL.Path == "/pairlink/v1/ws" {
 			f.mu.Lock()
 			hold := f.holdPhoneHandshake
@@ -635,9 +660,7 @@ func main() {
 		f.sideChat = newSideChatFixture(cfg, f.origin)
 	}
 	hub := relay.New(f.bindings)
-	if *lanTasks {
-		hub.EnableSniff()
-	}
+	hub.EnableSniff() // Only the disposable loopback fixture observes encrypted frames.
 	f.relay = hub
 	f.hub = hub.Handler()
 	server, anonServer := &http.Server{Handler: f, ReadHeaderTimeout: 5 * time.Second}, &http.Server{Handler: f, ReadHeaderTimeout: 5 * time.Second}

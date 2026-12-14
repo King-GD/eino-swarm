@@ -139,15 +139,12 @@ func (e *Engine) loadImageInputs(threadID string, refs []store.ImageRef) []Image
 	}
 	images := make([]ImageInput, 0, len(refs))
 	for _, ref := range refs {
-		data, mime, err := e.ReadInputImage(threadID, ref.ID)
+		input, err := e.readInputRef(threadID, ref)
 		if err != nil {
 			e.log.Warn("could not reload a pasted image", "thread", threadID, "image", ref.ID, "err", err)
 			continue
 		}
-		if ref.MIME != "" {
-			mime = ref.MIME
-		}
-		images = append(images, ImageInput{Name: ref.Name, MIME: mime, Data: data})
+		images = append(images, input)
 	}
 	return images
 }

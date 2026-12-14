@@ -1,10 +1,89 @@
+import io
+from pathlib import Path
+import re
 import unittest
+from unittest import mock
 
-from model_check import CASES, MODELS
-from quality_scope import PROTOCOL_PATHS, scope
+from model_check import CASES, MODELS, ROOT
+from quality_scope import PROTOCOL_PATHS, audit_paths, main, scope
 
 
 class QualityScopeTests(unittest.TestCase):
+    def test_non_code_inputs_start_the_job_that_consumes_them(self):
+        for path in ("internal/desktop/AppIcon.icns", "internal/desktop/appicon.png",
+                     "internal/slash/testdata/submit-commands.json", "internal/engine/testdata/fuzz/example/seed"):
+            selected = scope({path})
+            self.assertTrue(selected["go"] and selected["go_inputs"], path)
+        for path in ("evals/tasks/example/task.json", "tools/native_macos_ax.m",
+                     "tools/native_macos_prepare_login.swift", "tools/native_macos_recovery_writer_test.go.txt"):
+            selected = scope({path})
+            self.assertTrue(selected["tools"] and selected["offline_inputs"], path)
+        self.assertFalse(scope({"docs/TESTING.md"})["offline_inputs"])
+
+    def test_audit_distinguishes_implementation_from_tests_specs_and_infrastructure(self):
+        files = b"tools/model_check.py\0models/speech/SpeechEventDispatch.tla\0frontend/src/lib/speech-stream.test.ts\0"
+        with mock.patch("quality_scope.subprocess.check_output", return_value=files):
+            report = audit_paths()
+            self.assertIn("speech-dispatch", report["groups_without_source"])
+            self.assertEqual(report["paths"]["models/speech/SpeechEventDispatch.tla"]["groups"], ["speech-dispatch"])
+        with mock.patch("quality_scope.subprocess.check_output", return_value=files + b"frontend/src/lib/speech-stream.ts\0"):
+            self.assertNotIn("speech-dispatch", audit_paths()["groups_without_source"])
+
+    def test_paths_without_checks_are_identified_and_fail_the_audit(self):
+        files = b"new/module.asset\0docs/TESTING.md\0models/knowledge/HistoryReceipt.tla\0"
+        with mock.patch("quality_scope.subprocess.check_output", return_value=files), \
+             mock.patch.object(Path, "is_file", return_value=True):
+            report = audit_paths()
+        self.assertEqual(report["paths_without_checks"], ["new/module.asset"])
+        # A complete model mapping cannot hide a file with no checks at all.
+        report["groups_without_source"] = []
+        with mock.patch("quality_scope.audit_paths", return_value=report), \
+             mock.patch("sys.argv", ["quality_scope.py", "--audit-paths"]), \
+             mock.patch("sys.stdout", new_callable=io.StringIO) as output, \
+             mock.patch("sys.stderr", new_callable=io.StringIO) as diagnostic, \
+             self.assertRaises(SystemExit) as failed:
+            main()
+        self.assertEqual(failed.exception.code, 1)
+        self.assertIn("new/module.asset", output.getvalue())
+        self.assertIn("new/module.asset", diagnostic.getvalue())
+
+    def test_quality_checks_the_inventory_even_if_no_other_job_was_selected(self):
+        workflow = (ROOT / ".github/workflows/quality.yml").read_text()
+        scope_job = workflow.split("\n  scope:\n", 1)[1].split("\n  go:\n", 1)[0]
+        self.assertIn("tools/quality_scope.py --audit-paths", scope_job)
+
+    def test_coverage_index_accounts_for_every_contract_and_model_group(self):
+        contracts = (ROOT / "docs/CONTRACTS.md").read_text()
+        index = (ROOT / "docs/FORMAL_COVERAGE.md").read_text()
+        rows = re.findall(r"^\| (C-\d+) \| ([^|]+) \| [^|\n]+ \|$", index, re.M)
+        self.assertCountEqual([contract for contract, _ in rows], re.findall(r"^## (C-\d+) ", contracts, re.M))
+        for contract, groups in rows:
+            self.assertNotIn("—", groups, contract)
+            self.assertEqual(len(groups.split(", ")), len(set(groups.split(", "))), contract)
+        self.assertEqual({name for _, groups in rows for name in groups.split(", ")}, set(MODELS))
+
+    def test_backup_download_runs_the_browser_and_lifetime_checks(self):
+        for path in ("internal/backup/create.go", "internal/server/backup.go",
+                     "frontend/src/components/app/settings-backup.tsx", "frontend/e2e/backup.spec.ts"):
+            checks = scope({path})
+            self.assertTrue(checks["pc"], path)
+            self.assertLessEqual({c.name for c in CASES if c.model == "backup-download"},
+                                 set(checks["model_cases"].split()), path)
+        workflow = (ROOT / ".github/workflows/quality.yml").read_text()
+        self.assertIn("backup-download-current", workflow)
+        self.assertIn("specs+=(backup.spec.ts)", workflow)
+
+    def test_history_changes_run_the_opt_in_browser_fixture(self):
+        for path in ("internal/history/query.go", "internal/store/history_receipt.go",
+                     "internal/engine/history_read_guard.go", "frontend/e2e/project-history-fixture.ts"):
+            checks = scope({path})
+            self.assertTrue(checks["pc"], path)
+            self.assertIn("history-admission-current", checks["model_cases"].split(), path)
+        workflow = (ROOT / ".github/workflows/quality.yml").read_text()
+        self.assertIn("history-admission-current", workflow)
+        self.assertIn("ZWAI_E2E_PROJECT_HISTORY", workflow)
+        self.assertIn("e2e/project-history.spec.ts", workflow)
+
     def test_docs_only_runs_project_checks_without_building_clients(self):
         result = scope({"docs/TESTING.md"})
         self.assertTrue(result["tools"])
@@ -19,7 +98,20 @@ class QualityScopeTests(unittest.TestCase):
         self.assertTrue(result["phone"])
         self.assertFalse(result["pc"])
         models = {case.model for case in CASES if case.name in result["model_cases"].split()}
-        self.assertLessEqual({"phone-watch-replay", "lifecycle"}, models)
+        self.assertLessEqual({"phone-watch-replay", "lifecycle", "human-continue-target"}, models)
+
+    def test_main_flow_implementation_alone_selects_its_protocol_models(self):
+        for path, required in (
+            ("internal/engine/schedule_tick.go", {"schedule-fire-admission", "one-shot-busy-boundary"}),
+            ("internal/store/schedule_fire.go", {"schedule-fire-admission", "one-shot-busy-boundary"}),
+            ("internal/engine/backup.go", {"idle-work-admission", "backup"}),
+            ("internal/engine/manager_iteration_pause.go", {"human-continue-target"}),
+            ("frontend/src/store/app-retry.ts", {"client-turn-progress"}),
+            ("mobile/src/lib/session.ts", {"client-turn-progress", "phone-watch-replay"}),
+        ):
+            with self.subTest(path=path):
+                names = set(scope({path})["model_cases"].split())
+                self.assertLessEqual(required, {case.model for case in CASES if case.name in names})
 
     def test_engine_admission_checks_cli_startup_and_its_critical_models(self):
         result = scope({"internal/store/turn_admission.go"})
@@ -53,10 +145,33 @@ class QualityScopeTests(unittest.TestCase):
             self.assertEqual(set(result["model_cases"].split()), cases)
 
     def test_wired_model_keys_exist(self):
-        self.assertLessEqual(PROTOCOL_PATHS.keys(), MODELS.keys())
+        self.assertEqual(set(PROTOCOL_PATHS), set(MODELS))
+
+    def test_new_unregistered_module_cannot_skip_registry_validation(self):
+        self.assertTrue(scope({"models/example/New.tla"})["tools"])
+
+    def test_each_spec_or_config_alone_selects_every_variant(self):
+        for spec in {model.spec for model in MODELS.values()}:
+            expected = {case.name for case in CASES if MODELS[case.model].spec == spec}
+            for path in (spec, spec.with_suffix(".cfg")):
+                with self.subTest(path=path):
+                    checks = scope({path.relative_to(ROOT).as_posix()})
+                    self.assertTrue(checks["tools"])
+                    self.assertEqual(set(checks["model_cases"].split()), expected)
+
+    def test_shared_speech_implementations_select_all_playback_checks(self):
+        for path in ("frontend/src/lib/speech-stream.ts", "mobile/src/lib/speech-transport.ts",
+                     "mobile/src/lib/gateway-authority.ts", "internal/speech/stream.go"):
+            selected = set(scope({path})["model_cases"].split())
+            self.assertLessEqual({case.name for case in CASES if case.model in
+                                  {"speech-playback", "speech-dispatch", "streaming-playback"}}, selected)
 
     def test_protocol_only_changes_select_every_case_for_the_affected_models(self):
         for path, models in (
+            ("internal/store/history_receipt.go", {"history-admission", "history-receipt"}),
+            ("internal/store/rewind.go", {"history-receipt", "keyword-repair"}),
+            ("internal/remote/account_profile.go", {"profile-admission"}),
+            ("internal/backup/local_indexes.go", {"keyword-repair"}),
             ("internal/engine/schedule_wake.go", {"scheduling", "continuation-admission"}),
             ("internal/engine/schedule_tool.go", {"scheduling", "continuation-admission", "consent", "wake-backfill"}),
             ("internal/store/wake_policy.go", {"scheduling", "consent", "wake-backfill"}),

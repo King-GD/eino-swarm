@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ProjectDialog } from "./project-dialog"
@@ -213,13 +213,46 @@ describe("Project dialog", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled()
   })
 
-  it("does not resend an untouched instruction when renaming a project", async () => {
+  it.each([true, false])("ignores late save replies after reopening, success=%s", async (success) => {
+    let finish!: () => void
+    const onSave = () => new Promise<Project>((resolve, reject) => {
+      finish = () => success ? resolve(project) : reject(new ApiError("previous refusal", 400, "workdir"))
+    })
+    const props = { memoryAvailable: true, onOpenChange: vi.fn(), onSave, project }
+    const dialog = render(<ProjectDialog open {...props} />)
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "First edit" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    dialog.rerender(<ProjectDialog open={false} {...props} />)
+    dialog.rerender(<ProjectDialog open {...props} />)
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Second edit" } })
+    await act(async () => finish())
+    expect(props.onOpenChange).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByLabelText("Name")).toHaveValue("Second edit")
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled()
+  })
+
+  it("does not select a project created after leaving its dialog", async () => {
+    const onCreated = vi.fn()
+    let finish!: (saved: Project) => void
+    const onSave = () => new Promise<Project>((resolve) => { finish = resolve })
+    const props = { memoryAvailable: true, onOpenChange: vi.fn(), onSave, onCreated }
+    const dialog = render(<ProjectDialog open {...props} />)
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "New" } })
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }))
+    dialog.rerender(<ProjectDialog open project={project} {...props} />)
+    await act(async () => finish(project))
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(props.onOpenChange).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("Name")).toHaveValue(project.name)
+  })
+
+  it("does not resend untouched fields when renaming a project", async () => {
     const { onSave } = renderDialog({ project })
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(onSave).toHaveBeenCalled())
-    expect(onSave.mock.calls[0][0]).toMatchObject({ name: "Renamed" })
-    expect(onSave.mock.calls[0][0]).not.toHaveProperty("system_prompt")
+    expect(onSave.mock.calls[0][0]).toEqual({ name: "Renamed" })
   })
 
   it("saves an explicit instruction clear", async () => {

@@ -36,15 +36,16 @@ function responseBytes(response: Response, signal: AbortSignal, maximum: number)
     void reader.cancel().catch(() => undefined).finally(() => reader.releaseLock())
   }
   const cancel = () => { cancelled = true; finish() }
+  const checkActive = () => { if (cancelled || signal.aborted) throw aborted() }
   if (signal.aborted) cancel()
   else signal.addEventListener("abort", cancel, { once: true })
   const chunks = (async function* () {
     let total = 0
     try {
       for (;;) {
-        if (cancelled || signal.aborted) throw aborted()
+        checkActive()
         const next = await reader.read()
-        if (cancelled || signal.aborted) throw aborted()
+        checkActive()
         if (next.done) break
         total += next.value.byteLength
         if (total > maximum) throw oversized()
@@ -54,7 +55,7 @@ function responseBytes(response: Response, signal: AbortSignal, maximum: number)
       if (declared !== undefined && declared > 0 && total !== declared) throw invalid()
     } finally { finish() }
   })()
-  return { chunks, cancel }
+  return { chunks, cancel, checkActive }
 }
 
 function decodeAudio(value: unknown): Uint8Array {
@@ -79,9 +80,10 @@ function pcmMetadata(value: Record<string, unknown>): boolean {
       value.mime_type.split(";")[0].trim().toLowerCase() === "audio/pcm" && pcmParameters(value.mime_type)))
 }
 
-async function* eventAudio(chunks: AsyncIterable<Uint8Array>, maximum: number): AsyncGenerator<Uint8Array> {
+async function* eventAudio(source: ReturnType<typeof responseBytes>, maximum: number): AsyncGenerator<Uint8Array> {
   const decoder = new TextDecoder("utf-8", { fatal: true })
   let pending = ""
+  let skipLF = false
   let data: string[] = []
   let event = ""
   let frameChars = 0
@@ -104,13 +106,19 @@ async function* eventAudio(chunks: AsyncIterable<Uint8Array>, maximum: number): 
     if (total > maximum) throw oversized()
     return bytes
   }
-  for await (const chunk of chunks) {
+  for await (const chunk of source.chunks) {
     try { pending += decoder.decode(chunk, { stream: true }) } catch { throw invalid() }
     for (;;) {
+      source.checkActive()
+      if (skipLF && pending.length) {
+        if (pending.startsWith("\n")) pending = pending.slice(1)
+        skipLF = false
+      }
       const index = pending.search(/[\r\n]/)
-      if (index < 0 || (pending[index] === "\r" && index === pending.length - 1)) break
+      if (index < 0) break
       const line = pending.slice(0, index)
-      pending = pending.slice(index + (pending[index] === "\r" && pending[index + 1] === "\n" ? 2 : 1))
+      skipLF = pending[index] === "\r"
+      pending = pending.slice(index + 1)
       frameChars += line.length
       if (frameChars > maxFrameChars) throw oversized()
       if (!line) {
@@ -152,7 +160,12 @@ export async function speechAudioResponse(response: Response, signal: AbortSigna
     const chunks = (async function* () {
       let size = 0
       try {
-        for await (const bytes of events ? eventAudio(source.chunks, maxBytes) : source.chunks) { size += bytes.length; yield bytes }
+        for await (const bytes of events ? eventAudio(source, maxBytes) : source.chunks) {
+          source.checkActive()
+          size += bytes.length
+          yield bytes
+        }
+        source.checkActive()
         if (!size) throw new SpeechStreamError("empty", "The speech service returned empty audio.")
       } finally { source.cancel() }
     })()

@@ -4,14 +4,30 @@ import { AttachmentTooBig, looksLikeText, readComposerFiles, turnsFromMessages }
 import { maxAttachmentBytes } from "./attachments"
 import type { DirectMessage } from "./direct-threads"
 
+const photoData = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEklEQVR4nGP4bySgcOYDAwoFAF/KCVhRsx0PAAAAAElFTkSuQmCC"
+
+function photoBytes() {
+  return Uint8Array.from(atob(photoData), (letter) => letter.charCodeAt(0))
+}
+
 describe("attachments", () => {
   it("treats an image as vision and a text file as text", async () => {
-    const image = new File([Uint8Array.from([1, 2, 3])], "shot.png", { type: "image/png" })
+    const image = new File([photoBytes()], "shot.png", { type: "image/png" })
     const notes = new File(["alpha"], "notes.txt", { type: "text/plain" })
     const read = await readComposerFiles([image, notes])
     expect(read.chips.map((chip) => chip.kind)).toEqual(["image", "file"])
     expect(read.parts[0].kind).toBe("image")
     expect(read.parts[1]).toMatchObject({ kind: "text", text: "notes.txt\nalpha" })
+  })
+
+  it("keeps the selected photo bytes and an explicitly named document separate", async () => {
+    const photo = new File([photoBytes()], "shot.png", { type: "public.png" })
+    const notes = new File(["notes"], " shot.png ", { type: "text/plain" })
+    const { chips, parts } = await readComposerFiles([photo, notes])
+    expect(chips[0]).toMatchObject({ name: "shot.png", kind: "image", mediaType: "image/png" })
+    expect(parts[0]).toEqual({ kind: "image", mediaType: "image/png", dataUrl: "data:image/png;base64," + photoData })
+    expect(parts[1]).toEqual({ kind: "text", text: " shot.png \nnotes" })
+    expect(turnsFromMessages([{ id: "current", role: "user", text: "", attachments: chips }])[0].parts).toEqual(parts)
   })
 
   it("keeps a binary file as a file part", async () => {
@@ -41,7 +57,7 @@ describe("attachments", () => {
         id: "u",
         role: "user",
         text: "see",
-        attachments: [{ name: "shot.png", kind: "image", dataUrl: "data:image/png;base64,aa" }],
+        attachments: [{ name: "shot.png", kind: "image", dataUrl: "data:image/png;base64," + photoData }],
       },
       { id: "e", role: "assistant", text: "", error: "nope" },
     ]

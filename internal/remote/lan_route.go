@@ -31,6 +31,9 @@ type lanRequest struct {
 // hostLAN moves one authenticated Pairlink peer between data paths. Relay
 // control stays alive while one LinkPump continues to own all application work.
 type hostLAN struct {
+	reports  chan<- lanFailure
+	identity lanFailure
+	attempt  string
 	ctx      context.Context
 	cancel   context.CancelFunc
 	retire   context.CancelFunc
@@ -47,6 +50,7 @@ type hostLAN struct {
 	deadline    time.Time
 	lastNonce   string
 	negotiated  bool
+	opening     bool
 	wasDirect   bool
 	candidate   *lanCandidate
 	direct      *tls.Conn
@@ -121,6 +125,12 @@ func (r *hostLAN) isRelay() bool {
 	return r.phase == lanRelay && r.ctx.Err() == nil
 }
 
+func (r *hostLAN) hasLANExposure() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.phase != lanRelay || r.opening || r.candidate != nil
+}
+
 // authorized is used under mu. A buffered request cannot renew the lease
 // after it expired or survive cancellation of its Pairlink owner.
 func (r *hostLAN) authorized() bool {
@@ -161,6 +171,9 @@ func (r *hostLAN) watchAuthority() {
 func (r *hostLAN) expireAuthority() bool {
 	r.mu.Lock()
 	expired := r.phase != lanRelay && !r.authorized()
+	if expired {
+		r.report(r.attempt, "direct", "authority_expired")
+	}
 	r.mu.Unlock()
 	if expired {
 		r.revoke()
@@ -199,6 +212,7 @@ func (r *hostLAN) receiveRelay(raw []byte) {
 	}
 	r.mu.Unlock()
 	if candidate != nil {
+		r.report(candidate.attempt, "connect", candidate.failure())
 		candidate.close()
 		r.authorityChanged()
 	}
@@ -213,8 +227,8 @@ func (r *hostLAN) handleControl(req lanEnvelope) {
 		return
 	}
 	switch req.LAN.Type {
-	case "hello":
-		r.offer(req.ID, nonce)
+	case "hello", "retry":
+		r.offer(req.ID, nonce, req.LAN.Type == "retry")
 	case "probe":
 		r.mu.Lock()
 		fresh := r.phase != lanRelay && r.authorized() && r.lastNonce != nonce && r.ctx.Err() == nil
@@ -253,35 +267,36 @@ func (r *hostLAN) replyRelay(id string, control lanControl) {
 	}
 }
 
-func (r *hostLAN) offer(id, nonce string) {
+func (r *hostLAN) offer(id, nonce string, retry bool) {
 	r.mu.Lock()
-	available := r.phase == lanRelay && !r.negotiated && r.ctx.Err() == nil
+	available := r.phase == lanRelay && r.candidate == nil && (retry || !r.negotiated) && r.ctx.Err() == nil
 	r.negotiated = true
-	if available {
-		r.phase = lanConnecting
-		r.epoch++
-		r.lastNonce = nonce
-		r.deadline = time.Now().Add(lanAuthorization)
-	}
+	r.opening = available
 	r.mu.Unlock()
 	if !available {
+		r.report(nonce, "connect", "offer_busy")
 		r.replyRelay(id, lanControl{Type: "unavailable", Nonce: nonce})
 		return
 	}
-	r.authorityChanged()
 	candidate, err := openLANCandidate(r.ctx)
+	r.mu.Lock()
+	r.opening = false
 	if err != nil {
-		r.mu.Lock()
-		r.phase = lanRelay
-		r.epoch++
+		r.report(nonce, "connect", "listener_failed")
 		r.mu.Unlock()
-		r.authorityChanged()
 		r.replyRelay(id, lanControl{Type: "unavailable", Nonce: nonce})
 		return
 	}
-	r.mu.Lock()
+	if !retry {
+		r.phase = lanConnecting
+		r.epoch++
+	}
+	r.lastNonce = nonce
+	r.deadline = time.Now().Add(lanAuthorization)
+	r.attempt, candidate.attempt = nonce, nonce
 	r.candidate = candidate
 	r.mu.Unlock()
+	r.authorityChanged()
 	for _, listener := range candidate.listeners {
 		r.wg.Go(func() {
 			candidate.accept(listener, func(conn *tls.Conn, req lanEnvelope) bool {
@@ -292,6 +307,17 @@ func (r *hostLAN) offer(id, nonce string) {
 	r.wg.Go(func() {
 		<-candidate.ctx.Done()
 		candidate.close()
+		r.mu.Lock()
+		if r.candidate == candidate {
+			r.report(nonce, "connect", candidate.failure())
+			r.candidate = nil
+			if r.phase == lanConnecting {
+				r.phase = lanRelay
+				r.epoch++
+			}
+		}
+		r.mu.Unlock()
+		r.authorityChanged()
 	})
 	control := candidate.offer
 	control.Nonce = nonce
@@ -299,14 +325,16 @@ func (r *hostLAN) offer(id, nonce string) {
 }
 
 func (r *hostLAN) attach(candidate *lanCandidate, conn *tls.Conn, req lanEnvelope) bool {
+	r.relayWrite.Lock()
 	r.directWrite.Lock()
 	r.mu.Lock()
-	admitted := r.phase == lanConnecting && r.candidate == candidate && r.ctx.Err() == nil &&
+	admitted := (r.phase == lanConnecting || r.phase == lanRelay) && r.candidate == candidate && r.ctx.Err() == nil &&
 		candidate.ctx.Err() == nil && r.authorized() &&
 		subtle.ConstantTimeCompare([]byte(candidate.offer.Token), []byte(req.LAN.Token)) == 1
 	if !admitted {
 		r.mu.Unlock()
 		r.directWrite.Unlock()
+		r.relayWrite.Unlock()
 		return false
 	}
 	r.candidate = nil
@@ -316,13 +344,17 @@ func (r *hostLAN) attach(candidate *lanCandidate, conn *tls.Conn, req lanEnvelop
 	r.epoch++
 	epoch := r.epoch
 	r.mu.Unlock()
+	r.relayWrite.Unlock()
+	r.authorityChanged()
 	candidate.close()
 	err := r.writeDirect(conn, encodeLANControl(req.ID, lanControl{Type: "ready", Nonce: req.LAN.Nonce}))
 	r.directWrite.Unlock()
 	if err == nil {
 		r.readDirect(conn, epoch)
+		r.directLost(conn, "read_failed")
+	} else {
+		r.directLost(conn, "ready_failed")
 	}
-	r.directLost(conn)
 	return true
 }
 
@@ -398,9 +430,12 @@ func (r *hostLAN) dispatch(pump *LinkPump) {
 	}
 }
 
-func (r *hostLAN) directLost(conn *tls.Conn) {
+func (r *hostLAN) directLost(conn *tls.Conn, reason string) {
 	r.mu.Lock()
 	if r.direct == conn {
+		if r.ctx.Err() == nil {
+			r.report(r.attempt, "direct", reason)
+		}
 		r.direct = nil
 		r.phase = lanAwaitingFallback
 		r.epoch++
@@ -425,6 +460,7 @@ func (r *hostLAN) fallback(id, nonce string) {
 	}
 	r.mu.Unlock()
 	if candidate != nil {
+		r.report(candidate.attempt, "attach", "cancelled_before_attach")
 		candidate.close()
 	}
 	closeLANDirect(conn)
@@ -433,24 +469,20 @@ func (r *hostLAN) fallback(id, nonce string) {
 }
 
 func (r *hostLAN) send(raw []byte) error {
+	r.relayWrite.Lock()
 	r.mu.Lock()
 	if r.wasDirect {
 		r.receipts.record(raw)
 	}
 	phase, conn := r.phase, r.direct
 	r.mu.Unlock()
-	switch phase {
-	case lanDirect:
-		return r.sendDirect(conn, raw)
-	case lanRelay:
-		r.relayWrite.Lock()
+	if phase == lanRelay && r.ctx.Err() == nil {
 		defer r.relayWrite.Unlock()
-		r.mu.Lock()
-		current := r.ctx.Err() == nil && r.phase == lanRelay
-		r.mu.Unlock()
-		if current {
-			return r.relay(raw)
-		}
+		return r.relay(raw)
+	}
+	r.relayWrite.Unlock()
+	if phase == lanDirect {
+		return r.sendDirect(conn, raw)
 	}
 	return errors.New("no current Pairlink data path")
 }
@@ -465,7 +497,7 @@ func (r *hostLAN) sendDirect(conn *tls.Conn, raw []byte) error {
 		return errors.New("local Pairlink data path is no longer active")
 	}
 	if err := r.writeDirect(conn, raw); err != nil {
-		r.directLost(conn)
+		r.directLost(conn, "write_failed")
 		return err
 	}
 	return nil

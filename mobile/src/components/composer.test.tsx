@@ -10,6 +10,25 @@ function modelButton() {
 }
 
 describe("Composer", () => {
+  it("restores the edited quote after choosing a thinking level without changing the message", () => {
+    setLocale("en")
+    const submit = vi.fn()
+    render(<Composer label="Message" sendLabel="Send" onSubmit={submit} quotes={["first", "second"]}
+      models={[{ provider_id: "a", model: "one", default: true }]} reasoningLevels={["low"]} />)
+    const message = screen.getByRole("textbox", { name: "Message" })
+    fireEvent.change(message, { target: { value: "draft" } })
+    const quote = screen.getAllByTestId("quote-draft")[1] as HTMLTextAreaElement
+    act(() => quote.focus())
+    quote.setSelectionRange(1, 4)
+    fireEvent.click(screen.getByRole("button", { name: "Thinking level" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Low thinking" }))
+    expect(quote).toHaveFocus()
+    expect([quote.selectionStart, quote.selectionEnd]).toEqual([1, 4])
+    expect(quote).toHaveValue("second")
+    expect(message).toHaveValue("draft")
+    expect(submit).not.toHaveBeenCalled()
+  })
+
   it("sends a paired conversation image without an OCR grant", () => {
     setLocale("en")
     const onSubmit = vi.fn()

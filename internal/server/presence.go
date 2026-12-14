@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/gin-gonic/gin"
 )
 
@@ -23,7 +24,7 @@ var presenceSurfaces = map[string]bool{
 
 // ErrEngineStopping means idle shutdown won the race with a new shell.
 // The launcher must wait for this holder to leave before ensuring another.
-var ErrEngineStopping = errors.New("engine: idle shutdown has started")
+var ErrEngineStopping = engine.ErrEngineStopping
 
 // PresenceClient is one shell holding a connection open. The engine stays up
 // while this list is non-empty.
@@ -99,20 +100,22 @@ func (p *presence) isStopping() bool {
 	return p.stopping
 }
 
-// TryIdleShutdown commits an idle exit under the same lock as shell attach.
-// A late shell either owns a counted connection or sees engine_stopping;
-// it cannot receive a successful hold from an engine already leaving.
+// TryIdleShutdown orders shell presence and the engine's work admission with
+// the final idle commit.
 func (s *Server) TryIdleShutdown() bool {
 	p := s.presence
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if s.activeWorkLocked() > 0 || (s.remote != nil && s.remote.Status().Online) {
+	if p.hostUpdate || (s.remote != nil && s.remote.Status().Online) {
 		return false
 	}
 	for _, slot := range p.slots {
 		if slot.hold != nil {
 			return false
 		}
+	}
+	if !s.engine.CommitIdleShutdown() {
+		return false
 	}
 	p.stopping = true
 	return true

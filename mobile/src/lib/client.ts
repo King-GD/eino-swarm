@@ -16,6 +16,7 @@ import {
 } from "./frame"
 import { MAX_LAN_FRAME, nativeLAN, type LANAdapter, type LANStream } from "./lan-stream"
 import { LANTransport, type LANControl } from "./lan-transport"
+import { reportLANFailure } from "./lan-report"
 import { parseOffer, type Offer } from "./offer"
 import { softwareVersion } from "./app-update"
 import { deviceLabel, hubDeviceFields } from "./device"
@@ -334,7 +335,7 @@ export class DeviceLink {
       }
       ws.onclose = (ev) => { if (this.ws === ws) this.drop(faultFromClose(ev)) }
       this.startKeepAlive()
-      await this.startLAN()
+      await this.startLAN(hubURL, ticket)
       if (!this.alive() || this.ws !== ws) throw this.lastDisconnect ?? new LinkFault("offline", "network")
     } catch (error) {
       if (this.ws === ws) {
@@ -476,12 +477,11 @@ export class DeviceLink {
     const watch = req.op === OpWatch || req.op === OpUnwatch
     if (watch) this.desiredWatch = this.watchInFlight = req.id
     try {
-      if (GATEWAY_UPDATE_OPS.has(req.op)) {
-        const wait = this.lan?.relayForSystemUpdate()
-        if (wait) await waitForRPCPath(wait, signal)
-      }
+      const update = GATEWAY_UPDATE_OPS.has(req.op)
       // Ready callbacks can start another handover before a suspended caller runs.
-      for (let wait = this.lan?.whenReady(); wait; wait = this.lan?.whenReady()) {
+      for (;;) {
+        const wait = update ? this.lan?.relayForSystemUpdate() : this.lan?.whenReady()
+        if (!wait) break
         await waitForRPCPath(wait, signal)
       }
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
@@ -548,18 +548,20 @@ export class DeviceLink {
     }
   }
 
-  private startLAN(): Promise<void> | undefined {
+  private startLAN(hubURL: string, ticket: string): Promise<void> | undefined {
     this.stopLAN()
     if (!this.lanAdapter) return
     const lan = new LANTransport(this.lanAdapter, {
+      failure: (attempt, stage, reason) => { void reportLANFailure(hubURL, ticket, this.sessionIDHex, attempt, stage, reason) },
       relay: raw => this.sendRelay(raw),
+      idle: () => this.pending.size === 0,
       directResponse: resp => deliverResponse(this.pending, resp, this.onPush),
       receipt: control => this.readWriteReceipt(control),
       onFence: () => this.setPath("reconnecting"),
       onPath: (path, recovered) => {
         this.setPath(path)
         if (!recovered) return
-        this.resumeAfterDirectLoss(lan)
+        if (path === "relay") this.resumeAfterDirectLoss(lan)
         if (this.alive() && !this.watchInFlight) this.onRouteRecovered?.()
       },
       onUnavailable: () => this.drop(new LinkFault("offline", "network")),
@@ -585,7 +587,7 @@ export class DeviceLink {
   }
 
   private sendDirect(stream: LANStream, raw: Uint8Array): void {
-    void stream.send(raw).catch(() => this.lan?.lostDirect(stream))
+    void stream.send(raw).catch(error => this.lan?.lostDirect(stream, error))
   }
 
   private retryable(request: RemoteRequest): boolean {

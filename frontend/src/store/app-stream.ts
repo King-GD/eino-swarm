@@ -10,7 +10,7 @@ import {
 } from "@/lib/transcript"
 import { MEMORY_WRITE_TOOLS, memoryWriteLanded } from "@/lib/tool-view"
 import { parseUsage } from "@/lib/usage"
-import { isCurrentWorkerCollectionDecline, isCurrentWorkerCollectionResume } from "@/lib/transcript-pulse"
+import { isCurrentWorkerCollectionDecline, isCurrentWorkerCollectionResume, parseIterationLimit } from "@/lib/transcript-pulse"
 import { retainTurnsAfterRewind } from "@/lib/rewind-turns"
 import type {
   Followup,
@@ -163,6 +163,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
         turn_id: ev.turn_id,
         started_at: started,
         awaiting_continue: ev.kind === "user_message" ? status.awaiting_continue : false,
+        continue_pause_id: ev.kind === "user_message" && status.turn_id === ev.turn_id ? status.continue_pause_id : undefined,
       })
     }
     if (ev.kind === "user_message") {
@@ -173,13 +174,14 @@ function flushQueued(set: StreamSet, get: StreamGet) {
       }
     }
     if (ev.kind === "max_iterations") {
-      status = { ...status, running: true, awaiting_continue: true, turn_id: ev.turn_id }
+      const pause = parseIterationLimit(ev)
+      status = { ...status, running: true, awaiting_continue: true, turn_id: ev.turn_id, continue_pause_id: pause?.pauseId ?? pause?.waitId }
     }
     if (ev.kind === "max_iterations_continued" || collectionResumed && ev.turn_id === status.turn_id) {
-      status = { ...status, running: true, awaiting_continue: false }
+      status = { ...status, running: true, awaiting_continue: false, continue_pause_id: undefined }
     }
     if (collectionDeclined && ev.turn_id === status.turn_id) {
-      status = { ...status, awaiting_continue: false }
+      status = { ...status, awaiting_continue: false, continue_pause_id: undefined }
     }
     if (ev.kind === "tool_call" || ev.kind === "tool_result" || ev.kind === "ask_ready" || ev.kind === "ask_recovered") {
       transcript = applyAcceptedAsks(threadId, transcript)

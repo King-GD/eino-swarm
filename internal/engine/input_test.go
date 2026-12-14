@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"strings"
@@ -358,13 +360,16 @@ func TestDecodeImagesRejectsEmptyAndGarbage(t *testing.T) {
 	}
 }
 
-func TestDecodeImagesAcceptsJpegMagic(t *testing.T) {
-	jpeg := []byte{0xff, 0xd8, 0xff, 0xdb, 0x00}
-	got, err := DecodeImages([]RawImage{{MIME: "image/jpg", Data: base64.StdEncoding.EncodeToString(jpeg)}})
+func TestDecodeImagesAcceptsJpegBytes(t *testing.T) {
+	var pixels bytes.Buffer
+	if err := jpeg.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 3, 2)), nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeImages([]RawImage{{MIME: "image/jpg", Data: base64.StdEncoding.EncodeToString(pixels.Bytes())}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got[0].MIME != "image/jpeg" {
+	if got[0].MIME != "image/jpeg" || !bytes.Equal(got[0].Data, pixels.Bytes()) {
 		t.Fatalf("jpg is jpeg: %q", got[0].MIME)
 	}
 }

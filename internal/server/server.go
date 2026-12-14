@@ -297,14 +297,12 @@ func (s *Server) accessLog() gin.HandlerFunc {
 }
 
 // rejectForeignOrigin blocks mutating requests whose Origin is not this
-// loopback page. Empty Origin stays allowed so curl and the suite still work;
-// a DNS-rebind page always sends Origin.
+// loopback page. Non-browser clients may omit the header entirely.
 func (s *Server) rejectForeignOrigin() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		switch c.Request.Method {
 		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-			origin := strings.TrimSpace(c.Request.Header.Get("Origin"))
-			if origin != "" && !originMatchesLoopbackHost(c.Request) {
+			if len(c.Request.Header.Values("Origin")) != 0 && !originMatchesLoopbackHost(c.Request) {
 				c.AbortWithStatus(http.StatusForbidden)
 				return
 			}
@@ -385,8 +383,12 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "update_busy"})
 	case errors.Is(err, engine.ErrSkippedBusy):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "skipped_busy"})
+	case errors.Is(err, store.ErrScheduleFireChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "schedule_changed"})
 	case errors.Is(err, engine.ErrIdle):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "idle"})
+	case errors.Is(err, engine.ErrInvalidContinueTarget):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bad_request"})
 	case errors.Is(err, engine.ErrDeliveryTurnChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "delivery_turn_changed"})
 	case errors.Is(err, engine.ErrInvalidDelivery):

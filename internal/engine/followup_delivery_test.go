@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +15,31 @@ import (
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"gorm.io/gorm"
 )
+
+func TestInvalidDeliveryCannotReachAdmission(t *testing.T) {
+	for _, item := range []struct {
+		mode      DeliveryMode
+		turn, row string
+		input     UserInput
+	}{
+		{DeliveryMode("unknown"), "", "", UserInput{}},
+		{DeliveryQueue, "old", "", UserInput{}},
+		{DeliveryQueue, "", "selected", UserInput{}},
+		{DeliverySteer, "", "", UserInput{}},
+		{DeliverySteer, "active", "selected", UserInput{Text: "extra"}},
+		{DeliveryInterrupt, "active", "selected", UserInput{Files: []string{"note"}}},
+		{DeliveryInterrupt, "active", "selected", UserInput{Images: []ImageInput{{}}}},
+		{DeliveryQueue, "", "", UserInput{Text: "/image"}},
+		{DeliveryQueue, "", "", UserInput{Text: "/goal"}},
+		{DeliveryQueue, "", "", UserInput{Text: "/plan"}},
+		{DeliveryQueue, "", "", UserInput{HistoryReport: true}},
+		{DeliveryQueue, "", "", UserInput{FromEventSeq: 1}},
+	} {
+		if _, err := new(Engine).DeliverComposerInput("thread", item.mode, item.turn, item.row, item.input); !errors.Is(err, ErrInvalidDelivery) {
+			t.Fatalf("accepted invalid delivery %+v: %v", item, err)
+		}
+	}
+}
 
 func TestQueueSendDoesNotAnswerANewTurnQuestion(t *testing.T) {
 	e, wire := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
@@ -159,7 +183,7 @@ func TestComposerDeliveryReachesTheIntendedModelRequest(t *testing.T) {
 			in := UserInput{}
 			if mode == DeliveryQueue {
 				in.Text = text
-				file, err := e.SaveUpload(th.ID, "sample.txt", func(path string) error { return os.WriteFile(path, []byte("evidence"), 0600) })
+				file, err := e.SaveUpload(th.ID, "sample.txt", writeUpload("evidence"))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -240,7 +264,7 @@ func TestSteerDeliveryRollsBackTheSelectedQueueRowOnStorageFailure(t *testing.T)
 	release := holdTurn(t, e, th.ID)
 	defer release()
 	turn := e.Status(th.ID).TurnID
-	file, err := e.SaveUpload(th.ID, "sample.txt", func(path string) error { return os.WriteFile(path, []byte("evidence"), 0600) })
+	file, err := e.SaveUpload(th.ID, "sample.txt", writeUpload("evidence"))
 	if err != nil {
 		t.Fatal(err)
 	}

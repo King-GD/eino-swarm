@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { officialModelLock } from "@/lib/account-models"
 import { composerDraftKey } from "@/lib/composer-draft"
 import { nextStepView, predictionsEnabled, useDismissedPredictionTurn } from "@/lib/composer-prediction"
+import { emptyPredictionDraft } from "@/lib/composer-prediction-policy"
 import { displayedModel } from "@/lib/models"
 import { commandNeedsArgument, localizedSlashCommands, parseSlashSubmit } from "@/lib/slash"
 import { useComposerDraft } from "@/lib/use-composer-draft"
@@ -94,7 +95,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
     (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"),
   )
   const hasExistingDraft = Boolean(
-    draft && (draft.text.trim() || draft.quotes.length > 0 || draft.files.length > 0),
+    draft && !emptyPredictionDraft(draft.text, draft.quotes.length, draft.files.length),
   )
 
   const deliver = async (item: string) => {

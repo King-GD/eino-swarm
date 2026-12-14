@@ -49,7 +49,7 @@ func prepareSnapshot(ctx context.Context, tx *sql.Tx) (policy, []Table, error) {
 		if o.kind == "index" || strings.HasPrefix(o.name, "sqlite_") {
 			continue
 		}
-		if publicTables[o.name] && o.kind == "table" {
+		if publicTables[o.name] && o.kind == "table" && o.root > 1 {
 			table, err := describeTable(ctx, tx, o.name)
 			if err != nil {
 				return p, nil, err

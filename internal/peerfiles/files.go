@@ -29,13 +29,14 @@ const ChunkBytes = 36 << 10
 const stageTTL = 24 * time.Hour
 
 type Service struct {
-	engine *engine.Engine
-	base   string
-	mu     sync.Mutex
+	engine    *engine.Engine
+	base      string
+	mu        sync.Mutex
+	downloads map[string]*downloadSnapshot
 }
 
 func New(eng *engine.Engine) *Service {
-	return &Service{engine: eng, base: filepath.Join(eng.Config().DataDir(), "peer-files")}
+	return &Service{engine: eng, base: filepath.Join(eng.Config().DataDir(), "peer-files"), downloads: make(map[string]*downloadSnapshot)}
 }
 
 type Ref struct {
@@ -136,11 +137,11 @@ func (s *Service) openRoot(ref Ref) (*os.Root, error) {
 		if ref.ProjectID == "" || ref.ThreadID != "" {
 			return nil, bad("Select a project directory")
 		}
-		project, err := s.engine.Store().GetProject(ref.ProjectID)
+		root, err := s.engine.OpenProjectFileRoot(ref.ProjectID)
 		if err != nil {
 			return nil, notFound()
 		}
-		dir = s.engine.ProjectWorkdir(project)
+		return root, nil
 	case "task":
 		if ref.ThreadID == "" || ref.ProjectID != "" {
 			return nil, bad("Select a task directory")

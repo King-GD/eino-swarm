@@ -134,7 +134,17 @@ with a destination thread follows that thread; one without a destination uses
 its own `project_id`. A run with its own thread follows that thread, otherwise
 it inherits the job's destination. Origin/creation references do not confer
 visibility. Predicates cannot escape this binding; missing bound projects fail.
-Standalone conversations retain the global history view.
+Standalone conversations retain the global history view. For each bound
+reader the same snapshot must contain its conversation with the original
+project membership, including the empty standalone membership. Missing or
+view-backed ownership tables invalidate the binding even for schema discovery.
+Invalid UTF-8 in a query label or TEXT value refuses the result before JSON
+encoding can substitute replacement characters. BLOBs retain byte fidelity.
+
+The owner and the exact persisted fields of a history read start, explicit
+report choice or Registry edge are checked before its write commits. A
+failed check rolls back the encompassing admission or edit. Cancellation
+after commit preserves a start receipt even when SQL never begins.
 
 `messages` is the attributed transcript; `events` is the overlapping UI/runtime
 timeline with worker/tool observations. `turns.status` is a recorded outcome,
@@ -409,7 +419,10 @@ creates their tables. Existing databases keep them on disk:
 Rows in the legacy tables are deleted with their conversation or project
 (`internal/store/legacy_rows.go`, tolerating a missing table). Backups carry
 them when present, and omitting a conversation removes its rows from the
-thread-keyed tables.
+thread-keyed tables. `thread_id` takes precedence over a project scope or a
+nonempty project ID when filtering a snapshot. Live project deletion matches
+either project ownership or membership in the project's conversation list.
+Both paths check for residual legacy rows before publication or commit.
 
 Project knowledge files under `projects/<id>/knowledge/` are no longer read.
 They stay in the project directory, so a backup of that directory still carries
@@ -448,7 +461,7 @@ them and deleting the project removes them with it.
 | `completed_seq` | int64, default 0 | latest eligible primary terminal event; quiet, cancelled and worker terminals do not add completion attention |
 | `read_completed_seq` | int64, default 0 | observed completion acknowledged by a visible client; never advances beyond the supplied event |
 | `terminal_seq_high_water` | int64, default 0 | persisted primary-terminal identity floor; retained across rewind so restart cannot reuse an old ACK's event number |
-| `task_message_through_seq` (not null, default 0 for existing conversations) | int64 | monotonic default peer-inbox read cursor; not acknowledgement; explicit `after_seq` may reread older events |
+| `task_message_through_seq` (not null, default 0 for existing conversations) | int64 | Default inbox cursor. Page selection and verified advancement commit together. Rereads never regress it. Rewind clamps it to retained history. |
 | `archived` | bool | hidden from the sidebar's default list |
 | `pinned` | bool | tracked in the sidebar Pinned section |
 | `pinned_at` | time | when it was pinned; nil when it is not. Newest pin sits at the top |
@@ -639,6 +652,11 @@ Engine payload and recovery: `internal/engine/schedule_answer_pending.go`,
 The `id` is the handle the whole troubleshooting story hangs off: the UI shows it,
 `zwai trace <id>` replays it, `GET /api/trace/:turn` returns it.
 
+`ReadTurnTrace` reads the turn and its related records in one transaction.
+Both the conversation and turn must match. The CLI and JSON encoder filter
+graph credentials from diagnostic copies. This operation does not update
+stored events or the inputs used by recovery.
+
 | column | notes |
 |---|---|
 | `id` | `tn_` + hex |
@@ -724,8 +742,14 @@ stream still walks forward.
 | `schedule_quiet` | nullable bool on a successful scheduled terminal. The stored Chat decision travels with live and paged events. Legacy rows omit it |
 | `message_id` | optional identity of one streamed model output. Worker checkpoints across manager turns retain it; a new model round or restored stream gets another identity. Legacy rows remain empty. It does not replace event seq or tool-call identity |
 | `err` | set on `error` and on a failed `finished` |
-| `images` | JSON array of pasted input references on `user_message` / `steer`. A completed `image_generation` event stores the one generated reference with dimensions and uses its image ID as `message_id` |
+| `images` | JSON array of pasted input references on `user_message` / `steer`. A completed `image_generation` event stores the one generated reference with dimensions and uses its image ID as `message_id`. New PC-generated references include the original encoded bytes' hex `sha256`; legacy rows are not backfilled. |
 | `created_at` | UTC; the timeline offsets are computed against the turn's `started_at` |
+
+New pasted image IDs contain a random nonce and a SHA-256 binding of the
+thread, nonce and original bytes. The ID remains an opaque `img_` handle and
+the filename inside the thread's input directory. Old random-only IDs remain
+readable with first-frame decoding, without a retroactive checksum. This is
+separate from the optional `sha256` field on generated media.
 
 `model_backoff` remains an event-text JSON envelope, with no new event column.
 Origin observations contain `{scope:"origin",cooldown_id,attempt,wait_ms}` on
@@ -851,13 +875,15 @@ generation is distinct from the `message_id` of one model output.
 | column | notes |
 |---|---|
 | `thread_id`, `turn_id` | `turn_id` is empty for files uploaded between turns (the Files panel). A composer send that attaches those files to the message writes the turn id so a later request can tell this send's files from leftovers |
-| `name` | the original file name |
+| `name` | the saved basename, including any suffix allocated to avoid a collision |
 | `rel_path` | workspace-relative, always under `uploads/` |
 | `size` | bytes |
 
 This table exists so the Files panel can separate "what I gave it" from "what it
-produced" — the workspace itself does not record provenance. A name that already
-exists is saved alongside the old one rather than overwriting it.
+produced". Each row is inserted after the upload closes and the server checks
+its directory and file identity. On insertion failure the server tries to
+remove the corresponding new file if it still occupies that name. A crash
+can leave bytes without a row.
 
 ## `followups` — messages waiting for the current turn
 
@@ -1107,8 +1133,9 @@ has the empty-text revision. Automatic review, note pruning and skill folding
 leave this document alone. Existing notes stay in place. The retrieval path
 uses existing graph revisions and events and adds no database tables.
 
-`MEMORY.md` and `SKILL.md` are plain files, written atomically through a
-temporary file and a rename, so a crash mid-write leaves the old version rather
+`MEMORY.md` and `SKILL.md` are plain files. A pre-existing legacy `.tmp`
+sibling blocks replacement and is never overwritten. The writer uses a fresh
+private temporary file and a rename, so a crash mid-write leaves the old version rather
 than half of the new one. `PLAN.md` is the `/plan` draft for that conversation:
 app data, never a file in the user's workspace. `SKILL.md` follows the
 [agentskills.io](https://agentskills.io) layout: YAML frontmatter with `name`
@@ -1198,7 +1225,16 @@ file; the agent `read`s it rather than opening it as a recorded skill.
 One row per conversation. Rebuilt from the title, standing goal and all
 retained user/assistant message text. Tool dumps stay out so JSON keys
 cannot drown hits.
-`thread_fts` is an FTS5 trigram virtual table content-synced by triggers.
+`thread_fts` is an FTS5 trigram virtual table synced by triggers.
+If the table or any insert, update or delete hook is missing, opening the
+store installs the missing objects and rebuilds FTS in one transaction.
+`search_pending(thread_id PRIMARY KEY)` records title, goal and message
+changes within each source transaction. MATCH and LIKE exclude pending IDs.
+An index transaction reads the source, writes the document, verifies its
+title, full body, completion flag and marker removal together. Startup retries
+pending and missing documents. Full and project exports omit this local queue,
+its hooks and outdated keyword documents. Restore can regenerate them from
+portable source rows.
 Creating it rebuilds from whatever `search_docs` already holds, so an upgrade
 does not sit on an empty MATCH until the next title edit.
 Queries shorter than three runes skip MATCH and use LIKE, so two-character CJK
@@ -1251,7 +1287,12 @@ not wipe `label`.
 Source reads use the original project, thread and event rows. The acting
 computer stores imported files as ordinary attachments of the current
 conversation and writes results to its own task workspace. File transfers
-stage temporary source snapshots under `peer-files/`.
+stage temporary source snapshots under `peer-files/downloads/`. Each private
+name combines the requesting device and a random transfer ID. File identity,
+expiry and SHA-256 hashes of 36 KiB blocks live only in the source service.
+Restart leaves residual files unreadable through the transfer API. They count
+toward the 16-file limit until a later open sweeps recognized regular files
+older than 24 hours, including legacy staging names.
 
 Databases created by the earlier collaboration workflow can contain
 `peer_records`, `peer_drafts` and an inbox. The stored data stays on disk,

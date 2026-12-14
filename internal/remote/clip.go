@@ -45,6 +45,9 @@ func watchOpenEvents(cfg config.RemoteConfig) int {
 }
 
 func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
+	if ev.WorkRecordPayload {
+		ev.Text = ev.DiagnosticText()
+	}
 	text := ev.Text
 	switch ev.Kind {
 	case engine.KindRewound:

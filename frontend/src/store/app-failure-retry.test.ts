@@ -2,8 +2,10 @@ import { beforeEach, expect, it } from "vitest"
 
 import { fake } from "./app-test-fixture"
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
-import type { Thread } from "@/lib/types"
+import type { SwarmEvent, Thread } from "@/lib/types"
 import { useApp } from "@/store/app"
+import { queueEvent } from "./app-stream"
+import { resetThreadHistory } from "./thread-history"
 
 const thread: Thread = {
   id: "thread", title: "A conversation", project_id: "", provider_id: "", reasoning_effort: "",
@@ -20,6 +22,7 @@ function failed() {
 }
 
 beforeEach(() => {
+  resetThreadHistory()
   fake.retries.length = 0
   fake.started.length = 0
   fake.retryImpl = undefined
@@ -33,6 +36,46 @@ beforeEach(() => {
     error: undefined,
     meta: undefined,
   })
+})
+
+function stream(kind: string, seq: number, update?: Partial<SwarmEvent>) {
+  queueEvent(useApp.setState, useApp.getState, "thread", {
+    thread_id: "thread", turn_id: "turn", agent_id: "manager", seq, kind,
+    created_at: "2026-01-01T00:00:06Z", ...update,
+  })
+}
+
+it("keeps the post-retry human pause actionable when the admission reply is late", async () => {
+  let release!: () => void
+  fake.retryImpl = () => new Promise((resolve) => { release = resolve })
+  const pending = useApp.getState().continueFailed("turn")
+  stream("failure_continued", 6, { text: "Continuing from the failed step." })
+  stream("max_iterations", 7)
+  expect(useApp.getState().status).toMatchObject({ running: true, turn_id: "turn", awaiting_continue: true })
+
+  release()
+  expect(await pending).toBe(true)
+  const state = useApp.getState()
+  expect(state.status).toMatchObject({ running: true, turn_id: "turn", awaiting_continue: true })
+  expect(state.transcript.agents.manager.blocks.some((block) => block.confirm?.pending)).toBe(true)
+})
+
+it("keeps the replacement turn when the retry reply follows a rewind", async () => {
+  let release!: () => void
+  fake.retryImpl = () => new Promise((resolve) => { release = resolve })
+  const pending = useApp.getState().continueFailed("turn")
+  stream("failure_continued", 6)
+  stream("done", 7)
+  stream("rewound", 8, { text: "2", rewind_turns: ["turn"] })
+  stream("user_message", 9, { turn_id: "replacement", text: "A revised request." })
+  expect(useApp.getState().status).toMatchObject({ running: true, turn_id: "replacement" })
+  expect(useApp.getState().transcript.turns.some((row) => row.id === "turn")).toBe(false)
+
+  release()
+  expect(await pending).toBe(true)
+  const state = useApp.getState()
+  expect(state.status).toMatchObject({ running: true, turn_id: "replacement" })
+  expect(state.transcript.turns.some((row) => row.id === "turn")).toBe(false)
 })
 
 it("continues the failed turn after its acknowledgement without erasing a live continuation", async () => {

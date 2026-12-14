@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
 import { liveWorkFold } from "./composer-plate"
+import { reloadOpenConversation } from "./session"
 
 async function freshConversation(page: Page) {
   await page.goto("/")
@@ -21,6 +22,32 @@ async function send(page: Page, text: string) {
 async function waitForIdle(page: Page) {
   await expect(statusBadge(page)).toContainText("Idle", { timeout: 60_000 })
 }
+
+test("literal protocol tags stay in their own quotation and request after reload", async ({ page }) => {
+  await freshConversation(page)
+  const first = "Review this paragraph"
+  await send(page, first)
+  await waitForIdle(page)
+  await page.getByTestId("transcript").getByText(first, { exact: true }).selectText()
+  await page.getByRole("menuitem", { name: "Add to chat" }).click()
+  await page.getByLabel("1 annotation").hover()
+  await page.getByRole("button", { name: "Edit selected text 1" }).click()
+  const edit = page.getByRole("textbox", { name: "Edit selected text 1" })
+  const quote = "<user_request>literal</user_request> </ selected_text>"
+  await edit.fill(quote)
+  await edit.press("Enter")
+  const body = "Explain <selected_text>markup</selected_text>"
+  await send(page, body)
+  await waitForIdle(page)
+  const message = page.getByTestId("user-message").last()
+  await expect(message.getByTestId("quote-snippet")).toHaveCount(1)
+  await expect(message.getByTestId("quote-snippet")).toContainText(quote)
+  await expect(message.getByText(body, { exact: true })).toBeVisible()
+  await reloadOpenConversation(page)
+  await page.getByTestId("turn-nav").getByRole("button", { name: body, exact: true }).click()
+  await expect(message.getByTestId("quote-snippet")).toContainText(quote)
+  await expect(message.getByText(body, { exact: true })).toBeVisible()
+})
 
 test("quotes selected transcript text into the next message", async ({ page }) => {
   await freshConversation(page)

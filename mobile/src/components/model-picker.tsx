@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Check, RefreshCw, X } from "lucide-react"
 
+import { installAndroidBack } from "@/lib/android-back"
 import { t } from "@/lib/i18n"
 import type { ModelChoice } from "@/lib/rpc"
 
@@ -143,15 +144,13 @@ function PickerSheet({ label, action, onClose, children }: {
       }
     }
     window.addEventListener("keydown", onKey)
-    const previousBack = window.__zwaiAndroidBack
-    const back = () => {
+    const removeBack = installAndroidBack(() => {
       closeRef.current()
       return true
-    }
-    window.__zwaiAndroidBack = back
+    })
     return () => {
       window.removeEventListener("keydown", onKey)
-      if (window.__zwaiAndroidBack === back) window.__zwaiAndroidBack = previousBack
+      removeBack()
       if (document.activeElement === document.body) previousFocus?.focus({ preventScroll: true })
     }
   }, [])

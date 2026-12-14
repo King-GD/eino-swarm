@@ -67,7 +67,8 @@ func (e *Engine) CreateProject(name, systemPrompt, workdir string, memoryEnabled
 func (e *Engine) UpdateProject(id string, name, systemPrompt, workdir *string, memoryEnabled *bool) (*store.Project, error) {
 	e.workspaceMu.Lock()
 	defer e.workspaceMu.Unlock()
-	if _, err := e.store.GetProject(id); err != nil {
+	candidate, err := e.store.GetProject(id)
+	if err != nil {
 		return nil, err
 	}
 	fields := map[string]any{}
@@ -87,12 +88,16 @@ func (e *Engine) UpdateProject(id string, name, systemPrompt, workdir *string, m
 			return nil, err
 		}
 		fields["workdir"] = normalized
+		candidate.Workdir = normalized
 	}
 	if memoryEnabled != nil {
 		fields["memory_enabled"] = *memoryEnabled
 	}
+	if err := e.prepareProjectDirs(candidate); err != nil {
+		return nil, err
+	}
 	e.generations.Lock()
-	err := e.store.UpdateProject(id, fields)
+	err = e.store.UpdateProject(id, fields)
 	e.generations.Unlock()
 	if err != nil {
 		return nil, err
@@ -100,14 +105,7 @@ func (e *Engine) UpdateProject(id string, name, systemPrompt, workdir *string, m
 	if len(fields) > 0 {
 		e.markProjectsChanged()
 	}
-	updated, err := e.store.GetProject(id)
-	if err != nil {
-		return nil, err
-	}
-	if err := e.prepareProjectDirs(updated); err != nil {
-		return nil, err
-	}
-	return updated, nil
+	return e.store.GetProject(id)
 }
 
 // DeleteProject removes a project, its conversations and the directories zwai
@@ -153,7 +151,11 @@ func (e *Engine) DeleteProject(id string) error {
 	}
 	e.forgetProjectMemory(id)
 	dir := e.cfg.ProjectDir(p.ID)
-	if err := removeProjectFiles(dir, e.cfg.ProjectWorkspaceDir(p.ID)); err != nil {
+	err = e.managedDirectory(e.cfg.ProjectsDir(), false)
+	if err == nil {
+		err = removeProjectFiles(dir, e.cfg.ProjectWorkspaceDir(p.ID))
+	}
+	if err != nil && !os.IsNotExist(err) {
 		e.log.Warn("could not remove a project directory", "project", p.ID, "path", dir, "err", err)
 	}
 	return nil
@@ -473,7 +475,7 @@ func (e *Engine) prepareProjectDirs(p *store.Project) error {
 		dirs = append(dirs, e.cfg.ProjectWorkspaceDir(p.ID))
 	}
 	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o700); err != nil {
+		if err := e.managedDirectory(d, true); err != nil {
 			return fmt.Errorf("engine: create %s: %w", d, err)
 		}
 	}

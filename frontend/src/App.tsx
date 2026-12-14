@@ -683,14 +683,8 @@ function AppProjectDialog({
       project={project}
       memoryAvailable={memoryAvailable}
       onOpenChange={onOpenChange}
-      onSave={async (patch) => {
-        if (project) return update(project.id, patch)
-        const created = await create(patch)
-        // A project nobody is looking at is a project nobody uses: select it
-        // so the next conversation lands in it.
-        await selectProject(created.id)
-        return created
-      }}
+      onSave={project ? (patch) => update(project.id, patch) : create}
+      onCreated={selectProject}
     />
   )
 }

@@ -42,6 +42,7 @@ func TestTaskMessagesSurviveIdleClosedRegistryAndDoNotBecomeHumanTurns(t *testin
 	dir := t.TempDir()
 	e := newTestEngineAt(t, dir)
 	a, _ := e.CreateThread("sender", "", "")
+	taskSender(t, e, a.ID)
 	b, _ := e.CreateThread("receiver", "", "")
 	rt := e.runtimeFor(b.ID)
 	reg := swarm.NewRegistry()
@@ -104,6 +105,7 @@ func TestTaskMessagesSurviveIdleClosedRegistryAndDoNotBecomeHumanTurns(t *testin
 func TestPeerMessageArrivingAfterRewindBelongsToTheConversation(t *testing.T) {
 	e := newTestEngine(t)
 	a, _ := e.CreateThread("sender", "", "")
+	taskSender(t, e, a.ID)
 	b, _ := e.CreateThread("receiver", "", "")
 	rt := e.runtimeFor(b.ID)
 	reg := swarm.NewRegistry()
@@ -114,7 +116,7 @@ func TestPeerMessageArrivingAfterRewindBelongsToTheConversation(t *testing.T) {
 	e.droppedTurns["removed-turn"] = struct{}{}
 	e.recordMu.Unlock()
 	got := taskTool(t, e, a.ID, "send_task_message", fmt.Sprintf(`{"thread_id":%q,"text":"late coordination"}`, b.ID))
-	if got["ok"] != true {
+	if got["ok"] != true || got["notice_queued"] != false || len(reg.TakePendingSteerMessages()) != 0 {
 		t.Fatalf("late receipt=%v", got)
 	}
 	rows, err := e.Store().ListEvents(b.ID, 0, 0)
@@ -126,6 +128,7 @@ func TestPeerMessageArrivingAfterRewindBelongsToTheConversation(t *testing.T) {
 func TestTaskMessageRejectsInvalidOrArchivedTargets(t *testing.T) {
 	e := newTestEngine(t)
 	a, _ := e.CreateThread("", "", "")
+	taskSender(t, e, a.ID)
 	b, _ := e.CreateThread("", "", "")
 	for _, args := range []string{`{`, `{}`, `{"thread_id":"missing","text":"x"}`, fmt.Sprintf(`{"thread_id":%q,"text":"x"}`, a.ID)} {
 		if result := taskTool(t, e, a.ID, "send_task_message", args); result["ok"] != false {
@@ -165,6 +168,7 @@ func TestTaskMessageRejectsInvalidOrArchivedTargets(t *testing.T) {
 func TestTaskMessagePersistenceFailureDoesNotClaimDelivery(t *testing.T) {
 	e := newTestEngine(t)
 	a, _ := e.CreateThread("", "", "")
+	taskSender(t, e, a.ID)
 	b, _ := e.CreateThread("", "", "")
 	if err := e.Store().DB().Migrator().DropTable(&store.Event{}); err != nil {
 		t.Fatal(err)
@@ -194,6 +198,7 @@ func TestTaskMessagePersistenceFailureDoesNotClaimDelivery(t *testing.T) {
 func TestTaskDiscoveryAndConcurrentMessages(t *testing.T) {
 	e := newTestEngine(t)
 	a, _ := e.CreateThread("", "", "")
+	taskSender(t, e, a.ID)
 	b, _ := e.CreateThread("active", "", "")
 	idle, _ := e.CreateThread("idle", "", "")
 	archived, _ := e.CreateThread("archived", "", "")

@@ -321,7 +321,7 @@ func TestHistoryReadCancellationWhileWaitingForPublicationDoesNotRead(t *testing
 }
 
 func TestHistoryReadCancellationAtStoreBoundariesNeverReadsOriginals(t *testing.T) {
-	for _, stage := range []string{"owner-read", "start-write"} {
+	for _, stage := range []string{"owner-read", "insert-before-commit"} {
 		t.Run(stage, func(t *testing.T) {
 			e, turn, query, spy, ctx := guardedHistoryFixture(t)
 			ctx, cancel := context.WithCancelCause(ctx)
@@ -346,7 +346,9 @@ func TestHistoryReadCancellationAtStoreBoundariesNeverReadsOriginals(t *testing.
 				t.Fatalf("cancelled store boundary read: %q %v calls=%d", out, err, spy.calls.Load())
 			}
 			seen, err := e.store.TurnHasHistoryQuery(turn.ThreadID, turn.ID)
-			if err != nil || seen != (stage == "start-write") {
+			// The marker now commits only after readback. Cancellation
+			// inside Create aborts the transaction, including the inserted row.
+			if err != nil || seen {
 				t.Fatalf("start receipt pretended more than actual write: %v %v", seen, err)
 			}
 		})
@@ -387,8 +389,10 @@ func TestHistoryReadCancellationWhileWaitingToWriteItsMarkerPreventsSQL(t *testi
 		t.Fatal(err)
 	}
 	var held *sql.Conn
-	if err := e.store.DB().Callback().Create().Before("gorm:create").Register("history_marker_writer_wait", func(tx *gorm.DB) {
-		if event, ok := tx.Statement.Dest.(*store.Event); ok && event.Kind == KindHistoryReadStarted {
+	// Occupy the sole connection after the owner read, before the marker
+	// transaction acquires it. Create itself already owns that connection.
+	if err := e.store.DB().Callback().Query().After("gorm:query").Register("history_marker_writer_wait", func(tx *gorm.DB) {
+		if tx.Statement.Table == "turns" && held == nil {
 			var err error
 			held, err = sqlDB.Conn(t.Context())
 			if err != nil {

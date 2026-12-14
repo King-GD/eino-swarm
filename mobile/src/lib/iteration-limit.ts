@@ -7,19 +7,28 @@ export type IterationConfirmation = {
   pending: boolean
   continued?: boolean
   reason?: "iterations" | "classification_deferred"
+  pauseId?: string
+}
+
+export type ContinuePauseTarget = { expected_turn_id: string; continue_pause_id: string }
+export type ContinuePauseDecision = (proceed: boolean, target?: ContinuePauseTarget) => Promise<void>
+
+export function continuePauseTarget(turnId?: string, pauseId?: string): ContinuePauseTarget | undefined {
+  if (turnId && pauseId) return { expected_turn_id: turnId, continue_pause_id: pauseId }
 }
 
 export function parseIterationConfirmation(text: string): IterationConfirmation | undefined {
   let raw: unknown
   try { raw = JSON.parse(text) } catch { return }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return
-  const body = raw as { reason?: unknown; limit?: unknown; extend_by?: unknown }
+  const body = raw as { reason?: unknown; limit?: unknown; extend_by?: unknown; continue_pause_id?: unknown }
   if (body.reason !== undefined && body.reason !== "iterations" && body.reason !== "classification_deferred") return
   if (typeof body.limit !== "number" || !Number.isFinite(body.limit) || body.limit < 0) return
   if (body.extend_by !== undefined && (typeof body.extend_by !== "number" || !Number.isFinite(body.extend_by) || body.extend_by <= 0)) return
   return {
     limit: body.limit, extendBy: body.extend_by as number | undefined, pending: true,
     ...(body.reason === "classification_deferred" ? { reason: "classification_deferred" as const } : {}),
+    ...(typeof body.continue_pause_id === "string" && body.continue_pause_id ? { pauseId: body.continue_pause_id } : {}),
   }
 }
 
@@ -34,8 +43,9 @@ export function iterationConfirmationText(pause: IterationConfirmation): string 
     : t("thread.limitAsk", { limit: pause.limit, extendBy: pause.extendBy })
 }
 
-export function pendingIterationLimit(blocks: CompactBlock[], turnId?: string): CompactBlock | undefined {
-  return [...blocks].reverse().find((b) => !b.agentId && b.confirm?.pending && (!turnId || !b.turnId || b.turnId === turnId))
+export function pendingIterationLimit(blocks: CompactBlock[], turnId?: string, pauseId?: string): CompactBlock | undefined {
+  return [...blocks].reverse().find((b) => !b.agentId && b.confirm?.pending &&
+    (!turnId || !b.turnId || b.turnId === turnId) && (!pauseId || b.confirm.pauseId === pauseId))
 }
 
 export function settleIterationLimits(blocks: CompactBlock[], turnId?: string, continued = false): CompactBlock[] {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { loadHighlighter } from "../../../frontend/src/lib/highlighter"
@@ -11,7 +11,39 @@ describe("phone fenced source", () => {
     await loadHighlighter("cpp")
   }, 20000)
 
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it("keeps literal ANSI escapes in the DOM and clipboard after tokenization", async () => {
+    const source = "before\n\u001b[31mred\u001b[0m  \n\nafter"
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    await loadHighlighter("ansi")
+    await act(async () => { render(<PhoneMarkdown text={`\`\`\`ansi\n${source}\n\`\`\``} />) })
+    const code = screen.getByTestId("markdown-code").querySelector("code")!
+    expect(code.textContent).toBe(source)
+    fireEvent.click(screen.getByRole("button", { name: "Copy code" }))
+    expect(writeText).toHaveBeenCalledWith(source)
+  })
+
+  it("gives a later successful copy its own feedback interval", async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    const { rerender } = render(<PhoneMarkdown text={"```text\nfirst"} />)
+    const button = screen.getByRole("button", { name: "Copy code" })
+    await act(async () => { fireEvent.click(button) })
+    act(() => vi.advanceTimersByTime(900))
+    rerender(<PhoneMarkdown text={"```text\nfirst and second"} />)
+    await act(async () => { fireEvent.click(button) })
+    expect(writeText.mock.calls).toEqual([["first"], ["first and second"]])
+    act(() => vi.advanceTimersByTime(400))
+    expect(button).toHaveAttribute("title", "Copied")
+    act(() => vi.advanceTimersByTime(800))
+    expect(button).toHaveAttribute("title", "Copy code")
+  })
 
   it.each(["cpp", "c++", "CXX"])("colours a %s fence", async (lang) => {
     const source = 'const char* title = "value"; // note'

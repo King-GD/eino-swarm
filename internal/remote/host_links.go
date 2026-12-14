@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/hex"
 	"sync"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
@@ -15,6 +16,7 @@ import (
 // Host owns that missing lifecycle, including superseded links still cleaning up.
 // Admission and current are protected by Host.mu; waiting never holds that lock.
 type hostLinkGroup struct {
+	reports chan lanFailure
 	ctx     context.Context
 	cancel  context.CancelFunc
 	current map[string]*hostLink
@@ -94,6 +96,8 @@ func (h *Host) acceptLink(owner *hostLinkGroup, l *client.Link) {
 		sessionID: l.SessionID(), deviceFP: crypto.Fingerprint(l.PeerPub),
 		lan: newHostLAN(ctx, cancel, l.Send),
 	}
+	active.lan.reports = owner.reports
+	active.lan.identity = lanFailure{Side: "desktop", Session: active.sessionID, Peer: hex.EncodeToString(l.PeerPub)}
 	owner.current[peer] = active
 	owner.wg.Add(1)
 	cfg := h.cfg.Remote
@@ -173,7 +177,7 @@ func (h *Host) revokeLANBinding(owner *hostLinkGroup, binding client.BindingView
 		}
 		for _, link := range owner.current {
 			matches := binding.SessionID == link.sessionID && binding.DeviceFP == link.deviceFP
-			if matches || binding.ID == "" && !link.lan.isRelay() {
+			if matches || binding.ID == "" && link.lan.hasLANExposure() {
 				link.cancel()
 				retire = append(retire, link.lan)
 			}

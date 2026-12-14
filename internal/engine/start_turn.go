@@ -60,9 +60,13 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	if imageCommand {
 		return rt.startImageCommand(in, imagePrompt)
 	}
-	th, err := e.store.GetThread(threadID)
-	if err != nil {
-		return nil, err
+	th := in.newScheduleThread
+	var err error
+	if th == nil {
+		th, err = e.store.GetThread(threadID)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	var keep []store.ImageRef
@@ -88,7 +92,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	var requiresPlanning bool
 	// Decide from the original input: a command's argument is never another
 	// command, and a leading /plan owns any trailing /goal in its argument.
-	if in.peerDelegation == nil && !in.queuedFollowup {
+	if in.peerDelegation == nil && !in.queuedFollowup && in.newScheduleThread == nil {
 		_, goalCommand := slash.Lookup(in.Text, "goal")
 		_, planCommand := slash.Lookup(in.Text, "plan")
 		admitAtClaim = admitAtClaim && (!goalCommand || planCommand)
@@ -117,6 +121,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	}
 	admitAtClaim = admitAtClaim || in.planImplementation != nil
 	planMode := th.PlanMode
+	if in.oneShotFire != nil && planMode {
+		return nil, ErrBusy
+	}
 	if requiresPlanning && !planMode {
 		return nil, store.ErrPlanChanged
 	}
@@ -174,8 +181,10 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	if in.FromEventSeq == 0 && !admitAtClaim && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule && !in.ExtractGraph && hasOpenGoal(th) {
 		resetGoalBudget(e, th)
 	}
-	if err := e.rememberShownModel(th, in.ComposerModel); err != nil {
-		return nil, err
+	if in.newScheduleThread == nil {
+		if err := e.rememberShownModel(th, in.ComposerModel); err != nil {
+			return nil, err
+		}
 	}
 
 	providerID, model, effort := th.ProviderID, th.Model, th.ReasoningEffort
@@ -209,7 +218,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	var toolset *tools.Set
 	var webExecution string
 	if !graphJob {
-		if in.FromEventSeq == 0 {
+		if in.FromEventSeq == 0 && in.newScheduleThread == nil {
 			history, err = e.replayHistory(threadID)
 			if err != nil {
 				return nil, err
@@ -231,6 +240,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	modelImages := in.Images
 	if len(modelImages) == 0 && len(keep) > 0 {
 		modelImages = e.loadImageInputs(threadID, keep)
+		if len(modelImages) != len(keep) {
+			return nil, fmt.Errorf("engine: original images are unavailable; attach them again before resending")
+		}
 	}
 	refs := in.storedImages
 	var newlySaved []store.ImageRef
@@ -358,6 +370,10 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		}
 	}
 	var preparedPlanMode *bool
+	if in.newScheduleThread != nil {
+		preparedPlanMode = &th.PlanMode
+		e.workspaceMu.Lock()
+	}
 	if in.planImplementation != nil {
 		// The isolated implementation Registry is prepared before the plan
 		// transition commits. Its panel tools use the same mode as its workspace.
@@ -367,15 +383,17 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		rt.planStateMu.Lock()
 		e.generations.Lock()
 	}
-	reg, reused, err := rt.claimRegistry(ctx, turn, cancel, idle, func() (*swarm.Registry, error) {
+	reg, reused, err := rt.claimRegistryForThread(ctx, turn, in.newScheduleThread, cancel, idle, func() (*swarm.Registry, error) {
 		if graphJob {
 			return swarm.NewRegistry(), nil
 		}
 		var prepareErr error
-		if admitAtClaim {
-			workerPlan, prepareErr = rt.readLeftoverWorkerPlan(ctx, turn)
-		} else {
-			workerPlan, prepareErr = rt.prepareLeftoverWorkers(ctx, turn)
+		if in.newScheduleThread == nil {
+			if admitAtClaim {
+				workerPlan, prepareErr = rt.readLeftoverWorkerPlan(ctx, turn)
+			} else {
+				workerPlan, prepareErr = rt.prepareLeftoverWorkers(ctx, turn)
+			}
 		}
 		if prepareErr != nil {
 			return nil, prepareErr
@@ -391,6 +409,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		candidate := e.buildTurnRegistry(builder, toolset, pc, turn, preparedPlanMode)
 		reg.ConfigureWorkers(candidate.WorkerConfiguration())
 	}, commit)
+	if in.newScheduleThread != nil {
+		e.workspaceMu.Unlock()
+	}
 	if in.planImplementation != nil {
 		e.generations.Unlock()
 		rt.planStateMu.Unlock()
@@ -416,6 +437,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		e.recordAccountProfile(threadID, turn)
 		if err := e.store.IndexThread(threadID); err != nil {
 			e.logPersistFailure("could not index admitted turn input", err, "thread", threadID)
+		}
+		if in.newScheduleThread != nil {
+			e.reindex(threadID)
 		}
 		if !in.ContinueGoal && !in.ContinueSchedule && !in.ImplementPlan && hasOpenGoal(th) {
 			resetGoalBudget(e, th)

@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError, api } from "@/lib/api"
 import { useProjects } from "@/store/projects"
@@ -14,13 +14,11 @@ vi.mock("@/lib/backup-file", () => ({
 }))
 
 describe("backup settings", () => {
-  // downloadBlob clicks a generated <a download>; jsdom would try to navigate to
-  // the blob URL on a timer and log "Not implemented: navigation".
-  let linkClick: MockInstance<HTMLAnchorElement["click"]>
-
   beforeEach(() => {
-    vi.stubGlobal("URL", { createObjectURL: () => "blob:backup", revokeObjectURL: () => {} })
-    linkClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
+    vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:backup"), revokeObjectURL: vi.fn() })
+    // jsdom cannot download a file. Capture the handoff here and check the
+    // real browser's bytes in backup.spec.ts.
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
     useProjects.setState({ projects: [{ id: "pj_one", name: "One" } as never], selectedId: "pj_one" })
     vi.spyOn(api, "backupDownload").mockResolvedValue({ blob: new Blob(["PK"]), skippedSymlinks: 0 })
     vi.spyOn(api, "backupPreviewFile").mockResolvedValue({
@@ -36,7 +34,7 @@ describe("backup settings", () => {
   })
 
   afterEach(() => {
-    linkClick.mockRestore()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -49,14 +47,31 @@ describe("backup settings", () => {
       project_id: "pj_one",
       omit_secrets: false,
     })
-    await waitFor(() => expect(linkClick).toHaveBeenCalledTimes(1))
-    expect(linkClick.mock.contexts[0]).toMatchObject({ download: "project.zwai-backup" })
+    const click = vi.mocked(HTMLAnchorElement.prototype.click)
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(click.mock.contexts[0]).toMatchObject({ href: "blob:backup", download: "project.zwai-backup" })
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:backup")
+    expect(click).toHaveBeenCalledBefore(vi.mocked(URL.revokeObjectURL))
     const input = screen.getByLabelText("Choose a backup file")
     const file = new File(["PK"], "project.zwai-backup", { type: "application/octet-stream" })
     await user.upload(input, file)
     expect(await screen.findByText("Symbolic links were left out: 2.")).toBeInTheDocument()
     await user.click(await screen.findByRole("button", { name: "Add project from backup" }))
     expect(api.backupRestoreFile).toHaveBeenCalledWith(file, { replace: false, replace_project: false })
+  })
+
+  it.each(["prepare", "click"])("releases a rejected backup URL after %s without another handoff", async (stage) => {
+    const user = userEvent.setup()
+    useToasts.getState().clear()
+    render(<BackupTab query="" />)
+    const refuse = () => { throw new Error("archive handoff refused") }
+    if (stage === "prepare") vi.spyOn(HTMLAnchorElement.prototype, "download", "set").mockImplementationOnce(refuse)
+    else vi.mocked(HTMLAnchorElement.prototype.click).mockImplementationOnce(refuse)
+    await user.click(screen.getByRole("button", { name: "Back up this project" }))
+    await waitFor(() => expect(useToasts.getState().toasts.some((toast) => toast.message === "archive handoff refused")).toBe(true))
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:backup")
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(stage === "prepare" ? 0 : 1)
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
   it("lets a running conversation be left out of the backup", async () => {
@@ -74,6 +89,8 @@ describe("backup settings", () => {
     await user.click(screen.getByRole("button", { name: "Don't back up" }))
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Tasks are still running" })).not.toBeInTheDocument())
     expect(api.backupDownload).toHaveBeenCalledTimes(1)
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled()
   })
 
   it("retries the same backup without the running conversations", async () => {

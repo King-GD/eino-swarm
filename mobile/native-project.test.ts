@@ -87,6 +87,18 @@ describe("native phone apps", () => {
     expect(pkg.scripts["cap:android-release"]).toMatch(/android-release/)
   })
 
+  it("never reports root for an unavailable or throwing Back hook", () => {
+    const java = read("android/app/src/main/java/com/lubyruffy/zwai/MainActivity.java")
+    const source = java.match(/evaluateJavascript\(\s*"([^"]+)"/)?.[1]
+    expect(source).toBeTruthy()
+    const evaluate = new Function("window", `return ${source}`)
+    expect(evaluate({ __zwaiAndroidBack: () => false })).toBe(false)
+    expect(evaluate({ __zwaiAndroidBack: () => true })).toBe(true)
+    for (const hook of [undefined, () => undefined, () => 0, () => { throw Error() }]) {
+      expect(evaluate({ __zwaiAndroidBack: hook })).not.toBe(false)
+    }
+  })
+
   it("asks the page before Android back finishes the activity", () => {
     // A conversation is React state. WebView history stays empty, so the
     // activity back dispatcher must not finish until the page says it is

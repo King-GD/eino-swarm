@@ -1,11 +1,9 @@
 package engine
 
 import (
-	"fmt"
 	"reflect"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"gorm.io/gorm"
@@ -38,6 +36,7 @@ func TestRetargetRefusesAWaitThatEndedAfterSelection(t *testing.T) {
 			}
 			var ended atomic.Bool
 			var afterEnding *store.Schedule
+			var fired *store.Turn
 			if err := e.Store().DB().Callback().Query().After("gorm:after_query").Register("end_wait_after_retarget_selection", func(tx *gorm.DB) {
 				selected, ok := tx.Statement.Dest.(*store.Schedule)
 				if !ok || selected.ID != row.ID || !ended.CompareAndSwap(false, true) {
@@ -50,9 +49,9 @@ func TestRetargetRefusesAWaitThatEndedAfterSelection(t *testing.T) {
 				case "manager_cancel":
 					err = e.cancelSchedule(row.ID)
 				case "claimed_one_shot":
-					if e.claimDueSchedule(*selected, time.Now().UTC()) == nil {
-						err = fmt.Errorf("one-shot claim was not admitted")
-					}
+					// A reservation leaves the schedule active. Run now binds
+					// the fire before returning to the stale inbox edit.
+					fired, err = e.RunScheduleNow(row.ID)
 				}
 				if err == nil {
 					afterEnding, err = e.GetSchedule(row.ID)
@@ -76,6 +75,13 @@ func TestRetargetRefusesAWaitThatEndedAfterSelection(t *testing.T) {
 			wantStatus := store.ScheduleCancelled
 			if ending == "claimed_one_shot" {
 				wantStatus = store.ScheduleDone
+				if fired == nil || !fired.ScheduleContinue || fired.ScheduleRunID == "" || got.RunCount != 1 {
+					t.Fatalf("one-shot did not admit exactly one bound fire: turn=%+v schedule=%+v", fired, got)
+				}
+				bound := waitForScheduleRun(t, e, fired.ScheduleRunID)
+				if bound.ScheduleID != row.ID || bound.TurnID != fired.ID || bound.ThreadID != origin.ID {
+					t.Fatalf("one-shot lost the committed turn binding: %+v", bound)
+				}
 			}
 			if got.Status != wantStatus || got.ThreadID != origin.ID {
 				t.Fatalf("terminal transition lost its original owner: %+v", got)

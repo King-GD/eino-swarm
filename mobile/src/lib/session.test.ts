@@ -529,6 +529,37 @@ it("keeps the current turn running when an older unseen terminal arrives with it
   expect(view.events.filter((row) => row.seq === 7)).toHaveLength(1)
 })
 
+it("folds an unseen earlier watch event without applying its old running controls", () => {
+  const initial = applyPush(openView(detail()), ready({
+    seq: 8,
+    events: [ev({ seq: 8, kind: "turn", agent_id: "manager", turn_id: "current" })],
+    status: { running: true, turn_id: "current", awaiting_continue: true },
+  }))
+  const late = ev({ seq: 7, kind: "done", agent_id: "manager", turn_id: "prior" })
+  const changed = applyPush(initial, { ...push(late), status: { running: false } })
+
+  expect(changed.events.map((row) => row.seq)).toEqual([7, 8])
+  expect(changed.detail?.running).toMatchObject({ turn_id: "current", awaiting_continue: true })
+  expect(changed.lastSeq).toBe(8)
+})
+
+it("separates the current Retry attempt from both older errors and later worker receipts", () => {
+  let view = applyPush(openView(detail()), ready({ seq: 4 }))
+  view = applyPush(view, push(ev({ seq: 8, kind: "failure_continued", agent_id: "manager", turn_id: "same-turn" })))
+  view = applyPush(view, push(ev({ seq: 11, kind: "finished", agent_id: "worker", turn_id: "same-turn" })))
+  const oldAttempt = ev({ seq: 7, kind: "error", agent_id: "manager", turn_id: "same-turn", err: "Original request failed." })
+  view = applyPush(view, { ...push(oldAttempt), status: { running: false, retryable_turn_id: "same-turn" } })
+  expect(view.events.map((row) => row.seq)).toEqual([7, 8, 11])
+  expect(view.detail?.running?.turn_id).toBe("same-turn")
+  expect(view.retryableTurnId).toBeUndefined()
+
+  const currentAttempt = ev({ seq: 10, kind: "error", agent_id: "manager", turn_id: "same-turn", err: "Continued request failed." })
+  view = applyPush(view, { ...push(currentAttempt), status: { running: false, retryable_turn_id: "same-turn" } })
+  expect(view.events.map((row) => row.seq)).toEqual([7, 8, 10, 11])
+  expect(view.detail?.running).toBeUndefined()
+  expect(view.retryableTurnId).toBe("same-turn")
+})
+
 it("shows workers that are still running outside the first page without moving Earlier", () => {
   const secret = "launch instruction stays off the phone"
   let view = applyPush(openView(detail()), ready({

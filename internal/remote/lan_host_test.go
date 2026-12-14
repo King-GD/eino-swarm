@@ -17,6 +17,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
+	"github.com/LubyRuffy/pairlink/client"
 	"github.com/LubyRuffy/pairlink/protocol"
 )
 
@@ -263,9 +264,145 @@ func TestHostReliableLANAcknowledgesFallbackBeforeResolvingAnUncertainWrite(t *t
 	}
 }
 
+func TestLANReportRefusesInsecureHubAndMalformedAttempt(t *testing.T) {
+	group := new(hostLinkGroup)
+	group.startLANReports("http://example.invalid", "secret")
+	if group.reports != nil {
+		t.Fatal("unsafe reporter")
+	}
+	route := &hostLAN{reports: make(chan lanFailure, 1)}
+	route.report(strings.Repeat("z", 32), "direct", "read_failed")
+	if len(route.reports) != 0 {
+		t.Fatal("invalid attempt")
+	}
+	for range 2 {
+		route.report(strings.Repeat("1", 32), "direct", "read_failed")
+	}
+	if len(route.reports) != 1 {
+		t.Fatal("unbounded reports")
+	}
+}
+
+func TestLANReportsExpiredOfferAndDirectLoss(t *testing.T) {
+	requireLANInterface(t)
+	hub := newHostLinkRelay(t, testEngine(t))
+	peer := hub.phone(t)
+	token, err := hub.host.cfg.HostToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, reason := range []string{"no_connection", "tls_failed", "attach_failed", "read_failed"} {
+		attempt := fmt.Sprintf("%032x", index+1)
+		sendFixtureLANControl(t, peer, "lan-retry", "retry", attempt)
+		offer := receiveFixtureLANControl(t, peer, "lan-retry", attempt)
+		if offer.Type != "offer" {
+			t.Fatal(offer.Type)
+		}
+		switch reason {
+		case "tls_failed":
+			endpoint := offer.Endpoints[0]
+			conn, err := net.Dial("tcp", net.JoinHostPort(endpoint.Host, strconv.Itoa(endpoint.Port)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn.Close()
+		case "attach_failed":
+			conn, err := dialFixtureLAN(offer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn.Close()
+		case "read_failed":
+			conn := attachFixtureLAN(t, offer)
+			conn.NetConn().Close()
+		}
+		select {
+		case req := <-hub.reports:
+			var body map[string]string
+			if json.NewDecoder(req.Body).Decode(&body) != nil || req.Method != "POST" || req.Header.Get("Authorization") != "Bearer "+token ||
+				body["side"] != "desktop" || body["peer"] != hex.EncodeToString(peer.id.Public()) || body["session"] != hex.EncodeToString(peer.session) || body["attempt"] != attempt || body["reason"] != reason || len(body) != 6 {
+				t.Fatalf("unexpected report for %s: %s", reason, body["reason"])
+			}
+		case <-time.After(4 * time.Second):
+			t.Fatal("missing", reason)
+		}
+	}
+}
+
+func TestHostReliableLANRecoversWithoutInterruptingRelay(t *testing.T) {
+	requireLANInterface(t)
+	peer := newHostLinkRelay(t, testEngine(t)).phone(t)
+	for _, round := range []string{"first", "second"} {
+		sendFixtureLANControl(t, peer, "lan-retry", "retry", round)
+		offer := receiveFixtureLANControl(t, peer, "lan-retry", round)
+		if offer.Type != "offer" {
+			t.Fatal(offer.Type)
+		}
+		sendFixtureLANControl(t, peer, "lan-duplicate", "retry", "other")
+		if got := receiveFixtureLANControl(t, peer, "lan-duplicate", "other"); got.Type != "unavailable" {
+			t.Fatal(got.Type)
+		}
+		peer.send(t, Request{ID: round, Op: OpList})
+		if got := peer.receive(t, func(resp Response) bool { return resp.ID == round }); !got.OK || got.Path != protocol.PathRelay {
+			t.Fatal("lost relay during retry")
+		}
+		conn := attachFixtureLAN(t, offer)
+		writeFixtureLAN(t, conn, Request{ID: round + "-direct", Op: OpList})
+		var reply Response
+		readFixtureLAN(t, conn, &reply)
+		if !reply.OK || reply.Path != protocol.PathDirect {
+			t.Fatal("failed to resume LAN")
+		}
+		sendFixtureLANControl(t, peer, "lan-back", "fallback", round)
+		if got := receiveFixtureLANControl(t, peer, "lan-back", round); got.Type != "fallback_ready" {
+			t.Fatal(got.Type)
+		}
+	}
+}
+
 func TestHostReliableLANRejectsLateAttachAndExpiresRevokedAuthority(t *testing.T) {
 	requireLANInterface(t)
 	r := newHostLinkRelay(t, testEngine(t))
+	t.Run("unresolved local revocation closes background listeners but leaves plain relay alone", func(t *testing.T) {
+		plain := r.phone(t)
+		plainLink := currentHostLink(t, r.host, plain)
+		peer := r.phone(t)
+		sendFixtureLANControl(t, peer, "lan-retry", "retry", "unresolved")
+		offer := receiveFixtureLANControl(t, peer, "lan-retry", "unresolved")
+		if offer.Type != "offer" {
+			t.Fatal(offer.Type)
+		}
+		link := currentHostLink(t, r.host, peer)
+		r.host.mu.Lock()
+		owner := r.host.links
+		r.host.mu.Unlock()
+		r.host.revokeLANBinding(owner, client.BindingView{})
+		if plainLink.ctx.Err() != nil || link.ctx.Err() == nil {
+			t.Fatal("incorrect link retired")
+		}
+		if conn, err := dialFixtureLAN(offer); err == nil {
+			_ = conn.NetConn().Close()
+			t.Fatal("unresolved revocation left retry listener open")
+		}
+	})
+	t.Run("idle expired offer does not strand the session", func(t *testing.T) {
+		peer := r.phone(t)
+		first := fixtureLANOffer(t, peer)
+		time.Sleep(lanCandidateWindow + 100*time.Millisecond)
+		sendFixtureLANControl(t, peer, "lan-retry", "retry", "after-expiry")
+		fresh := receiveFixtureLANControl(t, peer, "lan-retry", "after-expiry")
+		if fresh.Type != "offer" || first.Token == fresh.Token || first.Pin == fresh.Pin {
+			t.Fatal("retry reused an expired offer or lost the binding")
+		}
+		sendFixtureLANControl(t, peer, "lan-cancel", "fallback", "cancel")
+		if got := receiveFixtureLANControl(t, peer, "lan-cancel", "cancel"); got.Type != "fallback_ready" {
+			t.Fatal(got.Type)
+		}
+		if conn, err := dialFixtureLAN(fresh); err == nil {
+			_ = conn.NetConn().Close()
+			t.Fatal("cancelled retry left a listener open")
+		}
+	})
 	t.Run("first relay RPC fences an unspent offer", func(t *testing.T) {
 		p := r.phone(t)
 		offer := fixtureLANOffer(t, p)

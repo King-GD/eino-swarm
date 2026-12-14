@@ -12,24 +12,6 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 )
 
-// ActiveWork keeps a process alive while a manager, an independent parked
-// worker, or a restart handoff owns work. A future wake alone owns no execution.
-func (e *Engine) ActiveWork() int {
-	n := 0
-	if state, _ := e.StartupStatus(); state == "restoring" {
-		n++
-	}
-	for _, rt := range e.snapshotRuntimes() {
-		if st := rt.status(); st.Running || st.Workers > 0 {
-			n++
-		}
-	}
-	if e.GetRestartStatus().Stage != "" {
-		n++
-	}
-	return n
-}
-
 // ResumeParkedWorkers restarts workers whose manager had already yielded to
 // a future wake. It retains that completed turn and its trace, without firing
 // the wake or granting another manager turn across a human stop/pause.

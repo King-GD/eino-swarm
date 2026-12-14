@@ -1,8 +1,8 @@
 import { Check, Copy } from "lucide-react"
-import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { copyText } from "@/lib/copy-text"
+import { useCopyFeedback } from "@/lib/use-copy-feedback"
 import { useT } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
 
@@ -20,7 +20,7 @@ export function CopyButton({
   "aria-label"?: string
 }) {
   const t = useT()
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopyFeedback(copyText)
   const name = ariaLabel ?? label ?? t("transcript.copy")
   // The button size owns the hit area; the glyph keeps the old optical size
   // so a labelled copy button does not inherit Button's larger icon.
@@ -31,13 +31,7 @@ export function CopyButton({
       variant="ghost"
       size={label ? "sm" : size}
       className={className}
-      onClick={() => {
-        void copyText(text).then((ok) => {
-          if (!ok) return
-          setCopied(true)
-          setTimeout(() => setCopied(false), 1200)
-        })
-      }}
+      onClick={() => void copy(text)}
       title={copied ? t("transcript.copied") : name}
       aria-label={name}
     >
