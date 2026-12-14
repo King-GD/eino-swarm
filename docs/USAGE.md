@@ -737,6 +737,8 @@ as an approved instruction for that turn. A later question does not ask the
 manager to run that plan again. With a paused goal, the manager cannot mark
 the goal complete, blocked or reopened while answering or executing the plan.
 
+The optional screenshot tool saves an image to disk. It is unavailable to
+the manager and workers while planning, even when enabled in Settings.
 During planning the manager and workers can consult the project's notes and
 skills. They cannot directly change them. Automatic review after the turn
 has its own setting, described under [Memory and skills](#memory-and-skills).

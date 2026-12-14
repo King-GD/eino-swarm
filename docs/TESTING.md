@@ -1732,7 +1732,12 @@ a mode failure is evidence failure and never replaces an earlier command failure
 `internal/engine/project_plan_memory_test.go` observes the actual manager
 and worker model requests, then the first request after Implement. The
 planning context keeps project evidence while omitting requests for
-unavailable mutations. `plan_approval_test.go` checks leaving, reopening,
+unavailable mutations. With capture enabled, only the implementation
+request may include it. `internal/tools/planning_catalog_test.go` checks
+the complete optional catalog against independent read expectations.
+A private-directory probe exercises capture path creation with platform
+lookup and command execution disabled. It never captures the display.
+`plan_approval_test.go` checks leaving, reopening,
 implementation, a later question, a copied cue, a synthetic input label and
 recovery on both sides of acceptance. A forced goal block on an offered tool
 must never replace a human pause. The durable draft remains available.

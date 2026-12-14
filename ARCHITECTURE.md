@@ -1473,8 +1473,13 @@ still run. Paging stays at the
 default of 10.
 
 Local commands use the captured workspace as cwd with the application's normal
-access. Plan mode's read-only toolset excludes MCP before construction. A
-connection/discovery failure returns an MCP tool error while built-in tools remain
+access. Plan mode's read-only toolset excludes MCP before construction.
+Within the workspace catalog only file reads, web search and web fetch
+are eligible. `MutatingCatalogNames` includes every other entry by default,
+including screenshots because capture creates a directory and an image.
+The same decision applies at dispatch for retained workers.
+
+A connection/discovery failure returns an MCP tool error while built-in tools remain
 usable. Connection/discovery and actual calls each have their configured timeout;
 waiting for an in-progress connection is cancellable. Calls and JSON results use
 the existing tool transcript, result limit and Trace, preserving error identity

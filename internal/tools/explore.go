@@ -3,22 +3,25 @@ package tools
 import (
 	"strings"
 
-	"github.com/LubyRuffy/eino-tools/edit"
-	einoexec "github.com/LubyRuffy/eino-tools/exec"
-	"github.com/LubyRuffy/eino-tools/pythonrunner"
-	"github.com/LubyRuffy/eino-tools/write"
+	"github.com/LubyRuffy/eino-tools/read"
+	"github.com/LubyRuffy/eino-tools/webfetch"
+	"github.com/LubyRuffy/eino-tools/websearch"
 )
 
-// MutatingCatalogNames are workspace tools that change files or run
-// commands. Planning unmounts them instead of pretending the workspace is
-// confined.
+// MutatingCatalogNames excludes every catalog tool from planning until
+// reviewed for read-only use. Even capture creates directories and files.
+// History and other non-catalog tools have their own admission checks.
 func MutatingCatalogNames() []string {
-	return []string{
-		write.ToolName,
-		edit.ToolName,
-		einoexec.ToolName,
-		pythonrunner.ToolName,
+	var names []string
+	for _, item := range catalog {
+		switch item.Name {
+		case read.ToolName, websearch.ToolName, webfetch.ToolName:
+			continue
+		default:
+			names = append(names, item.Name)
+		}
 	}
+	return names
 }
 
 // AllowWorkspace keeps catalog tools named in allow and drops every other

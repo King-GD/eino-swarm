@@ -33,6 +33,11 @@ func TestPlanningDoesNotInviteProjectMemoryWrites(t *testing.T) {
 		manager := requestHasTool(req, "spawn_agent")
 		plan := requestHasTool(req, ToolProposePlan)
 		writable := manager && !plan
+		// The opt-in capture tool saves a local file, even with no path
+		// argument. Inspect its actual offer without capturing a display.
+		if requestHasTool(req, "screenshot") != writable {
+			t.Errorf("wrong capture permission for manager=%t planning manager=%t", manager, plan)
+		}
 		for _, name := range []string{memory.ToolMemory, memory.ToolSkillManage} {
 			if requestHasTool(req, name) != writable {
 				t.Errorf("wrong admission for %q; manager=%t plan=%t", name, manager, plan)
@@ -88,6 +93,7 @@ func TestPlanningDoesNotInviteProjectMemoryWrites(t *testing.T) {
 	e.cfg.Memory.AutoDream = false
 	e.cfg.Swarm.AutoTitle = false
 	e.cfg.Memory.RelevantContext = true
+	e.cfg.Tools.Enabled = append(e.cfg.Tools.Enabled, "screenshot")
 	p, err := e.CreateProject("P", "manager-only-policy", "", true)
 	if err != nil {
 		t.Fatal(err)
