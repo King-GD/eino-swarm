@@ -692,6 +692,9 @@ The [read-only incident and adoption study](../evals/memory/reliability/README.m
 separates previously failed tasks, plan approval and new historical tasks.
 Run `python3 -B -m unittest discover -s evals/memory/reliability` without a
 model. The real-model panel explicitly requires a frozen task set and executable.
+The [historical authority check](../evals/memory/reliability/README.md#重新计算预演原题)
+uses two archived builds and the original switches to rederive the incident's
+answer key. It is offline and needs the two revisions' Go modules in cache.
 Check claimed verification against actual files, tool calls and receipts.
 A complete response from the model provider after cancellation still counts
 toward usage. Retain the failed task.
