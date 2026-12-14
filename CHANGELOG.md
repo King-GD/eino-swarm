@@ -21,6 +21,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - 专题查阅工具提示智能体对每项决定分别核对触发条件、前提和例外，依据充分后停止搜索。
 
+- 实验性项目上下文在请求明确提到单个已召回的标题时，可用剩余空间补充该节原文，保留原有结果和字符预算。
+
 ### Fixed
 
 - Paired phones can return to local TLS after a failed initial connection

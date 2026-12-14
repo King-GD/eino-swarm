@@ -1192,6 +1192,10 @@ with evidence and use **Merge into project**. Graph tools must also be on.
 
 When space runs out, the first complete match keeps its place. Among
 the remaining records with equal scores, shorter records go first.
+If your request names a single Markdown heading and that heading is
+already among the results, unused space can hold other whole paragraphs
+directly under it. They can contain conditions that use different words.
+This stops at the next heading. A section can still be incomplete.
 
 The agent can also call `read_project_topic` to list headings or read a section
 including its subheadings. It can search current notes and skill descriptions

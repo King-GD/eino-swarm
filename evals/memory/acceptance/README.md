@@ -8,6 +8,12 @@ history into bounded jobs. Three separate five-conversation tasks check
 what an engine can carry across threads. The reserve contains 30 different
 single-conversation tasks.
 
+See the [topic guidance comparison](FOLLOWUP.md), [rejected reminder](EXCERPTS.md)
+and [named-section check](SECTION.md) for the later candidates. Together
+the three cohorts have 90 single-conversation tasks from distinct historical
+commits, plus three independent five-conversation tasks. The last cohort is
+compared only against the enabled baseline.
+
 A repair starts with the parent of the historical fix. Hidden probes check
 TypeScript exports and behavior in a restricted Node process. A probe pass
 does not guarantee type correctness, UI integration or general correctness.

@@ -686,6 +686,12 @@ For topic guidance, the [development comparison](../evals/memory/acceptance/FOLL
 rechecks the failures and successful controls with both executable versions.
 Keep those results separate from confirmation on new tasks.
 
+The [named-section replay](../evals/memory/acceptance/SECTION.md) also
+checks whether a condition that shares no terms with the question reaches
+the first manager request. Include `TestNamedKnowledge` when filtering the
+engine tests. The earlier [partial-context reminder](../evals/memory/acceptance/EXCERPTS.md)
+was a rejected experiment.
+
 For note revision history, detached tool reads and additive review operations,
 see the [evolution replay](../evals/memory/EVOLUTION.md),
 [topic checks](../evals/memory/TOPICS.md),

@@ -139,3 +139,33 @@ func TestProjectRecallOnlyCarriesMergedCurrentEvidenceWithoutAttributes(t *testi
 		t.Fatal("a corrupt merge returned a partial selection")
 	}
 }
+
+// The human names a section. Its limiting clause has no query terms and
+// must reach the actual manager before it makes any further tool calls.
+func TestNamedKnowledgeIncludesConditionsInTheFirstRequest(t *testing.T) {
+	const condition = "Only the current holder may proceed."
+	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, _ int, req scheduleCompletionRequest) {
+		if system := req.Messages[0].Content; !strings.Contains(system, condition) || strings.Contains(system, "unrelated-content") {
+			t.Error("incorrect named section in provider request")
+		}
+		writeContextFlowReply(w, req.Stream, map[string]any{"content": "Checked."}, "stop")
+	})
+	e.cfg.Memory.AutoReview = false
+	e.cfg.Memory.RelevantContext = true
+	p, thread := projectThread(t, e)
+	k, err := e.ProjectMemory(p.ID).Knowledge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.SaveProjectKnowledge(p.ID, k.Rev, "# Orbit Updates\n\n"+condition+"\n\n# Elsewhere\n\nunrelated-content")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(thread.ID, "Apply Orbit Updates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := waitForTurn(t, e, turn.ID); result.Status != store.TurnDone || len(requests.snapshot()) != 1 {
+		t.Fatal("expected a single direct manager response")
+	}
+}
