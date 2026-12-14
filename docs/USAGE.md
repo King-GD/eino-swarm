@@ -1515,13 +1515,19 @@ center shows them only after sign-in. See
 
 Released macOS apps check for updates at launch and every six hours while
 open. Returning to the window or reconnecting the network checks again when
-due. Background failures stay quiet. A newer Mac installer shows **Update**
-and **Not now**. Update downloads and replaces this `zwai.app`, then reopens
-it with the same data directory. The banner shows downloaded bytes and, when
-the installer size is known, a percentage, then installation and restart.
-Errors use a red alert. **Retry** after installation failure retries the
-confirmed version. A failed check retries the check. **Menu → Check for
-updates** checks immediately. A launch-command failure restores the previous
+due. Background failures stay quiet. A newer Mac installer shows a compact
+update icon with a dot in the bottom-left navigation rail. Clicking it opens a
+single-line pill with **Update** and a dismiss (**×**) button. Clicking
+**Update** closes the pill immediately, downloads and replaces this `zwai.app`,
+and reopens it with the same data directory. While checking, downloading,
+installing, or restarting, the rail icon draws a circular progress ring
+(indeterminate while preparing or when the installer size is unknown, a real
+percentage arc during download, and a full ring during installation and
+restart); clicking the icon opens a status popover with downloaded bytes and,
+when known, a percentage. Errors highlight the rail icon in red and open a
+compact popover with **Retry** and **Close**. **Retry** after installation
+failure retries the confirmed version. A failed check retries the check.
+**Menu → Check for updates** checks immediately and opens the popover. A launch-command failure restores the previous
 app and leaves its window open. Two engines using different data directories
 still share one installer lock for this app. A competing install reports busy.
 Separate app bundles can update independently. Installation requires

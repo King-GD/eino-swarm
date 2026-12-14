@@ -2,7 +2,6 @@ import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 
 import { AccountModelsSync } from "@/components/app/account-models-sync"
 import { EngineStartupBanner } from "@/components/app/engine-startup"
-import { DesktopUpdateBanner } from "@/components/app/desktop-update"
 import {
   AppHeader,
   AppPalette,
@@ -526,7 +525,6 @@ function AppShell() {
         <div className="flex min-w-0 flex-1">
         <main className="wb-conversation-surface relative flex min-w-0 flex-1 flex-col">
           <EngineStartupBanner />
-          <DesktopUpdateBanner />
           <ConfiguredBanner onConfigure={() => openSettings("models")} />
           <AccountModelsSync />
           <WelcomeGate />
