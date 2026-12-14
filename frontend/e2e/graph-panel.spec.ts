@@ -674,7 +674,7 @@ test("unverified replay and recorded membership retain distinct line styles", as
 test("hover reveals the complete sidebar filename without its directory", async ({ page, request }) => {
   const title = "Long graph names"
   const { thread } = await (await request.post("/api/threads", { data: { title } })).json()
-  const filename = `${"跨境结算与退款对账".repeat(26)}.xlsx`
+  const filename = `review  ${"跨境结算与退款对账".repeat(26)}.xlsx`
   await serveGraph(page, thread.id, revision => ({
     owner_id: thread.id, revision, total: 1, more: false, links: [], todos: [],
     subjects: [subject("file", "file", `/workspace/reports/${filename}`)],
@@ -691,6 +691,7 @@ test("hover reveals the complete sidebar filename without its directory", async 
     return page.getByRole("tooltip").allTextContents()
   }).toEqual([filename])
   const tooltip = page.getByTestId("graph-hover-name")
+  expect(await tooltip.innerText()).toBe(filename)
   await expect.poll(() => tooltip.evaluate(element => {
     const range = document.createRange()
     range.selectNodeContents(element)
