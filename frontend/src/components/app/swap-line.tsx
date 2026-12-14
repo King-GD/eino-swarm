@@ -1,11 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
-
 import { MarqueeText } from "@/components/app/marquee"
 import { cn } from "@/lib/utils"
 
-/** One-line viewport. A new activity slides the old line up and the new
- *  one in from below. Same id updates in place so streamed tokens do not
- *  bounce the row. */
 export function SwapLine({
   itemKey,
   text,
@@ -17,26 +12,6 @@ export function SwapLine({
   active?: boolean
   className?: string
 }) {
-  const previous = useRef({ key: itemKey, text })
-  const [outgoing, setOutgoing] = useState<{ key: string; text: string } | null>(
-    null,
-  )
-
-  useLayoutEffect(() => {
-    if (previous.current.key !== itemKey) setOutgoing(previous.current)
-    previous.current = { key: itemKey, text }
-  }, [itemKey, text])
-
-  useEffect(() => {
-    if (!outgoing) return
-    const id = window.setTimeout(() => setOutgoing(null), 280)
-    return () => window.clearTimeout(id)
-  }, [outgoing])
-
-  const reduce =
-    typeof window !== "undefined" &&
-    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
-
   return (
     <span
       data-testid="swap-line"
@@ -47,23 +22,11 @@ export function SwapLine({
         // min-content. Without that the letters never overflow and the
         // left-to-right marquee never starts.
         "relative block h-5 w-0 min-w-0 flex-1 overflow-hidden",
+        active && "activity-sweep",
         className,
       )}
     >
-      {outgoing && !reduce ? (
-        <span
-          aria-hidden
-          className="absolute inset-0 flex min-w-0 items-center overflow-hidden animate-swap-out"
-        >
-          <MarqueeText text={outgoing.text} active={false} className="w-full max-w-full" />
-        </span>
-      ) : null}
-      <span
-        className={cn(
-          "relative flex h-full min-w-0 items-center overflow-hidden",
-          outgoing && !reduce && "animate-swap-in",
-        )}
-      >
+      <span key={itemKey} className="flex h-full w-fit max-w-full min-w-0 animate-swap-in items-center overflow-hidden">
         <MarqueeText text={text} active={active} className="w-full max-w-full" />
       </span>
     </span>

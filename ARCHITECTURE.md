@@ -2877,7 +2877,9 @@ groups. Only the latest active slice drives the ticker. It shows **Thinking**,
 local tool activity, delegated cloud work or a tool receipt. The display
 uses `receiptSeq` to select the latest result of parallel calls while `seq`
 keeps their rows in call order. `SwapLine` shows the current activity on
-each render while the previous label slides out. It adds no delay or queue.
+each render. A new activity wipes in from left to right over 150 ms
+without restarting the running highlight or moving vertically. Updates
+to the same activity stay in place. There is no delay or queue.
 A new child receipt can share the line with a parallel call or a parent
 that has not reported a stage, even if both child events arrived in one frame.
 During a turn and when reopening its duration, `cloudWorkSteps` splits a delegation at each completed

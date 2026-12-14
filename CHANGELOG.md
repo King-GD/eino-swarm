@@ -164,7 +164,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Desktop and Web render cloud tool summaries as compact rows. The process
   border is removed, with a left guide for child-agent details.
 - Desktop and Web chat now show one live activity line per group of
-  steps. Cloud tool updates appear immediately. A fast child call's result
+  steps. Live labels shimmer and wipe in from left to right on replacement, including
+  when waiting for a cloud response. Cloud tool updates appear immediately.
+  A fast child call's result
   can share the line with ongoing work. Each cloud progress message stays
   above its batch of calls, including when you reopen the elapsed time.
   Opening a batch shows

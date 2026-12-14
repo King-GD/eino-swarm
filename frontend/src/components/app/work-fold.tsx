@@ -260,8 +260,7 @@ export function WorkFold({
       testId="work-fold"
       summary={inline ? null :
         <>
-          {frame ? <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" /> :
-            !stats.failed && <Wrench aria-hidden className="size-3.5 shrink-0" />}
+          {!frame && !stats.failed && <Wrench aria-hidden className="size-3.5 shrink-0" />}
           {frame ? <><LiveTicker frame={frame} />{activitySuffix}</> :
             <span className={cn("min-w-0 truncate", chromeTypeClass)}>{note ? stepLabel(stats, t) : foldLabel(stats, t)}</span>}
           {stats.failed && <>
@@ -333,10 +332,10 @@ function LiveTicker({ frame }: { frame: WorkTickerFrame }) {
     const timer = window.setTimeout(() => setQuietSince(since), remaining)
     return () => window.clearTimeout(timer)
   }, [since])
-  if (quietSince === since) {
-    return <SwapLine itemKey="waiting" text={t("transcript.cloudWaiting")} active />
-  }
-  return <SwapLine key={t.locale} itemKey={frame.id} text={formatWorkTicker(frame, t)} active={!frame.failed} />
+  const waiting = quietSince === since
+  return <SwapLine itemKey={waiting ? "waiting" : frame.id}
+    text={waiting ? t("transcript.cloudWaiting") : formatWorkTicker(frame, t)}
+    active={waiting || !frame.failed} />
 }
 
 function stepLabel(stats: WorkFoldStats, t: Translate): string {
