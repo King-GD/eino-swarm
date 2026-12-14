@@ -74,7 +74,7 @@ func (s *Store) UpdateGoalWithEvent(ev *Event, verify, edit bool) (GoalChange, e
 		if editing && ev.Text == current.Goal && verify == (current.GoalVerificationSeq != 0) {
 			return nil
 		}
-		fields := map[string]any{"goal": ev.Text, "goal_verification_seq": verificationSeq, "updated_at": ev.CreatedAt}
+		fields := map[string]any{"goal": ev.Text, "goal_revision_seq": seq, "goal_verification_seq": verificationSeq, "updated_at": ev.CreatedAt}
 		ev.Kind = "goal_edited"
 		if !editing {
 			ev.Kind = "goal"
@@ -88,6 +88,7 @@ func (s *Store) UpdateGoalWithEvent(ev *Event, verify, edit bool) (GoalChange, e
 			fields["goal_blocked"] = false
 			fields["goal_block_reason"] = ""
 			fields["goal_idle"] = false
+			fields["goal_pause_reason"] = ""
 		}
 		if err := requireGoalWrite(tx.Model(&Thread{}).Where("id = ?", ev.ThreadID).Updates(fields)); err != nil {
 			return err

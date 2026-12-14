@@ -23,8 +23,9 @@ const KindGoalComplete = "goal_complete"
 const KindGoalContinued = "goal_continued"
 
 // KindGoalCapped is recorded when consecutive auto-turns hit
-// swarm.goal_max_auto_turns, or when the human interrupts a pursuing
-// turn. The objective stays open until an explicit resume resets the budget.
+// swarm.goal_max_auto_turns, a bounded recovery fails or its evidence
+// is unavailable, or the human interrupts pursuit. The objective stays
+// open until an explicit resume resets the budget.
 // An ordinary human message answers once without reopening pursuit.
 // Interrupt payload is JSON {reason:"interrupted"};
 // a budget cap is {auto_turns,cap}. Unsupported schedule answers have a
@@ -43,9 +44,9 @@ const KindGoalBlocked = "goal_blocked"
 // without reopening pursuit. Status (blocked/capped/complete) stays put.
 const KindGoalEdited = "goal_edited"
 
-// KindGoalIdle is recorded when an engine-started continuation finished
-// with no counted tool activity. Auto-continue stops until an explicit
-// resume; the objective stays open while ordinary messages are answered.
+// KindGoalIdle is recorded after a successful continuation with no work
+// or repeated unchanged checks. An explicit resume restarts pursuit.
+// The objective stays open while ordinary messages are answered.
 const KindGoalIdle = "goal_idle"
 
 // KindGoalResumed is recorded when the human starts pursuit again after
@@ -148,6 +149,7 @@ func (e *Engine) BlockThreadGoal(id, reason string) error {
 		"goal_block_reason": reason,
 		"goal_capped":       false,
 		"goal_idle":         false,
+		"goal_pause_reason": "",
 	}); err != nil {
 		return err
 	}
@@ -235,6 +237,7 @@ func (e *Engine) ReopenThreadGoal(id, reason string) error {
 		"goal_blocked":      false,
 		"goal_block_reason": "",
 		"goal_idle":         false,
+		"goal_pause_reason": "",
 	}); err != nil {
 		return err
 	}

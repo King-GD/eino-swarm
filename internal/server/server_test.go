@@ -886,6 +886,7 @@ func TestNotifyKindsAreStableAcrossTheWire(t *testing.T) {
 		{engine.KindResumed, "resumed"},
 		{engine.KindFailureContinued, "failure_continued"},
 		{engine.KindGoal, "goal"},
+		{engine.KindGoalProgress, "goal_progress"},
 		{engine.KindGoalComplete, "goal_complete"},
 		{engine.KindGoalContinued, "goal_continued"},
 		{engine.KindGoalCapped, "goal_capped"},

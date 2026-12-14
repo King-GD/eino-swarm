@@ -57,7 +57,7 @@ func inputMessageSource(in UserInput) string {
 // not evidence that a human message came from the runtime.
 func legacyRuntimeCue(text string) bool {
 	switch text {
-	case GoalContinueText(), legacyGoalContinueCue, workerCollectionCorrectionCue, modelRetryCue, reasoningOutputRecoveryCue,
+	case GoalContinueText(), legacyGoalContinueCue, workerCollectionCorrectionCue, legacyModelRetryCue, modelRetryCue, reasoningOutputRecoveryCue,
 		resumeCue, resumeWorkersCue, parkedWorkersCue, scheduleCompletionCue, legacyGraphRecordCue,
 		scheduleAnswerCorrectionCue, legacyScheduleAnswerCorrectionCue, goalSessionWrapSteer(), "[steer] " + goalSessionWrapSteer():
 		return true

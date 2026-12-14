@@ -84,8 +84,18 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	if imageTool := rt.imageTool(ctx, th, turn, audience); imageTool != nil {
 		managerTools = append(managerTools, imageTool)
 	}
-	if pursuingGoal(th) && !planning {
+	if pursuingGoal(th) && !pausedStandingGoal(th) && !planning {
 		tid := rt.threadID
+		if th.GoalVerificationSeq == 0 {
+			progress, err := e.store.LatestGoalProgress(ctx, tid)
+			if err != nil {
+				return err
+			}
+			instruction = JoinPromptSections(instruction, goalProgressSection(progress))
+			scope := goalTurnScopeForThread(th, turn.ID)
+			scope.ClaimedPrompt = claimedWakePrompt(turn)
+			managerTools = append(managerTools, &goalProgressTool{e: e, reg: reg, scope: *scope, revision: progress.GoalSeq})
+		}
 		managerTools = append(managerTools,
 			e.storedGoalCompletionTool(tid, turn.ID, reg),
 			BlockGoalTool(func(reason string) (string, error) {

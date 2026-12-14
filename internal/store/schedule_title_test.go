@@ -13,15 +13,18 @@ func TestApplyAutoScheduleTitleOnlyWhileMachineOwned(t *testing.T) {
 	if err := s.CreateSchedule(row); err != nil {
 		t.Fatal(err)
 	}
-	ok, err := s.ApplyAutoScheduleTitle(row.ID, " Generated name ")
+	if changed, err := s.ApplyAutoScheduleTitle(row.ID, "a previous instruction", "stale"); err != nil || changed {
+		t.Fatalf("late namer replaced new task: %v %v", changed, err)
+	}
+	ok, err := s.ApplyAutoScheduleTitle(row.ID, row.Prompt, " Generated name ")
 	if err != nil || !ok {
 		t.Fatalf("ApplyAutoScheduleTitle: ok=%v err=%v", ok, err)
 	}
 	got, _ := s.GetSchedule(row.ID)
-	if got.Title != "Generated name" || got.TitleAuto {
+	if got.Title != "Generated name" || got.TitleAuto || !got.TitleGenerated {
 		t.Fatalf("landed title=%+v", got)
 	}
-	ok, err = s.ApplyAutoScheduleTitle(row.ID, "second try")
+	ok, err = s.ApplyAutoScheduleTitle(row.ID, row.Prompt, "second try")
 	if err != nil || ok {
 		t.Fatalf("a second apply must not overwrite: ok=%v err=%v", ok, err)
 	}
@@ -40,7 +43,7 @@ func TestApplyAutoScheduleTitleOnlyWhileMachineOwned(t *testing.T) {
 	if err := s.UpdateSchedule(owned.ID, map[string]any{"title": "Mine", "title_auto": false}); err != nil {
 		t.Fatal(err)
 	}
-	ok, err = s.ApplyAutoScheduleTitle(owned.ID, "generated")
+	ok, err = s.ApplyAutoScheduleTitle(owned.ID, owned.Prompt, "generated")
 	if err != nil || ok {
 		t.Fatalf("rename must beat the namer: ok=%v err=%v", ok, err)
 	}
@@ -48,11 +51,11 @@ func TestApplyAutoScheduleTitleOnlyWhileMachineOwned(t *testing.T) {
 	if got.Title != "Mine" {
 		t.Fatalf("namer overwrote a rename: %q", got.Title)
 	}
-	ok, err = s.ApplyAutoScheduleTitle("missing", "x")
+	ok, err = s.ApplyAutoScheduleTitle("missing", "", "x")
 	if err != nil || ok {
 		t.Fatalf("missing id: ok=%v err=%v", ok, err)
 	}
-	ok, err = s.ApplyAutoScheduleTitle(row.ID, "  ")
+	ok, err = s.ApplyAutoScheduleTitle(row.ID, row.Prompt, "  ")
 	if err != nil || ok {
 		t.Fatalf("blank title: ok=%v err=%v", ok, err)
 	}

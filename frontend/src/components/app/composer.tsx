@@ -128,6 +128,7 @@ export function Composer({
   goalVerification,
   goalCapped,
   goalIdle,
+  goalPauseReason,
   goalStartedAt,
   contextChars,
   contextBudget,
@@ -196,6 +197,7 @@ export function Composer({
   goalVerification?: GoalVerificationProgress | null
   goalCapped?: boolean
   goalIdle?: boolean
+  goalPauseReason?: string
   goalStartedAt?: string
   contextChars?: number
   contextBudget?: number
@@ -626,6 +628,7 @@ export function Composer({
             turnError={goalBlocked ? lastTurnError : undefined}
             capped={goalCapped}
             idle={goalIdle}
+            pauseReason={goalPauseReason}
             running={running}
             disabled={restoring}
             waiting={parkedWait}
@@ -988,4 +991,3 @@ export function Composer({
     </div>
   )
 }
-

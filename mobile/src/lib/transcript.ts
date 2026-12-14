@@ -18,6 +18,7 @@ import { flatten, jsonPreview, looksPacked } from "./tool-preview"
 import { scheduleToolNotice } from "./inbox-preview"
 import { quietScheduleTurns, scheduleCompletionQuiet, scheduleReportOutcome } from "./schedule"
 import { applyAnswerBackoff, modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
+import { goalPauseKey, goalProgress, type GoalProgress } from "../../../frontend/src/lib/goal-progress"
 import { goalVerification, type GoalVerification } from "../../../frontend/src/lib/goal-verification"
 
 export type BlockKind =
@@ -76,6 +77,7 @@ export type CompactBlock = {
   generation?: GenerationInterruption
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
+  goalProgress?: GoalProgress
   goalVerification?: GoalVerification
 }
 
@@ -504,6 +506,11 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       return settled.concat({ id: blockId(ev), kind: cancelled ? "notice" : "error",
         text: code ? imageGenerationLabel(code) : ev.err || ev.text }, ended)
     }
+    case "goal_progress": {
+      const progress = goalProgress(ev)
+      if (progress) next.push({ id: blockId(ev), kind: "notice", text: t("goal.checklist", { passed: progress.passed, total: progress.total }), goalProgress: progress, turnId: ev.turn_id })
+      return next
+    }
     case "goal_complete": {
       const notice: CompactBlock = { id: blockId(ev), kind: "notice", text: t("notice.goalCompleted") }
       const verification = goalVerification(ev)
@@ -535,9 +542,14 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     case "plan_updated":
       if (ev.text.trim()) next.push({ id: blockId(ev), kind: "notice", text: ev.text, planMarkdown: true })
       return next
-    case "goal":
     case "goal_capped":
-    case "goal_idle":
+    case "goal_idle": {
+      const key = goalPauseKey(ev.text)
+      if (key) next.push({ id: blockId(ev), kind: "notice", text: t(key) })
+      else if (ev.text && !looksPacked(ev.text)) next.push({ id: blockId(ev), kind: "notice", text: ev.text })
+      return next
+    }
+    case "goal":
     case "goal_blocked":
     case "goal_edited":
     case "goal_resumed":

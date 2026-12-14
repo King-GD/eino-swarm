@@ -1,3 +1,4 @@
+import { goalEn } from "./messages-goal"
 import { en } from "./messages-en"
 import { zh } from "./messages-zh"
 import { firstByteTimeoutDuration, streamIdleTimeoutDuration } from "./model-timeouts"
@@ -19,6 +20,9 @@ const NOTICE_EXACT: Record<string, MessageKey> = {
   "Saved task progress restored; continuing.": "notice.restartResumed",
   "Standing objective set.": "notice.goalSet",
   "Standing objective cleared.": "notice.goalCleared",
+  [goalEn["notice.goalModelExhausted"]]: "notice.goalModelExhausted",
+  [goalEn["notice.goalUnchanged"]]: "notice.goalUnchanged",
+  [goalEn["notice.goalProgressUnavailable"]]: "notice.goalProgressUnavailable",
   "Standing objective completed.": "notice.goalCompleted",
   "Continuing the standing objective.": "notice.goalContinued",
   "Stopped auto-continuing: the standing objective is still open.":

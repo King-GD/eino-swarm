@@ -20,6 +20,14 @@ describe("formatGoalAge", () => {
 })
 
 describe("GoalBanner", () => {
+  it("explains the actual pause without substituting the generic budget", () => {
+    const { rerender } = render(<GoalBanner goal="Pending work" capped pauseReason="model_retry_exhausted" onClear={vi.fn()} />)
+    expect(screen.getByTestId("goal-banner")).toHaveTextContent("The model failed in three consecutive turns.")
+    rerender(<GoalBanner goal="Pending work" idle pauseReason="unchanged_results" onClear={vi.fn()} />)
+    expect(screen.getByTestId("goal-banner")).toHaveTextContent("Three consecutive checks returned the same results.")
+    rerender(<GoalBanner goal="Pending work" capped pauseReason="interrupted" onClear={vi.fn()} />)
+    expect(screen.getByTestId("goal-banner")).toHaveTextContent("You stopped automatic pursuit.")
+  })
   it("sits as a one-line pin, not a card", () => {
     render(<GoalBanner goal="keep going" onClear={vi.fn()} />)
     expect(screen.getByTestId("goal-banner").className).toContain("bg-background")

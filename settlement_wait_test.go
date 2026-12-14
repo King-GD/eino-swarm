@@ -79,3 +79,45 @@ func TestCompletionObservationRejectsUnknownReplacedAndCancelledExecutions(t *te
 		t.Fatalf("terminal fast path lost cancellation: %v", err)
 	}
 }
+
+func TestPendingChangeObservesCompletionOrSteeringWithoutCollecting(t *testing.T) {
+	for _, mode := range []string{"finish", "steer", "cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			release := make(chan struct{})
+			r := newSettlementHTTPRegistry(t, release)
+			if err := r.WaitPendingChange(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			_, h := spawnSettlementWorker(t, r)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			observe := &observedWaitContext{Context: ctx, entered: make(chan struct{})}
+			result := make(chan error, 1)
+			go func() { result <- r.WaitPendingChange(observe) }()
+			<-observe.entered
+			if mode == "finish" {
+				close(release)
+				waitSettlementDone(t, h)
+			} else {
+				defer close(release)
+				if mode == "steer" {
+					r.SteerManager("Check now.")
+				} else {
+					cancel()
+				}
+			}
+			err := <-result
+			if mode == "cancel" && !errors.Is(err, context.Canceled) || mode != "cancel" && err != nil {
+				t.Fatal(err)
+			}
+			if len(r.PendingAgents()) != 1 || r.HasPendingSteers() != (mode == "steer") {
+				t.Fatal("observation consumed a pending receipt or steer")
+			}
+			if mode != "cancel" {
+				if err := r.WaitPendingChange(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}

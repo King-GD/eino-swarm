@@ -649,6 +649,22 @@ cancel it. The final check can then complete the objective. Conflicting calls
 return a recoverable tool error. Human-created waits and independent jobs keep
 their own lifecycle.
 
+For an ordinary goal the manager records what the whole request requires.
+Expand **Goal checklist** in the conversation to see the conditions, checked
+items, observations and next step. Exact counts and minimum targets are
+tracked separately. For a minimum, a larger actual count also passes.
+A continuing check created by the manager for this conversation can carry
+the next step into its next instruction. Its timing and any manually assigned
+title stay unchanged. Human-created checks and independent jobs are unaffected.
+
+Completing one stage leaves the goal open. The manager must collect pending
+workers or explicitly discard unneeded work, check each condition and submit
+the final evidence before calling `complete_goal` separately. A first checklist
+submitted as entirely complete requires a successful tool receipt from this
+turn for each item. Edits start a new checklist. A manager cannot remove
+conditions or lower an agreed total. Descriptive evidence is still the
+manager's judgment. Use a command when you need an exact executable check.
+
 Use `/goal --verify "<command>" <objective>` to give a goal an executable
 completion check. Quote the command as a JSON string. The PC composer keeps
 the typed punctuation in `/goal` drafts. The manager runs the check
@@ -685,8 +701,14 @@ A turn finishes after answer verification and worker ownership or collection
 are settled. The runtime then continues, unless an active thread wake is
 waiting on this conversation. Context pressure compacts in place. Hitting the
 manager tool-round slice keeps the same turn going. In-flight sub-agents
-survive a pursuing turn that ends while they are still running. A continuation
-that makes no tool progress stops auto-continue until you hit **Start**.
+survive a pursuing turn that ends while they are still running. If a
+continuation only waits for delegated work, the engine can wait for a worker
+to finish or for new input before calling the model again. Stop still works.
+An empty continuation with no pending worker pauses automatic work.
+If consecutive continuations repeat the same actions with unchanged results,
+the manager is asked to change approach after the second one. A third match
+pauses pursuit. New results or measurable checklist progress break the streak.
+The banner explains the pause. Use **Start** to resume.
 Hitting the auto-continue budget, or a stop, pauses the same way. The final
 automatic continuation requires collecting or explicitly discarding pending
 workers when no active conversation wake will take over. If it hits an
@@ -700,7 +722,14 @@ and retain each turn's error. Ordinary messages still leave that pause in
 place. **Start** explicitly resumes it. Truncated tool JSON, a `429`, a
 dropped stream, or a mid-stream TCP read timeout retries in-turn. The
 transcript names the model service for a rate limit, an outage, or a dropped
-connection. A TCP read timeout during a response has its own notice. For
+connection. A failed model request does not count as an idle continuation.
+If three consecutive ordinary goal turns exhaust recovery, the banner reports
+the model failure and offers **Start**. A pending scheduled check keeps its
+own timing. During recovery the manager must inspect previous effects before
+repeating a write. The runtime rejects the same recent operation until a
+separate inspection succeeds. This cannot identify every equivalent command
+or prove what happened on an external service.
+A TCP read timeout during a response has its own notice. For
 the received bytes, last-read time and Gateway request ID when present, use
 `zwai trace <turn>`. A concrete API rejection stays as that status and cause. Three
 consecutive worker lifetime watchdog failures stop automatic resume: the turn

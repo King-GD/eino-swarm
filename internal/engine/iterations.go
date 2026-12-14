@@ -144,6 +144,11 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		}
 		return swarm.RunResult{}, limitStopError{Used: used, Reason: reason}
 	}
+	if !resumed {
+		if err := awaitGoalWorker(ctx, turn, reg); err != nil {
+			return swarm.RunResult{}, err
+		}
+	}
 	var setup managerRunSetup
 	defer func() {
 		if setup.execSessions != nil {
@@ -219,6 +224,10 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		}
 		pending = nil
 	}
+	recovery, err := e.goalRecoveryGuard(th, turn, false)
+	if err != nil {
+		return res, err
+	}
 	graphRetry := e.newGraphWriteRetry(turn)
 	noteUsage := e.managerNoteActivation(pc)
 	for {
@@ -270,6 +279,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					&modelRequestCloseout{pool: e.pool, providerID: turn.ProviderID})
 			}
 			offer := e.liveToolOffer()
+			offer.recovery = recovery
 			if graphRetry != nil {
 				middlewares = append(middlewares, graphRetry)
 				offer.omitFromModel = graphRetry.omitFromModel
@@ -736,6 +746,10 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				modelRetries++
 				rt.recordModelRetry(turn, modelRetries, modelFailureClass(runErr))
 				messages = rt.retryManagerRun(turn, res, messages, reg)
+				recovery, err = e.goalRecoveryGuard(th, turn, true)
+				if err != nil {
+					return res, err
+				}
 				continue
 			}
 			return res, runErr

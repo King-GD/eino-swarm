@@ -56,6 +56,7 @@ var PushKinds = []string{
 	"restart_resumed",
 	"user_stop_requested",
 	"goal",
+	"goal_progress",
 	"goal_complete",
 	"goal_continued",
 	"goal_capped",

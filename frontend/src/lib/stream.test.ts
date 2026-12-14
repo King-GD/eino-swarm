@@ -88,6 +88,7 @@ const wireKinds: EventKind[] = [
   "error",
   "resumed",
   "goal",
+  "goal_progress",
   "goal_complete",
   "goal_continued",
   "goal_capped",
@@ -124,6 +125,15 @@ describe("the event stream", () => {
     source.deliver("goal_verification", { goal_verification: { state: "passed" } })
     expect(onGoalVerification.mock.calls).toEqual([[{ state: "failed", exit_code: 3 }], [null]])
     expect(onEvent).not.toHaveBeenCalled()
+  })
+
+  it("delivers the named durable checklist event before completion", () => {
+    const onEvent = vi.fn()
+    const stop = subscribeEvents("goal-review", { onEvent })
+    const payload = { thread_id: "goal-review", turn_id: "t", kind: "goal_progress", seq: 3, text: '{"items":[]}' }
+    FakeEventSource.last.deliver("goal_progress", payload)
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining(payload))
+    stop()
   })
 
   it.each([

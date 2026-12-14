@@ -19,8 +19,17 @@ func (e *Engine) goalTurnScope(threadID, turnID string) (*store.GoalTurnScope, e
 	return goalTurnScopeForThread(th, turnID), nil
 }
 
+func claimedWakePrompt(turn *store.Turn) string {
+	if turn.ScheduleContinue {
+		if prompt, ok := strings.CutPrefix(turn.UserText, ScheduleContinueText("")); ok {
+			return strings.TrimSpace(prompt)
+		}
+	}
+	return ""
+}
+
 func goalTurnScopeForThread(th *store.Thread, turnID string) *store.GoalTurnScope {
-	return &store.GoalTurnScope{ThreadID: th.ID, TurnID: turnID, Goal: th.Goal, GoalStartedAt: th.GoalStartedAt}
+	return &store.GoalTurnScope{ThreadID: th.ID, TurnID: turnID, Goal: th.Goal, GoalStartedAt: th.GoalStartedAt, Revision: th.GoalRevisionSeq}
 }
 
 // No objective means no goal/schedule conflict. Existing quiet reports without
@@ -80,6 +89,9 @@ func goalScheduleFailure(err error) string {
 	body := map[string]any{"ok": false, "error": err.Error()}
 	if errors.Is(err, store.ErrGoalScheduleConflict) {
 		body["code"] = "goal_schedule_conflict"
+	}
+	if errors.Is(err, store.ErrGoalProgress) {
+		body["code"] = "goal_progress_required"
 	}
 	if errors.Is(err, store.ErrGoalVerification) {
 		body["code"] = "goal_verification_required"

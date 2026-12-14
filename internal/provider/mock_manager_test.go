@@ -94,3 +94,35 @@ func TestOfflineManagerKeepsRequestAfterRuntimeCue(t *testing.T) {
 		t.Fatalf("offline manager discarded the human's matching text: %s", answer.Content)
 	}
 }
+
+func TestOfflineGoalPlansBeforeWorkAndConfirmsOnlyAfterCollection(t *testing.T) {
+	t.Setenv("ZWAI_MOCK_TASK_COORDINATION", "")
+	msgs := []*schema.Message{nil, schema.SystemMessage("record_goal_progress complete_goal"), schema.UserMessage("work")}
+	const progress = "record_goal_progress"
+	plan := managerScript(1, msgs)
+	if len(plan.ToolCalls) != 1 || plan.ToolCalls[0].Function.Name != progress || !strings.Contains(plan.ToolCalls[0].Function.Arguments, `"done":false`) {
+		t.Fatalf("missing open checklist: %+v", plan)
+	}
+	msgs = append(msgs, plan, schema.ToolMessage(`{"ok":true,"ready":false}`, plan.ToolCalls[0].ID),
+		schema.ToolMessage(`{"agent_id":"a" }`, "a"),
+		schema.ToolMessage(`{"agents":[{"agent_id":"a","status":"done","result":"checked"}]}`, "collected"))
+	confirmed := managerScript(2, msgs)
+	if len(confirmed.ToolCalls) != 1 || confirmed.ToolCalls[0].Function.Name != progress || !strings.Contains(confirmed.ToolCalls[0].Function.Arguments, `"done":true`) {
+		t.Fatalf("missing final evidence: %+v", confirmed)
+	}
+	for _, result := range []*schema.Message{
+		nil, schema.ToolMessage(`{"ok":true,"ready":true}`, "unrelated"),
+		schema.ToolMessage(`{"ok":false,"ready":true}`, confirmed.ToolCalls[0].ID),
+		schema.ToolMessage(`{"ok":true,"ready":false}`, confirmed.ToolCalls[0].ID),
+	} {
+		retry := managerScript(3, append(msgs, confirmed, result))
+		if len(retry.ToolCalls) != 1 || retry.ToolCalls[0].Function.Name != progress {
+			t.Fatalf("closed without a ready receipt: %v", result)
+		}
+	}
+	msgs = append(msgs, confirmed, schema.ToolMessage(`{"ok":true,"ready":true}`, confirmed.ToolCalls[0].ID))
+	done := managerScript(3, msgs)
+	if len(done.ToolCalls) != 1 || done.ToolCalls[0].Function.Name != completeGoalToolName {
+		t.Fatalf("checklist did not support completion %+v", done)
+	}
+}

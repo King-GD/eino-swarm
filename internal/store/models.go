@@ -91,6 +91,9 @@ type Thread struct {
 	// GoalStartedAt is when the current objective was set (not edited).
 	// Nil when there is no goal. The banner uses it as an elapsed clock.
 	GoalStartedAt *time.Time `json:"goal_started_at,omitempty"`
+	// GoalRevisionSeq survives a rewind of the edit event. The current
+	// objective remains on the thread, so earlier evidence must stay retired.
+	GoalRevisionSeq int64 `gorm:"not null;default:0" json:"-"`
 	// GoalVerificationSeq is the thread event sequence at which the human
 	// last defined the required local check. Older and ordinary goals use zero.
 	GoalVerificationSeq int64 `gorm:"not null;default:0" json:"-"`
@@ -101,9 +104,10 @@ type Thread struct {
 	GoalAutoTurns int  `json:"goal_auto_turns"`
 	GoalCapped    bool `json:"goal_capped"`
 	// GoalIdle is true after an engine-started continuation finished with
-	// no counted tool activity. Auto-continue stops until explicit resume;
+	// no counted activity or repeated unchanged results. Auto-continue stops until explicit resume;
 	// ordinary messages retain the hold and the objective stays open.
-	GoalIdle bool `json:"goal_idle"`
+	GoalIdle        bool   `json:"goal_idle"`
+	GoalPauseReason string `json:"goal_pause_reason,omitempty"`
 	// PlanMode is true while /plan is open: the manager explores and drafts,
 	// and write/edit/exec are not mounted.
 	PlanMode bool `json:"plan_mode"`
