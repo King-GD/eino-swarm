@@ -293,6 +293,7 @@ type projectContext struct {
 	sections string
 	notes    []memory.NoteRecord
 	planning bool
+	hasTopic bool
 	// tools is the manager set. Workers get the read-only skill tools in
 	// viewTools alongside their workspace tools.
 	tools     []tool.BaseTool
@@ -423,6 +424,7 @@ func (e *Engine) projectContextForQuery(th *store.Thread, query string) (*projec
 				pc.tools = memory.TaskTools(mem, p.ID, graphEnabled)
 			}
 			if settings.RelevantContext {
+				pc.hasTopic = true
 				topic := memory.NewTopicTool(mem, e.topicHistory(p.ID))
 				pc.tools = append(pc.tools, topic)
 				pc.viewTools = append(pc.viewTools, topic)

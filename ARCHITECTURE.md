@@ -3386,6 +3386,14 @@ The existing work record marker excludes topic receipts from compaction,
 graph citations, review and distillation. The agent receives the original
 topic response without additional graph source refs.
 
+`referenceOrder` inspects the complete tool batch before parallel dispatch.
+A batch containing `read_project_topic` runs the lookup but refuses concurrent
+`write`, `edit`, `propose_plan`, `memory` and `skill_manage` calls with
+`project_evidence_pending`. A later model decision can submit changes under
+the usual permissions. Each manager and each worker has its own state. This
+ordering check covers those tools only. It cannot interpret the lookup,
+validate the conclusion, or control commands and external effects.
+
 Review validation binds original event identities at each successful draft
 operation, independently of the presentation order of net changes. The
 existing prepared ledger publishes the history with the Markdown. A

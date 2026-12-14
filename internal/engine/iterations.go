@@ -274,6 +274,9 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				middlewares = append(middlewares, graphRetry)
 				offer.omitFromModel = graphRetry.omitFromModel
 			}
+			if pc != nil && pc.hasTopic {
+				middlewares = append(middlewares, &referenceOrder{})
+			}
 			// Last, so a switch flipped during this turn still reaches this request.
 			middlewares = append(middlewares, offer)
 			answerCtx := context.WithValue(ctx, scheduleAnswerBufferContextKey{}, answer)

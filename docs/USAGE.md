@@ -1237,6 +1237,12 @@ The tool guidance asks the agent to check the trigger, prerequisites and
 exceptions for each decision. It cannot enforce that a model applies the
 retrieved evidence correctly.
 
+When an agent looks up a project topic and tries to write or edit a file
+in the same response, the lookup runs first and the file stays unchanged.
+The same rule covers submitting a plan and updating notes or skills.
+The agent can submit the change separately after reading the result.
+The app never retries a refused change on its own.
+
 Automatic review and manual distillation can add an independent requirement,
 append a supplement or exception to a note, or replace a corrected rule.
 An append keeps the original wording. If all cited events are older than

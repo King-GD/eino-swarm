@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
@@ -159,7 +161,10 @@ func TestTopicEvidenceIsScopedAndHistorical(t *testing.T) {
 
 // The request sent to a delegated worker must include the read tool, not
 // the review writer. A successful worker result exercises the real registry.
+// Worker file calls are independent of the manager's tool wrappers. A write
+// alongside the lookup must not reach disk until the worker gets the evidence.
 func TestTopicReadThroughWorkerHTTP(t *testing.T) {
+	var dest atomic.Value
 	e, requests := distillWire(t, func(w http.ResponseWriter, req scheduleCompletionRequest, step int) {
 		for _, candidate := range req.Tools {
 			if candidate.Function.Name == memory.ToolProjectTopic {
@@ -169,12 +174,28 @@ func TestTopicReadThroughWorkerHTTP(t *testing.T) {
 				t.Error("worker offered write access")
 			}
 		}
-		if step == 1 {
-			panelAdmissionCall(w, req, "worker-read", memory.ToolProjectTopic, `{"query":"orbit"}`)
+		switch step {
+		case 1:
+			if !requestHasTool(req, "write") || !requestHasTool(req, memory.ToolProjectTopic) {
+				t.Error("missing worker tools")
+			}
+			writeContextFlowReply(w, req.Stream, map[string]any{"tool_calls": []any{
+				map[string]any{"index": 0, "id": "early", "type": "function", "function": map[string]any{"name": "write", "arguments": `{"file_path":"review","content":"early"}`}},
+				map[string]any{"index": 1, "id": "worker-read", "type": "function", "function": map[string]any{"name": memory.ToolProjectTopic, "arguments": `{"query":"orbit"}`}},
+			}}, "tool_calls")
 			return
-		}
-		if !strings.Contains(scriptedToolReceipt(req, "worker-read"), "nested constraint") {
-			t.Error("worker did not receive full topic")
+		case 2:
+			if !strings.Contains(scriptedToolReceipt(req, "worker-read"), "nested constraint") {
+				t.Error("worker did not receive full topic")
+			}
+			if !strings.Contains(scriptedToolReceipt(req, "early"), "project_evidence_pending") {
+				t.Error("missing worker refusal")
+			}
+			if body, err := os.ReadFile(dest.Load().(string)); !os.IsNotExist(err) {
+				t.Errorf("premature worker file: %q, %v", body, err)
+			}
+			graphToolCall(w, req, "checked", "write", `{"file_path":"review","content":"checked"}`)
+			return
 		}
 		writeContextFlowReply(w, req.Stream, map[string]any{"content": "topic received"}, "stop")
 	})
@@ -200,9 +221,10 @@ func TestTopicReadThroughWorkerHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := e.newTurnRegistry(builder, set, pc)
+	dest.Store(filepath.Join(set.WorkspaceDir, "review"))
+	owner := mustStoredTurn(t, e, th.ID, store.Turn{ProjectID: p.ID})
+	reg := e.newTurnRegistry(builder, set, pc, owner)
 	defer reg.Close()
-	owner := mustStoredTurn(t, e, th.ID, store.Turn{})
 	attachHostNotify(reg, newAccumulator(e, th.ID, owner.ID, 0))
 	ctx := withHistoryReadOwner(t.Context(), th.ID, owner.ID)
 	tools := map[string]tool.InvokableTool{}
@@ -224,8 +246,11 @@ func TestTopicReadThroughWorkerHTTP(t *testing.T) {
 	}
 	args, _ := json.Marshal(map[string]any{"agent_ids": []string{worker.ID}, "timeout_s": 10})
 	result, err := tools["wait_agents"].InvokableRun(ctx, string(args))
-	if err != nil || !strings.Contains(result, "topic received") || requests.Load() != 2 {
+	if err != nil || !strings.Contains(result, "topic received") || requests.Load() != 3 {
 		t.Fatal(result, err)
+	}
+	if got, err := os.ReadFile(dest.Load().(string)); err != nil || string(got) != "checked" {
+		t.Error("worker submission after lookup", string(got), err)
 	}
 }
 

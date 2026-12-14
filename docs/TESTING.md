@@ -696,6 +696,11 @@ Check claimed verification against actual files, tool calls and receipts.
 A complete response from the model provider after cancellation still counts
 toward usage. Retain the failed task.
 
+`TestProjectLookup` and `TestTopicReadThroughWorkerHTTP` exercise same-batch
+lookups and submissions at the HTTP model boundary. Check the early refusal,
+the actual file, plan or note before submission, and the successful separate
+write. Run `TestWorkerMiddlewares` in the root package as well.
+
 For topic guidance, the [development comparison](../evals/memory/acceptance/FOLLOWUP.md)
 rechecks the failures and successful controls with both executable versions.
 Keep those results separate from confirmation on new tasks.

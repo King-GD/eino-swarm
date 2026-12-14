@@ -48,19 +48,23 @@ func (e *Engine) buildTurnRegistry(builder swarm.ModelBuilder, toolset *tools.Se
 			return e.workerConfigurationForTag(ctx, ownerTurn.ThreadID, tag)
 		}
 	}
-	e.installLiveToolOffer(reg, turn)
+	e.installLiveToolOffer(reg, turn, pc != nil && pc.hasTopic)
 	return reg
 }
 
 // installLiveToolOffer gives every worker its own filter. Graph handlers stay
 // outside it; each spawn reads the switches again on its next model request.
-func (e *Engine) installLiveToolOffer(reg *swarm.Registry, turn *store.Turn) {
+func (e *Engine) installLiveToolOffer(reg *swarm.Registry, turn *store.Turn, hasTopic bool) {
 	config := reg.WorkerConfiguration()
 	previous := config.WorkerMiddlewares
 	config.WorkerMiddlewares = func(id swarm.AgentIdentity) []adk.ChatModelAgentMiddleware {
 		var out []adk.ChatModelAgentMiddleware
 		if previous != nil {
 			out = append(out, previous(id)...)
+		}
+		if hasTopic {
+			// Different workers can be processing different tool batches.
+			out = append(out, &referenceOrder{})
 		}
 		offer := e.liveToolOffer()
 		offer.omitFromModel = isWorkerDenialTool
