@@ -1,6 +1,7 @@
 import { ArrowUp, Square, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
+import { MemoMarkdown } from "@/components/app/markdown"
 import { ModelPicker } from "@/components/app/model-picker"
 import { ResizeHandle } from "@/components/app/resize-handle"
 import { Button } from "@/components/ui/button"
@@ -69,10 +70,7 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
               <span className="sr-only">{t("sideChat.you")} </span>
               {question}
             </p>
-            <p className="wrap-anywhere whitespace-pre-wrap">
-              <span className="sr-only">{t("sideChat.title")} </span>
-              {answer}
-            </p>
+            <SideAnswer text={answer} />
           </div>
         ))}
         {pending ? (
@@ -81,7 +79,7 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
               <span className="sr-only">{t("sideChat.you")} </span>
               {session.question.trim()}
             </p>
-            {preview ? <p className="wrap-anywhere whitespace-pre-wrap">{preview}</p> : null}
+            {preview ? <SideAnswer text={preview} streaming /> : null}
           </div>
         ) : null}
       </div>
@@ -154,5 +152,17 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
         </div>
       </form>
     </aside>
+  )
+}
+
+function SideAnswer({ text, streaming }: { text: string; streaming?: boolean }) {
+  const t = useT()
+  return (
+    <div className="wrap-anywhere">
+      <span className="sr-only">{t("sideChat.title")} </span>
+      <div className="md">
+        <MemoMarkdown text={text} streaming={streaming} />
+      </div>
+    </div>
   )
 }

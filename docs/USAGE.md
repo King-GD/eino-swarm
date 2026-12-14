@@ -438,7 +438,9 @@ chat**. A selection within a saved message brings its message into context,
 even when the message is older than the recent preview. The panel reads the
 task's recent record, including tool and worker findings, plus the project's
 notes and recorded skills. It can search that
-task and open a recorded skill. Drag its left edge to resize it. Its model
+task and open a recorded skill. Replies render Markdown as they stream and
+in the panel's history. Questions and quotes stay in plain text.
+Drag the panel's left edge to resize it. Its model
 picker can follow the task model or use another one. Closing it, switching
 conversations, or reloading clears its temporary history. It does not write
 into the turn, the transcript, the notes, the skills, or the schedule.
