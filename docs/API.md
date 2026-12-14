@@ -3982,10 +3982,24 @@ or with `keep:false` retains `armed_this_turn:false` and does not add arming
 fields or `next_run_at`. Saved-receipt replay retains the original instant.
 `ok:true` acknowledges the report action and queued verification; it does not
 promise a next check or accept the findings.
+Verification begins after the manager yields. Repeating an unchanged interval
+already active and armed by this turn preserves the original deadline. The
+new receipt has `armed_this_turn:false` unless a new rearm took place.
+In consecutive report-only calls, the same ordinary findings after trimming
+outer whitespace (including empty findings) with no new action reuse the
+pending report. A different call ID receives `duplicate_of` with the original
+tool-call ID, `report_pending:true` and no new arming fields. Each actual
+call/result pair remains in Trace. A duplicate or four consecutive successful
+report calls end the reporting sequence at the batch boundary. The engine
+then runs normal verification, ownership and completion checks.
+
 The global goal/wake lock is released before classification. A saved receipt
 is bound to the original tool-call ID so recovery does not repeat that action;
-only admitted findings produce the public `schedule_report` event. Each report
-is checked independently: a confirmed schedule mismatch rejects that report
+only admitted findings produce the public `schedule_report` event. On an
+upgrade, identical pending reports with consecutive matching calls and
+successful receipts can share one verification and public event. All
+original tool results remain available. Distinct reports are checked
+independently. A confirmed schedule mismatch rejects that report
 while remaining reports are still checked. Verified findings publish even if
 another report or a later final answer contains a concrete false claim. The
 false findings remain private, committed scheduling actions remain effective,

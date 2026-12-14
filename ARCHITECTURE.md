@@ -514,8 +514,34 @@ event, ordinary history or compaction input.
 
 `report_admission.go` commits the requested scheduling action and saves its
 private findings plus original tool-call receipt before returning
-`report_pending:true`. Verification then runs outside the global goal/wake
-lock. Each report is an independent publication candidate: confirmed schedule
+`report_pending:true`. Verification runs outside the global goal/wake lock
+once the manager yields. Repeating an active interval already armed by this
+turn preserves its deadline. A different interval, cancellation and the
+first rearm of a consumed one-shot still follow the schedule mutation path.
+
+`schedule_report_loop.go` tracks successful report-only tool batches in the
+manager answer buffer. Under the goal/wake lock, an exact match on trimmed
+ordinary findings with no new action can acknowledge an existing pending
+report. A new call ID gets a `duplicate_of` receipt and keeps its own tool
+events. A restart can seed the first batch from owned pending receipts
+only at the uninterrupted end of the resumed manager input.
+The buffer counts successes only after private persistence or receipt reuse.
+After a repeated submission or four consecutive successes it lets the
+entire batch finish, then yields before the next manager request. Registry
+history has already captured the tool results and delivered any new steer.
+A steer, another tool or a failed batch allows the manager to continue.
+Structured history reports retain their separate source checks.
+
+`schedule_report_backlog.go` also handles pending work from earlier
+versions. A pair of otherwise matching candidates triggers one ordered
+read of the turn. Grouping requires consecutive complete manager calls
+with identical arguments, matching successful receipts, equal findings
+and the same committed rearm identities. New work, conflicting evidence
+and a follower with prior attempts delimit groups. Verification uses
+the first row's retry budget. A successful group admits one public event
+and all original decisions in the existing transaction.
+
+Each distinct report is an independent publication candidate. Confirmed schedule
 mismatches reject that report while the remaining reports are still checked.
 Verified findings publish even when another report or the later final answer
 contains an unsupported concrete schedule claim. Findings containing such a

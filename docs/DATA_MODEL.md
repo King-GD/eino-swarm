@@ -598,6 +598,15 @@ Saving checks the owning thread, running turn and durable Stop receipt in the
 same transaction. Reusing an ID cannot replace its owner, kind or payload and
 does not reset its ordinal, decision or retry state. Reads include every state
 ordered by the private ordinal, separate from public event sequence numbers.
+An acknowledged duplicate with no new action keeps its own public tool
+result pointing to the original call via `duplicate_of`. It creates no
+additional report candidate. Recovery limits this lookup to the current
+turn's uninterrupted reporting sequence at the end of the manager input.
+Older engines can leave multiple original rows for the same repeated
+submission. Recovery keeps each row and its original tool result. A
+verified group commits every member's decision with one public event.
+Already published history is unchanged. No schema migration is required.
+
 Saving a new `answer` retains only its full transcript. Prior pending answers
 become rejected lightweight receipts; prior deferred answers retain their text,
 events and final while only the growing transcript is removed. Report payloads

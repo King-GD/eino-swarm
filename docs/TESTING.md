@@ -2524,8 +2524,48 @@ candidate decisions through the real Registry/HTTP boundary. Valid findings
 appear in both live events and durable replay even if the final answer fails.
 Two earlier reports with concrete false claims cannot hide a later valid
 report; the false findings stay private. Durable schedule state and an update
-audit prove each requested rearm committed once, while all refusals share the
-turn's existing single correction allowance.
+audit prove that multiple findings with the same interval commit a single
+rearm. Repeating an unsupported claim still uses the existing correction
+allowance and cannot publish it.
+
+`models/scheduling/ScheduledReportLoop.tla` covers one successful sequence
+of single-report batches at one interval. Faults restore call-ID-only
+admission, sliding deadlines and unbounded manager requests. The witnesses
+reach verification with a duplicate and with four distinct findings.
+`internal/engine/schedule_report_loop_http_test.go` and
+`internal/engine/schedule_report_loop_boundary_test.go` exercise the real
+Registry, ADK and HTTP provider adapter. They count manager requests,
+private decisions, verification calls, public reports and SQL cadence
+updates. The tests cover Chat Completions and Responses (including raw
+reasoning and function output), independent jobs, thread wakes, fresh and
+replayed call IDs, quiet and varying findings, parallel calls, the iteration
+limit, a ticker just before and at the acknowledged instant, a new check,
+handoff, malformed receipts, steering, mixed tools, refusal and cancellation.
+Stop during a blocked report verification must cancel the HTTP request
+without publishing the private finding or requesting the manager again.
+`ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT=1` also runs the repeated-report case
+in `frontend/e2e/schedule-quiet-transcript.spec.ts`. A real read precedes
+two report calls. The test checks both receipts, one verified finding, the
+original deadline, live display and the expanded cold-history tool groups.
+
+`models/scheduling/ScheduledReportBacklog.tla` checks the two-call upgrade
+boundary, including fault cases for a lost receipt, repeated publication
+and combining different actions or separate inspections.
+`internal/engine/schedule_report_backlog_test.go` adds real store and
+classifier cases for rollback, steering, evidence loss, rejection, exhausted
+retry budgets and independently retried rows. The restart test repeats a
+finding both immediately and after a new observation.
+
+For cross-version verification set `ZWAI_REPORT_LOOP_OLD_BINARY` to an
+engine built before the guard (tested with `c6c6c79c`) and
+`ZWAI_REPORT_LOOP_NEW_BINARY` to the replacement, then run
+`go test -race -count=1 -timeout 3m ./cmd/zwai -run '^TestReportLoopAcrossUpgrade$'`.
+The local provider holds the original manager after 256 identical reports.
+The new process must retain the check, every receipt and the acknowledged
+deadline, accept a repeated call under a new ID and verify and publish once.
+The test covers reports with and without a requested cadence, using a
+private data directory and distinct executables for each handoff.
+
 `internal/engine/schedule_answer_steer_test.go` injects human steering after
 classification at the final ownership read. The superseded answer stays out
 of subsequent model input, and steering does not consume a previously used

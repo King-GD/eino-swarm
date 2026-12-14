@@ -19,8 +19,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// Equal findings are separate reports when actual tool call IDs differ. The
-// model must receive their committed receipts before any policy service wait.
+// Equal findings with different schedule changes are independent. The model
+// must receive both committed receipts before any policy service wait.
 func TestReportToolsKeepFindingsPrivateUntilTheManagerBoundary(t *testing.T) {
 	const findings = "The requested inspection is complete."
 	var managerCalls, policyCalls atomic.Int32
@@ -56,8 +56,9 @@ func TestReportToolsKeepFindingsPrivateUntilTheManagerBoundary(t *testing.T) {
 		if managerCalls.Add(1) == 1 {
 			calls := make([]any, 0, 2)
 			for i, id := range []string{"report-first", "report-second"} {
+				args, _ := json.Marshal(map[string]any{"findings": findings, "next_in_s": 90 + i*30})
 				calls = append(calls, map[string]any{"index": i, "id": id, "type": "function", "function": map[string]any{
-					"name": ToolReportSchedule, "arguments": `{"findings":"` + findings + `","next_in_s":90}`,
+					"name": ToolReportSchedule, "arguments": string(args),
 				}})
 			}
 			writeContextFlowReply(w, req.Stream, map[string]any{"tool_calls": calls}, "tool_calls")
@@ -107,10 +108,13 @@ func TestReportToolsKeepFindingsPrivateUntilTheManagerBoundary(t *testing.T) {
 		}
 		var receipt struct {
 			OK            bool `json:"ok"`
+			Armed         bool `json:"armed_this_turn"`
+			EveryS        int  `json:"every_s"`
 			Quiet         bool `json:"quiet"`
 			ReportPending bool `json:"report_pending"`
 		}
-		if err := json.Unmarshal([]byte(msg.Content), &receipt); err != nil || !receipt.OK || receipt.Quiet || !receipt.ReportPending || strings.Contains(msg.Content, findings) {
+		want := map[string]int{"report-first": 90, "report-second": 120}
+		if err := json.Unmarshal([]byte(msg.Content), &receipt); err != nil || !receipt.OK || !receipt.Armed || receipt.EveryS != want[msg.ToolCallID] || receipt.Quiet || !receipt.ReportPending || strings.Contains(msg.Content, findings) {
 			t.Fatalf("report was not deferred privately: call=%s result=%s error=%v", msg.ToolCallID, msg.Content, err)
 		}
 		results[msg.ToolCallID] = modelJSONReceiptBody(t, msg.Content)
@@ -142,7 +146,7 @@ func TestReportToolsKeepFindingsPrivateUntilTheManagerBoundary(t *testing.T) {
 	}
 	var rearms int64
 	if err := e.store.DB().Table("report_rearm_audit").Count(&rearms).Error; err != nil || rearms != 2 {
-		t.Fatalf("report action count=%d; each distinct tool call must commit once: %v", rearms, err)
+		t.Fatalf("report action count=%d; each different interval must commit once: %v", rearms, err)
 	}
 	release()
 	if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnDone || managerCalls.Load() != 2 || policyCalls.Load() != 2 {
@@ -236,7 +240,7 @@ func TestReportAdmissionRequiresActualToolIdentityBeforeMutation(t *testing.T) {
 // Invoke the actual Eino tool node so the call identity comes from the same
 // context boundary as production, including replay of one already-run call.
 func TestReportAdmissionReusesItsExactToolReceiptAndRefusesBrokenState(t *testing.T) {
-	for _, mode := range []string{"replay", "invalid-payload", "rejected", "read-failure", "save-failure", "save-failure-cancel", "save-failure-cancel-policy", "save-failure-no-action", "save-failure-already-cancelled"} {
+	for _, mode := range []string{"replay", "deferred", "invalid-payload", "rejected", "read-failure", "save-failure", "save-failure-cancel", "save-failure-cancel-policy", "save-failure-no-action", "save-failure-already-cancelled"} {
 		t.Run(mode, func(t *testing.T) {
 			e := newTestEngine(t)
 			th, _ := e.CreateThread("report receipt", "", "")
@@ -332,6 +336,9 @@ func TestReportAdmissionReusesItsExactToolReceiptAndRefusesBrokenState(t *testin
 			candidateID := turn.ID + ":original-report"
 			wantFailure := ""
 			switch mode {
+			case "deferred":
+				err = e.store.SetScheduleAnswerRecovery(candidateID, 3, 3, 0, time.Time{}, true)
+				buffer.reports.begin(input.ToolCalls)
 			case "invalid-payload":
 				wantFailure = "answer_state_invalid"
 				err = e.store.DB().Model(&store.PendingScheduleAnswer{}).Where("id = ?", candidateID).Update("payload", "{").Error
@@ -346,6 +353,9 @@ func TestReportAdmissionReusesItsExactToolReceiptAndRefusesBrokenState(t *testin
 				t.Fatal(err)
 			}
 			second, err := node.Invoke(ctx, input)
+			if mode == "deferred" && buffer.reportsReady() {
+				t.Fatal("an unverified deferred receipt cannot end a scheduled check")
+			}
 			if err != nil || len(second) != 1 {
 				t.Fatalf("repeat report invocation: %+v error=%v", second, err)
 			}

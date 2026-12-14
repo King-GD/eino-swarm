@@ -870,6 +870,13 @@ quiet once it finishes successfully. Only a blank response with no tool result o
 continues once in the same turn. A second empty response visibly fails. This
 also applies to **Run now**.
 
+If the manager keeps submitting the same finding, the check moves on to
+verification. Trace keeps the calls and shows which original report the
+repeat refers to. A series of different reports also moves to verification
+after four successful submissions with no other work, once the current batch
+finishes. Repeating the same interval during a check preserves the next
+check time already confirmed in that turn.
+
 An independent job keeps discoveries in its own conversation. Future checks
 use its earliest surviving findings conversation in the selected project.
 Each check has its own turn, Trace, and inbox read state. A quiet check keeps

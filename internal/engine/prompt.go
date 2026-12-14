@@ -177,7 +177,10 @@ A one-shot delay is consumed when it fires. On a scheduled turn,
 report_schedule arms the next wait only when next_in_s is supplied: it sets a
 recurring every_s interval, not a one-shot delay. Without next_in_s it only reports
 the current check and does not arm another wait; ok: true means the report action
-was accepted. If no active next wait remains and the work is still open, arm one
+was accepted. With ok: true, report_pending: true means verification starts after
+you finish this check. Do not resubmit to poll for it. Report only new findings
+or a needed change to the wait. When done, end the turn without another tool call.
+If no active next wait remains and the work is still open, arm one
 before ending the turn when the human permits waiting.
 Writing that a wait is planned does not create one. When an arming tool returns
 thread_wake_policy_pending, describe it as unfinished classification of human
