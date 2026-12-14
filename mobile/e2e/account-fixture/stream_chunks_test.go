@@ -6,10 +6,31 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
+
+// The phone must be able to observe formatted text before the fixture releases
+// the final frame, even when the user cancels after that first chunk.
+func TestSideChatFlushesMarkdownBeforeCompletion(t *testing.T) {
+	f := &sideChatFixture{}
+	server := httptest.NewServer(http.HandlerFunc(f.model))
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = 5 * time.Second
+	body := `{"tools":[{"function":{"name":"search_task"}}],"messages":[{},{"content":"{}"},{"content":"question"}]}`
+	res, err := client.Post(server.URL, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	first, err := bufio.NewReader(res.Body).ReadString('\n')
+	if err != nil || !strings.Contains(first, `"content":"**Side evidence**"`) {
+		t.Fatalf("first side reply frame: %q, %v", first, err)
+	}
+}
 
 func TestNativeAccountStreamFlushesShortAndSplitUTF8ChunksBeforeCompletion(t *testing.T) {
 	f, server, token := webFixture(t)

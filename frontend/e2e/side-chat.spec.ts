@@ -33,7 +33,7 @@ test("asks follow-up questions about selected task text without feeding the task
   const submit = side.getByRole("button", { name: "Send side question" })
   const sideRequest = () => page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === thread + "/side-chat")
 
-  const first = "What should I inspect first?"
+  const first = "What should I **inspect** first?"
   const firstRequest = sideRequest()
   await input.fill(first)
   await submit.click()
@@ -41,16 +41,20 @@ test("asks follow-up questions about selected task text without feeding the task
     question: first, quote, quote_source: { turn_id: initial.turn_id, seq: expect.any(Number) },
   })
   const firstAnswer = `Side chat: ${first}`
-  await expect(side.getByRole("log")).toContainText(firstAnswer)
+  const log = side.getByRole("log")
+  await expect(log).toContainText(first)
+  await expect(log.locator("strong")).toHaveText("inspect")
+  await expect(log).toContainText("Side chat: What should I inspect first?")
 
-  const second = "Which tradeoff does that address?"
+  const second = "Which tradeoff does that address?\n\n| A | B | C | D | E | F |\n|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 |"
   const secondRequest = sideRequest()
   await input.fill(second)
   await submit.click()
   expect((await secondRequest).postDataJSON()).toMatchObject({
     question: second, history: [{ question: first, answer: firstAnswer }],
   })
-  await expect(side.getByRole("log")).toContainText(`Side chat: ${second}`)
+  await expect(log.getByRole("cell", { name: "6" })).toBeVisible()
+  expect(await log.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
   await waitForIdle(page)
   const { turns } = await (await page.request.get(thread + "/turns")).json()
   expect(turns).toHaveLength(1)

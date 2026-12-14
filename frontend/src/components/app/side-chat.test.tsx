@@ -54,7 +54,7 @@ it("cancels a side request without losing the question and permits retry after a
   })))
 })
 
-it("shows partial response text before the reply finishes and saves only the final answer", async () => {
+it("renders streaming Markdown and keeps only the final Markdown source in history", async () => {
   useApp.setState({ locale: "en" })
   useSideChat.getState().open("task", { question: "What did you find?" })
   let stream!: ReadableStreamDefaultController<Uint8Array>
@@ -66,17 +66,19 @@ it("shows partial response text before the reply finishes and saves only the fin
   render(<SideChat threadId="task" onClose={vi.fn()} />)
   fireEvent.click(screen.getByRole("button", { name: "Send side question" }))
   expect(fetch.mock.calls[0][1]?.headers).toMatchObject({ Accept: "text/event-stream" })
-  stream.enqueue(encoder.encode('event: delta\ndata: {"text":"Found the first result"}\n\n'))
-  expect(await screen.findByText("Found the first result")).toBeInTheDocument()
+  stream.enqueue(encoder.encode('event: delta\ndata: {"text":"**Found the first result"}\n\n'))
+  expect(await screen.findByRole("strong")).toHaveTextContent("Found the first result")
   expect(screen.getByRole("button", { name: "Side chat model" })).toBeDisabled()
   expect(useSideChat.getState().session?.exchanges).toEqual([])
 
-  stream.enqueue(encoder.encode('event: done\ndata: {"answer":"Found the first result and checked it."}\n\n'))
+  const answer = "| Check |\n| --- |\n| Done |\n\n```text\nresult\n```"
+  stream.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify({ answer })}\n\n`))
   stream.close()
-  expect(await screen.findByText("Found the first result and checked it.")).toBeInTheDocument()
+  expect(await screen.findByRole("cell", { name: "Done" })).toBeInTheDocument()
+  expect(screen.getByRole("log").querySelector("pre")).toHaveTextContent("result")
   expect(screen.queryByText("Found the first result")).toBeNull()
   expect(useSideChat.getState().session?.exchanges).toEqual([
-    { question: "What did you find?", answer: "Found the first result and checked it." },
+    { question: "What did you find?", answer },
   ])
 })
 
