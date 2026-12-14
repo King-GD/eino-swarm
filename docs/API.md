@@ -1524,6 +1524,14 @@ proofs and cutover acknowledgements. Direct TLS carries the existing RPC
 JSON in four-byte big-endian length frames with the existing plaintext
 size limit. Neither path exposes the PC HTTP API to the phone.
 
+`POST /pairlink/v1/lan-failure` uses the existing hub only, with a device
+ticket or host token in the Bearer header. JSON includes side, stage,
+reason, attempt (hello/retry nonce), session and, on desktop only, peer
+(hex device public key). The hub verifies the binding before logging.
+Only HTTPS origins and local loopback HTTP are eligible. No redirects,
+cookies, retry queue on disk or user data. Timeout is three seconds;
+unsupported hubs and failed requests do not change the route.
+
 The first `hello` has an 800 ms negotiation budget. During relay use a
 native phone may send `retry` with a fresh nonce. The host returns a matching
 `offer` or `unavailable`; older hosts may ignore it. Only one candidate is

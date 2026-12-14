@@ -379,7 +379,9 @@ peers, the phone retries in the foreground after 2 seconds, doubling the
 delay up to 60 seconds. The cloud changes to a cable only after confirmation;
 there is no need to unlink or reopen the conversation. If the cloud persists,
 check Local Network permission and whether the Wi-Fi permits device-to-device
-connections. Browser
+connections. When local setup or a direct stream fails, the phone and PC
+send diagnostic codes to the paired gateway. The service can match the
+attempts without conversation content or LAN addresses. Browser
 clients and older peers use the relay. A failure says whether
 nothing answered (server off, network cut, or a timeout, with the machine
 reason) or the server refused (its own text). `host offline` is still

@@ -264,6 +264,71 @@ func TestHostReliableLANAcknowledgesFallbackBeforeResolvingAnUncertainWrite(t *t
 	}
 }
 
+func TestLANReportRefusesInsecureHubAndMalformedAttempt(t *testing.T) {
+	group := new(hostLinkGroup)
+	group.startLANReports("http://example.invalid", "secret")
+	if group.reports != nil {
+		t.Fatal("unsafe reporter")
+	}
+	route := &hostLAN{reports: make(chan lanFailure, 1)}
+	route.report(strings.Repeat("z", 32), "direct", "read_failed")
+	if len(route.reports) != 0 {
+		t.Fatal("invalid attempt")
+	}
+	for range 2 {
+		route.report(strings.Repeat("1", 32), "direct", "read_failed")
+	}
+	if len(route.reports) != 1 {
+		t.Fatal("unbounded reports")
+	}
+}
+
+func TestLANReportsExpiredOfferAndDirectLoss(t *testing.T) {
+	requireLANInterface(t)
+	hub := newHostLinkRelay(t, testEngine(t))
+	peer := hub.phone(t)
+	token, err := hub.host.cfg.HostToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, reason := range []string{"no_connection", "tls_failed", "attach_failed", "read_failed"} {
+		attempt := fmt.Sprintf("%032x", index+1)
+		sendFixtureLANControl(t, peer, "lan-retry", "retry", attempt)
+		offer := receiveFixtureLANControl(t, peer, "lan-retry", attempt)
+		if offer.Type != "offer" {
+			t.Fatal(offer.Type)
+		}
+		switch reason {
+		case "tls_failed":
+			endpoint := offer.Endpoints[0]
+			conn, err := net.Dial("tcp", net.JoinHostPort(endpoint.Host, strconv.Itoa(endpoint.Port)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn.Close()
+		case "attach_failed":
+			conn, err := dialFixtureLAN(offer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn.Close()
+		case "read_failed":
+			conn := attachFixtureLAN(t, offer)
+			conn.NetConn().Close()
+		}
+		select {
+		case req := <-hub.reports:
+			var body map[string]string
+			if json.NewDecoder(req.Body).Decode(&body) != nil || req.Method != "POST" || req.Header.Get("Authorization") != "Bearer "+token ||
+				body["side"] != "desktop" || body["peer"] != hex.EncodeToString(peer.id.Public()) || body["session"] != hex.EncodeToString(peer.session) || body["attempt"] != attempt || body["reason"] != reason || len(body) != 6 {
+				t.Fatalf("unexpected report for %s: %s", reason, body["reason"])
+			}
+		case <-time.After(4 * time.Second):
+			t.Fatal("missing", reason)
+		}
+	}
+}
+
 func TestHostReliableLANRecoversWithoutInterruptingRelay(t *testing.T) {
 	requireLANInterface(t)
 	peer := newHostLinkRelay(t, testEngine(t)).phone(t)

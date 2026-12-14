@@ -6,6 +6,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Added
+
+- Paired phones and PCs report bounded LAN failure codes to their own hub
+  so operators can correlate the two observations without task content.
+
 ### Fixed
 
 - Paired phones can return to local TLS after a failed initial connection

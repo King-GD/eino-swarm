@@ -56,6 +56,7 @@ type flow struct {
 }
 
 type fixture struct {
+	lanReports                        []map[string]string
 	sideChat                          *sideChatFixture
 	speech                            speechFixture
 	speechStreaming                   bool
@@ -117,6 +118,7 @@ func (f *fixture) observe(w http.ResponseWriter) {
 	if f.relay != nil {
 		f.observeRelay(value, f.relay.SniffedPayloads())
 	}
+	value["lan_reports"] = f.lanReports
 	f.observeBindings(value)
 	f.observeWebRouting(value)
 	if f.flow != nil {
@@ -168,6 +170,20 @@ func (f *fixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/pairlink/") {
+		if r.URL.Path == "/pairlink/v1/lan-failure" {
+			var event map[string]string
+			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") || json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&event) != nil {
+				w.WriteHeader(400)
+				return
+			}
+			f.mu.Lock()
+			if len(f.lanReports) < 16 {
+				f.lanReports = append(f.lanReports, map[string]string{"attempt": event["attempt"], "side": event["side"], "reason": event["reason"]})
+			}
+			f.mu.Unlock()
+			w.WriteHeader(204)
+			return
+		}
 		if r.URL.Path == "/pairlink/v1/ws" {
 			f.mu.Lock()
 			hold := f.holdPhoneHandshake

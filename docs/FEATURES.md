@@ -512,6 +512,9 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-210 Pair a phone with a PC
 
+- LAN diagnosis: the paired hub can correlate phone and PC failure stages
+  without requiring either device to export task history. See C-006.
+
 - Native paired phones prefer a pinned TLS 1.3 TCP connection on the same LAN for all supported task data. Pairlink keeps the binding authorized through the hub and switches to encrypted relay if the LAN is unavailable. The phone header and Settings → Phone show the active path. See the C-006 transport and validation contracts.
 
 - PC model choices refresh after acknowledged mode changes and account-policy changes without reconnecting the PC. Older PCs lacking Gateway capability metadata show an update notice. (`C-006`; `mobile/src/lib/model-source-refresh.test.ts`)
