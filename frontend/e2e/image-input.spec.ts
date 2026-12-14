@@ -271,3 +271,38 @@ test("Escape closes a sent image preview without interrupting the active task", 
   await waitForIdle(page)
   expect(interruptions).toEqual([])
 })
+
+test("editing can discard individual images and resend only text", async ({ page }) => {
+  await freshConversation(page)
+  await dropFilesOnComposer(page, [
+    { name: "first.jpg", mime: "image/jpeg", b64: jpegB64 },
+    { name: "second.jpg", mime: "image/jpeg", b64: jpegB64 },
+  ], "drop")
+  await expect(page.getByTestId("composer-images").locator("img")).toHaveCount(2)
+  await send(page, "Compare these")
+  await waitForIdle(page)
+  const message = page.getByTestId("user-message")
+  const editor = page.getByTestId("user-message-editor")
+  const edit = async () => {
+    await message.hover()
+    await page.getByRole("button", { name: "Edit message" }).click()
+    await editor.getByRole("button", { name: "Remove first.jpg" }).click()
+  }
+  await edit()
+  await editor.getByRole("button", { name: "Cancel" }).click()
+  await expect(message.locator("img")).toHaveCount(2)
+  await edit()
+  await expect(editor.getByAltText("second.jpg")).toBeVisible()
+  await editor.getByRole("button", { name: "Remove second.jpg" }).click()
+  const draft = editor.getByRole("textbox")
+  await draft.fill("")
+  const submit = editor.getByRole("button", { name: "Send", exact: true })
+  await expect(submit).toBeDisabled()
+  await draft.fill("Revised input")
+  await submit.click()
+  await waitForIdle(page)
+  await reloadOpenConversation(page)
+  await readEarlierTranscript(page, message)
+  await expect(message).toContainText("Revised input")
+  await expect(message.locator("img")).toHaveCount(0)
+})

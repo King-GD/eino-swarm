@@ -740,10 +740,11 @@ export const api = {
     fromEventSeq?: number,
     historyReport?: boolean,
     model?: string,
+    removeImageIds?: string[],
   ) =>
     request<{ turn: Turn }>(`/api/threads/${id}/turns`, {
       method: "POST",
-      body: JSON.stringify(turnBody(text, images, files, fromEventSeq, historyReport, model)),
+      body: JSON.stringify({ ...turnBody(text, images, files, fromEventSeq, historyReport, model), remove_image_ids: removeImageIds }),
     }).then((r) => r.turn),
   /** Continues the latest failed turn from the context it had when the call
    *  failed. This does not rewind or resend the user message. */

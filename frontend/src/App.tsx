@@ -802,8 +802,8 @@ function TranscriptPane({
   const send = useApp((s) => s.send)
   const continueFailed = useApp((s) => s.continueFailed)
   const resendUser = useCallback(
-    (text: string, seq: number) => {
-      return send(text, undefined, { fromEventSeq: seq })
+    (text: string, seq: number, removeImageIds?: string[]) => {
+      return send(text, undefined, { fromEventSeq: seq, removeImageIds })
     },
     [send],
   )

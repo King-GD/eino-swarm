@@ -3129,7 +3129,10 @@ session briefing whose `session_memory_through_seq` did. Sequence
 counters are **not** wound back, so a live `Last-Event-ID` still lands on new
 events. A running turn is interrupted first, so this is not `409 busy`. A
 seq that is not a `user_message` is `400`; a missing seq is `404`. Original
-pasted images are reused when the body has none. `POST …/steer` ignores this
+pasted images are reused when the body has none, except for IDs listed in
+`remove_image_ids`. The desktop and web editors let users remove individual
+images before resending. Cancel discards those changes. Removing every image
+requires nonblank text or another input. `POST …/steer` ignores this
 field. The cut is stored as a `rewound` event (`text` is the cut seq) with a
 seq above every removed row, before the replacement `user_message`. Clients
 drop everything from that seq up to the marker; one that lagged or reconnects

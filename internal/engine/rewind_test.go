@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image/png"
 	"strconv"
 	"strings"
 	"testing"
@@ -374,5 +376,40 @@ func waitForKind(t *testing.T, ch <-chan store.Event, kind string, d time.Durati
 			t.Fatalf("timed out waiting for %s", kind)
 			return store.Event{}
 		}
+	}
+}
+
+// Removing an attachment must affect the saved replacement as well as its preview.
+func TestRewindDropsSelectedImages(t *testing.T) {
+	e := newTestEngine(t)
+	th, _ := e.CreateThread("", "", "")
+	pixels := generatedPNG(t)
+	start := func(in UserInput) (int64, []store.ImageRef) {
+		t.Helper()
+		turn, err := e.StartTurnInput(th.ID, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForTurn(t, e, turn.ID)
+		return userMessageSeq(t, e, th.ID, turn.ID), userImages(t, e, turn.ID)
+	}
+	img := ImageInput{Name: "clip.png", MIME: "image/png", Data: pixels}
+	seq, refs := start(UserInput{Text: "initial", Images: []ImageInput{img, img}})
+	seq, keep := start(UserInput{FromEventSeq: seq, RemoveImageIDs: []string{refs[0].ID}})
+	if len(keep) != 1 || keep[0].ID != refs[1].ID {
+		t.Fatalf("kept %+v", keep)
+	}
+	data, mime, err := e.ReadInputImage(th.ID, keep[0].ID)
+	decoded, decodeErr := png.Decode(bytes.NewReader(data))
+	if err != nil || mime != "image/png" || !bytes.Equal(data, pixels) || decodeErr != nil || decoded.Bounds().Dx() != 3 || decoded.Bounds().Dy() != 2 {
+		t.Fatalf("image changed: %+v %v", keep, err)
+	}
+	edit := UserInput{FromEventSeq: seq, RemoveImageIDs: []string{keep[0].ID}}
+	if _, err := e.StartTurnInput(th.ID, edit); err == nil {
+		t.Fatal("accepted empty edit")
+	}
+	edit.Text = "text only"
+	if _, got := start(edit); len(got) != 0 {
+		t.Fatalf("restored removed images %+v", got)
 	}
 }

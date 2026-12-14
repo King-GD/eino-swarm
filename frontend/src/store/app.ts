@@ -120,7 +120,7 @@ export interface AppState extends ScheduleSlice {
   threads: Thread[]
   activeId?: string
   freshThreadId?: string
-  rejectedEdit?: { threadId: string; seq: number; text: string }
+  rejectedEdit?: { threadId: string; seq: number; text: string; removeImageIds?: string[] }
   creatingThread: boolean
   modelSettingsPending: boolean
   setModelSettingsPending: (pending: boolean) => void
@@ -185,7 +185,7 @@ export interface AppState extends ScheduleSlice {
   renameThread: (id: string, title: string) => Promise<void>
   deleteThread: (id: string) => Promise<void>
   reorderThreads: (ids: string[]) => Promise<void>
-  send: (text: string, images?: SendImage[], opts?: DeliveryOptions & { steer?: boolean; command?: "goal" | "plan"; files?: string[]; fromEventSeq?: number; threadId?: string; historyReport?: boolean; skipAnswer?: boolean }) => Promise<boolean>
+  send: (text: string, images?: SendImage[], opts?: DeliveryOptions & { steer?: boolean; command?: "goal" | "plan"; files?: string[]; fromEventSeq?: number; removeImageIds?: string[]; threadId?: string; historyReport?: boolean; skipAnswer?: boolean }) => Promise<boolean>
   /** Starts a turn that records what this conversation has already established. */
   extractGraph: (threadId: string, clear?: boolean, ownerId?: string, semantic?: boolean | GraphEnrichmentMode) => Promise<boolean>
   continueFailed: (turnId: string) => Promise<boolean>
@@ -591,7 +591,7 @@ export const useApp = create<AppState>((set, get, store) => ({
         transcript: placePendingEdit(
           rewindTranscript(s.transcript, from),
           text,
-          cut?.images,
+          cut?.images?.filter((img) => !opts.removeImageIds?.includes(img.id)),
         ),
         followups: [],
         rejectedEdit: undefined,
@@ -601,8 +601,8 @@ export const useApp = create<AppState>((set, get, store) => ({
       }))
       try {
         const shown = shownComposerModel(get(), id)
-        if (opts.historyReport) await api.startTurn(id, text, images, opts.files, from, true, shown)
-        else await api.startTurn(id, text, images, opts.files, from, undefined, shown)
+        if (opts.historyReport) await api.startTurn(id, text, images, opts.files, from, true, shown, opts.removeImageIds)
+        else await api.startTurn(id, text, images, opts.files, from, undefined, shown, opts.removeImageIds)
         void get().refreshFollowups()
         void get().refreshThreads()
         return true
@@ -613,7 +613,7 @@ export const useApp = create<AppState>((set, get, store) => ({
         const recoveryGeneration = openGeneration
         await recovery
         if (get().activeId === id && openGeneration === recoveryGeneration) {
-          set({ error: message(e), rejectedEdit: { threadId: id, seq: from, text } })
+          set({ error: message(e), rejectedEdit: { threadId: id, seq: from, text, removeImageIds: opts.removeImageIds } })
           if (cut?.turnId) await get().loadUntilTurn(cut.turnId)
         }
         return false

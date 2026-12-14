@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
@@ -80,6 +81,13 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		keep, err = e.peekRewind(threadID, in.FromEventSeq)
 		if err != nil {
 			return nil, err
+		}
+		if len(in.RemoveImageIDs) > 0 {
+			removed := make(map[string]bool, len(in.RemoveImageIDs))
+			for _, id := range in.RemoveImageIDs {
+				removed[id] = true
+			}
+			keep = slices.DeleteFunc(keep, func(ref store.ImageRef) bool { return removed[ref.ID] })
 		}
 		requested, readErr := e.historyReportRequestAt(threadID, in.FromEventSeq)
 		if readErr != nil {
