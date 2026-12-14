@@ -6473,6 +6473,13 @@ python3 tools/model_check.py --fetch ios-startup-current ios-startup-sync-prompt
 
 ## Backup protocol model (opt-in, `C-044`)
 
+`internal/server/backup_preview_permission_test.go` checks full and
+project previews through both JSON paths and streamed uploads. Even
+with all replacement flags they must leave the project and data
+generation unchanged. A separate insufficiently confirmed restore
+also leaves them unchanged. Only the approved restore replaces the
+record and advances the generation once.
+
 `models/backup/DataBackup.tla` checks the backup and restore state machine, not
 SQLite and not the rest of the engine. The current case keeps three properties:
 a restore cannot start while work is active, and a backup can start then only
