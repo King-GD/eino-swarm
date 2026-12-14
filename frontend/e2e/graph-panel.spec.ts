@@ -671,7 +671,63 @@ test("unverified replay and recorded membership retain distinct line styles", as
   }
 })
 
-test("file names appear on hover and the directed relationship is readable in details", async ({ page, request }) => {
+test("hover reveals the complete sidebar filename without its directory", async ({ page, request }) => {
+  const title = "Long graph names"
+  const { thread } = await (await request.post("/api/threads", { data: { title } })).json()
+  const filename = `review  ${"跨境结算与退款对账".repeat(26)}.xlsx`
+  await serveGraph(page, thread.id, revision => ({
+    owner_id: thread.id, revision, total: 1, more: false, links: [], todos: [],
+    subjects: [subject("file", "file", `/workspace/reports/${filename}`)],
+  }))
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const stage = page.getByTestId("graph-panel").getByTestId("graph-stage")
+  await expect.poll(async () => (await scene(stage)).length).toBe(1)
+  await expect.poll(async () => {
+    const [file] = await scene(stage)
+    await stage.locator("canvas").hover({ position: { x: file.x, y: file.y } })
+    return page.getByRole("tooltip").allTextContents()
+  }).toEqual([filename])
+  const tooltip = page.getByTestId("graph-hover-name")
+  expect(await tooltip.innerText()).toBe(filename)
+  const nameFits = () => tooltip.evaluate(element => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const box = range.getBoundingClientRect()
+    let top = 0, left = 0, bottom = innerHeight, right = innerWidth
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (getComputedStyle(parent).overflow === "visible") continue
+      const bounds = parent.getBoundingClientRect()
+      top = Math.max(top, bounds.top)
+      bottom = Math.min(bottom, bounds.bottom)
+      left = Math.max(left, bounds.left)
+      right = Math.min(right, bounds.right)
+    }
+    return box.height > 0 && box.top >= top && box.bottom <= bottom && box.left >= left && box.right <= right
+  })
+  await expect.poll(nameFits).toBe(true)
+  await page.keyboard.press("Escape")
+  await expect(tooltip).toBeHidden({ timeout: 2000 })
+  await page.mouse.move(0, 0)
+  await page.setViewportSize({ width: 600, height: 800 })
+  await expect(stage).toBeHidden()
+  await page.getByRole("button", { name: "Toggle side panel" }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  await expect(stage).toBeVisible()
+  await expect(async () => {
+    await stage.locator("canvas").hover({ position: { x: 8, y: 8 } })
+    const [file] = await scene(stage)
+    await stage.locator("canvas").hover({ position: { x: file.x, y: file.y } })
+    await expect(tooltip).toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 5000 })
+  await expect.poll(nameFits, { timeout: 3000 }).toBe(true)
+  await page.mouse.move(0, 0)
+  await expect(tooltip).toBeHidden()
+})
+
+test("small graphs show file names in both views and the directed relationship in details", async ({ page, request }) => {
   const response = await request.post("/api/threads", { data: { title: "Graph file labels" } })
   await expect(response).toBeOK()
   const { thread } = await response.json()
@@ -705,23 +761,22 @@ test("file names appear on hover and the directed relationship is readable in de
   await page.getByRole("tab", { name: "Work records", exact: true }).click()
   const panel = page.getByTestId("graph-panel")
   await expect.poll(async () => (await scene(panel.getByTestId("graph-stage"))).length).toBe(2)
-  // Default canvas stays uncluttered like EASM: no permanent node labels.
-  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual([])
+  const fileLabels = expect.arrayContaining(["plan.md", "findings.csv"])
+  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual(fileLabels)
 
   await panel.getByRole("button", { name: "Full screen" }).click()
   const dialog = page.getByRole("dialog")
   const stage = dialog.getByTestId("graph-stage")
   await expect.poll(async () => (await scene(stage)).length).toBe(2)
-  await expect.poll(() => labels(stage)).toEqual([])
+  await expect.poll(() => labels(stage)).toEqual(fileLabels)
 
-  // Hovering names only the hovered subject; clicking opens full details and relationship.
   const stageCanvas = stage.locator("canvas")
   await expect.poll(async () => {
     const plan = (await scene(stage)).find((point) => point.id === "plan")!
     await stageCanvas.hover({ position: { x: plan.x, y: plan.y } })
     return stage.evaluate((el) => (el as HTMLElement).style.cursor)
   }).toBe("pointer")
-  await expect.poll(() => labels(stage)).toEqual(["plan.md"])
+  await expect.poll(() => labels(stage)).toEqual(fileLabels)
   await page.mouse.down()
   await page.mouse.up()
   await expect(dialog.getByRole("region", { name: subjects[0].name })).toBeVisible()

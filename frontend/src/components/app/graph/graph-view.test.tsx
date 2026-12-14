@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { KINDS, kindSlot } from "../../../lib/graph/kinds"
@@ -9,7 +9,8 @@ import { ANCHOR_SLOT, kindToken, SLOT_ICONS, slotToken } from "./kind-style"
 type Viewport = { zoom: number; x: number; y: number }
 
 const captured = vi.hoisted(() => ({
-  nodeLabel: (_node: { label: string }) => "unset",
+  hover: (_node: { id: string }) => {},
+  nodeLabel: (_node: { label: string }): string | HTMLElement => "unset",
   nodeVisibility: undefined as undefined | ((node: { hidden?: boolean }) => boolean),
   linkVisibility: undefined as undefined | ((link: { source: { hidden?: boolean }; target: { hidden?: boolean } }) => boolean),
   viewport: () => ({ zoom: 1, x: 0, y: 0 }),
@@ -55,6 +56,7 @@ vi.mock("force-graph", () => ({
           changeViewport({ ...viewport, x, y })
           return proxy
         }
+        if (prop === "onNodeHover") return (fn: typeof captured.hover) => { captured.hover = fn; return proxy }
         if (prop === "nodeLabel") return (fn: typeof captured.nodeLabel) => { captured.nodeLabel = fn; return proxy }
         if (prop === "nodeVisibility") return (fn?: typeof captured.nodeVisibility) => { if (fn) captured.nodeVisibility = fn; return fn ? proxy : captured.nodeVisibility }
         if (prop === "linkVisibility") return (fn?: typeof captured.linkVisibility) => { if (fn) captured.linkVisibility = fn; return fn ? proxy : captured.linkVisibility }
@@ -194,9 +196,22 @@ describe("the side-panel graph", () => {
     expect(screen.queryByRole("list", { name: "Subject kinds" })).not.toBeInTheDocument()
   })
 
-  it("names a node on the canvas only, with no second label under the pointer", () => {
-    render(<GraphView nodes={[{ id: "n", label: "one subject", slot: 0, ring: "settled" }]} links={[]} highlighted={new Set()} selected={null} legend={[]} text={text} onSelect={() => {}} />)
+  it("shows the original sidebar name as plain text even when it contains markup", () => {
+    const label = "<b>merchant-settlement-review.xlsx</b>"
+    render(view({ nodes: [{ id: "n", label, slot: 0, ring: "settled" }] }))
+    fireEvent.pointerEnter(screen.getByTestId("graph-stage"))
+    act(() => captured.hover({ id: "n" }))
+    const tooltip = screen.getByTestId("graph-hover-name")
+    expect(tooltip).toHaveTextContent(label)
+    expect(tooltip).toHaveProperty("childElementCount", 0)
+  })
+
+  it("keeps the enlarged graph free of duplicate tooltips", () => {
+    render(<GraphView fill nodes={[{ id: "n", label: "one subject", slot: 0, ring: "settled" }]} links={[]} highlighted={new Set()} selected={null} legend={[]} text={text} onSelect={() => {}} />)
     expect(captured.nodeLabel({ label: "one subject" })).toBe("")
+    fireEvent.pointerEnter(screen.getByTestId("graph-stage"))
+    act(() => captured.hover({ id: "n" }))
+    expect(screen.queryByTestId("graph-hover-name")).toBeNull()
   })
 
   it("fills the enlarged dialog instead of locking that minimum", () => {

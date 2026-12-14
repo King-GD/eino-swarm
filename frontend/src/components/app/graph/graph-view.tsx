@@ -3,6 +3,7 @@ import { Maximize, Maximize2, Minus, Plus } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Ring } from "../../../lib/graph/analysis"
 import { cn } from "../../../lib/cn"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../ui/tooltip"
 import {
   badgeAt, badgeBox, drawLabels, drawLink, drawNode, drawPointerArea, drawRelations, NODE_RADIUS, parallelLinkBends, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
@@ -124,6 +125,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
 }) {
   const reducedMotion = usePrefersReducedMotion()
   const stageRef = useRef<HTMLDivElement>(null)
+  const [hoverName, setHoverName] = useState<string>()
   const mountRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<InstanceType<typeof ForceGraph<CanvasNode, CanvasLink>> | null>(null)
   const nodesRef = useRef<CanvasNode[]>([])
@@ -187,6 +189,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const hoveredNode = hoveredId && isCurrentlyVisible(hoveredId) ? byId.get(hoveredId) : undefined
     const activeId = hoveredNode?.id ?? null
     drawState.current.hovered = activeId
+    setHoverName(hoveredNode?.fullLabel)
 
     if (activeId === null) {
       anchorRef.current = null
@@ -373,7 +376,6 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       .width(stage.clientWidth).height(stage.clientHeight)
       .minZoom(MIN_ZOOM).maxZoom(MAX_ZOOM).cooldownTime(12000)
       .nodeId("id").nodeVal((n) => n.radius * 2.5)
-      // The canvas draws the hovered name. The library tooltip would add a second one under the pointer.
       .nodeLabel(() => "").linkLabel(() => "")
       // Match EASM: filter hidden nodes/links directly at ForceGraph so hidden
       // branches skip hit testing and edge draw passes cleanly.
@@ -391,7 +393,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         drawLabels(ctx, zoom, nodesRef.current, {
           left: origin.x, top: origin.y,
           right: origin.x + graph.width() / zoom, bottom: origin.y + graph.height() / zoom,
-        }, drawState.current, activePalette)
+        }, drawState.current, activePalette, fill)
       })
       .onNodeClick((n) => {
         if (swallowedClick.current) { swallowedClick.current = false; return }
@@ -479,7 +481,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       graph._destructor()
       graphRef.current = null
     }
-  }, [applyHover, fit, markUserMoved, repaint, settleFit])
+  }, [applyHover, fill, fit, markUserMoved, repaint, settleFit])
 
   useEffect(() => {
     const graph = graphRef.current
@@ -494,7 +496,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const previous = new Map(nodesRef.current.map((node) => [node.id, node] as const))
     nodeKindRef.current = new Map(nodes.flatMap((node) => node.kind ? [[node.id, node.kind] as const] : []))
     const next: CanvasNode[] = nodes.map((node) => Object.assign(previous.get(node.id) ?? {}, {
-      id: node.id, label: truncateLabel(node.label), slot: node.slot, ring: node.ring, radius: NODE_RADIUS,
+      id: node.id, label: truncateLabel(node.label), fullLabel: node.label, slot: node.slot, ring: node.ring, radius: NODE_RADIUS,
       group: node.group, hidden: drawn ? !drawn.has(node.id) : false,
     }))
     const byId = new Map(next.map((node) => [node.id, node] as const))
@@ -655,6 +657,17 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         data-flowing={flowing ? "true" : "false"} className={cn("relative overflow-hidden", fill ? "min-h-0 flex-1" : "shrink-0")}
         style={fill ? undefined : { height, minHeight: height }}>
         <div ref={mountRef} className="absolute inset-0" />
+        {!fill && active && hoverName && (
+          <TooltipProvider>
+            <Tooltip key={hoverName} defaultOpen>
+              <TooltipTrigger asChild><span className="pointer-events-none absolute left-0 top-1/2" /></TooltipTrigger>
+              <TooltipContent side="left" collisionPadding={8} aria-label={hoverName}
+                className="pointer-events-none max-w-[min(28rem,var(--radix-tooltip-content-available-width))] whitespace-pre-wrap wrap-anywhere">
+                <span data-testid="graph-hover-name">{hoverName}</span>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
         {!nodes.length ? <p className="pointer-events-none absolute inset-0 m-0 grid place-items-center px-6 text-center text-xs text-muted-foreground">{text.empty}</p> : null}
       </div>
     </div>
