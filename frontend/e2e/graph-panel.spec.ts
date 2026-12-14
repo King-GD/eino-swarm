@@ -671,7 +671,30 @@ test("unverified replay and recorded membership retain distinct line styles", as
   }
 })
 
-test("file names appear on hover and the directed relationship is readable in details", async ({ page, request }) => {
+test("hover reveals the complete sidebar filename without its directory", async ({ page, request }) => {
+  const title = "Long graph names"
+  const { thread } = await (await request.post("/api/threads", { data: { title } })).json()
+  const filename = "monthly-settlement-reconciliation-review.xlsx"
+  await serveGraph(page, thread.id, revision => ({
+    owner_id: thread.id, revision, total: 1, more: false, links: [], todos: [],
+    subjects: [subject("file", "file", `/workspace/reports/${filename}`)],
+  }))
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.getByRole("button", { name: title, exact: true }).click()
+  await page.getByRole("tab", { name: "Work records", exact: true }).click()
+  const stage = page.getByTestId("graph-panel").getByTestId("graph-stage")
+  await expect.poll(async () => (await scene(stage)).length).toBe(1)
+  await expect.poll(async () => {
+    const [file] = await scene(stage)
+    await stage.locator("canvas").hover({ position: { x: file.x, y: file.y } })
+    return stage.getByRole("tooltip").allTextContents()
+  }).toEqual([filename])
+  await page.mouse.move(0, 0)
+  await expect(stage.getByRole("tooltip")).toBeHidden()
+})
+
+test("small graphs show file names in both views and the directed relationship in details", async ({ page, request }) => {
   const response = await request.post("/api/threads", { data: { title: "Graph file labels" } })
   await expect(response).toBeOK()
   const { thread } = await response.json()
@@ -705,23 +728,22 @@ test("file names appear on hover and the directed relationship is readable in de
   await page.getByRole("tab", { name: "Work records", exact: true }).click()
   const panel = page.getByTestId("graph-panel")
   await expect.poll(async () => (await scene(panel.getByTestId("graph-stage"))).length).toBe(2)
-  // Default canvas stays uncluttered like EASM: no permanent node labels.
-  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual([])
+  const fileLabels = expect.arrayContaining(["plan.md", "findings.csv"])
+  await expect.poll(() => labels(panel.getByTestId("graph-stage"))).toEqual(fileLabels)
 
   await panel.getByRole("button", { name: "Full screen" }).click()
   const dialog = page.getByRole("dialog")
   const stage = dialog.getByTestId("graph-stage")
   await expect.poll(async () => (await scene(stage)).length).toBe(2)
-  await expect.poll(() => labels(stage)).toEqual([])
+  await expect.poll(() => labels(stage)).toEqual(fileLabels)
 
-  // Hovering names only the hovered subject; clicking opens full details and relationship.
   const stageCanvas = stage.locator("canvas")
   await expect.poll(async () => {
     const plan = (await scene(stage)).find((point) => point.id === "plan")!
     await stageCanvas.hover({ position: { x: plan.x, y: plan.y } })
     return stage.evaluate((el) => (el as HTMLElement).style.cursor)
   }).toBe("pointer")
-  await expect.poll(() => labels(stage)).toEqual(["plan.md"])
+  await expect.poll(() => labels(stage)).toEqual(fileLabels)
   await page.mouse.down()
   await page.mouse.up()
   await expect(dialog.getByRole("region", { name: subjects[0].name })).toBeVisible()

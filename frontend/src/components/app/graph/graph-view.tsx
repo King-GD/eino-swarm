@@ -373,8 +373,13 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       .width(stage.clientWidth).height(stage.clientHeight)
       .minZoom(MIN_ZOOM).maxZoom(MAX_ZOOM).cooldownTime(12000)
       .nodeId("id").nodeVal((n) => n.radius * 2.5)
-      // The canvas draws the hovered name. The library tooltip would add a second one under the pointer.
-      .nodeLabel(() => "").linkLabel(() => "")
+      .nodeLabel(node => {
+        if (fill) return ""
+        const tooltip = document.createElement("span")
+        tooltip.setAttribute("role", "tooltip")
+        tooltip.textContent = node.fullLabel ?? node.label
+        return tooltip
+      }).linkLabel(() => "")
       // Match EASM: filter hidden nodes/links directly at ForceGraph so hidden
       // branches skip hit testing and edge draw passes cleanly.
       .nodeVisibility((n) => !n.hidden)
@@ -391,7 +396,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         drawLabels(ctx, zoom, nodesRef.current, {
           left: origin.x, top: origin.y,
           right: origin.x + graph.width() / zoom, bottom: origin.y + graph.height() / zoom,
-        }, drawState.current, activePalette)
+        }, drawState.current, activePalette, fill)
       })
       .onNodeClick((n) => {
         if (swallowedClick.current) { swallowedClick.current = false; return }
@@ -479,7 +484,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       graph._destructor()
       graphRef.current = null
     }
-  }, [applyHover, fit, markUserMoved, repaint, settleFit])
+  }, [applyHover, fill, fit, markUserMoved, repaint, settleFit])
 
   useEffect(() => {
     const graph = graphRef.current
@@ -494,7 +499,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const previous = new Map(nodesRef.current.map((node) => [node.id, node] as const))
     nodeKindRef.current = new Map(nodes.flatMap((node) => node.kind ? [[node.id, node.kind] as const] : []))
     const next: CanvasNode[] = nodes.map((node) => Object.assign(previous.get(node.id) ?? {}, {
-      id: node.id, label: truncateLabel(node.label), slot: node.slot, ring: node.ring, radius: NODE_RADIUS,
+      id: node.id, label: truncateLabel(node.label), fullLabel: node.label, slot: node.slot, ring: node.ring, radius: NODE_RADIUS,
       group: node.group, hidden: drawn ? !drawn.has(node.id) : false,
     }))
     const byId = new Map(next.map((node) => [node.id, node] as const))
@@ -654,7 +659,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       <div ref={stageRef} role="group" aria-label={text.graph} data-testid="graph-stage"
         data-flowing={flowing ? "true" : "false"} className={cn("relative overflow-hidden", fill ? "min-h-0 flex-1" : "shrink-0")}
         style={fill ? undefined : { height, minHeight: height }}>
-        <div ref={mountRef} className="absolute inset-0" />
+        <div ref={mountRef} className="work-graph-canvas absolute inset-0" />
         {!nodes.length ? <p className="pointer-events-none absolute inset-0 m-0 grid place-items-center px-6 text-center text-xs text-muted-foreground">{text.empty}</p> : null}
       </div>
     </div>

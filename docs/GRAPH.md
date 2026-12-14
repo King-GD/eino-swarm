@@ -359,9 +359,13 @@ records cite the same event. It does not prove that their claims agree.
   the kinds drawn in the current graph, using the same type colors as the nodes.
   IP addresses are blue and vulnerabilities are red. File and directory labels
   show the last component of the path, with the complete path in node details.
-  The canvas places labels according to zoom, visible space, and overlap with
-  nodes and other labels. Hovered, selected and to-do-highlighted nodes have
-  priority. Directed edges label their factual relationship where there is room.
+  The sidebar attempts to show names for up to 8 visible nodes, and full
+  screen for up to 30. Above that limit only hovered and selected nodes
+  qualify. Hovered and selected names get first choice of space. Each name
+  tries the bottom, top, right and left of its node in order. Names that cannot
+  fit without covering a node, fold badge or another name are omitted.
+  Each view counts node centers in its current viewport, including the task
+  or project anchor. Zooming, panning and folding can change that count.
   Selecting a subject shows its full directed relationships. To-do states are
   readable as text, and only a matching active turn animates a doing item.
   Clicking a to-do
@@ -414,9 +418,10 @@ records cite the same event. It does not prove that their claims agree.
   lines are not stored relationships, are excluded from subject details and
   from the link count, and a real relationship always remains a solid arrow.
   The anchor never leaves the picture, opens no details and has no fold badge;
-  it stays out of the kind legend. By default the canvas stays uncluttered with no permanent node
-  labels: pointing at a subject reveals its name (wrapping up to two lines
-  and keeping its line width readable when zoomed out),
+  it stays out of the kind legend. Sidebar names use one line up to eight
+  em wide, with an ellipsis for overflow. Hovering a sidebar node shows
+  its full display name (the basename for files). Full-screen names wrap
+  to at most two lines. Pointing at a subject
   emphasises its path to the task anchor together with everything below it, and draws
   any cross-branch verified relations from that subject as overlay arrows while
   lighting their far ends. A subject with subjects below it carries a fold badge

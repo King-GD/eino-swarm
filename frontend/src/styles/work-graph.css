@@ -1,5 +1,14 @@
 /* This stylesheet is imported by both app entry points through the graph.
    Keep the tokens independent of the order that Tailwind declares its layers. */
+.work-graph-canvas .float-tooltip-kap {
+  max-width: 90%;
+  overflow-wrap: anywhere;
+  padding: 5px 8px;
+  line-height: 1.4;
+  background: hsl(var(--foreground));
+  color: hsl(var(--background));
+}
+
 :root {
   --graph-vuln: 352 76% 53%;
   --graph-repo: 175 69% 33%;
