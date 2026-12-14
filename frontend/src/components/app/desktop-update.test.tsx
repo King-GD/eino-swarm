@@ -117,6 +117,7 @@ describe("DesktopUpdateControl", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("download timed out")
     expect(screen.getByTestId("desktop-update")).toHaveClass("text-destructive")
+    expect(screen.getByTestId("desktop-update-trigger")).toHaveAttribute("data-tone", "danger")
     fireEvent.click(screen.getByRole("button", { name: "Retry update installation" }))
     await waitFor(() => expect(installDesktopUpdate.mock.calls).toEqual([["1.2.4"], ["1.2.4"]]))
     expect(desktopUpdate).toHaveBeenCalledTimes(1)
@@ -150,7 +151,24 @@ describe("DesktopUpdateControl", () => {
     expect(screen.queryByTestId("desktop-update-popover")).toBeNull()
     expect(screen.getByRole("progressbar", { name: "Update download progress" })).toBeInTheDocument()
     fireEvent.click(screen.getByTestId("desktop-update-trigger"))
+    const popover = screen.getByTestId("desktop-update-popover")
+    expect(popover).toHaveAttribute("data-state", "open")
     fireEvent.keyDown(window, { key: "Escape" })
     expect(screen.queryByTestId("desktop-update-popover")).toBeNull()
+    expect(screen.getByTestId("desktop-update-trigger")).toHaveFocus()
+  })
+
+  it("keeps the checking ring (not the complete ring) while preparing before download", async () => {
+    desktopUpdate.mockResolvedValue({ status: "available", offer: { version: "1.2.4" } })
+    installDesktopUpdate.mockReturnValue(new Promise(() => {}))
+    desktopUpdateProgress.mockResolvedValue({
+      stage: "checking", version: "1.2.4", downloaded_bytes: 0, total_bytes: 0,
+    })
+    render(<DesktopUpdateControl />)
+    fireEvent.click(await screen.findByTestId("desktop-update-trigger"))
+    fireEvent.click(screen.getByRole("button", { name: "Update" }))
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Preparing the update"))
+    expect(screen.getByTestId("desktop-update-trigger").querySelector('[data-ring="checking"]')).not.toBeNull()
+    expect(screen.getByTestId("desktop-update-trigger").querySelector('[data-ring="complete"]')).toBeNull()
   })
 })

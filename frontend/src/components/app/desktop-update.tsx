@@ -29,6 +29,7 @@ export function DesktopUpdateControl() {
   const [phase, setPhase] = useState<DesktopUpdatePhase>({ kind: "hidden" })
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const controller = useRef<DesktopUpdateController | null>(null)
 
   useEffect(() => {
@@ -62,7 +63,11 @@ export function DesktopUpdateControl() {
   useEffect(() => {
     if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false)
+      if (event.key === "Escape") {
+        event.preventDefault()
+        setOpen(false)
+        trigger.current?.focus()
+      }
     }
     const onPointerDown = (event: PointerEvent) => {
       if (!container.current?.contains(event.target as Node)) setOpen(false)
@@ -83,8 +88,11 @@ export function DesktopUpdateControl() {
     : statusText
   const closable = phase.kind === "error" || phase.kind === "unsupported" || phase.kind === "current"
   const working = phase.kind === "working"
-  const downloading = working && (!phase.progress || phase.progress.stage === "downloading")
-  const busy = phase.kind === "checking" || phase.kind === "restarting" || working
+  const stage = working ? phase.progress?.stage : undefined
+  const downloading = working && (!stage || stage === "downloading")
+  const preparing = phase.kind === "checking" || (working && stage === "checking")
+  const completed = phase.kind === "restarting" || (working && (stage === "installing" || stage === "restarting"))
+  const ringed = downloading || preparing || completed
   const percent = working && phase.progress && phase.progress.total_bytes > 0
     ? Math.min(100, Math.floor(phase.progress.downloaded_bytes / phase.progress.total_bytes * 100))
     : undefined
@@ -100,10 +108,12 @@ export function DesktopUpdateControl() {
         <span className="sr-only" role="status">{statusText}</span>
       ) : null}
       <Button
+        ref={trigger}
         type="button"
         variant="ghost"
         size="icon-sm"
         data-testid="desktop-update-trigger"
+        data-tone={phase.kind === "error" ? "danger" : undefined}
         aria-label={statusText}
         title={statusText}
         aria-expanded={open}
@@ -114,7 +124,8 @@ export function DesktopUpdateControl() {
         }}
         className={cn(
           "relative",
-          (phase.kind === "available" || busy) && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
+          ringed && "[&_svg]:size-6",
+          (phase.kind === "available" || ringed) && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
           phase.kind === "error" && "bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive",
           (phase.kind === "current" || phase.kind === "unsupported") && "text-sidebar-foreground hover:bg-sidebar-accent",
         )}
@@ -122,9 +133,9 @@ export function DesktopUpdateControl() {
       >
         {downloading ? (
           <IconProgressRing label={t("update.progressLabel")} percent={percent} />
-        ) : phase.kind === "restarting" || (working && !downloading) ? (
+        ) : completed ? (
           <IconCompleteRing />
-        ) : phase.kind === "checking" ? (
+        ) : preparing ? (
           <IconCheckingRing />
         ) : phase.kind === "error" ? (
           <AlertCircle className="size-4" aria-hidden />
@@ -143,15 +154,16 @@ export function DesktopUpdateControl() {
       {open ? (
         <div
           data-testid="desktop-update-popover"
+          data-state="open"
           role="dialog"
           aria-label={statusText}
           className={cn(
-            "wb-menu absolute bottom-full left-0 z-30 mb-1.5 flex w-max items-center gap-2 border bg-popover text-popover-foreground shadow-md",
+            "absolute bottom-full left-0 z-30 mb-1.5 flex w-max max-w-[min(20rem,calc(100vw-24px))] items-center gap-2 border bg-popover text-popover-foreground shadow-[var(--wb-overlay-shadow,0_8px_24px_-8px_rgba(0,0,0,0.18))]",
             mayWrap
-              ? "max-w-80 rounded-2xl py-1.5 pr-1.5 pl-3"
+              ? "rounded-2xl py-1.5 pr-1.5 pl-3"
               : "rounded-full py-1 pr-1.5 pl-3",
             !closable && phase.kind !== "available" && "pr-3",
-            phase.kind === "error" && "border-destructive/40",
+            phase.kind === "error" ? "border-destructive/40" : "border-border",
           )}
         >
           {phase.kind === "error" ? (
@@ -160,7 +172,7 @@ export function DesktopUpdateControl() {
           <span
             className={cn(
               "text-(length:--chrome-font-size)",
-              mayWrap ? "min-w-0 flex-1 wrap-break-word" : "whitespace-nowrap",
+              mayWrap ? "min-w-0 flex-1 wrap-break-word" : "truncate",
               phase.kind === "available" && "font-medium",
               phase.kind === "error" && "text-destructive",
             )}
@@ -237,6 +249,7 @@ function IconProgressRing({ label, percent }: { label: string; percent?: number 
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent}
+      data-ring="progress"
       className="relative inline-flex size-6 items-center justify-center"
     >
       <svg className="size-6" viewBox="0 0 24 24" aria-hidden="true">
@@ -280,7 +293,7 @@ function IconProgressRing({ label, percent }: { label: string; percent?: number 
 
 function IconCompleteRing() {
   return (
-    <svg className="size-6 motion-safe:animate-pulse" viewBox="0 0 24 24" aria-hidden="true">
+    <svg data-ring="complete" className="size-6 motion-safe:animate-pulse" viewBox="0 0 24 24" aria-hidden="true">
       <circle
         cx="12"
         cy="12"
@@ -303,7 +316,7 @@ function IconCompleteRing() {
 
 function IconCheckingRing() {
   return (
-    <svg className="size-6" viewBox="0 0 24 24" aria-hidden="true">
+    <svg data-ring="checking" className="size-6" viewBox="0 0 24 24" aria-hidden="true">
       <circle
         cx="12"
         cy="12"
