@@ -63,19 +63,19 @@ export function DesktopUpdateControl() {
   useEffect(() => {
     if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault()
-        setOpen(false)
-        trigger.current?.focus()
-      }
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      setOpen(false)
+      trigger.current?.focus()
     }
     const onPointerDown = (event: PointerEvent) => {
       if (!container.current?.contains(event.target as Node)) setOpen(false)
     }
-    window.addEventListener("keydown", onKeyDown)
+    window.addEventListener("keydown", onKeyDown, true)
     document.addEventListener("pointerdown", onPointerDown)
     return () => {
-      window.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("keydown", onKeyDown, true)
       document.removeEventListener("pointerdown", onPointerDown)
     }
   }, [open])

@@ -171,4 +171,25 @@ describe("DesktopUpdateControl", () => {
     expect(screen.getByTestId("desktop-update-trigger").querySelector('[data-ring="checking"]')).not.toBeNull()
     expect(screen.getByTestId("desktop-update-trigger").querySelector('[data-ring="complete"]')).toBeNull()
   })
+
+  it("consumes Escape before earlier window listeners such as Scheduled", async () => {
+    const pageEscape = vi.fn((e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) e.preventDefault()
+    })
+    window.addEventListener("keydown", pageEscape)
+    try {
+      desktopUpdate.mockResolvedValue({ status: "available", offer: { version: "1.2.4" } })
+      render(<DesktopUpdateControl />)
+      fireEvent.click(await screen.findByTestId("desktop-update-trigger"))
+      expect(screen.getByTestId("desktop-update-popover")).toBeInTheDocument()
+
+      fireEvent.keyDown(window, { key: "Escape" })
+
+      expect(screen.queryByTestId("desktop-update-popover")).toBeNull()
+      expect(screen.getByTestId("desktop-update-trigger")).toHaveFocus()
+      expect(pageEscape).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener("keydown", pageEscape)
+    }
+  })
 })

@@ -11,6 +11,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Paired phones and PCs report bounded LAN failure codes to their own hub
   so operators can correlate the two observations without task content.
 
+### Changed
+
+- 桌面端应用更新提示从对话顶部横幅改为侧栏底部极简图标，点击展开单行确认气泡，下载与安装期间在图标上直接以环形进度展示真实状态。
+
 ### Fixed
 
 - 电脑端的用户消息、追加指令和压缩简报支持 Markdown。计划可展开阅读，也可切换到源码编辑。
