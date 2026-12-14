@@ -1,6 +1,9 @@
 import { ChevronRight, ScrollText, Sparkles } from "lucide-react"
 import { useId, useState } from "react"
 
+import { MemoMarkdown } from "./markdown"
+import { CopyButton } from "./copy-button"
+import { PeerMessage } from "@/lib/static-markdown"
 import { ReviewStatus } from "@/components/app/review-status"
 import { Button } from "@/components/ui/button"
 import { localizeNotice } from "@/lib/i18n"
@@ -24,6 +27,7 @@ export function CompactNotice({ block }: { block: Block }) {
   const [open, setOpen] = useState(false)
   const briefingId = useId()
   if (block.quiet || !block.text) return null
+  if (block.peerTask) return <PeerMessage source={t("notice.peerTask", { id: block.peerTask.threadId ?? "", text: "" })} body={block.peerTask.body} />
   if (block.review) return <ReviewStatus outcome={block.review} turnId={block.turnId} />
   const briefing = block.detail ?? ""
   const compacted = block.compacted === true
@@ -64,12 +68,12 @@ export function CompactNotice({ block }: { block: Block }) {
           aria-label={t("notice.briefingTitle")}
         >
           {open ? (
-            <pre
-              data-testid="compact-briefing"
-              className="mt-2 min-w-0 whitespace-pre-wrap wrap-break-word pl-5 text-sm leading-relaxed text-foreground"
-            >
-              {briefing}
-            </pre>
+            <div className="mt-2 min-w-0 pl-5">
+              <div data-testid="compact-briefing" className="md wrap-anywhere text-sm">
+                <MemoMarkdown text={briefing} />
+              </div>
+              <CopyButton text={briefing} size="icon-2xs" />
+            </div>
           ) : null}
         </div>
       ) : null}

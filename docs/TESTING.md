@@ -415,6 +415,14 @@ that the main draft and transcript are preserved. The browser outcomes cover
 the phone web bundle. Native packaged UI and physical-device acceptance use
 their separate runs.
 
+The phone file-link scenario in that spec uses the scripted host. Check
+headings and table cells, then open the completed side reply's file and
+return to the same draft and focused link. The component test also checks
+Android Back and rejects links in the streaming preview. On PC, run
+`plan.spec.ts`, `ask-restart.spec.ts`, `quotes.spec.ts` and the edit and
+compact cases in `conversation.spec.ts`. Assert the rendered elements and
+the original Markdown sent by edit, copy and answer actions separately.
+
 ```bash
 go test -race -count=1 ./internal/remote -run '^TestPhone(SideChat|AndPCShare)'
 (cd mobile && npm test -- side-chat client.test.ts)

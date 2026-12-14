@@ -502,14 +502,19 @@ platform type identifier. Direct chat sends the original photo bytes with
 the matching image type. After reopening a direct chat, its saved attachment
 list contains the name and kind only. Select the photo again to send it anew.
 
+Plan updates and incoming messages from other tasks render Markdown.
+Peer links and images stay inactive. Questions support Markdown, including
+inline formatting in choices and descriptions. Selecting an option sends
+its original label when you submit.
+
 Open **Task side chat / 任务侧聊** from a paired conversation's header, or
 select transcript text and tap **Quote in side chat / 引用到侧聊**. The side
 chat can include the saved message even after it leaves the recent preview.
 Ask follow-up questions in the panel using the task's model and its records. The
 side reply streams independently of the task. Replies render Markdown while
 streaming and in the panel's history. Questions and quotes stay in plain text.
-**Cancel side reply / 取消侧聊回复**
-stops that reply and keeps the side question editable. If the connection drops,
+Tap a workspace file in a completed reply to preview it. Back returns to the
+same side chat and its unsent draft. **Cancel side reply / 取消侧聊回复** stops that reply and keeps the side question editable. If the connection drops,
 the draft and completed exchanges remain available when the same task reconnects
 on the same PC. Send the interrupted question again when ready. Closing the
 panel, leaving the task or reloading clears the temporary exchanges.

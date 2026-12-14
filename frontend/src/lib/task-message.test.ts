@@ -12,7 +12,7 @@ describe("independent task messages", () => {
       for (const ev of events) state = reduceEvent(state, ev)
       expect(state.quietTurns).toContain("check")
       expect(state.agents[MANAGER_ID].blocks.filter((b) => !b.quiet).map((b) => b.text)).toEqual(["Peer task other: request"])
-      expect(state.agents[MANAGER_ID].blocks[0].peerTask).toEqual({ threadId: "other", turnId: "sent" })
+      expect(state.agents[MANAGER_ID].blocks[0].peerTask).toEqual({ threadId: "other", turnId: "sent", body: "request" })
       expect(state.running).toBe(false)
     }
   })

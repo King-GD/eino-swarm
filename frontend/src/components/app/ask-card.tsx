@@ -1,6 +1,7 @@
 import { useId, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 
+import { StaticMarkdown } from "@/lib/static-markdown"
 import { AskMark } from "@/components/app/ask-mark"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -141,11 +142,11 @@ export function AskCardView({ card, turnId }: { card: AskCard; turnId?: string }
           {card.questions.map((q) => (
             <div key={q.id} className="rounded-xl border bg-background px-4 py-3">
               {q.header ? (
-                <p className="text-xs text-muted-foreground">{q.header}</p>
+                <p className="text-xs text-muted-foreground"><StaticMarkdown text={q.header} inline /></p>
               ) : null}
-              <p className="text-(length:--chrome-font-size) font-medium">{q.prompt}</p>
+              <div className="md wrap-anywhere text-(length:--chrome-font-size) font-medium"><StaticMarkdown text={q.prompt} /></div>
               <p className="mt-2 text-(length:--chrome-font-size) text-muted-foreground">
-                {card.answers?.[q.id] ?? ""}
+                <StaticMarkdown text={card.answers?.[q.id] ?? ""} inline />
               </p>
             </div>
           ))}
@@ -177,11 +178,11 @@ function AskQuestionBlock({
   return (
     <div className="rounded-xl border bg-background px-2 py-3">
       {question.header ? (
-        <p data-find-ask-text="" className="mb-1 px-2 text-xs text-muted-foreground">{question.header}</p>
+        <p data-find-ask-text="" className="mb-1 px-2 text-xs text-muted-foreground"><StaticMarkdown text={question.header} inline /></p>
       ) : null}
-      <p id={promptId} data-find-ask-text="" className="px-2 text-(length:--chrome-font-size) font-medium leading-snug">
-        {question.prompt}
-      </p>
+      <div id={promptId} data-find-ask-text="" className="md wrap-anywhere px-2 text-(length:--chrome-font-size) font-medium leading-snug">
+        <StaticMarkdown text={question.prompt} />
+      </div>
       <div
         role="radiogroup"
         aria-labelledby={promptId}
@@ -198,6 +199,7 @@ function AskQuestionBlock({
           const selected = pickId === o.id
           const label = o.id === ASK_OTHER_ID ? t("ask.other") : o.label +
             (o.id === question.recommended_option_id ? t("ask.recommendedSuffix") : "")
+          const labelId = `${promptId}-label-${i}`
           const descriptionId = o.description ? `${promptId}-option-${i}` : undefined
           return (
             <button
@@ -207,7 +209,7 @@ function AskQuestionBlock({
               aria-checked={selected}
               disabled={busy}
               data-testid={`ask-option-${o.id}`}
-              aria-label={label}
+              aria-labelledby={labelId}
               aria-describedby={descriptionId}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-2 py-2.5 text-left text-(length:--chrome-font-size) transition-colors",
@@ -221,10 +223,10 @@ function AskQuestionBlock({
                 {i + 1}.
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block leading-snug">{label}</span>
+                <span id={labelId} className="block wrap-anywhere leading-snug"><StaticMarkdown text={label} inline /></span>
                 {o.description ? (
-                  <span id={descriptionId} className="mt-0.5 block text-xs text-muted-foreground">
-                    {o.description}
+                  <span id={descriptionId} className="mt-0.5 block wrap-anywhere text-xs text-muted-foreground">
+                    <StaticMarkdown text={o.description} inline />
                   </span>
                 ) : null}
               </span>

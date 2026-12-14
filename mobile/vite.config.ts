@@ -18,7 +18,7 @@ export default defineConfig({
   plugins: [react(), taskPanelBuild(__dirname, build, path.resolve(__dirname, "../frontend/src/task-panels"))],
   resolve: {
     dedupe: [
-      "react", "react-dom", "shiki", "mermaid", "mdast-util-from-markdown",
+      "react", "react-dom", "react-markdown", "remark-gfm", "shiki", "mermaid", "mdast-util-from-markdown",
       "@radix-ui/react-dialog", "@radix-ui/react-dropdown-menu", "@radix-ui/react-slot",
       "@radix-ui/react-switch", "@radix-ui/react-tooltip", "class-variance-authority",
       "clsx", "tailwind-merge", "force-graph", "lucide-react", "recharts",

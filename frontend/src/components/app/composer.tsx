@@ -608,6 +608,7 @@ export function Composer({
           className="relative z-10 mb-1.5 flex flex-col gap-1 empty:hidden"
         >
           <PlanBanner
+            key={`plan-${draftKey}`}
             mode={planMode}
             markdown={planMarkdown}
             running={running}

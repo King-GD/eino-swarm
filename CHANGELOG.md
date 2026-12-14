@@ -13,6 +13,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- 电脑端的用户消息、追加指令和压缩简报支持 Markdown。计划可展开阅读，也可切换到源码编辑。
+- 电脑端和配对手机会渲染提问卡片和跨任务消息中的 Markdown。手机也能查看排版后的计划，从侧聊回复预览任务文件并返回原草稿。
 - 电脑端和配对手机的侧聊回复在流式输出和完成后都会渲染 Markdown，支持加粗、表格和代码块。提问和引用保留原文。
 - Paired phones can return to local TLS after a failed initial connection
   or a Wi-Fi interruption without disconnecting the encrypted relay. A PC

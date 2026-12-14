@@ -24,6 +24,16 @@ describe("QuotedMessageBody", () => {
     expect(screen.queryByText(/<user_request>/)).not.toBeInTheDocument()
   })
 
+  it("renders plain and quoted requests without changing the selected source", () => {
+    const text = "**check**\n\n| Item |\n| --- |\n| Value |"
+    const view = render(<QuotedMessageBody text={text} />)
+    expect(screen.getByRole("cell")).toHaveTextContent("Value")
+    view.rerender(<QuotedMessageBody text={formatQuotedMessage(["**literal**"], text)} />)
+    expect(screen.getByTestId("quote-snippet")).toHaveTextContent("**literal**")
+    expect(screen.getByRole("strong")).toHaveTextContent("check")
+    expect(screen.getByRole("table")).toBeVisible()
+  })
+
   it("still splits a legacy Selected text prefix", () => {
     render(<QuotedMessageBody text={"Selected text:\nalpha\n\ndo this"} />)
     expect(screen.getByTestId("quote-snippet")).toHaveTextContent("alpha")

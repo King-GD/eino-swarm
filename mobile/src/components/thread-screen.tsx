@@ -712,7 +712,11 @@ export function ThreadScreen({
     {quickPath && fileLink ? <div className="absolute inset-0" inert={taskPanels.open} aria-hidden={taskPanels.open}>
       <FileBrowser key={quickPath} link={fileLink} threadId={detail.id} quickPath={quickPath} onClose={closeLinkedFile} covered={taskPanels.open} />
     </div> : null}
-    {sideChatOpen ? <PhoneSideChat chat={sideChat} ready={sideChatReady} /> : null}
+    {sideChatOpen ? (
+      <PhoneFileLinkContext.Provider value={sideChatReady ? openLinkedFile : undefined}>
+        <PhoneSideChat chat={sideChat} ready={sideChatReady} onDismissPreview={quickPath ? closeLinkedFile : undefined} />
+      </PhoneFileLinkContext.Provider>
+    ) : null}
     </div>
     {sideChatOpen ? null : <PhoneTaskPanelSheet view={taskPanels} />}
     </Dialog.Root>

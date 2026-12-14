@@ -125,3 +125,30 @@ test("paired side chat streams, quotes, cancels and reconnects without sending t
     await fixture.cleanup()
   }
 })
+
+test("plan and peer formatting survive a side reply file preview and Back", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0&history=file-links&file-preview=task-workspaces")
+  const transcript = page.getByTestId("transcript")
+  await expect(transcript.getByRole("heading", { name: "File review" })).toBeVisible()
+  await expect(transcript.getByRole("heading", { name: "Source notes" })).toBeVisible()
+  await expect(transcript.getByRole("cell", { name: "Ready" })).toBeVisible()
+  await page.getByRole("button", { name: "任务侧聊", exact: true }).tap()
+  const dialog = page.getByRole("dialog", { name: "任务侧聊" })
+  const input = dialog.getByRole("textbox", { name: "侧聊问题" })
+  await input.fill("Report")
+  await dialog.getByRole("button", { name: "发送侧聊问题" }).tap()
+  const link = dialog.getByRole("button", { name: "the task result" })
+  await expect(link).toBeVisible()
+  await input.fill("Next question")
+  for (const back of ["button", "escape"]) {
+    await link.tap()
+    await expect(page.getByTestId("phone-file-preview")).toContainText("Current task deliverable")
+    await expect(dialog).toHaveCount(0)
+    if (back === "button") await page.getByRole("button", { name: "返回", exact: true }).tap()
+    else await page.keyboard.press("Escape")
+    await expect(link).toBeFocused()
+    await expect(input).toHaveValue("Next question")
+  }
+  await dialog.getByRole("button", { name: "关闭侧聊" }).tap()
+  await expect(transcript).toBeVisible()
+})
