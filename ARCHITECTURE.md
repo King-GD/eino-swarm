@@ -1919,6 +1919,11 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    only when no such signal remains. A history read error stops recovery.
    Graph recording used to be switchable independently of planning, so an
    old graph read-only flag cannot identify the workspace mode.
+   For existing worker generations, `liveToolOffer` reads the current
+   thread's planning flag once per model request and again at dispatch of
+   workspace mutations, MCP calls and panel writes. A missing mode withholds
+   those operations. This check applies to both invocation APIs. It neither
+   cancels a call already admitted nor changes the worker's lifetime.
 
    Outside planning the manager also gets `schedule_wake`, `schedule_task`, `cancel_schedule`,
    and `report_schedule` next to `ask_user`. `schedule_wake` does not take an

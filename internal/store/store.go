@@ -218,6 +218,16 @@ func (s *Store) GetThreadContext(ctx context.Context, id string) (*Thread, error
 	return getThread(s.db.WithContext(ctx), id)
 }
 
+// ThreadPlanMode is read at worker model and tool boundaries. Avoid reading
+// a potentially large plan body, briefing and goal for each tool call.
+func (s *Store) ThreadPlanMode(ctx context.Context, id string) (bool, error) {
+	th, err := getThread(s.db.WithContext(ctx).Select("plan_mode"), id)
+	if err != nil {
+		return false, err
+	}
+	return th.PlanMode, nil
+}
+
 func getThread(db *gorm.DB, id string) (*Thread, error) {
 	var t Thread
 	err := db.First(&t, "id = ?", id).Error

@@ -48,13 +48,13 @@ func (e *Engine) buildTurnRegistry(builder swarm.ModelBuilder, toolset *tools.Se
 			return e.workerConfigurationForTag(ctx, ownerTurn.ThreadID, tag)
 		}
 	}
-	e.installLiveToolOffer(reg)
+	e.installLiveToolOffer(reg, turn)
 	return reg
 }
 
 // installLiveToolOffer gives every worker its own filter. Graph handlers stay
 // outside it; each spawn reads the switches again on its next model request.
-func (e *Engine) installLiveToolOffer(reg *swarm.Registry) {
+func (e *Engine) installLiveToolOffer(reg *swarm.Registry, turn *store.Turn) {
 	config := reg.WorkerConfiguration()
 	previous := config.WorkerMiddlewares
 	config.WorkerMiddlewares = func(id swarm.AgentIdentity) []adk.ChatModelAgentMiddleware {
@@ -64,6 +64,13 @@ func (e *Engine) installLiveToolOffer(reg *swarm.Registry) {
 		}
 		offer := e.liveToolOffer()
 		offer.omitFromModel = isWorkerDenialTool
+		if turn != nil && turn.ThreadID != "" {
+			id := turn.ThreadID
+			offer.workerReadOnly = func(ctx context.Context) bool {
+				planning, err := e.store.ThreadPlanMode(ctx, id)
+				return err != nil || planning
+			}
+		}
 		return append(out, offer)
 	}
 	reg.ConfigureWorkers(config)

@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/mcpclient"
 	"github.com/LubyRuffy/eino-swarm/internal/tools"
@@ -24,6 +26,9 @@ type liveToolOffer struct {
 	allow    func(string) bool
 	// Omitted tools can still return their normal refusal for a guessed or replayed call.
 	omitFromModel func(string) bool
+	// A retained worker can span an idle transition into planning while
+	// its model is still generating a tool call.
+	workerReadOnly func(context.Context) bool
 }
 
 func (e *Engine) liveToolOffer() *liveToolOffer {
@@ -53,7 +58,11 @@ func (o *liveToolOffer) BeforeModelRewriteState(ctx context.Context, state *adk.
 	if o == nil || state == nil {
 		return ctx, state, nil
 	}
+	readOnly := o.workerReadOnly != nil && o.workerReadOnly(ctx)
 	offered := func(name string) bool {
+		if readOnly && workerMutation(name) {
+			return false
+		}
 		return (o.omitFromModel == nil || !o.omitFromModel(name)) && (o.allow == nil || o.allow(name))
 	}
 	state.ToolInfos = selectOfferedTools(state.ToolInfos, &o.known, offered)
@@ -67,7 +76,7 @@ func (o *liveToolOffer) WrapInvokableToolCall(_ context.Context, next adk.Invoka
 		if failure := mcpclient.ExecutionFailure(ctx); failure != nil {
 			return "", failure
 		}
-		if !allowed {
+		if !allowed || o.workerRestricted(ctx, tCtx) {
 			return switchedOffToolResult(tCtx.Name), nil
 		}
 		return next(ctx, args, opts...)
@@ -80,11 +89,20 @@ func (o *liveToolOffer) WrapStreamableToolCall(_ context.Context, next adk.Strea
 		if failure := mcpclient.ExecutionFailure(ctx); failure != nil {
 			return nil, failure
 		}
-		if !allowed {
+		if !allowed || o.workerRestricted(ctx, tCtx) {
 			return schema.StreamReaderFromArray([]string{switchedOffToolResult(tCtx.Name)}), nil
 		}
 		return next(ctx, args, opts...)
 	}, nil
+}
+
+func workerMutation(name string) bool {
+	return slices.Contains(tools.MutatingCatalogNames(), name) ||
+		strings.HasPrefix(name, "mcp_") || (isTaskPanelTool(name) && name != "read_panel_state")
+}
+
+func (o *liveToolOffer) workerRestricted(ctx context.Context, call *adk.ToolContext) bool {
+	return o != nil && o.workerReadOnly != nil && call != nil && workerMutation(call.Name) && o.workerReadOnly(ctx)
 }
 
 func (o *liveToolOffer) allows(tCtx *adk.ToolContext) bool {

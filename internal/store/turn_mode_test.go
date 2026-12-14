@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -85,5 +87,30 @@ func TestFirstTurnEventKindIsBoundToBothOwnersAndEarliestSequence(t *testing.T) 
 	}
 	if _, err := s.FirstTurnEventKind("home", "first", "left"); err == nil {
 		t.Fatal("lookup error treated as no evidence")
+	}
+}
+
+// Never infer execution from a missing or cancelled live mode lookup.
+func TestThreadPlanModeRequiresCurrentStoredEvidence(t *testing.T) {
+	s := open(t)
+	th := &Thread{Title: "Mode changes", PlanMarkdown: "Draft"}
+	if err := s.CreateThread(th); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []bool{false, true, false} {
+		if err := s.UpdateThread(th.ID, map[string]any{"plan_mode": mode}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.ThreadPlanMode(t.Context(), th.ID); err != nil || got != mode {
+			t.Fatalf("%v: %v %v", mode, got, err)
+		}
+	}
+	if _, err := s.ThreadPlanMode(t.Context(), "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("unknown thread", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.ThreadPlanMode(ctx, th.ID); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled lookup", err)
 	}
 }

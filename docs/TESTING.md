@@ -1758,6 +1758,12 @@ persistence and indexed transition selection. The opt-in
 `transcript-error-retry.spec.ts` loopback suite checks a stale Retry refusal
 and continues the same turn after reopening planning.
 
+`plan_parked_permissions_test.go` retains a live registry across a human
+wake. Check both a resumed worker and a write returned after the human
+entered planning, each with a writable control. Inspect tool offers and the
+actual file. `tool_offer_test.go` checks direct and streaming calls that
+were wrapped before the mode switch and a failed mode read.
+
 `internal/server/plan_tui_http_test.go` sends the terminal request through
 the shared engine and observes worker tools. `internal/tui/plan_scope_test.go`
 exercises both new and resumed standalone workers at model input and the
@@ -4612,6 +4618,9 @@ errors retain their prior behavior. `frontend/e2e/schedule-worker-ownership.spec
 uses the actual engine and model HTTP adapter: the failed check remains visible
 and unread, Agents stays running before and after reload, and the next check
 collects that same worker's real completion with no replacement model request.
+The fixture sets an explicit schedule title and verifies that composer
+predictions are off. A prediction is a separate tool-free model call and
+would otherwise increment the fixture's worker count.
 The JSON receipt belongs in Trace, never the visible conversation. This browser
 test does not substitute for a native application-window walkthrough.
 `internal/tui/client_worker_ownership_test.go` keeps the same receipt out of

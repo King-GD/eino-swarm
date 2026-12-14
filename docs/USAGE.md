@@ -746,7 +746,9 @@ The existing waits remain visible. If the engine cannot read the mode,
 it stops before sending the manager request. A planning worker resumed
 after restart can still inspect inputs, but cannot write files or run
 commands. A worker whose panel permissions cannot be checked can only
-inspect the panels.
+inspect the panels. These restrictions also apply to new tool calls
+from a worker whose earlier model request was sent before planning began.
+Switching modes does not undo a tool call that has already started.
 
 **compact** folds earlier turns into a briefing for later prompts. The
 transcript you see does not change. A secondary **Context compressed** status

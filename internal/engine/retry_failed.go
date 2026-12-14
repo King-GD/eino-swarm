@@ -80,9 +80,9 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	if err == nil {
 		// SetPlanMode also takes rt.mu. A previously valid tool set can
 		// become stale while building the retry outside this lock.
-		var live *store.Thread
-		live, err = e.store.GetThread(threadID)
-		if err == nil && live.PlanMode != th.PlanMode {
+		var planning bool
+		planning, err = e.store.ThreadPlanMode(context.Background(), threadID)
+		if err == nil && planning != th.PlanMode {
 			err = store.ErrPlanChanged
 		}
 	}
@@ -182,8 +182,8 @@ func (e *Engine) RetryableFailureID(threadID string, terminal *store.Event) stri
 	if !allowsFailureRetry(last, failure) {
 		return ""
 	}
-	thread, err := e.store.GetThread(threadID)
-	if err != nil || e.checkTurnPlanMode(&last, thread.PlanMode) != nil {
+	planning, err := e.store.ThreadPlanMode(context.Background(), threadID)
+	if err != nil || e.checkTurnPlanMode(&last, planning) != nil {
 		return ""
 	}
 	rows, err := e.store.ListTailEventsByKinds(threadID, last.ID, []string{KindUser}, 0, 1)
