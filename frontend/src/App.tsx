@@ -51,6 +51,7 @@ import type { FileLocation, Project, SkillInfo } from "@/lib/types"
 import { startSidebarSync } from "@/lib/sidebar-sync"
 import { observeSystemTheme } from "@/lib/system-theme"
 import { askingThreadIds } from "@/lib/thread-title"
+import { installWindowsCaption } from "@/lib/titlebar"
 import { useSideChatScope } from "@/lib/use-side-chat"
 import { toggleLocalePref, useT } from "@/lib/use-t"
 import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
@@ -83,6 +84,7 @@ export function App() {
     booted.current = true
     void boot()
   }, [boot])
+  useEffect(installWindowsCaption, [])
   useEffect(
     () =>
       startSidebarSync(async () => {
