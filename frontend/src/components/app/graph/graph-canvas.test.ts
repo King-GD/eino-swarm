@@ -286,6 +286,16 @@ describe("labels", () => {
   }
   const names = (calls: ReturnType<typeof paint>) => calls.map(([label]) => label)
 
+  it("keeps titles clear of rings and fold badges peeking into the viewport", () => {
+    const title = named("title", 23, 100)
+    const branch = named("branch", -15, 118)
+    const folded = state({ descendants: new Map([["branch", 1]]), folded: new Set(["branch"]) })
+    expect(paint([title, named("edge", -5, 132)])[0][2]).toBeLessThan(100)
+    expect(paint([title, branch], folded)[0][2]).toBeLessThan(100)
+    expect(paint([title, branch])[0][2]).toBeGreaterThan(100)
+    expect(paint([title, { ...branch, hidden: true }], folded)[0][2]).toBeGreaterThan(100)
+  })
+
   it.each([8, 30])("names up to %i visible nodes and keeps selected and hovered names above the limit", (limit) => {
     const nodes = Array.from({ length: limit + 1 }, (_, index) => named(`n${index}`, 50 + index * 45, 100))
     const render = (focus = state(), bounds = { ...viewport, right: 1500 }) => names(paint(nodes, focus, bounds, 1, limit === 30))

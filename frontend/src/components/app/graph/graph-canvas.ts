@@ -385,6 +385,10 @@ type Bounds = { left: number; top: number; right: number; bottom: number }
 
 type PositionedNode = CanvasNode & { x: number; y: number }
 
+function overlaps(box: Bounds, other: Bounds) {
+  return box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top
+}
+
 export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: readonly CanvasNode[], viewport: Bounds, state: DrawState, palette: Palette, expanded: boolean) {
   const visible = nodes.filter((node): node is PositionedNode =>
     !node.hidden && node.x !== undefined && node.y !== undefined &&
@@ -394,9 +398,12 @@ export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: r
   const priority = (node: PositionedNode) => node.id === state.hovered ? 2 : node.id === state.selected ? 1 : 0
   const candidates = visible.filter(node => node.label && (showAll || priority(node)))
   const occupied: Bounds[] = []
-  const reserve = (x: number, y: number, radius: number) =>
-    occupied.push({ left: x - radius, right: x + radius, top: y - radius, bottom: y + radius })
-  for (const node of visible) {
+  const reserve = (x: number, y: number, radius: number) => {
+    const box = { left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }
+    if (overlaps(box, viewport)) occupied.push(box)
+  }
+  for (const node of nodes) {
+    if (node.hidden || node.x === undefined || node.y === undefined) continue
     reserve(node.x, node.y, node.radius * (node.id === state.rootId ? 2.1 : RING_SCALE))
     if (badgeLabel(node, state)) {
       const badge = badgeBox(node, zoom)
@@ -441,7 +448,7 @@ function drawLabel(ctx: CanvasRenderingContext2D, zoom: number, node: Positioned
   for (const [middle, top] of positions) {
     const box = { left: middle - halfWidth, right: middle + halfWidth, top: top - padding, bottom: top + height + padding }
     if (box.left < viewport.left || box.right > viewport.right || box.top < viewport.top || box.bottom > viewport.bottom) continue
-    if (occupied.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) continue
+    if (occupied.some(other => overlaps(box, other))) continue
     occupied.push(box)
     lines.forEach((line, index) => {
       ctx.strokeText(line, middle, top + index * lineHeight)

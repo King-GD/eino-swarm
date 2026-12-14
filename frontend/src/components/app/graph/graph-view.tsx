@@ -3,6 +3,7 @@ import { Maximize, Maximize2, Minus, Plus } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Ring } from "../../../lib/graph/analysis"
 import { cn } from "../../../lib/cn"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../ui/tooltip"
 import {
   badgeAt, badgeBox, drawLabels, drawLink, drawNode, drawPointerArea, drawRelations, NODE_RADIUS, parallelLinkBends, truncateLabel,
   type CanvasLink, type CanvasNode, type DrawState, type Palette,
@@ -124,6 +125,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
 }) {
   const reducedMotion = usePrefersReducedMotion()
   const stageRef = useRef<HTMLDivElement>(null)
+  const [hoverName, setHoverName] = useState<string>()
   const mountRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<InstanceType<typeof ForceGraph<CanvasNode, CanvasLink>> | null>(null)
   const nodesRef = useRef<CanvasNode[]>([])
@@ -187,6 +189,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const hoveredNode = hoveredId && isCurrentlyVisible(hoveredId) ? byId.get(hoveredId) : undefined
     const activeId = hoveredNode?.id ?? null
     drawState.current.hovered = activeId
+    setHoverName(hoveredNode?.fullLabel)
 
     if (activeId === null) {
       anchorRef.current = null
@@ -373,13 +376,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       .width(stage.clientWidth).height(stage.clientHeight)
       .minZoom(MIN_ZOOM).maxZoom(MAX_ZOOM).cooldownTime(12000)
       .nodeId("id").nodeVal((n) => n.radius * 2.5)
-      .nodeLabel(node => {
-        if (fill) return ""
-        const tooltip = document.createElement("span")
-        tooltip.setAttribute("role", "tooltip")
-        tooltip.textContent = node.fullLabel ?? node.label
-        return tooltip
-      }).linkLabel(() => "")
+      .nodeLabel(() => "").linkLabel(() => "")
       // Match EASM: filter hidden nodes/links directly at ForceGraph so hidden
       // branches skip hit testing and edge draw passes cleanly.
       .nodeVisibility((n) => !n.hidden)
@@ -659,7 +656,18 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       <div ref={stageRef} role="group" aria-label={text.graph} data-testid="graph-stage"
         data-flowing={flowing ? "true" : "false"} className={cn("relative overflow-hidden", fill ? "min-h-0 flex-1" : "shrink-0")}
         style={fill ? undefined : { height, minHeight: height }}>
-        <div ref={mountRef} className="work-graph-canvas absolute inset-0" />
+        <div ref={mountRef} className="absolute inset-0" />
+        {!fill && active && hoverName && (
+          <TooltipProvider>
+            <Tooltip open>
+              <TooltipTrigger asChild><span className="pointer-events-none absolute left-0 top-1/2" /></TooltipTrigger>
+              <TooltipContent side="left" collisionPadding={8} aria-label={hoverName}
+                className="pointer-events-none max-w-[min(28rem,calc(100vw-16px))] wrap-anywhere">
+                <span data-testid="graph-hover-name">{hoverName}</span>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
         {!nodes.length ? <p className="pointer-events-none absolute inset-0 m-0 grid place-items-center px-6 text-center text-xs text-muted-foreground">{text.empty}</p> : null}
       </div>
     </div>

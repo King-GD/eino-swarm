@@ -364,6 +364,7 @@ records cite the same event. It does not prove that their claims agree.
   qualify. Hovered and selected names get first choice of space. Each name
   tries the bottom, top, right and left of its node in order. Names that cannot
   fit without covering a node, fold badge or another name are omitted.
+  Even a partially visible ring or badge reserves space at the viewport edge.
   Each view counts node centers in its current viewport, including the task
   or project anchor. Zooming, panning and folding can change that count.
   Selecting a subject shows its full directed relationships. To-do states are
@@ -420,7 +421,8 @@ records cite the same event. It does not prove that their claims agree.
   The anchor never leaves the picture, opens no details and has no fold badge;
   it stays out of the kind legend. Sidebar names use one line up to eight
   em wide, with an ellipsis for overflow. Hovering a sidebar node shows
-  its full display name (the basename for files). Full-screen names wrap
+  its full display name (the basename for files) in a floating tooltip
+  outside the canvas clipping boundary. Full-screen names wrap
   to at most two lines. Pointing at a subject
   emphasises its path to the task anchor together with everything below it, and draws
   any cross-branch verified relations from that subject as overlay arrows while

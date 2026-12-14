@@ -674,7 +674,7 @@ test("unverified replay and recorded membership retain distinct line styles", as
 test("hover reveals the complete sidebar filename without its directory", async ({ page, request }) => {
   const title = "Long graph names"
   const { thread } = await (await request.post("/api/threads", { data: { title } })).json()
-  const filename = "monthly-settlement-reconciliation-review.xlsx"
+  const filename = `${"跨境结算与退款对账".repeat(26)}.xlsx`
   await serveGraph(page, thread.id, revision => ({
     owner_id: thread.id, revision, total: 1, more: false, links: [], todos: [],
     subjects: [subject("file", "file", `/workspace/reports/${filename}`)],
@@ -688,10 +688,26 @@ test("hover reveals the complete sidebar filename without its directory", async 
   await expect.poll(async () => {
     const [file] = await scene(stage)
     await stage.locator("canvas").hover({ position: { x: file.x, y: file.y } })
-    return stage.getByRole("tooltip").allTextContents()
+    return page.getByRole("tooltip").allTextContents()
   }).toEqual([filename])
+  const tooltip = page.getByTestId("graph-hover-name")
+  await expect.poll(() => tooltip.evaluate(element => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const box = range.getBoundingClientRect()
+    let top = 0, left = 0, bottom = innerHeight, right = innerWidth
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (getComputedStyle(parent).overflow === "visible") continue
+      const bounds = parent.getBoundingClientRect()
+      top = Math.max(top, bounds.top)
+      bottom = Math.min(bottom, bounds.bottom)
+      left = Math.max(left, bounds.left)
+      right = Math.min(right, bounds.right)
+    }
+    return box.height > 0 && box.top >= top && box.bottom <= bottom && box.left >= left && box.right <= right
+  })).toBe(true)
   await page.mouse.move(0, 0)
-  await expect(stage.getByRole("tooltip")).toBeHidden()
+  await expect(tooltip).toBeHidden()
 })
 
 test("small graphs show file names in both views and the directed relationship in details", async ({ page, request }) => {
