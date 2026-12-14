@@ -19,6 +19,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - 相关项目上下文在检索预算不足时保留首条结果，其余同分记录优先放入较短的完整内容。
 
+- 专题查阅工具提示智能体对每项决定分别核对触发条件、前提和例外，依据充分后停止搜索。
+
 ### Fixed
 
 - Paired phones can return to local TLS after a failed initial connection

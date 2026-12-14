@@ -15,11 +15,23 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 )
 
+// Finding a relevant passage does not establish that its rule applies.
+// Keep the scope guidance in the tool schema that reaches each model.
+func checkTopicGuidance(t *testing.T, description string) {
+	t.Helper()
+	for _, term := range []string{"trigger", "prerequisite", "exception", "evidence", "next"} {
+		if !strings.Contains(strings.ToLower(description), term) {
+			t.Errorf("topic guidance lacks %q", term)
+		}
+	}
+}
+
 func TestTopicAtManagerHTTPHasSourcesAndCannotCiteItself(t *testing.T) {
 	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, req scheduleCompletionRequest) {
 		if step == 1 {
 			for _, offered := range req.Tools {
 				if offered.Function.Name == memory.ToolProjectTopic {
+					checkTopicGuidance(t, offered.Function.Description)
 					panelAdmissionCall(w, req, "topic", memory.ToolProjectTopic, `{"query":"orbit"}`)
 					return
 				}
@@ -150,6 +162,9 @@ func TestTopicEvidenceIsScopedAndHistorical(t *testing.T) {
 func TestTopicReadThroughWorkerHTTP(t *testing.T) {
 	e, requests := distillWire(t, func(w http.ResponseWriter, req scheduleCompletionRequest, step int) {
 		for _, candidate := range req.Tools {
+			if candidate.Function.Name == memory.ToolProjectTopic {
+				checkTopicGuidance(t, candidate.Function.Description)
+			}
 			if candidate.Function.Name == memory.ToolMemory || candidate.Function.Name == memory.ToolSkillManage {
 				t.Error("worker offered write access")
 			}

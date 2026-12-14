@@ -682,6 +682,10 @@ the permission model.
 python3 -B -m unittest discover -s evals/memory/acceptance -p 'test_*.py'
 ```
 
+For topic guidance, the [development comparison](../evals/memory/acceptance/FOLLOWUP.md)
+rechecks the failures and successful controls with both executable versions.
+Keep those results separate from confirmation on new tasks.
+
 For note revision history, detached tool reads and additive review operations,
 see the [evolution replay](../evals/memory/EVOLUTION.md),
 [topic checks](../evals/memory/TOPICS.md),

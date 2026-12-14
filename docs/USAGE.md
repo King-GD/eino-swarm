@@ -1200,6 +1200,9 @@ within the retained history. Only the current wording is returned. Each
 page adds tool output to the conversation. Changes between pages require
 a fresh lookup. This view updates when you edit the sources. It never
 rewrites Long-term knowledge.
+The tool guidance asks the agent to check the trigger, prerequisites and
+exceptions for each decision. It cannot enforce that a model applies the
+retrieved evidence correctly.
 
 Automatic review and manual distillation can add an independent requirement,
 append a supplement or exception to a note, or replace a corrected rule.
