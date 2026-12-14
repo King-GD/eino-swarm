@@ -19,6 +19,7 @@ import (
 // turn builds a toolset.
 type liveToolOffer struct {
 	adk.BaseChatModelAgentMiddleware
+	recovery *goalRecoveryGuard
 	known    []*schema.ToolInfo
 	deferred []*schema.ToolInfo
 	allow    func(string) bool
@@ -53,6 +54,7 @@ func (o *liveToolOffer) BeforeModelRewriteState(ctx context.Context, state *adk.
 	if o == nil || state == nil {
 		return ctx, state, nil
 	}
+	o.recovery.observe(state.Messages)
 	offered := func(name string) bool {
 		return (o.omitFromModel == nil || !o.omitFromModel(name)) && (o.allow == nil || o.allow(name))
 	}
@@ -70,6 +72,9 @@ func (o *liveToolOffer) WrapInvokableToolCall(_ context.Context, next adk.Invoka
 		if !allowed {
 			return switchedOffToolResult(tCtx.Name), nil
 		}
+		if o != nil && o.recovery.refuses(tCtx, args) {
+			return goalCheckEffectsResult, nil
+		}
 		return next(ctx, args, opts...)
 	}, nil
 }
@@ -82,6 +87,9 @@ func (o *liveToolOffer) WrapStreamableToolCall(_ context.Context, next adk.Strea
 		}
 		if !allowed {
 			return schema.StreamReaderFromArray([]string{switchedOffToolResult(tCtx.Name)}), nil
+		}
+		if o != nil && o.recovery.refuses(tCtx, args) {
+			return schema.StreamReaderFromArray([]string{goalCheckEffectsResult}), nil
 		}
 		return next(ctx, args, opts...)
 	}, nil

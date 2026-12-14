@@ -31,6 +31,7 @@ import {
   steerRevisionsBefore,
 } from "./transcript-steer"
 import { applyScheduleEvent, sealQuietTurns } from "./transcript-schedule"
+import { goalProgress, type GoalProgress } from "./goal-progress"
 import { goalVerification, type GoalVerification } from "./goal-verification"
 import { applyToolEvent, splitToolCall, summarise } from "./transcript-tool-block"
 import { keepWorkerLive, closePendingTools, parseWorkerRetention, settleFailedWorkers, type WorkerRetention } from "./transcript-worker-ownership"
@@ -52,15 +53,8 @@ export { toolNameOf } from "./transcript-tool-block"
 export { parseIterationLimit, parsePulse } from "./transcript-pulse"
 export { splitQueuedSteers } from "./transcript-steer"
 
-export {
-  compactBriefing,
-  compactNotice,
-  goalCappedNotice,
-  goalIdleNotice,
-  goalNotice,
-  goalSessionNotice,
-  modelRetryNotice,
-}
+export { compactBriefing, compactNotice, goalCappedNotice, goalIdleNotice,
+  goalNotice, goalSessionNotice, modelRetryNotice }
 export { parseReview, reviewNotice, reviewPanelHint } from "./transcript-review"
 
 /** A transcript is a list of blocks per agent. The event stream is flat and
@@ -94,6 +88,7 @@ export interface Block {
   text: string
   /** Source goal event for chat projection; the original receipt stays in Trace. */
   goalNoticeKind?: "goal_resumed" | "goal_continued"
+  goalProgress?: GoalProgress
   goalVerification?: GoalVerification
   /** The firing receipt identifies a scheduled result outside its folded process. */
   scheduleFired?: boolean
@@ -392,6 +387,11 @@ export function reduceEvent(
   // compact-summarizer (or similar) worker in the roster.
   if (ev.kind === "goal") {
     append(touchAgent(next, MANAGER_ID), block(ev, "notice", goalNotice(ev.text)))
+    return next
+  }
+  if (ev.kind === "goal_progress") {
+    const progress = goalProgress(ev)
+    if (progress) append(touchAgent(next, MANAGER_ID), { ...block(ev, "notice", "Goal checklist"), goalProgress: progress })
     return next
   }
   if (ev.kind === "goal_complete") {

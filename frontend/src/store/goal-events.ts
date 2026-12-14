@@ -18,6 +18,7 @@ export function applyGoalThreadFlags(
               goal_complete: false,
               goal_capped: false,
               goal_idle: false,
+              goal_pause_reason: undefined,
               goal_blocked: false,
               goal_block_reason: "",
             }
@@ -35,6 +36,7 @@ export function applyGoalThreadFlags(
               goal_complete: true,
               goal_capped: false,
               goal_idle: false,
+              goal_pause_reason: undefined,
               goal_blocked: false,
               goal_block_reason: "",
             }
@@ -42,11 +44,11 @@ export function applyGoalThreadFlags(
       )
     case "goal_capped":
       return threads.map((t) =>
-        t.id === threadId ? { ...t, goal_capped: true } : t,
+        t.id === threadId ? { ...t, goal_capped: true, goal_pause_reason: parseGoalReason(ev.text) || undefined } : t,
       )
     case "goal_idle":
       return threads.map((t) =>
-        t.id === threadId ? { ...t, goal_idle: true } : t,
+        t.id === threadId ? { ...t, goal_idle: true, goal_pause_reason: parseGoalReason(ev.text) || undefined } : t,
       )
     case "goal_blocked":
       return threads.map((t) =>
@@ -56,6 +58,7 @@ export function applyGoalThreadFlags(
               goal_blocked: true,
               goal_capped: false,
               goal_idle: false,
+              goal_pause_reason: undefined,
               goal_block_reason: parseGoalReason(ev.text),
             }
           : t,
@@ -69,13 +72,14 @@ export function applyGoalThreadFlags(
               goal_blocked: false,
               goal_capped: false,
               goal_idle: false,
+              goal_pause_reason: undefined,
               goal_block_reason: "",
             }
           : t,
       )
     case "goal_continued":
       return threads.map((t) =>
-        t.id === threadId ? { ...t, goal_idle: false } : t,
+        t.id === threadId ? { ...t, goal_idle: false, goal_pause_reason: undefined } : t,
       )
     default:
       return threads

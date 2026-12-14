@@ -564,7 +564,25 @@ it against the current goal and preserves the exact registered check. A failed
 lookup refuses the potential rewrite before starting the shell. The completed
 goal and the result's call ID and event sequence commit together. The
 transaction uses the recorded result without invoking a command or model.
-Ordinary goals continue to accept the manager's semantic assessment.
+Ordinary active app goals expose a separate `record_goal_progress` manager
+tool. The initial prompt asks for acceptance conditions covering the entire
+objective. The latest snapshot is read from `goal_progress` after the
+thread's durable revision boundary and injected as observations without
+reusable call IDs. Conditions can be appended and counts raised. An edit
+starts a new version. The store checks the counts, evidence, optional
+same-turn receipt references and last local execution. An immediately
+complete first submission requires a receipt per item. A manager cannot mark
+everything ready or complete while the registry has running or uncollected
+work. A later, standalone `complete_goal` checks the committed ready result,
+same goal and turn, Stop, intervening work and wake conflicts before writing
+the completion reference. Descriptive evidence remains a model judgment.
+
+A progress snapshot may refresh the prompt of the claiming manager's own
+continuing thread wake if its original prompt still matches. The new step
+and snapshot commit together. Explicit titles survive. A generated title
+falls back to the new instruction and an older title response cannot replace
+it. A consumed one-shot carries the step only through its actual rearm.
+Human and independent schedules keep their original instructions.
 An open verified goal projects its pending, failed, passed or stale check
 from the bounded durable tool window of the latest turn. It uses the same
 manager, command and workspace checks as completion. A later tool action,
@@ -2102,8 +2120,8 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    project instruction conflict, the project wins. Empty personality omits
    the section. Sub-agents do not receive it.
    While a `/goal` is open the manager
-   also gets `complete_goal`, `block_goal`, and `reopen_goal` (manager-only, like the memory
-   tools).    After a clean `done`, if nothing is queued, the runtime starts the
+   also gets `complete_goal`, `block_goal` and `reopen_goal` during active
+   execution, plus the ordinary checklist tool described above. After a clean `done`, if nothing is queued, the runtime starts the
    next turn itself until `complete_goal`, `block_goal`, an ordinary failed turn that
    is not a recoverable model error (the banner then shows that turn's
    public error), a
@@ -2126,8 +2144,25 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    next check reads the cancel as a process death and resumes the same ids
    only to have them killed again. Token pressure
    compact in place; it is not a turn boundary.
-   A continuation that finishes with no counted tool activity records
-   `goal_idle` and stops auto-continue until explicit resume. A capped, blocked or idle goal stays paused across ordinary human sends. Those sends use the ordinary manager iteration budget and cannot extend a ReAct slice merely because the goal exists. A per-turn System section identifies the human request as the deliverable: tools may answer it, but the paused objective does not authorize new investigative workers. Only unpaused pursuit resets its consecutive auto-turn count on a human send. The open-goal prompt asks once for completion criteria when the objective has no observable deliverable or stopping condition; this is model guidance, not a text classifier or automatic completion rule.
+   A wait-only or empty continuation with pending work can start a
+   continuation that waits on the retained registry before requesting the
+   model. The wait is interruptible and does not collect the result. An empty
+   successful continuation with no pending worker records `goal_idle`.
+   Up to 64 activity rows per continuation are compared by canonical action
+   and observed result, excluding elapsed execution time and graph references.
+   Two unchanged continuations prompt a different approach. Three pause with
+   `unchanged_results`. New counts, completed conditions and worker activity
+   break the streak. A larger window skips the comparison. The existing
+   automatic-turn ceiling still applies.
+
+   Failed model turns retain their error status and never count as idle.
+   After in-turn recovery, three consecutive ordinary failures pause pursuit.
+   A separate manager recovery guard compares recent mutating catalog and MCP
+   calls by tool name and normalized JSON arguments across the failed attempt
+   window. It blocks a repeat until a later model request receives a successful
+   independent local inspection. This bounded comparison cannot establish
+   semantic equivalence or prove external effects.
+   A capped, blocked or idle goal stays paused across ordinary human sends. Those sends use the ordinary manager iteration budget and cannot extend a ReAct slice merely because the goal exists. A per-turn System section identifies the human request as the deliverable: tools may answer it, but the paused objective does not authorize new investigative workers. Only unpaused pursuit resets its consecutive auto-turn count on a human send. The open-goal prompt asks once for completion criteria when the objective has no observable deliverable or stopping condition; this is model guidance, not a text classifier or automatic completion rule.
    `swarm.goal_session_max_iterations` is only eino's ReAct slice — hitting
    it extends the same turn (no confirm, no new session, no auto-continue
    spent). In-flight sub-agents are parked

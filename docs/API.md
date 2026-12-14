@@ -2670,13 +2670,19 @@ control. `goal_blocked` is true after `block_goal` or after a pursuing
 turn fails for a non-recoverable reason outside the isolated scheduled-check
 boundary (progress needs the human or an external change). A truncated
 tool-call JSON, a `429`, or a dropped stream retries inside the same turn twice;
-ordinary goal turns then auto-continue, while failed scheduled checks do not; `goal_capped` is true after consecutive
+ordinary goal turns then auto-continue within a separate three-turn recovery
+limit. Failed scheduled checks keep their failed status without an immediate
+goal retry. `goal_pause_reason` is optional on PC threads and phone detail.
+It identifies the current pause across reloads. A missing value uses the
+legacy cap or idle description. `goal_capped` is true after repeated model
+failures, unavailable progress or retry evidence, or after consecutive
 auto-continues hit `swarm.goal_max_auto_turns`, after the human
 interrupts a pursuing turn (the banner shows Paused, a line that this is
 not an error, and Start), or after three consecutive unsupported scheduling-claim
 failures of the same objective (a distinct verification-failure reason);
 `goal_idle`
-is true after an auto-continue finished with no counted tool activity
+is true after a successful empty continuation with no pending workers or
+three repeated checks with unchanged results
 (only explicit Start / `goal_resume: true` / phone `resume_goal` resumes). Ordinary sends while capped, blocked or idle answer that message in one turn, retain all pause flags and the auto-turn count, including a scheduling-claim failure cap and its original reason/attempt/cap diagnostic, and do not authorize further goal investigation or automatic continuation. While pursuit is active and not paused, a human message still resets the consecutive auto-turn count. Clients that previously relied on an ordinary message to restart paused pursuit must use the existing explicit resume operation. The objective text stays in
 every case. The banner shows unfinished objectives and hides completed ones;
 setting a new objective resets completion and displays it again. `goal_block_reason` is the optional
@@ -2768,6 +2774,19 @@ cancelled, or is run now. In-flight sub-agents from the pursuing turn stay on
 the parked registry, so `workers` still counts them. Omitted when there is no parked wait. The listing
 row carries the same `waiting` flag so the sidebar can paint a clock without
 opening the conversation.
+
+The manager tool `record_goal_progress` takes `items` and optional `next_step`.
+Only an active ordinary app goal exposes it. Conditions stay in order, with
+at most 32 entries. A positive count or completed condition needs evidence.
+Unfinished lists require a next step. The reply includes `ok`, `ready`,
+`next_step` and `progress_seq`. On a claimed manager-created conversation
+check, the next step can replace its unchanged wake prompt. The comparison
+and event write commit together. A consumed one-shot updates only if rearmed.
+`complete_goal` must follow a ready result as a separate call. An unmet
+checklist returns `goal_progress_required`. The existing verified-command and
+schedule-conflict codes remain available. During automatic model recovery
+an exact repeat of a recent operation can return `goal_check_effects` until
+a fresh inspection succeeds.
 
 For an active `/goal --verify` objective, `status.goal_verification` is an
 object with `state` (`pending`, `failed`, `passed` or `stale`). A confirmed
@@ -3641,12 +3660,13 @@ shortening only the bounded detail text.
 | `decision` | the fixed decisions role answered; `text` is the short result. Not rendered in the conversation; the Trace tab's Full log lists it |
 | `session_memory` | the rolling session briefing was refreshed from the event log; `text` is JSON `{summary,through_seq}`. `agent_id` is `session-memory`. Not rendered in the transcript; compact and the reviewer read the thread fields. Post-turn refresh is background work: a queued follow-up starts as soon as the turn is `done` or `error`, and does not wait for this event |
 | `goal` | the human set or cleared a standing objective; `text` is the objective (empty when cleared). Resets complete/blocked/capped |
-| `goal_complete` | the manager called `complete_goal`; auto-continue stops. `text` is JSON `{summary}`. A verified goal adds `verification_call_id` and `verification_seq`, which identify its original manager `tool_result` in the same turn. Phone payload clipping can drop `summary` while preserving the result reference. `reopen_goal` in the same turn records `goal_resumed`, resets the auto-continue budget, and pursuit continues |
+| `goal_progress` | manager checklist for an ordinary goal. `text` contains JSON `{goal_seq,items,next_step?,ready,advanced}`. Each item has `criterion` and `done`, optional `evidence`, current-turn `call_id` and a pair of counts `expected` and `observed`. `at_least:true` denotes a minimum. The event sequence identifies this revision of the checklist. A ready checklist leaves the objective open. An oversized phone event carries `{clipped:true,passed,total,next_step?}` |
+| `goal_complete` | the manager called `complete_goal` and auto-continue stops. `text` is JSON with optional `summary`. A new ordinary manager completion adds `progress_seq` linking the ready checklist in this turn. A verified goal adds `verification_call_id` and `verification_seq`, which identify its original manager `tool_result` in the same turn. Phone payload clipping can drop `summary` while preserving the result reference. `reopen_goal` in the same turn records `goal_resumed`, resets the auto-continue budget, and pursuit continues |
 | `goal_blocked` | the manager called `block_goal`, or a pursuing turn had a non-recoverable failure outside the isolated scheduled-check boundary. A scheduling-answer `no_matching_schedule` refusal does not emit this event or write `goal_block_reason`. Auto-continue stops until the human resumes. `text` is JSON `{reason}` |
 | `goal_resumed` | `role: "human"` marks an explicit human goal-resume request and resets worker watchdog recovery; manager `reopen_goal` does not reset it. The human started pursuit again after a block, a cap, an idle open goal, or a completed objective that finished too early — or the manager called `reopen_goal` after a mistaken `complete_goal`. Same Working-clock rule as `goal_continued` |
 | `goal_continued` | the runtime started the next turn to keep pursuing an open objective. Not a `user_message`. Clients start the Working clock from this event's `created_at` (a `done` has just cleared `status.started_at`) |
-| `goal_capped` | consecutive auto-continues hit `swarm.goal_max_auto_turns` (`text` is JSON `{auto_turns,cap}`), or the human interrupted a pursuing turn (`text` is JSON `{reason:"interrupted"}`), or three consecutive unsupported scheduling-answer failures paused ordinary automatic pursuit of the same goal (`text` is JSON `{reason:"schedule_claim_unverified",code:"no_matching_schedule",attempt:3,cap:3}`). The last case is a verification failure cap, not an external blocker. Ordinary messages answer only their current request and retain the cap, auto-turn count and failure diagnostic. Explicit Start / `goal_resume: true` / phone `resume_goal` resumes pursuit and resets its budgets |
-| `goal_idle` | an engine-started continuation finished with no counted tool activity (`text` is the notice). Auto-continue stops until explicit goal resume; ordinary messages retain the hold and the objective stays open |
+| `goal_capped` | consecutive auto-continues hit `swarm.goal_max_auto_turns` (`text` is JSON `{auto_turns,cap}`), or the human interrupted a pursuing turn (`text` is JSON `{reason:"interrupted"}`), or three consecutive unsupported scheduling-answer failures paused ordinary automatic pursuit of the same goal (`text` is JSON `{reason:"schedule_claim_unverified",code:"no_matching_schedule",attempt:3,cap:3}`). After three consecutive exhausted ordinary model recoveries the event carries `{reason:"model_retry_exhausted",code,attempt,cap}`. Missing recovery state can emit `model_retry_state_unavailable` or `goal_progress_unavailable`. These pauses keep the goal open. Ordinary messages answer only their current request and retain the cap, auto-turn count and failure diagnostic. Explicit Start / `goal_resume: true` / phone `resume_goal` resumes pursuit and resets its budgets |
+| `goal_idle` | an empty successful continuation without pending workers carries a plain notice. Three unchanged continuations carry `{"reason":"unchanged_results","attempt":3}`. Explicit goal resume restarts pursuit. Ordinary messages retain the hold and the objective stays open |
 | `goal_edited` | the human changed the objective text in place; `text` is the new objective. Status stays put. A running turn is also steered |
 | `plan` | the conversation entered `/plan`; write/edit/exec and similar are unmounted. `text` is `planning` |
 | `plan_updated` | `propose_plan` or a human edit wrote the plan body. `text` is the markdown (also on disk at `$ZWAI_HOME/plans/<thread_id>/PLAN.md`) |

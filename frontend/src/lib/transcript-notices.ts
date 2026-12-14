@@ -1,3 +1,6 @@
+import { goalPauseKey } from "./goal-progress"
+import { goalEn } from "./messages-goal"
+
 /** /goal is recorded even when it clears. The banner holds the text; this
  *  line is only the fact that it changed. */
 export function goalNotice(text?: string): string {
@@ -109,6 +112,8 @@ export function modelRetryNotice(text?: string): string {
 /** Auto-continue budget, or a human stop. JSON is for Trace, not this row.
  *  The resume sentence stays on this line: a /goal session folds the rest. */
 export function goalCappedNotice(text?: string): string {
+  const reason = goalPauseKey(text)
+  if (reason) return goalEn[reason]
   try {
     const body = JSON.parse(text ?? "") as { reason?: string }
     if (body.reason === "interrupted") {
@@ -124,7 +129,9 @@ export function goalCappedNotice(text?: string): string {
 }
 
 /** No-progress hold. The event may still carry the older protocol line. */
-export function goalIdleNotice(_text?: string): string {
+export function goalIdleNotice(text?: string): string {
+  const reason = goalPauseKey(text)
+  if (reason) return goalEn[reason]
   return "Stopped auto-continuing: the last continuation made no progress. Press Start on the goal to keep going."
 }
 
@@ -134,6 +141,8 @@ export function isGoalHoldNotice(text?: string): boolean {
   const s = (text ?? "").trim()
   return (
     s.startsWith("Stopped auto-continuing:") ||
+    s === goalEn["notice.goalModelExhausted"] || s === goalEn["notice.goalUnchanged"] ||
+    s === goalEn["notice.goalProgressUnavailable"] ||
     s.startsWith("Standing objective paused.") ||
     s.startsWith("Standing objective blocked:")
   )

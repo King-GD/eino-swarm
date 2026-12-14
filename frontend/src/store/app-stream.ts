@@ -88,7 +88,7 @@ export function queueEvent(
   if (ev.kind === "done" || ev.kind === "error" || ev.kind === "user_message" ||
       ev.kind === "max_iterations" || ev.kind === "max_iterations_continued" || ev.kind === "workers_collection_resumed" || ev.kind === "workers_collection_declined" ||
       ev.kind === "model_retry" || ev.kind === "title" || ev.kind === "decision" || ev.kind === "composer_prediction" ||
-      ev.kind === "resumed" || ev.kind === "failure_continued" || ev.kind === "goal" || ev.kind === "goal_complete" ||
+      ev.kind === "resumed" || ev.kind === "failure_continued" || ev.kind === "goal" || ev.kind === "goal_progress" || ev.kind === "goal_complete" ||
       ev.kind === "goal_continued" || ev.kind === "goal_capped" || ev.kind === "goal_blocked" ||
       ev.kind === "goal_edited" || ev.kind === "goal_resumed" || ev.kind === "goal_idle" || ev.kind === "goal_session" ||
       ev.kind === "compacted" ||
@@ -233,7 +233,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
       ev.kind === "schedule_fired" ||
       ev.kind === "schedule_skipped" ||
       ev.kind === "schedule_cancelled" ||
-      ev.kind === "schedule_report"
+      ev.kind === "schedule_report" || ev.kind === "goal_progress"
     ) {
       schedulesDirty = true
     }

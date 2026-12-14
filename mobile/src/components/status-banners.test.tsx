@@ -2,7 +2,23 @@ import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
 import { setLocale } from "@/lib/i18n"
-import { ScheduleBanner } from "./status-banners"
+import { applyGoalDetail } from "@/lib/goal"
+import { GoalBanner, ScheduleBanner } from "./status-banners"
+
+describe("GoalBanner", () => {
+  it("restores the pause cause and clears it when the manager resumes", () => {
+    setLocale("zh")
+    const detail = { id: "t1", title: "Check", goal: "Verify the output" }
+    const failed = applyGoalDetail(detail, { kind: "goal_capped", text: '{"reason":"model_retry_exhausted"}' })
+    const { rerender } = render(<GoalBanner detail={failed} />)
+    expect(screen.getByTestId("goal-banner")).toHaveTextContent("模型连续三轮出错")
+    const resumed = applyGoalDetail(failed, { kind: "goal_resumed" })
+    expect(resumed.goal_pause_reason).toBeUndefined()
+    const idle = applyGoalDetail(resumed, { kind: "goal_idle", text: '{"reason":"unchanged_results"}' })
+    rerender(<GoalBanner detail={idle} />)
+    expect(screen.getByTestId("goal-banner")).toHaveTextContent("连续三轮检查结果没有变化")
+  })
+})
 
 describe("ScheduleBanner", () => {
   it.each([

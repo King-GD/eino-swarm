@@ -556,6 +556,13 @@ an empty report updates the banner quietly. Checks with findings stay in the
 transcript with their host completion time.
 Messages from another task still show their source when a scheduled check
 finishes quietly. Receiving one leaves an idle conversation idle.
+An ordinary goal shows a checklist in the conversation. Expand it to see
+each condition, the supporting observation and any counts. The next step
+remains visible when the list is collapsed. Long phone payloads can show
+just the counts and next step. Load earlier history to see earlier stages.
+Only the completion event closes the goal. On reopen, the banner distinguishes
+a stop, repeated unchanged checks and model errors from a normal turn limit.
+
 An unfinished `/goal` shows an explicit **Goal mode** strip with its objective
 and Pursuing / Auto-run paused status. The strip stays visible in the chat,
 Agents, worker log and Outputs pages. Resume controls stay in the main chat; paused or blocked

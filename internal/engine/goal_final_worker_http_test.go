@@ -87,6 +87,74 @@ func newGoalWaitFixture(t *testing.T, mode string) *goalWaitFixture {
 			writeContextFlowReply(w, true, map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": id, "type": "function", "function": map[string]any{"name": name, "arguments": string(payload)}}}}, "tool_calls")
 		}
 		step := int(f.managers.Add(1))
+		if strings.HasPrefix(mode, "background-") && step >= 2 {
+			switch step {
+			case 2, 3:
+				f.waitEntered(t, r, 0)
+				writeContextFlowReply(w, true, map[string]any{"content": "The delegated check is still pending."}, "stop")
+			case 4:
+				if !f.released[0].Load() && mode != "background-steer" {
+					t.Error("manager polled before the worker finished")
+				}
+				if mode == "background-steer" {
+					f.releaseWorker(0)
+				}
+				call("goal-wait", "wait_agents", map[string]any{"agent_ids": []string{f.workerID()}, "timeout_s": 30})
+			case 5:
+				f.noteCollected(t, input.Messages, f.result(0))
+				call("background-confirm", ToolGoalProgress, json.RawMessage(goalProgressWithReceipt("goal-wait")))
+			case 6:
+				call("background-complete", ToolCompleteGoal, map[string]any{})
+			default:
+				writeContextFlowReply(w, true, map[string]any{"content": goalWaitCollected}, "stop")
+			}
+			return
+		}
+		if strings.HasPrefix(mode, "claim-") && step >= 2 {
+			switch step {
+			case 2:
+				f.waitEntered(t, r, 0)
+				if mode == "claim-finished" {
+					f.releaseWorker(0)
+					f.waitFinished(t)
+				}
+				call("claim-early-progress", ToolGoalProgress, json.RawMessage(goalProgressFixture))
+			case 3:
+				if !strings.Contains(scriptedToolReceipt(scheduleCompletionRequest{Messages: input.Messages}, "claim-early-progress"), "outstanding results") {
+					t.Error("ready snapshot accepted before collection")
+				}
+				call("claim-close", ToolCompleteGoal, map[string]any{"summary": "First stage complete, delegated review still pending."})
+			case 4:
+				if !strings.Contains(scriptedToolReceipt(scheduleCompletionRequest{Messages: input.Messages}, "claim-close"), "wait_agents") {
+					t.Error("worker-specific completion refusal did not reach manager")
+				}
+				p := f.pending()
+				th, err := f.e.Store().GetThread(f.thread.ID)
+				if err != nil || len(p) != 1 || p[0].Running != (mode == "claim-active") {
+					t.Error("worker not in expected state", p, err)
+				} else if th.GoalComplete {
+					t.Error("manager completed with outstanding work")
+				}
+				f.releaseWorker(0)
+				call("claim-wait", "wait_agents", map[string]any{"agent_ids": []string{f.workerID()}, "timeout_s": 30})
+			case 5:
+				seen := false
+				for _, msg := range input.Messages {
+					if msg.Role == schema.Tool && msg.ToolCallID == "claim-wait" && strings.Contains(msg.Content, f.result(0)) {
+						seen = true
+					}
+				}
+				if !seen || len(f.pending()) != 0 {
+					t.Error("missing actual final worker result")
+				}
+				call("after-collect-progress", ToolGoalProgress, json.RawMessage(goalProgressWithReceipt("claim-wait")))
+			case 6:
+				call("after-wait", ToolCompleteGoal, map[string]any{"summary": "The entire result was collected."})
+			default:
+				writeContextFlowReply(w, input.Stream, map[string]any{"content": "Result collected."}, "stop")
+			}
+			return
+		}
 		switch step {
 		case 1:
 			call("goal-spawn", "spawn_agent", map[string]any{"role": "verifier", "task": "Inspect the assigned inputs and report the verified result."})
@@ -575,4 +643,110 @@ func TestFinalGoalHumanPauseSettlesOnRestartWhileTheWorkerIsRunning(t *testing.T
 		t.Fatalf("settled pause did not collect the original generation: %+v corrections=%d", got, ordinaryCorrectionCount(t, next, f.turn.ID))
 	}
 	f.assertWithheld(t)
+}
+func TestGoalOnlyClosesAfterTheManagerCollectsItsLastWorker(t *testing.T) {
+	for _, mode := range []string{"claim-active", "claim-finished"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newGoalWaitFixture(t, mode)
+			f.e.cfg.Swarm.GoalMaxAutoTurns = 1
+			tr, err := f.e.StartTurn(f.thread.ID, "/goal Collect the delegated result and deliver the entire review.")
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForTurn(t, f.e, tr.ID)
+			evs, err := f.e.Store().ListTurnEvents(tr.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var closed, finished, wait, marks int
+			var before, after *bool
+			for _, ev := range evs {
+				switch {
+				case ev.Kind == "tool_result" && (ev.ToolCallID == "claim-close" || ev.ToolCallID == "after-wait"):
+					var result struct{ OK bool }
+					if json.Unmarshal([]byte(ev.Text), &result) != nil {
+						t.Fatal("invalid receipt")
+					}
+					if ev.ToolCallID == "claim-close" {
+						before = &result.OK
+					} else {
+						after = &result.OK
+					}
+				case ev.Kind == KindGoalComplete:
+					closed = int(ev.Seq)
+					marks++
+				case ev.Kind == "finished":
+					finished = int(ev.Seq)
+				case ev.Kind == "tool_result" && ev.ToolCallID == "claim-wait":
+					wait = int(ev.Seq)
+				}
+			}
+			th, err := f.e.Store().GetThread(f.thread.ID)
+			if err != nil || !th.GoalComplete || before == nil || after == nil || !*after || marks != 1 || finished == 0 || wait == 0 {
+				t.Fatalf("missing worker or completion receipt %v %v %v %d %d %d", err, before, after, marks, finished, wait)
+			}
+			if *before || closed <= wait {
+				t.Errorf("closed before collection: accepted=%t completion=%d finished=%d collection=%d", *before, closed, finished, wait)
+			}
+		})
+	}
+}
+
+func TestEmptyGoalContinuationWaitsForAWorkerOrSteerWithoutPolling(t *testing.T) {
+	for _, mode := range []string{"background-result", "background-steer", "background-stop"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newGoalWaitFixture(t, mode)
+			f.e.cfg.Swarm.GoalMaxAutoTurns = 5
+			if _, err := f.e.StartTurn(f.thread.ID, "/goal Collect every delegated result."); err != nil {
+				t.Fatal(err)
+			}
+			f.awaitManagers(t, 3)
+			ordinaryEventually(t, func() bool {
+				ts, _ := f.e.store.ListTurns(f.thread.ID)
+				state, _ := f.e.store.GetThread(f.thread.ID)
+				return (len(ts) == 3 && f.e.Status(f.thread.ID).Running && len(f.pending()) == 1) || state.GoalIdle
+			}, "goal did not enter a continuation wait")
+			state, _ := f.e.store.GetThread(f.thread.ID)
+			if state.GoalIdle {
+				t.Fatal("the live worker was mistaken for inactivity")
+			}
+			select {
+			case <-f.cancelled[0]:
+				t.Fatal("lost the original worker")
+			case <-time.After(150 * time.Millisecond):
+			}
+			if f.managers.Load() != 3 {
+				t.Fatal("manager polled despite a live worker")
+			}
+			switch mode {
+			case "background-stop":
+				if err := f.e.Interrupt(f.thread.ID); err != nil {
+					t.Fatal(err)
+				}
+				waitForRecordedGoalCap(t, f.e, f.thread.ID)
+				await := f.cancelled[0]
+				select {
+				case <-await:
+				case <-time.After(3 * time.Second):
+					t.Fatal("stop left worker alive")
+				}
+				if f.managers.Load() != 3 || hasKind(t, f.e, f.thread.ID, KindGoalComplete) {
+					t.Fatal("stop admitted another manager")
+				}
+				return
+			case "background-steer":
+				if err := f.e.Steer(f.thread.ID, "Review the remaining results now."); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				f.releaseWorker(0)
+			}
+			f.awaitManagers(t, 7)
+			waitSettled(t, f.e, f.thread.ID)
+			current, err := f.e.store.GetThread(f.thread.ID)
+			if err != nil || !current.GoalComplete || current.GoalIdle || current.GoalBlocked || f.workers.Load() != 1 {
+				t.Fatalf("bad completion: %+v %v", current, err)
+			}
+		})
+	}
 }

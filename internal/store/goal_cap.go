@@ -1,17 +1,24 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"gorm.io/gorm"
 )
 
-// CapGoalAfterTurn commits an automatic-pursuit pause with its diagnostic.
+// PauseGoalAfterTurn commits an automatic-pursuit pause with its diagnostic.
 // A human reset, changed objective or newer turn makes the old decision stale.
 // The caller orders event publication with its other writers and broadcasts
-// only a successful change. Failed inserts roll back the capped flag.
-func (s *Store) CapGoalAfterTurn(scope GoalTurnScope, autoTurns int, ev *Event) (bool, error) {
+// only a successful change. Failed inserts roll back the pause.
+func (s *Store) PauseGoalAfterTurn(scope GoalTurnScope, autoTurns int, ev *Event) (bool, error) {
+	flag := "goal_capped"
+	if ev.Kind == "goal_idle" {
+		flag = "goal_idle"
+	} else if ev.Kind != "goal_capped" {
+		return false, fmt.Errorf("store: invalid goal pause kind %q", ev.Kind)
+	}
 	seq, err := s.nextEventSeq(scope.ThreadID)
 	if err != nil {
 		return false, fmt.Errorf("store: seed goal cap sequence: %w", err)
@@ -24,7 +31,7 @@ func (s *Store) CapGoalAfterTurn(scope GoalTurnScope, autoTurns int, ev *Event) 
 		if err := tx.First(&th, "id = ?", scope.ThreadID).Error; err != nil {
 			return err
 		}
-		if !sameGoal(&th, scope) || th.Goal == "" || th.GoalComplete || th.GoalBlocked || th.GoalCapped || th.GoalIdle || th.GoalAutoTurns != autoTurns {
+		if !sameGoal(&th, scope) || th.GoalRevisionSeq != scope.Revision || th.Goal == "" || th.GoalComplete || th.GoalBlocked || th.GoalCapped || th.GoalIdle || th.GoalAutoTurns != autoTurns {
 			return nil
 		}
 		var last Turn
@@ -34,10 +41,15 @@ func (s *Store) CapGoalAfterTurn(scope GoalTurnScope, autoTurns int, ev *Event) 
 		if last.ID != scope.TurnID {
 			return nil
 		}
-		if err := tx.Model(&Thread{}).Where("id = ?", scope.ThreadID).Update("goal_capped", true).Error; err != nil {
+		var reason struct {
+			Reason string `json:"reason"`
+		}
+		// Older idle events are plain text and retain the generic label.
+		_ = json.Unmarshal([]byte(ev.Text), &reason)
+		if err := requireGoalWrite(tx.Model(&Thread{}).Where("id = ?", scope.ThreadID).Updates(map[string]any{flag: true, "goal_pause_reason": reason.Reason})); err != nil {
 			return err
 		}
-		if err := tx.Create(ev).Error; err != nil {
+		if err := requireGoalWrite(tx.Create(ev)); err != nil {
 			return err
 		}
 		changed = true

@@ -26,8 +26,8 @@ import (
 const KindModelRetry = "model_retry"
 
 // modelErrorRetries is how many times a recoverable model error may re-enter
-// this turn. Past that the turn fails. An open /goal auto-continues instead
-// of blocking; goal_max_auto_turns and goal_idle still stop a loop.
+// this turn. Past that the turn fails. Ordinary goal retries also obey
+// consecutiveGoalErrorLimit and the user's overall continuation budget.
 const modelErrorRetries = 2
 
 const modelRetryNoticeText = "Retrying after a model error."
@@ -53,7 +53,10 @@ const (
 // modelRetryCue is what the model reads after a dropped generate. The failed
 // tool call is stripped from the next request: sending truncated arguments
 // back is how a 400 Unterminated string repeats.
-const modelRetryCue = "The last model call failed before a tool could finish. If a tool call used invalid JSON arguments, retry with a smaller valid payload. Do not repeat the failed arguments."
+const legacyModelRetryCue = "The last model call failed before a tool could finish. If a tool call used invalid JSON arguments, retry with a smaller valid payload. Do not repeat the failed arguments."
+
+const recoveryEffectsCue = "Check prior receipts and inspect actual state before repeating any operation with possible side effects. A missing response does not establish that the operation failed."
+const modelRetryCue = "The last model call failed. For invalid JSON arguments, use a smaller valid payload. " + recoveryEffectsCue
 
 // modelRetryToolResult un-pends the transcript row. It is not fed back as a
 // tool message: that would keep the invalid arguments in the next request.

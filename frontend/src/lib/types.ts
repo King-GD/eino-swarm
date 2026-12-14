@@ -61,6 +61,7 @@ export type EventKind =
   | "restart_resumed"
   | "user_stop_requested"
   | "goal"
+  | "goal_progress"
   | "goal_complete"
   | "goal_continued"
   | "goal_capped"
@@ -265,6 +266,7 @@ export interface Thread {
   goal_capped?: boolean
   /** True after a continuation finished with no tool progress. */
   goal_idle?: boolean
+  goal_pause_reason?: string
   /** True while /plan is open. */
   plan_mode?: boolean
   /** Current plan body while planning (and after, until replaced). */

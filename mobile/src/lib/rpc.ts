@@ -353,6 +353,7 @@ export type ThreadDetail = {
   goal_verification?: GoalVerificationProgress | null
   goal_capped?: boolean
   goal_idle?: boolean
+  goal_pause_reason?: string
   goal_started_at?: string
   plan_on?: boolean
   provider_id?: string

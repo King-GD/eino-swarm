@@ -55,3 +55,19 @@ test("a verified goal keeps its evidence available after reopening", async ({ pa
     }
   }
 })
+
+test("a pending checklist shows the remaining work without a completion notice", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "zh"))
+  await page.goto("/?mock=1&tick=0&history=goal-checklist")
+  await page.getByRole("button", { name: "返回", exact: true }).click()
+  await page.getByRole("button", { name: "打开 Trim the layout pass", exact: true }).click()
+  const progress = page.getByTestId("goal-progress")
+  await expect(progress).toContainText("已满足 1 / 2 项")
+  await expect(progress).toContainText("Review the remaining outputs.")
+  await progress.locator("summary").click()
+  await expect(progress.getByText("2 / 4", { exact: true })).toBeVisible()
+  await expect(progress).toContainText("Input checks passed.")
+  await expect(page.getByTestId("goal-banner")).toBeVisible()
+  await expect(page.getByText("目标已完成。", { exact: true })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath("goal-progress.png"), animations: "disabled" })
+})

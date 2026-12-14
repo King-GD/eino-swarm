@@ -33,9 +33,17 @@ func TestFirstSlashCommandOwnsItsArgumentAtTheModelBoundary(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, calls := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
-				if step == 1 {
+				if step <= 3 {
 					for _, tool := range request.Tools {
 						if tool.Function.Name == ToolCompleteGoal {
+							if step == 1 {
+								scriptedToolReply(w, request, "goal-plan", ToolGoalProgress, goalBaselineFixture)
+								return
+							}
+							if step == 2 {
+								scriptedToolReply(w, request, "goal-checklist", ToolGoalProgress, goalProgressFixture)
+								return
+							}
 							writeScheduleCompletionTool(w, request, ToolCompleteGoal, `{"summary":"The assigned operation is verified."}`)
 							return
 						}

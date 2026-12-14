@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n"
 import type { ThreadDetail } from "@/lib/rpc"
 import { scheduleHeadline } from "@/lib/schedule"
 import { cn } from "@/lib/cn"
+import { goalPauseReasonKey } from "../../../frontend/src/lib/goal-progress"
 import { goalVerificationMessage } from "../../../frontend/src/lib/goal-verification-progress"
 
 const FAILED_TURN_BLOCK = "the last turn failed"
@@ -43,13 +44,12 @@ export function GoalBanner({
   const label =
     paused ? t("goal.executionPaused") : t("goal.pursuing")
   const verificationMessage = goalVerificationMessage(detail.goal_verification)
+  const pauseKey = goalPauseReasonKey(detail.goal_pause_reason)
   const reason =
     state === "blocked"
       ? displayBlock(detail.goal_block_reason)
       : held && !running
-        ? detail.goal_idle && !detail.goal_capped
-          ? t("goal.idleReason")
-          : t("goal.capReason")
+        ? t(pauseKey ?? (detail.goal_idle && !detail.goal_capped ? "goal.idleReason" : "goal.capReason"))
         : waiting && !running
           ? t("goal.waitHint")
           : ""

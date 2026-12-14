@@ -55,7 +55,7 @@ func (t *completeGoalTool) Info(context.Context) (*schema.ToolInfo, error) {
 		"summary": {Type: schema.String, Desc: "optional one-line reason the objective is satisfied"},
 	}
 	if t.storedVerification {
-		details.Desc += " For a goal beginning with --verify, run its JSON-quoted command with exec in the default task working directory after all other work is settled. Read the exit result before calling complete_goal on its own."
+		details.Desc += " For ordinary goals first get ready=true from record_goal_progress in this turn. Call complete_goal alone immediately afterwards. For a goal beginning with --verify, run its JSON-quoted command with exec in the default task working directory after all other work is settled. Read the exit result before calling complete_goal on its own."
 		params["verification_call_id"] = &schema.ParameterInfo{Type: schema.String,
 			Desc: "required for --verify goals, the prior successful exec call ID in this turn"}
 	}

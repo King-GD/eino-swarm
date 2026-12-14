@@ -3,6 +3,7 @@ import { SpeechReadButton } from "./speech-read-button"
 import { IterationLimitCard } from "./iteration-limit-card"
 import { BackoffNotice } from "./backoff-notice"
 import { GenerationNotice } from "./generation-notice"
+import { GoalProgressNotice } from "../goal-progress-notice"
 import { GoalVerificationNotice } from "./goal-verification-notice"
 import {
   ArrowUpToLine,
@@ -488,6 +489,7 @@ const BlockView = memo(function TranscriptBlockView({
       return <IterationLimitCard block={block} />
 
     case "notice":
+      if (block.goalProgress) return <GoalProgressNotice progress={block.goalProgress} t={t} />
       if (block.goalVerification) return <GoalVerificationNotice turnId={block.turnId} proof={block.goalVerification} />
       if (block.backoff?.resolvedAt) return null
       if (block.backoff) return <BackoffNotice block={block} />

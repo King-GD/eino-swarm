@@ -4,6 +4,7 @@ import { Flag, Play, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { composerPinClass } from "@/lib/chrome-type"
+import { goalPauseReasonKey } from "@/lib/goal-progress"
 import { goalVerificationMessage, type GoalVerificationProgress } from "@/lib/goal-verification-progress"
 import { useT, type Translate } from "@/lib/use-t"
 
@@ -51,6 +52,7 @@ export function GoalBanner({
   turnError,
   capped,
   idle,
+  pauseReason,
   running,
   startedAt,
   waiting,
@@ -69,6 +71,7 @@ export function GoalBanner({
   capped?: boolean
   /** True after a no-progress continuation. Play resumes, like a cap. */
   idle?: boolean
+  pauseReason?: string
   running?: boolean
   startedAt?: string
   /** Parked on a thread wake. Auto-continue is waiting, not stuck. */
@@ -123,12 +126,11 @@ export function GoalBanner({
       ? formatGoalAge(started, new Date(now))
       : ""
 
+  const pauseKey = goalPauseReasonKey(pauseReason)
   const reason = blocked && (blockReason?.trim() || turnError?.trim())
     ? displayGoalBlockReason(blockReason ?? "", turnError, t)
     : held && !running
-      ? idle && !capped
-        ? t("goal.idleReason")
-        : t("goal.capReason")
+      ? t(pauseKey ?? (idle && !capped ? "goal.idleReason" : "goal.capReason"))
       : ""
   const reasonLabel = reason ? t("goal.pauseReason", { reason }) : ""
   const verificationMessage = goalVerificationMessage(verification)

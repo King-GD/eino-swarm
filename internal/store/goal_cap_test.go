@@ -55,7 +55,7 @@ func TestGoalCapAndItsDistinctReasonCommitTogether(t *testing.T) {
 				}
 			}
 			ev := &Event{Kind: "goal_capped", AgentID: "manager", Text: `{"reason":"schedule_claim_unverified","code":"no_matching_schedule","attempt":3,"cap":3}`}
-			changed, err := s.CapGoalAfterTurn(GoalTurnScope{ThreadID: th.ID, TurnID: turn.ID, Goal: th.Goal, GoalStartedAt: &now}, 2, ev)
+			changed, err := s.PauseGoalAfterTurn(GoalTurnScope{ThreadID: th.ID, TurnID: turn.ID, Goal: th.Goal, GoalStartedAt: &now}, 2, ev)
 			if failure != "" {
 				if err == nil || changed {
 					t.Fatalf("cap refusal was ignored: changed=%v err=%v", changed, err)
@@ -126,7 +126,7 @@ func TestStaleGoalCapCannotPauseNewHumanWork(t *testing.T) {
 			if err := s.UpdateThread(th.ID, fields); err != nil {
 				t.Fatal(err)
 			}
-			changed, err := s.CapGoalAfterTurn(GoalTurnScope{ThreadID: th.ID, TurnID: turn.ID, Goal: th.Goal, GoalStartedAt: &now}, 2, &Event{Kind: "goal_capped"})
+			changed, err := s.PauseGoalAfterTurn(GoalTurnScope{ThreadID: th.ID, TurnID: turn.ID, Goal: th.Goal, GoalStartedAt: &now}, 2, &Event{Kind: "goal_capped"})
 			if err != nil || changed {
 				t.Fatalf("stale cap changed current goal: changed=%v err=%v", changed, err)
 			}

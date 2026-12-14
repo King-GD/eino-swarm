@@ -36,6 +36,7 @@ type threadView struct {
 	GoalBlockReason string `json:"goal_block_reason,omitempty"`
 	GoalCapped      bool   `json:"goal_capped"`
 	GoalIdle        bool   `json:"goal_idle"`
+	GoalPauseReason string `json:"goal_pause_reason,omitempty"`
 	PlanMode        bool   `json:"plan_mode"`
 	PlanMarkdown    string `json:"plan_markdown,omitempty"`
 	GoalAutoTurns   int    `json:"goal_auto_turns,omitempty"`
@@ -79,6 +80,7 @@ func viewThread(th *store.Thread, running, awaitingAnswer, waiting bool) threadV
 		GoalBlockReason: th.GoalBlockReason,
 		GoalCapped:      th.GoalCapped,
 		GoalIdle:        th.GoalIdle,
+		GoalPauseReason: th.GoalPauseReason,
 		PlanMode:        th.PlanMode,
 		PlanMarkdown:    th.PlanMarkdown,
 		GoalAutoTurns:   th.GoalAutoTurns,

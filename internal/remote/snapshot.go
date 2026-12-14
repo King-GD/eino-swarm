@@ -276,6 +276,7 @@ func threadDetail(eng *engine.Engine, th *store.Thread, cfg config.RemoteConfig)
 		GoalBlockReason:  truncate(oneLine(th.GoalBlockReason), summaryChars(cfg)),
 		GoalCapped:       th.GoalCapped,
 		GoalIdle:         th.GoalIdle,
+		GoalPauseReason:  th.GoalPauseReason,
 		PlanOn:           th.PlanMode,
 		ProviderID:       th.ProviderID,
 		Model:            th.Model,

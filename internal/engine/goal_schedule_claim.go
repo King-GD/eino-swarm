@@ -95,16 +95,24 @@ func (e *Engine) allowScheduleClaimGoalRetry(th *store.Thread, last *store.Turn)
 		return true
 	}
 	body, _ := json.Marshal(map[string]any{"reason": reason, "code": code, "attempt": count, "cap": scheduleClaimGoalFailureCap})
-	ev := store.Event{ThreadID: th.ID, TurnID: last.ID, Kind: KindGoalCapped, AgentID: swarm.DefaultManagerID, Text: string(body)}
+	e.capGoalRetry(th, last.ID, string(body))
+	return false
+}
+
+func (e *Engine) capGoalRetry(th *store.Thread, turnID, body string) {
+	e.pauseGoalAfterTurn(th, turnID, KindGoalCapped, body)
+}
+
+func (e *Engine) pauseGoalAfterTurn(th *store.Thread, turnID, kind, body string) {
+	ev := store.Event{ThreadID: th.ID, TurnID: turnID, Kind: kind, AgentID: swarm.DefaultManagerID, Text: body}
 	e.recordMu.Lock()
 	defer e.recordMu.Unlock()
-	changed, err := e.store.CapGoalAfterTurn(store.GoalTurnScope{ThreadID: th.ID, TurnID: last.ID, Goal: th.Goal, GoalStartedAt: th.GoalStartedAt}, th.GoalAutoTurns, &ev)
+	changed, err := e.store.PauseGoalAfterTurn(*goalTurnScopeForThread(th, turnID), th.GoalAutoTurns, &ev)
 	if err != nil {
-		e.log.Warn("could not pause goal schedule claim retries", "thread", th.ID, "turn", last.ID, "err", err)
+		e.log.Warn("could not pause goal retries", "thread", th.ID, "turn", turnID, "err", err)
 	} else if changed {
 		e.broadcast(ev)
 	}
-	return false
 }
 
 func (e *Engine) allowFailedScheduleClaimGoalRetry(turn *store.Turn) bool {
