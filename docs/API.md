@@ -1633,7 +1633,8 @@ tearing the link.
 `retry_failed {thread_id, expected_turn_id}` uses the same admission and
 saved context as `POST /api/threads/:id/retry`. Both IDs are required.
 Success returns the original `turn_id`. The watch delivers `failure_continued`.
-An ineligible or newer turn returns `no_failed_turn`. The watch-ready status
+A mode change returns `plan_changed`. An ineligible or newer turn returns
+`no_failed_turn`. The watch-ready status
 and live manager error status include `retryable_turn_id` when the PC can
 offer Retry. Older PCs omit it.
 
@@ -3405,6 +3406,10 @@ segment: it hides the error card and drops prior generation-interruption and
 continue notices for the same turn so repeated Retry clicks do not stack
 traces. Trace keeps every stored event. The turn's original provider and model
 are reused. The current `max_completion_tokens` applies to the continuation.
+
+A failed turn can resume only in its original mode. `409 plan_changed`
+leaves it failed if the conversation is in another mode or the mode changes
+during preparation. Return to the original mode to retry that turn.
 
 `400` when `turn_id` is missing or blank. `409 no_failed_turn` when that id
 is not the latest failed human turn, including a goal or schedule turn, a

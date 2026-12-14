@@ -1907,6 +1907,18 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    them to any caller. A worker restored by its original turn tag uses that
    same filter even when its registry rebuilds separately. A failed lookup
    of the worker's mode limits task panels to `read_panel_state`.
+   `turns.plan_mode_at_start` records the effective mode of an admitted
+   request. Retry compares it with the conversation before assembling tools
+   and rechecks the live mode under the runtime lock before reopening.
+   Crash recovery checks before constructing workers. A separate check
+   before the manager runs rejects a changed mode on a marked turn.
+   A restored worker uses the more restrictive of the two modes, including
+   when a later check resolves a worker by its original turn tag.
+   An older database can have a NULL marker. Use the first recorded plan
+   transition associated with that turn, falling back to the current mode
+   only when no such signal remains. A history read error stops recovery.
+   Graph recording used to be switchable independently of planning, so an
+   old graph read-only flag cannot identify the workspace mode.
 
    Outside planning the manager also gets `schedule_wake`, `schedule_task`, `cancel_schedule`,
    and `report_schedule` next to `ask_user`. `schedule_wake` does not take an

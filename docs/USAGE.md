@@ -398,6 +398,9 @@ the context stored at that failure, including tool results already recorded.
 The same turn continues. The failed error segment is replaced for that turn so
 repeated retries do not leave a stack of earlier failure traces. Retry stays
 disabled while Settings is open or the conversation is busy.
+A retry must stay in the mode where the request started. If you leave a
+failed plan, return to planning before retrying it. The original failure
+remains available when a change of mode prevents a retry.
 
 If the gateway blocks a request for safety reasons, chat shows one notice.
 You can adjust the request or ask something else. The failed turn has no

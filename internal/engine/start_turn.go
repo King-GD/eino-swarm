@@ -270,6 +270,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		Model:            prov.Model,
 		ReasoningEffort:  effort,
 		WebExecution:     webExecution,
+		PlanModeAtStart:  &th.PlanMode,
 		GoalContinue:     in.ContinueGoal,
 		ScheduleContinue: in.ContinueSchedule,
 		ScheduleRunID:    in.ScheduleRunID,

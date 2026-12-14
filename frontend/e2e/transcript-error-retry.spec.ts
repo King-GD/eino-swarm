@@ -129,6 +129,50 @@ test.afterEach(async ({ request }) => {
   await request.put("/api/settings", { data: { ui: { locale: "system" } } })
 })
 
+test("a failed plan cannot be retried with execution tools after leaving planning", async ({ page, request, loopback }) => {
+  const created = await request.post("/api/threads", { data: { title: "Planning retry" } })
+  expect(created.ok()).toBe(true)
+  const id = (await created.json()).thread.id as string
+  const base = `/api/threads/${id}`
+  const setMode = async (plan_mode: boolean) => {
+    const response = await request.patch(base, { data: { plan_mode } })
+    expect(response.ok()).toBe(true)
+    expect((await response.json()).thread.plan_mode).toBe(plan_mode)
+  }
+  await setMode(true)
+  const first = await request.post(`${base}/steer`, { data: { text: originalText } })
+  expect(first.ok()).toBe(true)
+  const turn = (await first.json()).turn as StoredTurn
+  const status = async () => (await turns(request, id)).find(row => row.id === turn.id)?.status
+  await expect.poll(status, { timeout: 60_000 }).toBe("error")
+  const before = loopback.calls.length
+  expect(before).toBeGreaterThan(0)
+  await setMode(false)
+  loopback.recover()
+  const refused = await request.post(`${base}/retry`, { data: { turn_id: turn.id } })
+  expect(refused.status()).toBe(409)
+  expect((await refused.json()).code).toBe("plan_changed")
+  expect(await status()).toBe("error")
+  expect(loopback.calls).toHaveLength(before)
+  await setMode(true)
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.locator(`[data-testid="thread-row"][data-id="${id}"]`).getByTestId("row-label").click()
+  await expect(page.getByTestId("plan-banner")).toBeVisible()
+  await page.getByTestId("transcript-error-retry").click()
+  await expect.poll(status, { timeout: 60_000 }).toBe("done")
+  expect((await turns(request, id)).map(row => row.id)).toEqual([turn.id])
+  expect(loopback.calls.length).toBeGreaterThan(before)
+  for (const call of loopback.calls) {
+    const names = (call.tools as { function: { name: string } }[]).map(tool => tool.function.name)
+    expect(names).toContain("propose_plan")
+    for (const name of ["write", "edit", "exec", "open_task_panel", "schedule_task"]) {
+      expect(names).not.toContain(name)
+    }
+  }
+  expect(loopback.faults).toEqual([])
+})
+
 function observeWrites(page: Page, id: string) {
   const writes: string[] = []
   page.on("request", (incoming) => {

@@ -159,6 +159,10 @@ func (e *Engine) hasParkedRestoreWorkers(turn *store.Turn, snapshot *restoreSnap
 }
 
 func (e *Engine) parkedRegistry(th *store.Thread, turn *store.Turn) (*swarm.Registry, error) {
+	th, err := e.workerScope(th, turn)
+	if err != nil {
+		return nil, err
+	}
 	pc, err := e.projectContextForQuery(th, turn.UserText)
 	if err != nil {
 		return nil, err
@@ -188,5 +192,5 @@ func (e *Engine) parkedRegistry(th *store.Thread, turn *store.Turn) (*swarm.Regi
 	if err != nil {
 		return nil, err
 	}
-	return e.newTurnRegistry(builder, set, pc, turn), nil
+	return e.buildTurnRegistry(builder, set, pc, turn, &th.PlanMode), nil
 }

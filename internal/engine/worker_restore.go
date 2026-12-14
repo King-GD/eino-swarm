@@ -94,6 +94,10 @@ func (e *Engine) workerConfigurationForTag(ctx context.Context, threadID, tag st
 	if err != nil {
 		return swarm.WorkerConfig{}, err
 	}
+	thread, err = e.workerScope(thread, turn)
+	if err != nil {
+		return swarm.WorkerConfig{}, err
+	}
 	pc, err := e.projectContextForQuery(thread, turn.UserText)
 	if err != nil {
 		return swarm.WorkerConfig{}, err
@@ -116,6 +120,6 @@ func (e *Engine) workerConfigurationForTag(ctx context.Context, threadID, tag st
 	if err != nil {
 		return swarm.WorkerConfig{}, err
 	}
-	reg := e.newTurnRegistry(builder, set, pc, turn)
+	reg := e.buildTurnRegistry(builder, set, pc, turn, &thread.PlanMode)
 	return reg.WorkerConfiguration(), nil
 }

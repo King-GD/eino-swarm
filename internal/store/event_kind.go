@@ -35,3 +35,23 @@ func advanceTaskMessageCursor(db *gorm.DB, threadID string, seq int64) error {
 	}
 	return nil
 }
+
+// FirstTurnEventKind returns only the earliest matching kind. Each lookup is
+// bounded by the thread, turn and kind index, even for a very large transcript.
+// Older turns can carry a mode transition after their last model response.
+func (s *Store) FirstTurnEventKind(threadID, turnID string, kinds ...string) (string, error) {
+	var first Event
+	for _, kind := range kinds {
+		var item Event
+		err := s.db.Table("events INDEXED BY idx_evt_thread_turn_kind_seq").
+			Select("kind", "seq").Where("thread_id = ? AND turn_id = ? AND kind = ? AND seq > 0", threadID, turnID, kind).
+			Order("seq asc").Limit(1).Find(&item).Error
+		if err != nil {
+			return "", fmt.Errorf("store: first turn event kind: %w", err)
+		}
+		if item.Seq > 0 && (first.Seq == 0 || item.Seq < first.Seq) {
+			first = item
+		}
+	}
+	return first.Kind, nil
+}

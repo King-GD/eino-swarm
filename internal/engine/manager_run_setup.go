@@ -29,6 +29,9 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	if err != nil {
 		return err
 	}
+	if turn.PlanModeAtStart != nil && *turn.PlanModeAtStart != th.PlanMode {
+		return store.ErrPlanChanged
+	}
 	humanReply, err := e.pausedGoalAnswerSection(th, turn)
 	if err != nil {
 		return err

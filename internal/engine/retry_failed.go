@@ -47,6 +47,9 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	if err := rejectRemovedNuwa(turn); err != nil {
 		return nil, err
 	}
+	if err := e.checkTurnPlanMode(turn, th.PlanMode); err != nil {
+		return nil, err
+	}
 	messages, err := e.failureRetryMessages(turn)
 	if err != nil {
 		return nil, err
@@ -74,6 +77,15 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	}
 	// A follow-up can finish between the first check and this lock.
 	current, err := e.retryableFailure(threadID, turn.ID)
+	if err == nil {
+		// SetPlanMode also takes rt.mu. A previously valid tool set can
+		// become stale while building the retry outside this lock.
+		var live *store.Thread
+		live, err = e.store.GetThread(threadID)
+		if err == nil && live.PlanMode != th.PlanMode {
+			err = store.ErrPlanChanged
+		}
+	}
 	if err != nil {
 		rt.mu.Unlock()
 		reg.Close()
@@ -168,6 +180,10 @@ func (e *Engine) RetryableFailureID(threadID string, terminal *store.Event) stri
 		return ""
 	}
 	if !allowsFailureRetry(last, failure) {
+		return ""
+	}
+	thread, err := e.store.GetThread(threadID)
+	if err != nil || e.checkTurnPlanMode(&last, thread.PlanMode) != nil {
 		return ""
 	}
 	rows, err := e.store.ListTailEventsByKinds(threadID, last.ID, []string{KindUser}, 0, 1)

@@ -161,6 +161,11 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	if err := rejectRemovedNuwa(turn); err != nil {
 		return err
 	}
+	// Check before rebuilding any workers. A later manager refusal alone
+	// could let a worker receive an execution tool set during restoration.
+	if err := e.checkTurnPlanMode(turn, th.PlanMode); err != nil {
+		return err
+	}
 	if turn.GraphReplayMode != "" {
 		return e.resumeGraphReplay(restoreCtx, turn, snapshot)
 	}

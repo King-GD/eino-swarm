@@ -1749,6 +1749,15 @@ database. Check a forced workspace write after recovery in both modes.
 A failed worker mode lookup must still permit panel inspection and leave
 the panel list empty after a forced open.
 
+`plan_retry_test.go` and `plan_restore_scope_test.go` compare actual HTTP
+requests before and after leaving a failed plan, including a switch while
+preparing Retry, the phone hint and a tagged or legacy worker recovered
+after the original turn. Cover an independent graph setting in old versions
+and a failed history lookup. `internal/store/turn_mode_test.go` checks mode
+persistence and indexed transition selection. The opt-in
+`transcript-error-retry.spec.ts` loopback suite checks a stale Retry refusal
+and continues the same turn after reopening planning.
+
 `internal/server/plan_tui_http_test.go` sends the terminal request through
 the shared engine and observes worker tools. `internal/tui/plan_scope_test.go`
 exercises both new and resumed standalone workers at model input and the
