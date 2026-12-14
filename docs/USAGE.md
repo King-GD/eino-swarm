@@ -1429,6 +1429,9 @@ conversation. If a transfer expires, the source restarts or a file fails
 verification, ask the acting computer to fetch that file again. The new
 transfer reads the current source file.
 
+During planning the assistant can inspect history and list remote files.
+Importing those files requires an execution turn.
+
 ## Account and a paired phone
 
 The phone defaults to **Account** mode. It opens User center and requires an

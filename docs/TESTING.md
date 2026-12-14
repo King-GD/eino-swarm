@@ -67,6 +67,12 @@ with the original mtime, two-block reads, foreign devices, concurrent release,
 restart, expiry, capacity and replaced managed directories. Browser checks
 alone do not exercise a two-device transfer.
 
+`TestPlanningPeerCanListFilesWithoutBeingToldToImportThem` uses a local HTTP
+model to verify the planning specialist's actual schema, force a denied
+import and check that the conversation has no new attachment. The execution
+case in `TestDesktopPeerChildKeepsItsToolSurfaceOutOfTheManager` checks that
+file import remains visible outside planning.
+
 `TestDesktopPeerThroughGateway` takes a private fixture path in
 `ZWAI_TEST_PEER_GATEWAY_FILE`. `TestDesktopPeerPhoneModelThroughGateway` uses
 `ZWAI_TEST_PEER_MOBILE_GATEWAY_FILE` with an additional approved mobile identity.

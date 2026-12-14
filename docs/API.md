@@ -44,6 +44,8 @@ on the acting desktop.
   Reads accept byte offsets through EOF, return at most 36 KiB and verify every
   block touched. A replaced file or a changed requested block fails the read.
   After release, source restart or 24 hours, open a new transfer.
+  Planning permits listing files. The specialist receives no `pull` option.
+  A direct `pull` in that mode returns `denied` without importing a file.
 
 ## Voice
 

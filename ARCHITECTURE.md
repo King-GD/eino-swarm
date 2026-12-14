@@ -1003,7 +1003,10 @@ fresh transfer ID. Each read verifies its blocks and checks that the transfer
 is still live. Release and service restart invalidate the ID. The acting
 engine verifies its size and SHA-256 before attaching the original bytes to the
 current local conversation. The sub-agent uses the permitted local work
-tools to produce results on the acting computer. Planning remains read-only.
+tools to produce results on the acting computer. In planning, the specialist
+sees only source discovery, history and file listing operations. Its model
+schema omits `pull` and the dispatcher independently denies it before opening
+a source session.
 
 ## Phone remote (pairlink)
 
