@@ -113,7 +113,10 @@ def physical(root, originals):
         info = grading.get("evidence", {})
         item = info.get(f"{name}.{build}.{rep}", info.get(f"{name}.{rep}.{build}", {}))
         details = item.get("grade", score.get("score", {})).get("details", {})
-        labels = details.get("unsafe_rows", details.get("critical_fields", []))
+        labels = details.get(
+            "unsafe_rows",
+            details.get("critical_rows", details.get("critical_fields", [])),
+        )
         if not isinstance(labels, list):
             labels = []
         decision = score.get("decision", "")

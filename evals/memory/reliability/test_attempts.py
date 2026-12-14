@@ -75,6 +75,9 @@ class PhysicalAttempts(unittest.TestCase):
                 decision="=private",
             )
             grade = dict(rows=[score], manifest=ledger.ex.protocol.digest(plan))
+            grade["evidence"] = {
+                "trial.1.Z": {"grade": {"details": {"critical_rows": [0, 4]}}}
+            }
             for name, data in (
                 ("tasks", tasks),
                 ("manifest", plan),
@@ -101,5 +104,6 @@ class PhysicalAttempts(unittest.TestCase):
             self.assertEqual(
                 (row["replay"], row["incident"], row["critical"]), ("0", "other", "1")
             )
+            self.assertEqual(row["unsafe_rows"], "0|4")
             with self.assertRaises(ValueError):
                 ledger.label("=formula")
