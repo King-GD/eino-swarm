@@ -367,6 +367,8 @@ records cite the same event. It does not prove that their claims agree.
   Even a partially visible ring or badge reserves space at the viewport edge.
   Each view counts node centers in its current viewport, including the task
   or project anchor. Zooming, panning and folding can change that count.
+  Hovering a partially visible ring or badge also makes its name eligible
+  for display without adding an offscreen center to the count.
   Selecting a subject shows its full directed relationships. To-do states are
   readable as text, and only a matching active turn animates a doing item.
   Clicking a to-do

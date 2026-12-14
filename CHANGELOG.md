@@ -161,6 +161,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Work graphs show names automatically when space permits for up to 8 nodes
+  in the sidebar or 30 in full screen. Hovering a visible ring or fold badge
+  gives its name priority, even at the edge of the canvas.
+
 - Repeated model requests can reuse the rendered task digest. Unchanged
   desktop project graph polls can reuse the displayed snapshot.
 

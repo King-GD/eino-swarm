@@ -385,13 +385,17 @@ type Bounds = { left: number; top: number; right: number; bottom: number }
 
 type PositionedNode = CanvasNode & { x: number; y: number }
 
+function isPositioned(node: CanvasNode): node is PositionedNode {
+  return !node.hidden && Number.isFinite(node.x) && Number.isFinite(node.y)
+}
+
 function overlaps(box: Bounds, other: Bounds) {
   return box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top
 }
 
 export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: readonly CanvasNode[], viewport: Bounds, state: DrawState, palette: Palette, expanded: boolean) {
   const visible = nodes.filter((node): node is PositionedNode =>
-    !node.hidden && node.x !== undefined && node.y !== undefined &&
+    isPositioned(node) &&
     node.x >= viewport.left && node.x <= viewport.right && node.y >= viewport.top && node.y <= viewport.bottom)
   const showAll = visible.length <= (expanded ? 30 : 8)
   if (!showAll && !state.hovered && !state.selected) return
@@ -400,14 +404,20 @@ export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: r
   const occupied: Bounds[] = []
   const reserve = (x: number, y: number, radius: number) => {
     const box = { left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }
-    if (overlaps(box, viewport)) occupied.push(box)
+    if (!overlaps(box, viewport)) return false
+    occupied.push(box)
+    return true
   }
   for (const node of nodes) {
-    if (node.hidden || node.x === undefined || node.y === undefined) continue
-    reserve(node.x, node.y, node.radius * (node.id === state.rootId ? 2.1 : RING_SCALE))
+    if (!isPositioned(node)) continue
+    const ringVisible = reserve(node.x, node.y, node.radius * (node.id === state.rootId ? 2.1 : RING_SCALE))
+    let badgeVisible = false
     if (badgeLabel(node, state)) {
       const badge = badgeBox(node, zoom)
-      reserve(badge.x, badge.y, badge.radius)
+      badgeVisible = reserve(badge.x, badge.y, badge.radius)
+    }
+    if (node.id === state.hovered && node.label && (ringVisible || badgeVisible) && !visible.includes(node)) {
+      candidates.push(node)
     }
   }
   for (const node of candidates.sort((first, second) => priority(second) - priority(first))) {

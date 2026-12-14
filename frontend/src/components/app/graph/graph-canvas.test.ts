@@ -308,6 +308,23 @@ describe("labels", () => {
     expect(render()).toEqual(visible)
   })
 
+  it.each([8, 30])("names a hovered edge ring without counting it toward the %i-node limit", limit => {
+    const inside = Array.from({ length: limit }, (_, index) => named(`n${index}`, 100 + index * 45, 100))
+    const bounds = { ...viewport, right: 1500 }
+    const edge = named("edge", -1, 100)
+    const render = (nodes: CanvasNode[]) => names(paint(nodes, state({ hovered: edge.id }), bounds, 1, limit === 30))
+    expect(render([edge, ...inside])).toEqual(["edge", ...inside.map(node => node.label)])
+    expect(render([edge, ...inside, named("extra", 100, 200)])).toEqual(["edge"])
+    expect(render([named("edge", -100, 100)])).toEqual([])
+  })
+
+  it("names a full-screen branch when only its fold badge is visible and hovered", () => {
+    const branch = named("branch", -15, 100)
+    const focus = state({ hovered: branch.id, descendants: new Map([[branch.id, 1]]), folded: new Set([branch.id]) })
+    expect(names(paint([branch], focus, viewport, 1, true))).toEqual(["branch"])
+    expect(names(paint([branch], state({ hovered: branch.id }), viewport, 1, true))).toEqual([])
+  })
+
   it("separates adjacent two-line titles on opposite sides of their nodes", () => {
     const calls = paint([named("abcdefghijklmnopqrst", 180, 100), named("ABCDEFGHIJKLMNOPQRST", 242, 105)], state(), viewport, 1, true)
     expect(calls).toHaveLength(4)

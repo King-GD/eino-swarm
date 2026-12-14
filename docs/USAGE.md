@@ -1118,8 +1118,14 @@ concentric rings with a soft glow, matching the EASM graph. Hidden subjects keep
 their places in the layout, and switching between task and project graphs starts
 with a clean fold state.
 
-By default the canvas shows only the icons and tree arrows, with no permanent
-node labels or open fold glyphs. A subject with subjects below it carries a
+The sidebar shows names when up to 8 node centers are in view. The full-screen
+graph does the same for up to 30. Above those limits, only hovered and selected
+nodes show names. Labels need enough space to avoid other names, nodes and
+fold badges. You can also point at a partially visible ring or badge to see
+its name. Sidebar labels use one line. Hover for the full display name.
+Full-screen labels wrap to two lines.
+
+A subject with subjects below it carries a
 small badge on its lower-right diagonal: folded, the badge stays visible and
 counts what it hides (`+3`, capped at `99+`); open, it reveals `−` when you
 point at the subject. Click the badge to fold or open that
@@ -1132,7 +1138,7 @@ it covers just the subjects shown here, and the panel says so, and a subject
 whose kind you switched off still counts because folding is what the badge
 describes.
 
-Pointing at a subject names it (wrapping long names up to two lines), highlights
+Pointing at a subject highlights
 the path from it back to the root together with everything below it, fades the
 rest, and draws any cross-branch verified relations from that subject as overlay
 arrows while lighting their far ends. Hovering wins over a to-do highlight, and
