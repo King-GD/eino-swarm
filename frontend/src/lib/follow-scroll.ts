@@ -161,14 +161,21 @@ export function useTranscriptFollow({
     const el = scrollerRef.current
     if (!el) return
     openingRef.current = true
+    let prevScrollTop = el.scrollTop
     const onScroll = () => {
+      const top = el.scrollTop
+      const movedUp = top < prevScrollTop
+      prevScrollTop = top
       // A freshly mounted overflow box fires scroll at 0 when it first
       // lays out. Treating that as the reader leaving pins the history
       // at the top and never offers Jump to latest — no unread landed.
       if (ignoreScroll.current || openingRef.current) return
+      // An upward scroll (wheel or smooth jump to start of answer) that is
+      // still within the bottom slack must not re-pin and yank the reader back.
+      if (movedUp && !followRef.current.pinned) return
       dispatchFollow({
         type: "user-scroll",
-        atBottom: isFollowBottom(el.scrollHeight, el.scrollTop, el.clientHeight),
+        atBottom: isFollowBottom(el.scrollHeight, top, el.clientHeight),
       })
     }
     const onWheel = (e: WheelEvent) => {

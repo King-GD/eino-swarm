@@ -611,7 +611,7 @@ function Answer({ block, threadId, showClock, liveCommentary, finalAnswer, compl
     ) : null
   return (
     <div ref={answerRef} tabIndex={finalAnswer ? -1 : undefined}
-      className={cn("group/msg relative min-w-0 py-2", liveCommentary && "flex items-start gap-2")}
+      className={cn("group/msg relative min-w-0 scroll-mt-3 py-2", liveCommentary && "flex items-start gap-2")}
       data-testid="assistant-message" data-slot="assistant-message" data-final-answer={finalAnswer || undefined}>
       <div className={cn("md", liveCommentary && "min-w-0 flex-1")} ref={(node) => graphEvidenceBody(node, threadId, block)}>
         <MemoMarkdown text={block.text} streaming={block.streaming} />
@@ -624,7 +624,10 @@ function Answer({ block, threadId, showClock, liveCommentary, finalAnswer, compl
             <Button type="button" variant="ghost" size="sm" onClick={() => {
               onReadAnswer()
               answerRef.current?.focus({ preventScroll: true })
-              answerRef.current?.scrollIntoView({ block: "start" })
+              const behavior: ScrollBehavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+                ? "auto"
+                : "smooth"
+              answerRef.current?.scrollIntoView({ block: "start", behavior })
             }}>
               <ArrowUpToLine aria-hidden />{t("transcript.answerStart")}
             </Button>
