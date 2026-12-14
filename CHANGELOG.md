@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- 新增项目记忆的历史任务对照评测。用独立的函数测试和文件验收核对任务完成情况，单列跨会话表现、严重误判和模型用量。
+
 - 项目记忆复盘和提炼支持保留原文的补充与例外。笔记按版本追溯来源，较早的证据不能覆盖较新的记录。开启相关项目上下文后，智能体可以按标题查阅完整专题，用旧笔记原文找到当前版本。电脑和手机端的工具摘要隐藏查阅时使用的旧笔记。
 
 - Paired phones and PCs report bounded LAN failure codes to their own hub

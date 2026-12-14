@@ -672,6 +672,16 @@ not change the earlier failed baseline or accept a future public installer.
 
 ## Memory retrieval and automatic graph recording
 
+The [historical task study](../evals/memory/acceptance/README.md) checks
+paired, isolated engine runs against executable probes and artifact keys.
+The real-provider comparison is opt-in. Check its scorers offline on macOS
+with a full Git history and a Node version that supports type stripping and
+the permission model.
+
+```bash
+python3 -B -m unittest discover -s evals/memory/acceptance -p 'test_*.py'
+```
+
 For note revision history, detached tool reads and additive review operations,
 see the [evolution replay](../evals/memory/EVOLUTION.md),
 [topic checks](../evals/memory/TOPICS.md),

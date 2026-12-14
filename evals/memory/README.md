@@ -27,6 +27,9 @@ and [retrieval tradeoffs](RETRIEVAL.md). They use historical inputs and
 explicit fault injections. A component hit does not establish that the
 final answer was correct.
 
+The separate [historical task study](acceptance/README.md) runs real engines
+and grades the resulting files with hidden tests and decision keys.
+
 ## Prepare
 
 Build outside the checkout, using explicit private artifact locations:
