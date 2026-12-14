@@ -898,6 +898,12 @@ New conversations have a directory of their own. In a project it is
 (`uploads/`) start collapsed. **Project folder** browses the current project's
 shared files and task directories without upload or delete controls. Results
 are files the agents explicitly save there; a text answer does not create one.
+The default destination for a new deliverable is **Results**. When you
+specify a destination, the manager is instructed to use that location and
+avoid an extra copy. A file named with a relative path is resolved in the
+working directory. Attached uploads have their own recorded location.
+The chat normally uses Markdown. For a direct machine-readable response
+the manager is instructed to omit formatting and extra commentary.
 Existing project conversations use their original shared folder and links.
 Renaming or moving a new task, or editing its project's workdir, does not move
 its files. Deletion only cleans up app-managed task files; external workdirs

@@ -1729,6 +1729,12 @@ a mode failure is evidence failure and never replaces an earlier command failure
 
 ## Plan scope and approval
 
+`TestExplicitDeliveryInstructionsReachActualManagersAndPlanningWorkers`
+checks the upload path on the wire after switching to planning with a
+real attachment. A plan includes no output location. The normal turn
+retains the default result location, prioritizes specific paths and
+distinguishes machine-readable responses from ordinary Markdown.
+
 `internal/engine/project_plan_memory_test.go` observes the actual manager
 and worker model requests, then the first request after Implement. The
 planning context keeps project evidence while omitting requests for

@@ -59,7 +59,9 @@ func ExploreOnly(set *Set) *Set {
 	for _, name := range MutatingCatalogNames() {
 		drop[name] = true
 	}
-	out := &Set{WorkspaceDir: set.WorkspaceDir}
+	// Planning still needs the task's input locations. The engine constructs
+	// this instruction for the selected mode before filtering the tools.
+	out := &Set{WorkspaceDir: set.WorkspaceDir, TaskFileInstruction: set.TaskFileInstruction}
 	for i, name := range set.Names {
 		// Remote annotations are hints, not proof that an external tool cannot write.
 		if drop[name] || strings.HasPrefix(name, "mcp_") {

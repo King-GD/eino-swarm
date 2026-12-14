@@ -3313,8 +3313,15 @@ $ZWAI_HOME (default ~/.zwai-swarm)
                             origin_project `library` is the shared library, not a project row)
 ```
 
-The task file root contains `work/`, `results/` and `uploads/`. Relative
-tool paths resolve in `work/`, while the Files panel can browse the task root
+The task file root contains `work/`, `results/` and `uploads/`.
+`taskWorkspaceInstruction` gives managers and workers the upload location
+even after `ExploreOnly` filters the tools. Delivery guidance is omitted in
+planning. The default results directory applies to a deliverable without
+an explicit destination. Presentation instructions defer to an explicit
+response format. These are model instructions and do not rewrite tool
+arguments, file contents or final answers.
+
+Relative tool paths resolve in `work/`. The Files panel can browse the task root
 or the shared project root. Legacy tasks keep their previous layout.
 `GET /api/threads/:id/files` lists one directory's complete direct
 children, or every listed match when `q` is set. The panel loads the next
