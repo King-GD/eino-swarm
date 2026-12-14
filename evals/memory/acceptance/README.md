@@ -1,5 +1,7 @@
 # Project task acceptance
 
+See the [observations and limitations](RESULTS.md) for measured task completion.
+
 These measurements compare independently checked deliverables from real
 engine processes. The [protocol](PROTOCOL.md) defines the arms, primary
 endpoint and thresholds. [Interruption handling](INTEGRITY.md) specifies
