@@ -62,8 +62,18 @@ export function DesktopUpdateControl() {
 
   useEffect(() => {
     if (!open) return
+    const suspendedByOverlay = () => {
+      const self = container.current
+      if (!self || self.closest("[inert]")) return true
+      for (const node of document.querySelectorAll(
+        '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"]',
+      )) {
+        if (!self.contains(node)) return true
+      }
+      return false
+    }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return
+      if (event.key !== "Escape" || event.defaultPrevented || suspendedByOverlay()) return
       event.preventDefault()
       event.stopImmediatePropagation()
       setOpen(false)

@@ -192,4 +192,47 @@ describe("DesktopUpdateControl", () => {
       window.removeEventListener("keydown", pageEscape)
     }
   })
+
+  it("yields Escape to a newer open dialog or when the rail is inert", async () => {
+    desktopUpdate.mockResolvedValue({ status: "available", offer: { version: "1.2.4" } })
+    const { container } = render(
+      <div data-testid="rail-host">
+        <DesktopUpdateControl />
+      </div>,
+    )
+    fireEvent.click(await screen.findByTestId("desktop-update-trigger"))
+    expect(screen.getByTestId("desktop-update-popover")).toBeInTheDocument()
+
+    // Simulate a newer open dialog (e.g. Command Palette via ⌘K or Settings via ⌘,).
+    const dialog = document.createElement("div")
+    dialog.setAttribute("role", "dialog")
+    dialog.setAttribute("data-state", "open")
+    document.body.appendChild(dialog)
+    const dialogEscape = vi.fn()
+    window.addEventListener("keydown", dialogEscape)
+    try {
+      fireEvent.keyDown(window, { key: "Escape" })
+      expect(dialogEscape).toHaveBeenCalledTimes(1)
+      expect(dialogEscape.mock.calls[0]?.[0]?.defaultPrevented).toBe(false)
+      expect(screen.getByTestId("desktop-update-popover")).toBeInTheDocument()
+    } finally {
+      window.removeEventListener("keydown", dialogEscape)
+      dialog.remove()
+    }
+
+    // Simulate SettingsIdleChrome marking the rail inert without unmounting it.
+    const host = container.querySelector('[data-testid="rail-host"]')!
+    host.setAttribute("inert", "")
+    const settingsEscape = vi.fn()
+    window.addEventListener("keydown", settingsEscape)
+    try {
+      fireEvent.keyDown(window, { key: "Escape" })
+      expect(settingsEscape).toHaveBeenCalledTimes(1)
+      expect(settingsEscape.mock.calls[0]?.[0]?.defaultPrevented).toBe(false)
+      expect(screen.getByTestId("desktop-update-popover")).toBeInTheDocument()
+    } finally {
+      window.removeEventListener("keydown", settingsEscape)
+      host.removeAttribute("inert")
+    }
+  })
 })
