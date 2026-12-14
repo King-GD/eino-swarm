@@ -8,7 +8,6 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
-	"github.com/LubyRuffy/eino-swarm/internal/tools"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 )
@@ -59,9 +58,6 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	toolset, err := e.conversationToolsForExecution(context.Background(), th, e.turnWebExecution(th, turn))
 	if err != nil {
 		return nil, err
-	}
-	if th.PlanMode {
-		toolset = tools.ExploreOnly(toolset)
 	}
 	builder, err := e.failureRetryModel(context.Background(), th, turn)
 	if err != nil {

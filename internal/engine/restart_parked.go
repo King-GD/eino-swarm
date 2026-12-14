@@ -8,7 +8,6 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
-	"github.com/LubyRuffy/eino-swarm/internal/tools"
 	"github.com/cloudwego/eino/components/tool"
 )
 
@@ -170,9 +169,6 @@ func (e *Engine) parkedRegistry(th *store.Thread, turn *store.Turn) (*swarm.Regi
 	}
 	if err := rejectRemovedNuwa(turn); err != nil {
 		return nil, err
-	}
-	if th.PlanMode {
-		set = tools.ExploreOnly(set)
 	}
 	providerID := strings.TrimSpace(turn.ProviderID)
 	if providerID == "" {

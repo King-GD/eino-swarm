@@ -1903,6 +1903,10 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    It omits peer sends, mutable scheduling tools and their instructions.
    If the conversation mode cannot be read at manager setup the run fails
    before any manager request.
+   `conversationToolsForExecution` filters workspace tools before returning
+   them to any caller. A worker restored by its original turn tag uses that
+   same filter even when its registry rebuilds separately. A failed lookup
+   of the worker's mode limits task panels to `read_panel_state`.
 
    Outside planning the manager also gets `schedule_wake`, `schedule_task`, `cancel_schedule`,
    and `report_schedule` next to `ask_user`. `schedule_wake` does not take an

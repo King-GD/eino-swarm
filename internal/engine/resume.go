@@ -9,7 +9,6 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
-	"github.com/LubyRuffy/eino-swarm/internal/tools"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 )
@@ -184,9 +183,6 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	toolset, err := e.conversationToolsForExecution(restoreCtx, th, e.turnWebExecution(th, turn))
 	if err != nil {
 		return err
-	}
-	if th.PlanMode {
-		toolset = tools.ExploreOnly(toolset)
 	}
 
 	providerID := strings.TrimSpace(turn.ProviderID)

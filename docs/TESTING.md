@@ -1743,6 +1743,12 @@ and recipient inbox in both modes. The planning manager must retain discovery
 and inbox reads without instructions to send messages or mutate schedules.
 A failed mode lookup after admission must stop before manager input.
 
+`plan_worker_restore_test.go` interrupts a live manager and worker at
+their HTTP requests, checkpoints them, closes the engine and reopens the
+database. Check a forced workspace write after recovery in both modes.
+A failed worker mode lookup must still permit panel inspection and leave
+the panel list empty after a forced open.
+
 `internal/server/plan_tui_http_test.go` sends the terminal request through
 the shared engine and observes worker tools. `internal/tui/plan_scope_test.go`
 exercises both new and resumed standalone workers at model input and the

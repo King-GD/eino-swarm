@@ -740,7 +740,10 @@ has its own setting, described under [Memory and skills](#memory-and-skills).
 The manager can check other active tasks and read its inbox. It cannot
 send messages to other tasks or create, replace or cancel schedules.
 The existing waits remain visible. If the engine cannot read the mode,
-it stops before sending the manager request.
+it stops before sending the manager request. A planning worker resumed
+after restart can still inspect inputs, but cannot write files or run
+commands. A worker whose panel permissions cannot be checked can only
+inspect the panels.
 
 **compact** folds earlier turns into a briefing for later prompts. The
 transcript you see does not change. A secondary **Context compressed** status

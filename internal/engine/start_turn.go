@@ -233,9 +233,6 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		if err != nil {
 			return nil, err
 		}
-		if th.PlanMode {
-			toolset = tools.ExploreOnly(toolset)
-		}
 	}
 	modelImages := in.Images
 	if len(modelImages) == 0 && len(keep) > 0 {
