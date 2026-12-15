@@ -235,6 +235,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "api.threadNotFound": "本次操作对应的会话已不存在，请刷新会话列表后重新打开。",
   "api.recordNotFound": "无法完成 {method} {route}：所需记录已不存在，请刷新后重试。",
   "queue.unavailable": "这条消息已不在待发送队列中，可能已经发送或被移除。",
+  "queue.changed": "排队消息已更改，请核对新内容后重试。",
   "queue.planningRequired": "这条消息仍在队列中。请回到规划模式发送，或移除后重新发起请求。",
   "queue.unavailableRefreshed": "这条消息已不在待发送队列中，可能已经发送或被移除。队列已刷新。",
   "queue.unavailableRefreshFailed": "这条消息已不在待发送队列中，可能已经发送或被移除。刷新待发送队列失败，请重新打开会话后重试。",

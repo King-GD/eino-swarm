@@ -186,11 +186,11 @@ export function Composer({
   quotes?: Quote[]
   onQuotesChange?: (quotes: Quote[]) => void
   followups?: Followup[]
-  onSteerFollowup?: (id: string, mode?: InsertMode) => void
-  onDeleteFollowup?: (id: string) => void
+  onSteerFollowup?: (item: Followup, mode?: InsertMode) => void
+  onDeleteFollowup?: (item: Followup) => void
   /** Pull this waiting row into the box. The caller removes it from the tray. */
   onEditFollowup?: (item: Followup) => void
-  onClearFollowups?: () => void
+  onClearFollowups?: (items: Followup[]) => void
   usage?: UsageSnapshot | null
   goal?: string
   goalComplete?: boolean
@@ -660,10 +660,10 @@ export function Composer({
             items={followups ?? []}
             turnId={activeTurnId}
             disabled={disabled || waitingForAnswer || (running && !activeTurnId)}
-            onSteer={(id, mode) => onSteerFollowup?.(id, mode)}
-            onDelete={(id) => onDeleteFollowup?.(id)}
+            onSteer={(item, mode) => onSteerFollowup?.(item, mode)}
+            onDelete={(item) => onDeleteFollowup?.(item)}
             onEdit={(item) => onEditFollowup?.(item)}
-            onClear={() => onClearFollowups?.()}
+            onClear={(items) => onClearFollowups?.(items)}
           />
           {compressing ? (
             <p

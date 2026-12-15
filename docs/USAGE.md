@@ -397,6 +397,10 @@ edit keeps the newer version. After Stop, Steer on a leftover
 row starts that text as the next turn. Repeated Steer clicks while that
 request is pending send it once. If the row has already left the queue, the
 app refreshes it and does not send the old text again.
+If someone edits the row before a send or removal reaches the computer,
+review the new text before choosing again. **Clear queue** applies to
+the entries and versions shown when you opened the confirmation.
+Later edits and additions stay in the queue.
 
 Messages queued or edited during planning stay in the queue when you
 leave planning. This also applies to older entries whose original mode

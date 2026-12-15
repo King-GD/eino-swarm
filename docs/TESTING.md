@@ -1,5 +1,11 @@
 # Testing
 
+In `frontend/e2e/queue-selection.spec.ts`, replace a stopped row between
+the click and HTTP admission. Sending, removing or clearing from the old
+view must preserve it. The queue tray test covers an arrival behind the open
+dialog. The Go selection tests include live steering, interruption and
+delivery as well as an idle start. Inspect the stored events and the queue.
+
 For phone retries run `mobile/e2e/planning-input.spec.ts` with both browser
 projects. Deliver a cancellation before the refusal. Check Enter, editing,
 an attachment, a roster round trip and explicit discard. The phone tests

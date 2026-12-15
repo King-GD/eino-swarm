@@ -206,6 +206,10 @@ live insertion. A restricted FIFO head waits outside planning.
 Web queue receipts describe the stored planning restriction. A matching
 message may only remove an ordinary text copy at the observed revision.
 The delivery transaction remains responsible for enforcing the restriction.
+A Web queue selection carries the displayed revision through idle start,
+steering, interruption or removal. The initial check rejects a different
+revision before hydration. The transaction still checks the selected row
+at consumption. Clear uses the list at confirmation opening.
 Before releasing a planning turn, capture the origin of any unread human
 steering. If a successful turn would start that steering as a new turn,
 first store it at the front of the same restricted queue. Claim it using

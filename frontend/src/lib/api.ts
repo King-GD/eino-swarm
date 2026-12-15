@@ -788,10 +788,10 @@ export const api = {
     }).then((r) => r.followup),
   /** Injects a queued row into the running turn. A stopped turn starts it
    *  as the next one (`steered: false` plus `turn`), same as `steer`. */
-  steerFollowup: (id: string, fid: string, mode?: InsertMode, expectedTurnId?: string, planningOnly?: boolean) =>
+  steerFollowup: (id: string, fid: string, mode?: InsertMode, expectedTurnId?: string, planningOnly?: boolean, expectedSeq?: number) =>
     request<{ steered: boolean; turn?: Turn }>(`/api/threads/${id}/followups/${fid}/steer`, {
       method: "POST",
-      ...(mode || planningOnly ? { body: JSON.stringify({ mode, expected_turn_id: expectedTurnId, planning_only: planningOnly }) } : {}),
+      ...(mode || planningOnly || expectedSeq !== undefined ? { body: JSON.stringify({ mode, expected_turn_id: expectedTurnId, planning_only: planningOnly, expected_followup_seq: expectedSeq }) } : {}),
     }),
   /** Aborts the current manager tool/generate so unread steering lands now.
    *  Workers stay up. Stop is still POST …/interrupt. */

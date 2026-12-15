@@ -3401,6 +3401,15 @@ The queue row is removed only when the matching revision commits with a
 steer receipt or a successor turn and its input. A refused start leaves the
 waiting row available.
 
+For a manual selection pass `expected_followup_seq` in the JSON body.
+Use the displayed row's `seq`, including zero. The field may appear alone
+when sending a stopped row, or with the mode, turn and planning fields.
+`POST …/deliver` also accepts it with a selected `followup_id`. A changed
+row at selection returns `409 draft_followup_changed`. Fetch the new queue
+and let the user choose again. Without a revision an older client can only
+select the ID. A later concurrent change still prevents the original
+transaction from claiming the updated row.
+
 A missing waiting row is `404 followup_unavailable` with `thread_id`,
 `followup_id`, `request_id`, `method` and `route`. It may already have been
 sent or removed; the response is not a successful injection and never resends

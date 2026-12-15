@@ -158,6 +158,12 @@ func (e *Engine) SteerFollowup(threadID, id string) (*store.Turn, error) {
 // SteerFollowupWithScope binds the click in addition to the row's own
 // restrictions. An execution-capable row can still have a planning click.
 func (e *Engine) SteerFollowupWithScope(threadID, id string, requirePlanning bool) (*store.Turn, error) {
+	return e.SteerFollowupRevision(threadID, id, requirePlanning, nil)
+}
+
+// SteerFollowupRevision keeps the displayed identity across retries. A
+// concurrent edit may change the request entirely without changing its ID.
+func (e *Engine) SteerFollowupRevision(threadID, id string, requirePlanning bool, expected *int64) (*store.Turn, error) {
 	done, err := e.beginAdmission()
 	if err != nil {
 		return nil, err
@@ -173,7 +179,7 @@ func (e *Engine) SteerFollowupWithScope(threadID, id string, requirePlanning boo
 	}
 	for attempt := 0; attempt < 8; attempt++ {
 		if targetTurnID != "" {
-			_, err = e.deliverSteer(threadID, targetTurnID, id, UserInput{RequirePlanning: requirePlanning}, false)
+			_, err = e.deliverSteer(threadID, targetTurnID, id, UserInput{RequirePlanning: requirePlanning, ExpectedFollowupSeq: expected}, false)
 			if errors.Is(err, ErrDeliveryTurnChanged) {
 				return nil, ErrBusy
 			}
@@ -182,7 +188,7 @@ func (e *Engine) SteerFollowupWithScope(threadID, id string, requirePlanning boo
 			}
 			continue
 		}
-		item, err := e.store.GetFollowup(threadID, id)
+		item, err := e.selectedFollowup(threadID, id, expected)
 		if err != nil {
 			return nil, err
 		}
@@ -192,6 +198,16 @@ func (e *Engine) SteerFollowupWithScope(threadID, id string, requirePlanning boo
 		}
 	}
 	return nil, store.ErrFollowupChanged
+}
+
+// The store checks this selected row's ID and sequence once more when
+// consuming it. That second check covers edits after this read.
+func (e *Engine) selectedFollowup(threadID, id string, expected *int64) (*store.Followup, error) {
+	item, err := e.store.GetFollowup(threadID, id)
+	if err == nil && expected != nil && item.Seq != *expected {
+		return nil, store.ErrDraftFollowupChanged
+	}
+	return item, err
 }
 
 type queuedTurnInput struct {

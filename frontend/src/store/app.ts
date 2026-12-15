@@ -209,10 +209,10 @@ export interface AppState extends ScheduleSlice {
   preempt: () => Promise<void>
   retractSteer: (seq: number) => Promise<boolean>
   reviseSteer: (seq: number, text: string) => Promise<void>
-  steerFollowup: (id: string, mode?: InsertMode, expectedTurnId?: string) => Promise<void>
+  steerFollowup: (id: string, mode?: InsertMode, expectedTurnId?: string, expectedSeq?: number) => Promise<void>
   deleteFollowup: (id: string, expectedSeq?: number) => Promise<boolean>
   requeueFollowup: (id: string, text: string) => Promise<void>
-  clearFollowups: () => Promise<void>
+  clearFollowups: (items?: Followup[]) => Promise<void>
   refreshFollowups: () => Promise<void>
   extendTurn: (proceed: boolean, target?: ContinueTarget) => Promise<void>
   upload: (files: File[], threadId?: string) => Promise<Attachment[]>

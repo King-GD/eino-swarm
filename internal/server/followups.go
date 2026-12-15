@@ -21,6 +21,7 @@ func (s *Server) deliverComposer(c *gin.Context) {
 		Mode         engine.DeliveryMode `json:"mode"`
 		ExpectedTurn string              `json:"expected_turn_id"`
 		FollowupID   string              `json:"followup_id"`
+		Revision     *int64              `json:"expected_followup_seq"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		badRequest(c, "could not read the request body: %v", err)
@@ -31,6 +32,7 @@ func (s *Server) deliverComposer(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	in.ExpectedFollowupSeq = req.Revision
 	receipt, err := s.engine.DeliverComposerInput(th.ID, req.Mode, req.ExpectedTurn, req.FollowupID, in)
 	if err != nil {
 		if req.FollowupID != "" && errors.Is(err, store.ErrNotFound) {
@@ -162,24 +164,29 @@ func (s *Server) steerFollowup(c *gin.Context) {
 		return
 	}
 	planning := th.PlanMode
+	var revision *int64
 	if c.Request.ContentLength != 0 {
 		var req struct {
 			Mode         engine.DeliveryMode `json:"mode"`
 			ExpectedTurn string              `json:"expected_turn_id"`
 			PlanningOnly bool                `json:"planning_only"`
+			Revision     *int64              `json:"expected_followup_seq"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			badRequest(c, "could not read the request body: %v", err)
 			return
 		}
 		planning = planning || req.PlanningOnly
-		if !req.PlanningOnly || req.Mode != "" || req.ExpectedTurn != "" {
-			_, err := s.engine.DeliverComposerInput(th.ID, req.Mode, req.ExpectedTurn, c.Param("fid"), engine.UserInput{RequirePlanning: planning})
+		revision = req.Revision
+		if req.Mode != "" || req.ExpectedTurn != "" || (!req.PlanningOnly && revision == nil) {
+			_, err := s.engine.DeliverComposerInput(th.ID, req.Mode, req.ExpectedTurn, c.Param("fid"), engine.UserInput{
+				RequirePlanning: planning, ExpectedFollowupSeq: revision,
+			})
 			s.completeFollowupSteer(c, th.ID, nil, err)
 			return
 		}
 	}
-	turn, err := s.engine.SteerFollowupWithScope(th.ID, c.Param("fid"), planning)
+	turn, err := s.engine.SteerFollowupRevision(th.ID, c.Param("fid"), planning, revision)
 	s.completeFollowupSteer(c, th.ID, turn, err)
 }
 

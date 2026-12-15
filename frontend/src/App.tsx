@@ -950,10 +950,10 @@ function AppComposer({
       followups={followups}
       activeTurnId={activeTurnId}
       waitingForAnswer={waitingForAnswer}
-      onSteerFollowup={(id, mode) => void steerFollowup(id, mode, activeTurnId)}
-      onDeleteFollowup={(id) => void deleteFollowup(id)}
+      onSteerFollowup={(item, mode) => void steerFollowup(item.id, mode, activeTurnId, item.seq)}
+      onDeleteFollowup={(item) => void deleteFollowup(item.id, item.seq)}
       onEditFollowup={(item) => onEditFollowup(item.id, item.text, item.seq)}
-      onClearFollowups={() => void clearFollowups()}
+      onClearFollowups={(items) => void clearFollowups(items)}
       goal={thread?.goal}
       goalComplete={thread?.goal_complete}
       goalBlocked={thread?.goal_blocked}

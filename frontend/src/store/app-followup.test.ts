@@ -553,3 +553,15 @@ it("does not match a text-only queue item to an image or to a planning turn", as
   expect(fake.deletions).toEqual([])
   expect(useApp.getState().followups).toEqual([item])
 })
+
+it("clears only the confirmed rows in the same conversation", async () => {
+  const row = { id: "first", thread_id: "th_old", seq: 0, text: "Check", created_at: "" }
+  const added = { ...row, id: "second", seq: 2 }
+  const other = { ...row, id: "other", thread_id: "th_elsewhere" }
+  fake.queuedItems = [row, added]
+  useApp.setState({ activeId: row.thread_id, followups: fake.queuedItems })
+  await useApp.getState().clearFollowups([row, other])
+  expect(fake.deletions).toEqual([[row.id, 0]])
+  expect(fake.queuedItems).toEqual([added])
+  expect(useApp.getState().followups).toEqual([added])
+})

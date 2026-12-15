@@ -129,3 +129,36 @@ func TestPlanningComposerRetainsQuestionOnAnEmptyAnswer(t *testing.T) {
 	}
 	waitForTurn(t, e, turn.ID)
 }
+
+// An explicit selection of revision zero is different from no revision.
+func TestManualQueueSelectionStaysBoundToTheDisplayedRevision(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("Review", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := th.ID
+	original, err := e.store.EnqueueFollowup(id, "Inspect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := e.store.RequeueFollowup(id, original.ID, "Revise")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, seq := range []int64{0, original.Seq} {
+		if turn, err := e.SteerFollowupRevision(id, original.ID, false, &seq); turn != nil || !errors.Is(err, store.ErrDraftFollowupChanged) {
+			t.Fatalf("version %d selected a replacement: %v %v", seq, turn, err)
+		}
+	}
+	if _, err := e.DeliverComposerInput(id, DeliveryQueue, "", "", UserInput{Text: "Other", ExpectedFollowupSeq: &next.Seq}); !errors.Is(err, ErrInvalidDelivery) {
+		t.Fatal(err)
+	}
+	got, err := e.selectedFollowup(id, original.ID, &next.Seq)
+	if err != nil || got.Text != next.Text {
+		t.Fatalf("fresh row: %v %v", got, err)
+	}
+	if _, err := e.selectedFollowup("missing", original.ID, &next.Seq); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}

@@ -56,7 +56,7 @@ func ValidateComposerDelivery(mode DeliveryMode, expectedTurn, followupID, text 
 // DeliverComposerInput is shared by PC HTTP and the paired phone RPC. The
 // expected turn is mandatory for insertion, including a selected queue row.
 func (e *Engine) DeliverComposerInput(threadID string, mode DeliveryMode, expectedTurn, followupID string, in UserInput) (DeliveryReceipt, error) {
-	if in.HistoryReport || in.FromEventSeq != 0 {
+	if in.HistoryReport || in.FromEventSeq != 0 || (in.ExpectedFollowupSeq != nil && followupID == "") {
 		return DeliveryReceipt{}, ErrInvalidDelivery
 	}
 	if err := ValidateComposerDelivery(mode, expectedTurn, followupID, in.Text, len(in.Files) != 0 || len(in.Images) != 0); err != nil {
@@ -147,7 +147,7 @@ func (e *Engine) deliverSteer(threadID, expectedTurn, followupID string, in User
 	var queued *store.Followup
 	if followupID != "" {
 		var err error
-		queued, err = e.store.GetFollowup(threadID, followupID)
+		queued, err = e.selectedFollowup(threadID, followupID, in.ExpectedFollowupSeq)
 		if err != nil {
 			return DeliveryReceipt{}, err
 		}
