@@ -338,6 +338,7 @@ export const en = {
   "delivery.updatePC": "Update the paired PC to use this send option. Your message was kept.",
   "delivery.planningDraft": "This draft requires planning. Return to planning on the PC or discard the draft to start over.",
   "delivery.discardDraft": "Discard draft",
+  "delivery.queueChanged": "The queued message changed. No action was taken. Review the latest message and select it again.",
   "delivery.planChanged": "Planning changed on the PC. Nothing was sent to the agent. Return to planning on the PC before trying again.",
   "queue.remove": "Remove queued message",
   "queue.interrupt": "Interrupt",

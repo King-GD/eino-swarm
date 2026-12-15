@@ -234,7 +234,7 @@ func (p *LinkPump) permit(req Request) bool {
 			p.reply(fail(req.ID, p.currentPath(), p.sessionID, "custom_models_disabled", "Model settings cannot be changed in this mode."))
 			return false
 		}
-	case OpGraphExtract, OpGraphEnrich, OpTranslateSelection, OpSideChat, OpStart, OpPlanningInput, OpSend, OpEditInput, OpRetryFailed, OpDeliver, OpSteer, OpContinue, OpRunNow, OpResumeGoal, OpPreempt, OpFollowupSteer, OpHostUpdateStart:
+	case OpGraphExtract, OpGraphEnrich, OpTranslateSelection, OpSideChat, OpStart, OpPlanningInput, OpFollowupSelection, OpSend, OpEditInput, OpRetryFailed, OpDeliver, OpSteer, OpContinue, OpRunNow, OpResumeGoal, OpPreempt, OpFollowupSteer, OpHostUpdateStart:
 		if !work {
 			p.reply(fail(req.ID, p.currentPath(), p.sessionID, "login_required", "Sign in before using this install."))
 			return false

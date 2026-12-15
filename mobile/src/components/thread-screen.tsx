@@ -107,8 +107,8 @@ export function ThreadScreen({
   followups?: FollowupView[]
   onSend: (text: string, extra?: ComposerExtra) => void
   onInsert?: (mode: InsertMode, turnId: string, text: string, extra?: ComposerExtra) => void | Promise<void>
-  onSteerFollowup?: (id: string, mode?: InsertMode, turnId?: string) => void
-  onDropFollowup?: (id: string) => void
+  onSteerFollowup?: (item: FollowupView, mode?: InsertMode, turnId?: string) => void
+  onDropFollowup?: (item: FollowupView) => void
   composerPending?: boolean
   restoring?: boolean
   models?: ModelChoice[]
@@ -745,8 +745,8 @@ function QueueTray({
   disabled,
 }: {
   items: FollowupView[]
-  onSteer?: (id: string, mode?: InsertMode, turnId?: string) => void
-  onDrop?: (id: string) => void
+  onSteer?: (item: FollowupView, mode?: InsertMode, turnId?: string) => void
+  onDrop?: (item: FollowupView) => void
   turnId?: string
   disabled?: boolean
 }) {
@@ -759,22 +759,22 @@ function QueueTray({
         {items.map((item) => {
           const text = item.text || t("delivery.attachments", { n: item.attachments ?? 0 })
           return (
-          <li key={item.id} className="flex items-center gap-2">
+          <li key={JSON.stringify([item.id, item.seq])} className="flex items-center gap-2">
             <p className="min-w-0 flex-1 truncate text-sm">{text}</p>
             <Button
               variant="ghost"
               className="h-8 shrink-0 px-2"
               disabled={disabled}
-              onClick={() => turnId ? onSteer?.(item.id, "steer", turnId) : onSteer?.(item.id)}
+              onClick={() => turnId ? onSteer?.(item, "steer", turnId) : onSteer?.(item)}
             >
               {turnId ? t("delivery.steer") : t("delivery.sendNow")}
             </Button>
-            {turnId ? <DeliveryMenu disabled={disabled} queuedText={text} onSelect={(mode) => onSteer?.(item.id, mode, turnId)} /> : null}
+            {turnId ? <DeliveryMenu disabled={disabled} queuedText={text} onSelect={(mode) => onSteer?.(item, mode, turnId)} /> : null}
             <Button
               variant="ghost"
               className="h-8 shrink-0 px-2 text-muted-foreground"
               aria-label={t("queue.remove")}
-              onClick={() => onDrop?.(item.id)}
+              onClick={() => onDrop?.(item)}
             >
               {t("queue.remove")}
             </Button>

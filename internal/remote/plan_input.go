@@ -41,3 +41,33 @@ func (req *Request) observeInputMode(eng *engine.Engine) error {
 	req.requirePlanning = planning
 	return nil
 }
+
+// QueueSelection uses its own operation. A PC that cannot enforce the
+// displayed revision must never interpret this as an ID-only submission.
+type QueueSelection struct {
+	Action       string `json:"action"`
+	Seq          *int64 `json:"seq"`
+	PlanningOnly bool   `json:"planning_only,omitempty"`
+}
+
+func (req *Request) selectQueueItem() bool {
+	s := req.Selection
+	if s == nil || s.Seq == nil || strings.TrimSpace(req.ThreadID) == "" || strings.TrimSpace(req.FollowupID) == "" ||
+		req.Text != "" || len(req.Puts) != 0 || req.PlanningAction != "" {
+		return false
+	}
+	switch s.Action {
+	case OpFollowupSteer, OpFollowupDrop:
+		if req.DeliveryMode != "" || req.ExpectedTurn != "" || (s.Action == OpFollowupDrop && s.PlanningOnly) {
+			return false
+		}
+	case OpDeliver:
+		if engine.ValidateComposerDelivery(engine.DeliveryMode(req.DeliveryMode), req.ExpectedTurn, req.FollowupID, "", false) != nil {
+			return false
+		}
+	default:
+		return false
+	}
+	req.Op, req.selectedSeq, req.requirePlanning = s.Action, s.Seq, s.PlanningOnly
+	return true
+}

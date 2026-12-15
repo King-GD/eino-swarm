@@ -60,6 +60,7 @@ const (
 	OpSetCompletionLimit  = "set_completion_limit"
 	OpTune                = "tune"
 	OpPut                 = "put"
+	OpFollowupSelection   = "followup_selection"
 	OpFollowupDrop        = "followup_drop"
 	OpFollowupSteer       = "followup_steer"
 	OpPreempt             = "preempt"
@@ -199,7 +200,9 @@ type Request struct {
 	// project. A project id pages that folder. Empty is the global idle page.
 	Group string `json:"group,omitempty"`
 	// FollowupID names one queued message for drop or steer.
-	FollowupID string `json:"followup_id,omitempty"`
+	FollowupID  string          `json:"followup_id,omitempty"`
+	Selection   *QueueSelection `json:"selection,omitempty"`
+	selectedSeq *int64
 	// TaskID selects one local agent session for a read-only view.
 	// Before on client_read is that view's byte offset, not a log seq.
 	TaskID string `json:"task_id,omitempty"`

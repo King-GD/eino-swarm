@@ -61,15 +61,15 @@ describe("planning submissions over an existing phone link", () => {
     expect(rpc.mock.calls.map(([req]) => req.op)).toEqual([OpDeliver, OpSend])
   })
 
-  it("guards the chosen turn and both queue delivery paths without changing removal", async () => {
+  it("checks every selected revision and requires planning only for delivery", async () => {
     const { deps, rpc } = fixture()
-    await deliverPhoneFollowup(deps, "t", "q", "interrupt", "active")
-    await sendPhoneQueue(deps, OpFollowupSteer, "t", "q")
-    await sendPhoneQueue(deps, OpFollowupDrop, "t", "q")
+    await deliverPhoneFollowup(deps, "t", { id: "q", seq: 1 }, "interrupt", "active")
+    await sendPhoneQueue(deps, OpFollowupSteer, "t", { id: "q", seq: 1 })
+    await sendPhoneQueue(deps, OpFollowupDrop, "t", { id: "q", seq: 1 })
     expect(rpc.mock.calls.map(([req]) => req)).toEqual([
-      { op: "planning_input", planning_action: OpDeliver, thread_id: "t", followup_id: "q", expected_turn_id: "active", mode: "interrupt" },
-      { op: "planning_input", planning_action: OpFollowupSteer, thread_id: "t", followup_id: "q" },
-      { op: OpFollowupDrop, thread_id: "t", followup_id: "q" },
+      { op: "followup_selection", selection: { action: OpDeliver, seq: 1, planning_only: true }, thread_id: "t", followup_id: "q", expected_turn_id: "active", mode: "interrupt" },
+      { op: "followup_selection", selection: { action: OpFollowupSteer, seq: 1, planning_only: true }, thread_id: "t", followup_id: "q" },
+      { op: "followup_selection", selection: { action: OpFollowupDrop, seq: 1 }, thread_id: "t", followup_id: "q" },
     ])
     expect(deps.view().followups).toHaveLength(1)
   })

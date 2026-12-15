@@ -485,8 +485,6 @@ export function PhoneApp() {
     refreshModels,
   }
   const graphReplay = usePhoneGraphReplay(turnDeps, link, view.threadId, startup?.graph_subjects_and_links_available === true)
-  const queueFollowup = (op: string, threadId: string, followupId?: string) =>
-    sendPhoneQueue(turnDeps, op, threadId, followupId)
   const postTurn = (op: string, threadId: string, text: string, extra?: ComposerExtra) =>
     sendPhoneTurn(turnDeps, op, threadId, text, extra)
 
@@ -853,10 +851,10 @@ export function PhoneApp() {
             graphReplay={graphReplay}
             blocks={view.blocks}
             followups={view.followups}
-            onSteerFollowup={(id, mode, turnId) => mode && turnId
-              ? void deliverPhoneFollowup(turnDeps, detail.id, id, mode, turnId)
-              : void queueFollowup(OpFollowupSteer, detail.id, id)}
-            onDropFollowup={(id) => void queueFollowup(OpFollowupDrop, detail.id, id)}
+            onSteerFollowup={(item, mode, turnId) => mode && turnId
+              ? void deliverPhoneFollowup(turnDeps, detail.id, item, mode, turnId)
+              : void sendPhoneQueue(turnDeps, OpFollowupSteer, detail.id, item)}
+            onDropFollowup={(item) => void sendPhoneQueue(turnDeps, OpFollowupDrop, detail.id, item)}
             hasMore={view.hasMore}
             loadingOlder={loadingOlder}
             caughtUp={view.caughtUp}

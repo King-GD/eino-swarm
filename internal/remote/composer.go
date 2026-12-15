@@ -211,6 +211,7 @@ func composeDelivery(eng *engine.Engine, stage *Staging, req Request, path, sess
 		return mapErr(req.ID, path, sessionID, err)
 	}
 	in.Text = req.Text
+	in.ExpectedFollowupSeq = req.selectedSeq
 	receipt, err := eng.DeliverComposerInput(req.ThreadID, mode, req.ExpectedTurn, req.FollowupID, in)
 	if err != nil {
 		return mapErr(req.ID, path, sessionID, err)

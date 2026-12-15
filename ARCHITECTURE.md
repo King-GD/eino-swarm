@@ -186,7 +186,12 @@ That restriction and an explicit `planning_only` travel together through
 command dispatch, the second thread read and idle fallback. Check the
 mode against the active turn during live delivery. A queued row and the
 click that tries to send it can independently restrict delivery.
-The paired phone sends `planning_input` for submissions from a planning
+Paired phones use `followup_selection` for manual queue actions. The signed
+sequence belongs to the displayed row. It travels with the action and, for
+delivery, the displayed planning restriction. The PC checks the revision
+when reading and consuming the row. A conflict can refresh the queue but
+cannot authorize a retry. Older phones only send the row ID.
+The paired phone sends `planning_input` for other submissions from a planning
 screen. A separate operation prevents an older PC from ignoring a new
 flag. The receiver checks work and startup admission, accepts only input
 operations, and carries the first observed restriction through attachment

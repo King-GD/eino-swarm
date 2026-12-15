@@ -400,7 +400,9 @@ app refreshes it and does not send the old text again.
 If someone edits the row before a send or removal reaches the computer,
 review the new text before choosing again. **Clear queue** applies to
 the entries and versions shown when you opened the confirmation.
-Later edits and additions stay in the queue.
+Later edits and additions stay in the queue. On the paired phone, sending,
+inserting and removing check the selected version too. Update both clients.
+If the PC cannot check the version, the phone leaves the message in place.
 
 Messages queued or edited during planning stay in the queue when you
 leave planning. This also applies to older entries whose original mode

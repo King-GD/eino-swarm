@@ -1440,7 +1440,7 @@ Drops that phone. Further tickets fail at the hub.
 
 The slim RPC the phone sends over pairlink is not an HTTP API. Request ops:
 `hello` / `list` / `more` / `open` / `read` / `start` / `send` / `steer` / `planning_input` / `stop` /
-`followup_drop` / `followup_steer` / `preempt` /
+`followup_selection` / `followup_drop` / `followup_steer` / `preempt` /
 `answer` / `continue` / `watch` / `unwatch` / `log` / `run_now` / `cancel_wait` /
 `resume_goal` / `project_get` / `project_create` / `project_update` / `catalog` / `refresh_catalog` / `get_timeouts` / `set_timeouts` / `get_completion_limit` / `set_completion_limit` / `set_product_mode` /
 `graph` /
@@ -1666,6 +1666,19 @@ sequence numbers and the normal page size once visible content is found. A later
 bodies are stripped; `tool_delta` is one line; other text is capped by
 `event_chars` (default 4000). A frame over 64KiB is dropped rather than
 tearing the link.
+
+For a waiting message use `followup_selection` with `thread_id`, `followup_id`
+and `selection: {action, seq, planning_only?}`. Copy the signed sequence from
+the row the person selected, including zero. Use `followup_drop` to remove,
+`followup_steer` to send, or `deliver` with top-level `mode` (`steer` or
+`interrupt`) and `expected_turn_id` to target the current turn. Set
+`planning_only: true` for either delivery from a planning screen. Removal
+takes no planning flag. These requests cannot submit text or attachments.
+The receiving PC also checks the current mode. A different revision returns
+`followup_changed` with the current queue and its snapshot when available.
+Keep a newer Watch snapshot. Ask the user to select again. On `unknown_op`
+update the PC before retrying. Older clients can still select by ID alone.
+A legacy request cannot carry a `selection`.
 
 `planning_input` requires `thread_id` and `planning_action`. The action is
 one of `send`, `steer`, `deliver`, `followup_steer`, `answer`, or

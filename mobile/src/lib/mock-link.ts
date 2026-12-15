@@ -79,7 +79,7 @@ import {
   type ThreadDetail,
   type ThreadView,
 } from "./rpc"
-import { mockPlanningRefusal } from "./mock-planning-input"
+import { mockInput } from "./mock-planning-input"
 import { stopReplayEnd, stopReplayStart } from "./mock-stop-replay"
 
 /** A phone with no PC in reach. The walkthrough host answers the same ops
@@ -753,17 +753,17 @@ export class MockLink {
   }
 
   async rpc(
-    req: Omit<RemoteRequest, "v" | "id"> & { id?: string },
+    request: Omit<RemoteRequest, "v" | "id"> & { id?: string },
     _opts?: { dropOnTimeout?: boolean; timeoutMs?: number },
   ): Promise<RemoteResponse> {
     if (this.closed) throw new Error("offline")
-    const id = req.id ?? ""
+    const id = request.id ?? ""
+    const { req, reply } = mockInput(request, this.host)
+    if (reply) return this.ok({ id, ...reply })
     const mode = this.host.productMode.handle(req)
     if (mode) return this.ok({ id, ...mode })
     if (this.speech.accepts(req)) return this.ok({ id, ...await this.speech.handle(req) })
     const thread = () => this.host.find(req.thread_id ?? "")
-    const refusal = mockPlanningRefusal(req, this.host)
-    if (refusal) return this.ok({ id, ok: false, code: refusal })
     const panel = mockTaskPanelRPC(this, req, Boolean(thread()))
     if (panel) return this.ok({ id, ...panel })
     const graph = this.host.graphs.handle(req, this.host.projects, thread, this.host)
