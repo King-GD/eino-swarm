@@ -347,3 +347,15 @@ type restartResponseBody struct{ read func([]byte) (int, error) }
 
 func (b restartResponseBody) Read(p []byte) (int, error) { return b.read(p) }
 func (restartResponseBody) Close() error                 { return nil }
+
+func waitRestartCondition(t *testing.T, timeout time.Duration, description string, ready func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if ready() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s after %s", description, timeout)
+}

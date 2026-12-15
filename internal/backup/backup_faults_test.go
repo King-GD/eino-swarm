@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
@@ -438,16 +437,6 @@ func TestFileSnapshotRestoreAndRejectedTrees(t *testing.T) {
 	if items, err := collectTree(context.Background(), dir, "does-not-exist", nil, nil, nil); err != nil || items != nil {
 		t.Fatalf("missing tree %+v %v", items, err)
 	}
-	fifoDir := filepath.Join(dir, "plans")
-	if err := os.MkdirAll(fifoDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscallMkfifo(filepath.Join(fifoDir, "pipe")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := snapshotPaths(dir, []string{"plans"}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("fifo snapshot: %v", err)
-	}
 	modeFile := filepath.Join(dir, "zero")
 	writeText(t, modeFile, "body")
 	if err := os.Chmod(modeFile, 0); err != nil {
@@ -670,8 +659,4 @@ func execSQLite(t *testing.T, path, query string) {
 	if _, err := db.Exec(query); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func syscallMkfifo(path string) error {
-	return syscall.Mkfifo(path, 0o600)
 }

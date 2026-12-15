@@ -11471,6 +11471,12 @@ return to Account across relaunch, retaining screenshots and AX trees. This
 case uses the offline PC fixture and does not accept a production account,
 Android installation or TestFlight distribution.
 
+For the Windows desktop, run `GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go vet ./...`
+and repeat with `GOARCH=amd64`. The startup polling helper is shared across
+platforms. Managed-session wake fixtures run where sessions are supported.
+`TestBackupRejectsNamedPipes` keeps the copy, snapshot and collection checks
+together on Unix, where filesystem FIFOs are available.
+
 ### Windows lease replacement
 
 `internal/lease/record_file_windows_test.go` runs on Windows and holds the actual

@@ -38,6 +38,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- 恢复 Windows 两种架构的 Go 测试编译和全仓静态检查，保留 Unix 管道和托管命令的专项回归。#243
+
 - Windows 的 amd64 和 arm64 压缩包现在都包含带应用图标的桌面程序，双击 `zwai.exe` 时不再额外打开命令行窗口。#243
 
 - Windows 检查更新会查找匹配当前架构的安装包。更新提示分开展示替换说明和「下载 ZIP」按钮，点击后由系统浏览器打开下载地址。#243
