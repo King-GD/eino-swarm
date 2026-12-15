@@ -551,8 +551,9 @@ system prompt, so it knows how wide it may fan out.
 ## `tools`
 
 Windows `exec` runs `powershell.exe` in non-interactive mode with UTF-8 input
-and output. `timeout_ms` defaults to 10,000 when absent or zero and is capped
-at 300,000. Windows does not offer `exec_session` or Bash `pipefail`.
+and output. `timeout_ms` includes PowerShell startup and defaults to 30,000
+when absent or zero. Positive values apply immediately, up to 300,000.
+Windows does not offer `exec_session` or Bash `pipefail`.
 
 To enable managed execution on macOS or Linux, add `exec_session` to
 `tools.enabled`. This opt-in switches the existing `exec` tool on fresh

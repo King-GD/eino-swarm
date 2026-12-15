@@ -11481,7 +11481,10 @@ In `./internal/tools`, run `TestWindowsWorkspace`, `TestBindExecOutput` and
 `TestExecNamesAMissingWorkingDirectoryInsteadOfTheShell` on both Windows
 architectures. They check the workspace tool without Bash on PATH, UTF-8 text,
 console visibility, timeouts, output limits and live delivery before the
-command can continue. `TestWindowsManagerAndWorkerUseTheWorkspacePowerShellEvenWithComSpec`
+command can continue. Check omitted and zero timeouts against the advertised
+30-second default, the 300-second cap and explicit short deadlines. Measure
+the shell separately from process creation and job assignment when comparing
+native ARM64 and emulated x64. `TestWindowsManagerAndWorkerUseTheWorkspacePowerShellEvenWithComSpec`
 in `./internal/engine` checks both prompts. On both Windows architectures, run
 `TestWindowsManagerAndWorkerExecuteTheAdvertisedShellOverHTTP` with
 `TestMissingExecWorkDirReachesTheModelAsFeedbackNotATurnError`. The first

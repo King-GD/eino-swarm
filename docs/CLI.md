@@ -256,8 +256,8 @@ Windows SDK. Upload is still `tools/release.py --platform windows` through
 needs the WebView2 runtime. The in-app checker offers the matching ZIP for
 manual download. Quit the desktop before replacing its executable.
 Only the unified release entry uploads. AAB stays on the local Android builder;
-the GitHub channel uses APK. The desktop updater still installs its own host
-architecture. `make mobile-ios` continues to open Xcode for development.
+the GitHub channel uses APK. The macOS updater installs the package for the
+running app’s architecture. `make mobile-ios` continues to open Xcode for development.
 
 ## `zwai web`
 

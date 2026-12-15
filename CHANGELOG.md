@@ -40,7 +40,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Windows 换版时，即使仍有进程保留旧引擎的句柄，启动器也能识别它已经退出，继续启动新引擎并恢复任务。#243
 
-- Windows 的主管和子智能体使用系统自带的 PowerShell 执行命令，无需安装 Bash。中文输入输出使用 UTF-8，前台命令结束或取消后会清理本次启动的子进程。#243
+- Windows 的主智能体和子智能体使用系统自带的 PowerShell 执行命令，无需安装 Bash。中文输入输出使用 UTF-8。默认超时为 30 秒，包含 PowerShell 启动时间。前台命令结束或取消后会清理本次启动的子进程。#243
 
 - 恢复 Windows 两种架构的 Go 测试编译和全仓静态检查。新增主智能体和子智能体实际执行 PowerShell 的回归测试，并按模型收到的错误字段校验 Windows 工作目录。#243
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -80,6 +81,10 @@ func TestWindowsWorkspaceDescribesTheShellThatRunsTheCommand(t *testing.T) {
 	if !ok || !strings.Contains(info.Desc, "PowerShell") || !strings.Contains(command.Description, "PowerShell") || strings.Contains(strings.ToLower(info.Desc+" "+command.Description), "bash") {
 		t.Errorf("model shell description and command schema: %s %+v", info.Desc, command)
 	}
+	timeout, ok := params.Properties.Get("timeout_ms")
+	if !ok || !regexp.MustCompile(`\b30000\b.*\b300000\b`).MatchString(timeout.Description) {
+		t.Error("the tool must advertise the PowerShell default and maximum timeouts")
+	}
 	for _, param := range []string{"base_dir", "pipefail", "yield_after_ms"} {
 		if _, ok := params.Properties.Get(param); ok {
 			t.Errorf("advertises %s", param)
@@ -96,7 +101,7 @@ func TestWindowsWorkspaceDescribesTheShellThatRunsTheCommand(t *testing.T) {
 [Console]::Error.Write('错误流')`
 	got := callWindowsExec(t, t.Context(), run, map[string]any{"command": script, "stdin": "输入 测试\n", "cwd": sub, "env": map[string]string{"ZWAI_EXEC_TEST": "环境"}})
 	want := "'中文' 环境\n输入 测试\n" + filepath.Join(ws, sub) + "\n12"
-	if got.Failed || got.Exit != 0 || strings.TrimSpace(strings.ReplaceAll(got.Out, "\r\n", "\n")) != want || got.Err != "错误流" || got.Command != script || !strings.EqualFold(filepath.Base(got.Resolved), "powershell.exe") || got.Timeout != 10000 {
+	if got.Failed || got.Exit != 0 || strings.TrimSpace(strings.ReplaceAll(got.Out, "\r\n", "\n")) != want || got.Err != "错误流" || got.Command != script || !strings.EqualFold(filepath.Base(got.Resolved), "powershell.exe") || got.Timeout != 30000 {
 		t.Fatalf("PowerShell command result: %+v", got)
 	}
 }
@@ -115,7 +120,7 @@ func TestWindowsWorkspaceReportsErrorsAndKeepsTheForegroundBudget(t *testing.T) 
 		t.Fatalf("wrong exit/budget: %+v", result)
 	}
 	result = callWindowsExec(t, t.Context(), run, map[string]any{"command": "Start-Sleep -Milliseconds 4000", "timeout_ms": 150})
-	if !result.Failed || !strings.Contains(result.Detail, "deadline exceeded") {
+	if !result.Failed || result.Timeout != 150 || !strings.Contains(result.Detail, "deadline exceeded") {
 		t.Fatalf("timeout: %+v", result)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -136,8 +141,8 @@ func TestWindowsWorkspaceDoesNotOpenAConsole(t *testing.T) {
 	script := `Add-Type -Namespace ConsoleProbe -Name Native -MemberDefinition '
 [System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();'
 [ConsoleProbe.Native]::GetConsoleWindow() -eq [IntPtr]::Zero`
-	got := callWindowsExec(t, t.Context(), run, map[string]any{"command": script})
-	if got.Failed || strings.TrimSpace(got.Out) != "True" {
+	got := callWindowsExec(t, t.Context(), run, map[string]any{"command": script, "timeout_ms": 0})
+	if got.Failed || got.Timeout != 30000 || strings.TrimSpace(got.Out) != "True" {
 		t.Fatalf("shell console: %+v", got)
 	}
 }
