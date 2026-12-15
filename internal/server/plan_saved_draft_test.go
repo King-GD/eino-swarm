@@ -10,6 +10,53 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
+// The store already checks changes after request admission. This also
+// covers a different client saving before the first snapshot on the server.
+func TestPlanClickOnlyApprovesTheDraftTheClientSaw(t *testing.T) {
+	h, tools, release := planAdmissionHarness(t)
+	id := h.newThread()
+	base := "/api/threads/" + id
+	path := base + "/plan/implement"
+	const saved = "# Révision\n\n取当前值\n\n第二段。"
+	h.json(http.MethodPatch, base, map[string]any{"plan_mode": true, "plan_markdown": saved}, http.StatusOK)
+	for _, old := range []string{"# Earlier", saved + " ", strings.ReplaceAll(saved, "\n", "\r\n")} {
+		reply := h.json(http.MethodPost, path, map[string]any{"expected_plan_markdown": old}, http.StatusConflict)
+		if reply["code"] != "plan_changed" {
+			t.Fatal(reply)
+		}
+	}
+	for _, body := range []string{
+		"null", "[]", "  ",
+		`{"expected_plan_markdown":null}`, `{"expected_plan_markdown":true}`,
+		`{"expected_plan_markdown":""}`, `{"expected_plan_markdown":" "}`,
+		`{"expected_plan_markdown":"a","expected_plan_markdown":"b"}`,
+		`{"expected_plan_markdown":"a","extra":3}`, `{"markdown":"a"}`,
+		`{"expected_plan_markdown":`, `{"expected_plan_markdown":"a"`, `{}{}`, `{`,
+	} {
+		status, reply := planAdmissionResponse(t, planAdmissionRequest(t, h, http.MethodPost, path, body))
+		if status != http.StatusBadRequest {
+			t.Fatalf("invalid payload %q got %d %s", body, status, reply)
+		}
+	}
+	if turns, err := h.app.Store.ListTurns(id); err != nil || len(turns) != 0 {
+		t.Fatalf("admitted a stale draft %v %v", turns, err)
+	}
+	if th, err := h.app.Store.GetThread(id); err != nil || !th.PlanMode || th.PlanMarkdown != saved {
+		t.Fatalf("changed current draft %#v %v", th, err)
+	}
+	select {
+	case <-tools:
+		t.Fatal("worker ran without matching approval")
+	default:
+	}
+	h.json(http.MethodPost, path, map[string]any{"expected_plan_markdown": saved}, http.StatusAccepted)
+	_ = waitPlanWorkerTools(t, tools)
+	release()
+	if turn := h.waitTurnDone(id); turn.Status != store.TurnDone || !turn.MatchesImplementation(saved) {
+		t.Fatalf("wrong approved draft %#v", turn)
+	}
+}
+
 // Saving the file can succeed before the first database write fails.
 // The file is then invisible to the plan editor. Implement must never
 // treat that invisible text as the draft the user just reviewed.
@@ -59,7 +106,8 @@ func TestImplementCannotExecuteAnUnpublishedDraft(t *testing.T) {
 	if err := os.WriteFile(file, []byte(uncommitted), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h.json(http.MethodPost, path+"/plan/implement", nil, http.StatusAccepted)
+	// A bodyless POST and the historical empty object both select the published draft.
+	h.json(http.MethodPost, path+"/plan/implement", map[string]any{}, http.StatusAccepted)
 	seen := waitPlanWorkerTools(t, tools)
 	release()
 	if !slices.Contains(seen, "write") {

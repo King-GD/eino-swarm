@@ -62,7 +62,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-148 Voice input and spoken answers
 
-- Read aloud settings offer a default voice and separate Chinese and English voices when the model supports voice selection. Playback uses one detected language across all segments of a selection. Unset language choices use the default voice. The same choices apply to answer playback and settings previews.
+- Read aloud settings offer a default voice and separate Chinese and English voices when the model supports voice selection. Playback uses one detected language across all segments of a selection. Unset language choices use the default voice. The same choices apply to answer playback and settings previews. Editable Gateway rows show any declared voice name and type. Preview and Stop work independently of the custom text field.
 
 - PC/Web 和配对手机的会话朗读与听写跟随所选主模型的来源，解析该来源公布的语音模型和参数。第三方预置仍通过其付费确认，网关直供遵守网关限额。`frontend/e2e/auxiliary-model-source.spec.ts` 验证同一会话切换两种来源。
 

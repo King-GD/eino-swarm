@@ -109,6 +109,16 @@ retain only explicit preferences from the PC; the phone's own declaration author
 These are protocol/UI fixture checks, not proof that the online gateway deployed the
 new declaration or that a physical device played audio.
 
+`TestVoiceLabelsReachSettingsWithoutChangingSynthesis` and the phone
+descriptor tests verify that optional display labels do not grant voices or
+change wire IDs. `frontend/e2e/gateway-speech-settings.spec.ts` exercises
+immediate preview, Stop, saved IDs and language hints. The phone case in
+`mobile/e2e/selection-actions.spec.ts` checks all three preview requests,
+including an omitted default, before replaying selections after reload in
+Account and LOCAL modes. The Account case binds the PC to the current phone
+identity. `mobile/e2e/phone-account-mode.spec.ts` keeps these controls off
+sign-in, PC waiting and unauthorized account surfaces.
+
 The localized-voice regression in `frontend/e2e/speech.spec.ts` saves both
 voices in model settings, selects text and plays the fixture's WAV response.
 The fixture checks the received voice for Chinese, English and default fallback,
@@ -1762,6 +1772,14 @@ and verify it after the tool returns (including replacement), without rewriting 
 a mode failure is evidence failure and never replaces an earlier command failure.
 
 ## Plan scope and approval
+
+`frontend/e2e/plan-approval.spec.ts` replaces the saved plan after a click
+and before the HTTP request arrives. Require a conflict, no turn, a refreshed
+draft, and one execution only after a new click. Hold and reject a save to
+check the editor retains the change without offering execution. The server
+test in `plan_saved_draft_test.go` compares the exact Markdown, malformed
+requests and the admitted digest. The existing transactional test in
+`plan_admission_http_test.go` still covers a save during preparation.
 
 `TestExplicitDeliveryInstructionsReachActualManagersAndPlanningWorkers`
 checks the upload path on the wire after switching to planning with a
@@ -8015,6 +8033,11 @@ deleting a conversation takes `PLAN.md` with it, and
 `/goal` auto-continue does not fire while planning. The mock asks first
 during planning (`explore → ask → propose`); default non-plan runs do
 not, unless a test calls `provider.SetMockAskUser`.
+`internal/server/plan_delayed_proposal_test.go` saves a human edit between
+the manager request and the response, including after successive proposals.
+Check both tool receipts, the HTTP draft, the file and the update history.
+`frontend/e2e/plan-approval.spec.ts` saves an edit on the live question card
+path and checks that the refused proposal cannot replace it after reload.
 `internal/tui/ask_test.go` is why a missing TTY fails `ask_user` instead of
 hanging, and why digits pick an option. `internal/tui/plan_test.go` is why
 planning drops write/exec and a paused `/goal` stays held after Implement.

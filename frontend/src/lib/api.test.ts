@@ -381,10 +381,11 @@ describe("threads", () => {
       vi.fn(async (url: string, init?: RequestInit) => {
         expect(url).toBe("/api/threads/th_1/plan/implement")
         expect(init?.method).toBe("POST")
+        expect(JSON.parse(String(init?.body))).toEqual({ expected_plan_markdown: "# Δ\n\n简要说明" })
         return respond({ turn: { id: "tn_1", status: "running" } }, { status: 202 })
       }),
     )
-    const got = await api.implementPlan("th_1")
+    const got = await api.implementPlan("th_1", "# Δ\n\n简要说明")
     expect(got.turn.id).toBe("tn_1")
   })
 

@@ -11,6 +11,7 @@ import (
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/memory"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/tools"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/components/tool"
@@ -238,9 +239,7 @@ func TestPlanSectionIsGenericAndUnmountsWriteInWords(t *testing.T) {
 func TestProposePlanToolNeedsPlanning(t *testing.T) {
 	e := newTestEngine(t)
 	th, _ := e.CreateThread("", "", "")
-	tl, ok := ProposePlanTool(func(markdown string) (string, error) {
-		return e.proposePlanJSON(th.ID, markdown)
-	}).(tool.InvokableTool)
+	tl, ok := ProposePlanTool(e.runtimeFor(th.ID).planProposer("")).(tool.InvokableTool)
 	if !ok {
 		t.Fatal("propose_plan must be invokable")
 	}
@@ -271,6 +270,36 @@ func TestDropPlanMutatingManagerTools(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestReviewingAnEarlierPlanDoesNotAuthorizeAReplacement(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed := "# Check\n\nOne"
+	if _, err = e.ImplementPlanIfCurrent(th.ID, &reviewed); !errors.Is(err, store.ErrPlanChanged) {
+		t.Fatalf("accepted outside planning: %v", err)
+	}
+	if err := e.SetPlanMode(th.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	next := reviewed + "\n\nTwo"
+	if err := e.SavePlanMarkdown(th.ID, next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.ImplementPlanIfCurrent(th.ID, &reviewed); !errors.Is(err, store.ErrPlanChanged) {
+		t.Fatalf("stale approval: %v", err)
+	}
+	if turns, err := e.store.ListTurns(th.ID); err != nil || len(turns) != 0 || e.Status(th.ID).Running {
+		t.Fatalf("stale approval created work: %v %v", turns, err)
+	}
+	turn, err := e.ImplementPlanIfCurrent(th.ID, &next)
+	if err != nil || !turn.MatchesImplementation(next) || turn.MatchesImplementation(reviewed) {
+		t.Fatalf("wrong draft identity: %v %v", turn, err)
+	}
+	waitForTurn(t, e, turn.ID)
 }
 
 func TestImplementPlanWithoutADraftFails(t *testing.T) {
