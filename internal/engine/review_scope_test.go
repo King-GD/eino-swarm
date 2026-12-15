@@ -314,6 +314,13 @@ func TestReviewGuardOrdersWritesWithOwnershipAndRechecksRepairs(t *testing.T) {
 	}
 }
 
+// Match the ownership check independently of whether the caller needs
+// just a write verdict or both catalog permissions.
+func reviewScopeLookup(tx *gorm.DB) bool {
+	sql := tx.Statement.SQL.String()
+	return strings.Contains(sql, "FROM turns t JOIN threads h") && strings.Contains(sql, "p.memory_enabled")
+}
+
 // Change settings after the tool's initial target lookup. Testing only a
 // response already revoked before parsing would miss the final write window.
 func TestReviewGuardRejectsRevocationBetweenValidationAndPublication(t *testing.T) {
@@ -333,7 +340,7 @@ func TestReviewGuardRejectsRevocationBetweenValidationAndPublication(t *testing.
 			var lookups int
 			// This fixture owns its store until close. No title or turn is running.
 			if err := e.store.DB().Callback().Row().Before("gorm:row").Register("review_test:disable_during_validation", func(tx *gorm.DB) {
-				if !strings.Contains(tx.Statement.SQL.String(), "SELECT 1 FROM turns t JOIN threads h") {
+				if !reviewScopeLookup(tx) {
 					return
 				}
 				lookups++
@@ -360,8 +367,10 @@ func TestReviewGuardRejectsRevocationBetweenValidationAndPublication(t *testing.
 func TestReviewGuardReportsACatalogCheckFailure(t *testing.T) {
 	e, _ := newReviewProtocolEngine(t, func(int) (string, []reviewOperation) { return "", nil })
 	th, turn, pc := qualityReviewTurn(t, e, store.TurnDone, []store.Event{{Kind: KindUser, Text: "Keep the weekly checklist."}})
+	injected := false
 	if err := e.store.DB().Callback().Row().Before("gorm:row").Register("review_test:ownership_failure", func(tx *gorm.DB) {
-		if strings.Contains(tx.Statement.SQL.String(), "SELECT 1 FROM turns t JOIN threads h") {
+		if reviewScopeLookup(tx) {
+			injected = true
 			_ = tx.AddError(errors.New("private error"))
 		}
 	}); err != nil {
@@ -369,7 +378,7 @@ func TestReviewGuardReportsACatalogCheckFailure(t *testing.T) {
 	}
 	var result reviewOutcome
 	e.applySkillFold(th.ID, turn.ID, pc, &result)
-	if result.Changed || result.Err != reviewRefusalReason("storage") {
+	if !injected || result.Changed || result.Err != reviewRefusalReason("storage") {
 		t.Fatalf("missing safe catalog failure: %+v", result)
 	}
 }

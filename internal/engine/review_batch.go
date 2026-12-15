@@ -32,7 +32,7 @@ type reviewOperation struct {
 }
 
 type reviewBatchTool struct {
-	scope *memoryWriteScope
+	scope *memoryScope
 	store *memory.Store
 	// Fixed before the first model call; a repair must not silently rebase
 	// onto notes the reviewer has never seen.

@@ -282,7 +282,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 			}
 			offer := e.liveToolOffer()
 			offer.recovery = recovery
-			offer.memoryWrites = setup.memoryWrites
+			offer.taskMemory = setup.taskMemory
 			if graphRetry != nil {
 				middlewares = append(middlewares, graphRetry)
 				offer.omitFromModel = graphRetry.omitFromModel

@@ -891,6 +891,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-025 Memory review evidence and commit
 
+- 普通、规划及子任务读取已挂载的 `skill_view`、`read_project_topic` 时，原目录和会话所在项目的记忆须仍开启，并核对总开关。移动会话不改投另一个同名技能。主题检索额外要求相关上下文开关开启，查找来源前后均须验证。拒绝不返回目录内容，也不增加技能查看次数。已有上下文快照仍可见，外部技能和原始历史查询独立。
 - 普通回合主管已挂载的 `memory` 和 `skill_manage` 绑定原会话、回合与项目。每次请求模型时按当前归属和记忆开关决定是否继续提供，实际调用在本地写入时再次检查。归属或权限不符返回 `scope_changed`，无法确认返回 `memory_scope_unavailable`，均为 `success: false`。自动复盘开关不控制主管直接写入。不得把旧调用改投新项目或共享库。
 - 回合复盘排队结束、请求模型和提交写入时，必须仍有原会话、原回合及匹配的记忆目标。每次技能写入、笔记提交和同类技能整理前重查归属与开关。关闭自动复盘后仍可手动复盘和整理已有技能。关闭项目或全局记忆时不再允许这些写入。已发出的请求可能返回，后续写入遭拒时记录 `scope_changed`，保留此前已完成的变更。移动会话不能将原提案改投另一项目或共享库。见 `internal/engine/review_scope_test.go`。
 

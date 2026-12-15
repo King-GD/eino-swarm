@@ -10,7 +10,7 @@ import (
 )
 
 type managerRunSetup struct {
-	memoryWrites            *memoryWriteScope
+	taskMemory              *memoryScope
 	thread                  *store.Thread
 	audience                historyAudience
 	instruction             string
@@ -70,9 +70,9 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	// backing array, and appending complete_goal / block_goal in place
 	// would hand them to every sub-agent.
 	managerTools := append([]tool.BaseTool(nil), pc.managerTools(toolset)...)
-	if !planning && pc.memoryLive() && !pc.library && toolset != nil {
-		setup.memoryWrites = e.turnMemoryScope(th.ID, turn.ID, pc, false)
-		if err := setup.memoryWrites.bindTaskWrites(ctx, managerTools[len(toolset.Tools):]); err != nil {
+	if pc.memoryLive() && toolset != nil {
+		setup.taskMemory = e.turnMemoryScope(th.ID, turn.ID, pc, false)
+		if err := setup.taskMemory.bindTaskTools(ctx, managerTools[len(toolset.Tools):]); err != nil {
 			return err
 		}
 	}

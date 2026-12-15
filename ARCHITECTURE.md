@@ -3629,7 +3629,16 @@ Only the project tools in the manager's private list receive this wrapper.
 The settings read lock covers the local operation. Provider calls, event
 publication and adapter middleware remain outside it.
 
-Once a turn review acquires its project gate, `memoryWriteScope` checks that
+Managers and workers also bind `skill_view` and `read_project_topic`
+to the original catalog. A single indexed lookup checks that the owner
+exists and the catalog and the conversation's current project allow memory.
+Moving a conversation never retargets an open reader. Reading a skill updates
+usage under the local publication locks. A topic lookup can resolve history,
+so it checks access and the topic switch both before and after reading,
+without those locks. A late refusal withholds the entire result. No access
+check can withdraw a snapshot already supplied to a model.
+
+Once a turn review acquires its project gate, `memoryScope` checks that
 the conversation and source turn still exist, the conversation still belongs
 to the selected destination, and memory is enabled. This also runs before
 a repair request. Each skill mutation and the final note commit recheck

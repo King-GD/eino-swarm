@@ -348,7 +348,7 @@ type reviewRun struct {
 	onText     func(full string)
 	sequential bool
 	completed  func() (string, bool)
-	scope      *memoryWriteScope
+	scope      *memoryScope
 }
 
 func collectReviewChange(outcome *reviewOutcome, c memory.Change) {
@@ -788,7 +788,7 @@ func (e *Engine) recordReview(threadID, turnID string, outcome reviewOutcome) {
 type reviewStreamModel struct {
 	inner     model.BaseChatModel
 	completed func() (string, bool)
-	scope     *memoryWriteScope
+	scope     *memoryScope
 }
 
 func (m *reviewStreamModel) Generate(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.Message, error) {
