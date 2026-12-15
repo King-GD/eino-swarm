@@ -1,5 +1,10 @@
 # Testing
 
+In `frontend/e2e/planning-suggestion.spec.ts`, submit a suggested message
+and change mode during the marker PUT. Require one refusal, no execution
+turn and a recoverable draft. Cover command suggestions, a storage failure
+and a missing delivery acknowledgement in the chip and draft unit tests.
+
 For a refused planning draft run `frontend/e2e/planning-draft.spec.ts`.
 Reload, press Enter outside planning and check for zero new submissions.
 Restore planning, then require one scoped request and a cleared snapshot.

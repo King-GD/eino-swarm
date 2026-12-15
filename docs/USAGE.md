@@ -290,6 +290,9 @@ the placeholder of an empty input: the input grows to show a wrapped
 suggestion, up to the same height limit as a typed draft. Tab inserts it into
 the draft. Enter sends the draft. Suggestions cannot replace a draft with
 even a single space, a quote, or an attachment.
+Clicking a suggestion during planning keeps the planning restriction
+while the draft is saved. If planning ends first, the refused suggestion
+stays editable. Return to planning and send it from the composer.
 Enable **Suggest a next step** under **Settings → Models → Optional AI
 features**.
 

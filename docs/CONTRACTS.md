@@ -257,6 +257,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-039 The PC composer can suggest up to three next messages
 
+- 在规划模式下点击建议，保存发送标记前就固定会话和规划限制。普通建议和带参数的命令建议均带上同一限制。明确拒绝时保留可编辑的受限草稿，未知结果要求先查看对话。标记未保存且没有更新输入时，回退到原空稿。见 `frontend/e2e/planning-suggestion.spec.ts` 和 `frontend/src/components/app/next-step-chips.test.tsx`。
+
 - 建议优先覆盖本次回答明确给出的后续选项，按原序每项一条。推荐请求在 6,000 字上下文内优先保留当前输入摘要与回答末尾的分行。模型返回有效建议时，引擎优先放入结尾明确标出的下一步列表或选择问句中的选项，再用模型建议补足空位，最多三条。自由表述由模型判断。模型明确放弃或调用失败时仍只记录 Trace。
 
 - 空稿判定：建议插入或标签发送要求原正文长度为零、无引用且无文件或图片。空格、制表符和换行均属现有输入；此条件独立于普通消息是否可提交。手机收到 `compacted` 或 `failure_continued` 后也要撤销先前的建议。双端共用 `frontend/src/lib/composer-prediction-policy.ts`；`models/desktop/ComposerPrediction.tla` 检查两个建议代次的归属、草稿保护及插入不投递，不模拟模型请求和同一 turn 的事件投影。

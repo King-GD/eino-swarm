@@ -268,7 +268,7 @@ export class ComposerDraftSession {
   /** Atomically claim an empty editing draft for a chip delivery. Marks the
    *  shared draft `"sending"` synchronously before any await so the main
    *  composer locks immediately and cannot accept edits while the draft saves. */
-  async beginSendText(text: string): Promise<DraftSend> {
+  async beginSendText(text: string, planning?: boolean): Promise<DraftSend> {
     if (!this.snapshot.loaded || this.snapshot.busy || this.snapshot.conflict || this.snapshot.draft.state !== "editing") {
       throw new Error("Check the conversation before retrying this draft.")
     }
@@ -278,7 +278,7 @@ export class ComposerDraftSession {
     }
     const prevGeneration = this.generation
     const prevText = cur.text
-    this.update({ text, state: "sending" })
+    this.update({ text, state: "sending", ...(planning ? { planning_only: true } : {}) })
     const generation = this.generation
     return this.using(async () => {
       try {
@@ -289,11 +289,11 @@ export class ComposerDraftSession {
           if (this.generation === generation) {
             this.generation = prevGeneration
             this.publish({
-              draft: { ...this.snapshot.draft, text: prevText, state: "editing" },
+              draft: { ...this.snapshot.draft, text: prevText, state: "editing", planning_only: cur.planning_only },
               saved: this.savedGeneration === this.generation && !this.snapshot.conflict,
             })
           } else {
-            this.update(this.snapshot.draft.text === text ? { text: prevText, state: "editing" } : { state: "editing" })
+            this.update(this.snapshot.draft.text === text ? { text: prevText, state: "editing", planning_only: cur.planning_only } : { state: "editing" })
           }
         }
         throw error

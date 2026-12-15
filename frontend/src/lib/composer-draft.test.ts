@@ -25,6 +25,31 @@ function fixture(key = "thread:a") {
 }
 
 describe("Durable composer snapshots", () => {
+  it("restores the empty unmarked composer after a suggested message could not be saved", async () => {
+    const f = fixture()
+    const session = new ComposerDraftSession("thread:a", f.transport)
+    await session.load()
+    vi.mocked(f.transport.save).mockRejectedValueOnce(new Error("out of space"))
+    await expect(session.beginSendText("Prepare", true)).rejects.toThrow("out of space")
+    expect(session.getSnapshot().draft).toMatchObject({ text: "", state: "editing" })
+    expect(session.getSnapshot().draft.planning_only).toBeFalsy()
+    await session.beginSendText("Independent")
+    expect(f.stored().planning_only).toBeFalsy()
+  })
+
+  it("reopens a planning suggestion with a missing response as restricted and uncertain", async () => {
+    const f = fixture()
+    const session = new ComposerDraftSession("thread:a", f.transport)
+    await session.load()
+    const sent = await session.beginSendText("Prepare", true)
+    await composerDelivery(true).failed(session, sent)
+    const restored = new ComposerDraftSession("thread:a", f.transport)
+    await restored.load()
+    expect(restored.getSnapshot().draft).toMatchObject({ text: "Prepare", state: "uncertain", planning_only: true })
+    await restored.resumeEditing()
+    await expect(restored.beginSend()).rejects.toThrow()
+  })
+
   it("retains the scope across a lost response, an edit and a cold restart", async () => {
     const f = fixture()
     const initial = new ComposerDraftSession("thread:a", f.transport)

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { officialModelLock } from "@/lib/account-models"
 import { composerDraftKey } from "@/lib/composer-draft"
+import { composerDelivery } from "@/lib/composer-delivery"
 import { nextStepView, predictionsEnabled, useDismissedPredictionTurn } from "@/lib/composer-prediction"
 import { emptyPredictionDraft } from "@/lib/composer-prediction-policy"
 import { displayedModel } from "@/lib/models"
@@ -131,16 +132,21 @@ export function NextStepChips({ turnId }: { turnId: string }) {
 
     submittingRef.current = true
     setSending(item)
+    // The draft marker may still be saving when another client leaves planning.
+    const planning = thread?.plan_mode
+    const delivery = composerDelivery(planning)
     const session = durable.session
     const release = session?.retain()
     let receipt: Awaited<ReturnType<NonNullable<typeof session>["beginSendText"]>> | undefined
     try {
       if (session) {
-        receipt = await session.beginSendText(item)
+        receipt = await session.beginSendText(item, planning)
       }
-      const targetOpts = targetThreadId ? { threadId: targetThreadId } : undefined
+      const targetOpts = targetThreadId ? { threadId: targetThreadId, ...delivery.options } : undefined
       let accepted: boolean
-      if (slash?.id === "goal") accepted = await setGoal(slash.arg, targetThreadId)
+      if (planning && (slash?.id === "goal" || slash?.id === "plan")) {
+        accepted = await send(`/${slash.id} ${slash.arg}`, undefined, { ...targetOpts, command: slash.id })
+      } else if (slash?.id === "goal") accepted = await setGoal(slash.arg, targetThreadId)
       else if (slash?.id === "plan") accepted = await setPlan(slash.arg, targetThreadId)
       else if (slash?.id === "image") accepted = await send(item, undefined, targetOpts)
       else accepted = await send(item, undefined, { deliveryMode: "queue", skipAnswer: true, ...targetOpts })
@@ -148,7 +154,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
       if (session && receipt) await session.completeSend(receipt)
       if (useApp.getState().activeId === targetThreadId) setSubmittedTurn(turnId)
     } catch {
-      if (session && receipt) await session.markUncertain().catch(() => undefined)
+      if (session && receipt) await delivery.failed(session, receipt)
       else if (!session) setUncertainTurn(turnId)
     } finally {
       release?.()
