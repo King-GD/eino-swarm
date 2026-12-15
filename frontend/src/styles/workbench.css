@@ -47,7 +47,9 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 [data-workspace-sidebar] > .wb-brand { min-height: 38px; padding-inline: 10px; flex-shrink: 0; }
 [data-workspace-sidebar][data-expanded=false] > .wb-brand { justify-content: center; width: var(--dest-rail-width); padding: 4px 0 0; }
 .wb-nav-tools > :last-child { margin-left: auto; }
-.wb-brand svg { color: var(--wb-ink); }
+.wb-brand img { display: block; flex-shrink: 0; }
+.wb-brand :is(.wb-logo-dark, .wb-mark-dark), .dark .wb-brand :is(.wb-logo-light, .wb-mark-light) { display: none; }
+.dark .wb-brand :is(.wb-logo-dark, .wb-mark-dark) { display: block; }
 .wb-titlebar .wb-chat-title { font-weight: 600; }
 /* The conversation name leads; the project trails it as a chip, so a long
    project folder never truncates the title it is meant to qualify. */
@@ -93,11 +95,50 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
   background: var(--wb-paper);
 }
 [data-composer-stage] { container-type: inline-size; }
+.wb-home-earth {
+  position: absolute; grid-area: 3 / 1; place-self: end center;
+  height: max(0px, calc(100% - 76px)); max-height: min(360px, 44cqw, calc(100cqw / 2.4)); aspect-ratio: 2.4;
+  min-height: 0; overflow: hidden; pointer-events: none;
+  mask-image: radial-gradient(ellipse 58% 88% at 50% 100%, black 44%, transparent 94%);
+}
+:root.dark .wb-home-earth { mix-blend-mode: screen; }
+:root:not(.dark) .wb-home-earth { mix-blend-mode: multiply; }
+.wb-earth-frame {
+  position: relative; width: 100%; height: 100%;
+  background: url("../assets/fofa-earth-light.jpg") center bottom / cover no-repeat;
+}
+:root.dark .wb-earth-frame { background-image: url("../assets/fofa-earth-dark.jpg"); }
+.wb-earth-pulse {
+  position: absolute; width: 5px; height: 5px; border-radius: 999px;
+  transform: translate(-50%, -50%);
+  background: hsl(var(--primary));
+  box-shadow: 0 0 8px hsl(var(--primary) / .6);
+  animation: wb-earth-pulse 3.6s cubic-bezier(.22, .61, .36, 1) infinite;
+}
+.wb-earth-pulse::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 999px;
+  border: 1px solid hsl(var(--primary) / .55);
+  animation: wb-earth-ring 3.6s cubic-bezier(.22, .61, .36, 1) infinite;
+  animation-delay: inherit;
+}
+@keyframes wb-earth-pulse {
+  0%, 100% { opacity: .75; transform: translate(-50%, -50%) scale(.9); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+}
+@keyframes wb-earth-ring {
+  0% { opacity: .6; transform: scale(.6); }
+  100% { opacity: 0; transform: scale(3.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-earth-pulse, .wb-earth-pulse::after { animation: none; }
+  .wb-earth-pulse::after { opacity: .35; }
+}
+@container (max-width: 600px) { .wb-home-earth { max-height: min(140px, 45cqw, calc(100cqw / 2.4)); } }
 .wb-welcome .wb-heading { position: relative; }
 .wb-heading h1 { overflow-wrap: anywhere; }
 .wb-ideas { position: relative; }
 [data-composer-stage]:has(.wb-welcome) {
-  display: grid; grid-template-columns: minmax(0, 1fr);
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(min-content, 1fr) auto minmax(min-content, 1fr);
   overflow: auto; background: var(--wb-paper);
 }
@@ -275,3 +316,45 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 [data-composer-popup] :is([role=menuitemradio],[role=menuitemcheckbox],[cmdk-item]) { min-height: 30px; border-radius: 6px; font-size: var(--chrome-font-size); }
 [data-composer-popup] [role=menuitemradio][aria-checked=true] { color: var(--wb-ink); }
 [data-composer-popup] [data-highlighted], [data-composer-popup] [cmdk-item][data-selected=true] { background: var(--wb-wash); }
+
+/* A modal <dialog> in the top layer: the page behind it is inert until it closes. */
+.fofa-one-launch {
+  position: fixed; inset: 0;
+  width: 100%; height: 100%; max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0; overflow: hidden; outline: none;
+  background: transparent; color: inherit;
+  display: grid; place-items: center;
+  pointer-events: auto; cursor: pointer;
+}
+.fofa-one-launch::backdrop { background: transparent; }
+.fofa-one-launch::before {
+  content: ""; position: absolute; inset: 0;
+  background: hsl(var(--background)); opacity: 1;
+  transition: opacity 550ms cubic-bezier(.35,0,.2,1) 35ms;
+}
+.fofa-one-launch.is-leaving::before { opacity: 0; }
+.fofa-alpha {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  padding: .22em .5em .26em; border-radius: .42em;
+  background: hsl(var(--brand-badge-bg)); color: hsl(var(--brand-badge-fg));
+  font: 700 11px/1.12 -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: 0; white-space: nowrap;
+}
+[data-workspace-sidebar][data-expanded=false] > .wb-brand {
+  flex-direction: column; gap: 2px; padding-block: 2px;
+}
+[data-workspace-sidebar][data-expanded=false] .fofa-alpha { font-size: 9px; padding-inline: .38em; }
+.fofa-launch-lockup {
+  position: relative; width: min(72vw, 920px);
+  transform-origin: 50% 51.0865%; will-change: transform;
+  pointer-events: auto; cursor: pointer;
+}
+.fofa-launch-lockup img { display: block; width: 100%; height: auto; }
+.fofa-launch-lockup .fofa-alpha {
+  position: absolute; left: 86.6%; top: 32%; font-size: clamp(11px, 2.35vw, 30px);
+  animation: fofa-alpha-enter .24s ease-out 1.6s backwards;
+}
+@keyframes fofa-alpha-enter { from { opacity: 0; } }
+.fofa-one-launch.is-leaving .fofa-alpha { opacity: 0; transition: opacity .2s ease; }
+.wb-brand .wb-logo-arriving { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .fofa-one-launch { display: none; } }

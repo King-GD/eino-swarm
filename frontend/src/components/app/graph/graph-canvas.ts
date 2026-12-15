@@ -4,6 +4,7 @@ import type { Ring } from "../../../lib/graph/analysis"
 export interface CanvasNode extends NodeObject {
   id: string
   label: string
+  fullLabel?: string
   slot: number
   ring: Ring
   radius: number
@@ -382,14 +383,50 @@ function drawOverlayLinks(
 
 type Bounds = { left: number; top: number; right: number; bottom: number }
 
-/** Only the hovered node is named, matching the EASM graph so the canvas stays
- *  uncluttered until the pointer asks a specific node what it is. */
-export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: readonly CanvasNode[], viewport: Bounds, state: DrawState, palette: Palette) {
-  if (!state.hovered) return
-  const node = nodes.find((candidate) => candidate.id === state.hovered)
-  if (!node || node.hidden || !node.label) return
+type PositionedNode = CanvasNode & { x: number; y: number }
+
+function isPositioned(node: CanvasNode): node is PositionedNode {
+  return !node.hidden && Number.isFinite(node.x) && Number.isFinite(node.y)
+}
+
+function overlaps(box: Bounds, other: Bounds) {
+  return box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top
+}
+
+export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: readonly CanvasNode[], viewport: Bounds, state: DrawState, palette: Palette, expanded: boolean) {
+  const visible = nodes.filter((node): node is PositionedNode =>
+    isPositioned(node) &&
+    node.x >= viewport.left && node.x <= viewport.right && node.y >= viewport.top && node.y <= viewport.bottom)
+  const showAll = visible.length <= (expanded ? 30 : 8)
+  if (!showAll && !state.hovered && !state.selected) return
+  const priority = (node: PositionedNode) => node.id === state.hovered ? 2 : node.id === state.selected ? 1 : 0
+  const candidates = visible.filter(node => node.label && (showAll || priority(node)))
+  const occupied: Bounds[] = []
+  const reserve = (x: number, y: number, radius: number) => {
+    const box = { left: x - radius, right: x + radius, top: y - radius, bottom: y + radius }
+    if (!overlaps(box, viewport)) return false
+    occupied.push(box)
+    return true
+  }
+  for (const node of nodes) {
+    if (!isPositioned(node)) continue
+    const ringVisible = reserve(node.x, node.y, node.radius * (node.id === state.rootId ? 2.1 : RING_SCALE))
+    let badgeVisible = false
+    if (badgeLabel(node, state)) {
+      const badge = badgeBox(node, zoom)
+      badgeVisible = reserve(badge.x, badge.y, badge.radius)
+    }
+    if (node.id === state.hovered && node.label && (ringVisible || badgeVisible) && !visible.includes(node)) {
+      candidates.push(node)
+    }
+  }
+  for (const node of candidates.sort((first, second) => priority(second) - priority(first))) {
+    drawLabel(ctx, zoom, node, viewport, state, palette, occupied, expanded)
+  }
+}
+
+function drawLabel(ctx: CanvasRenderingContext2D, zoom: number, node: PositionedNode, viewport: Bounds, state: DrawState, palette: Palette, occupied: Bounds[], expanded: boolean) {
   const { x, y } = node
-  if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return
 
   ctx.save()
   ctx.textAlign = "center"
@@ -403,7 +440,9 @@ export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: r
   ctx.strokeStyle = palette.background
   ctx.lineWidth = 3 / zoom
   ctx.fillStyle = palette.text
-  const lines = wrapLabel(ctx, node.label, LABEL_MAX_WIDTH * labelScale)
+  const lines = expanded
+    ? wrapLabel(ctx, node.label, LABEL_MAX_WIDTH * labelScale)
+    : wrapLabel(ctx, node.label, 8 * font, 1)
   const halfWidth = Math.max(...lines.map((line) => ctx.measureText(line).width)) / 2 + padding
   if (halfWidth * 2 > viewport.right - viewport.left) {
     ctx.restore()
@@ -411,12 +450,21 @@ export function drawLabels(ctx: CanvasRenderingContext2D, zoom: number, nodes: r
   }
   const height = lineHeight * lines.length
   const center = Math.min(viewport.right - halfWidth, Math.max(viewport.left + halfWidth, x))
-  const below = y + node.radius * 2.1 + 5 / zoom
-  const above = y - node.radius * RING_SCALE - 4 / zoom - height
-  const top = below + height + padding <= viewport.bottom ? below : above
-  lines.forEach((line, index) => {
-    ctx.strokeText(line, center, top + index * lineHeight)
-    ctx.fillText(line, center, top + index * lineHeight)
-  })
+  const gap = node.radius * 2.1 + 5 / zoom
+  const positions = [
+    [center, y + gap], [center, y - gap - height],
+    [x + gap + halfWidth, y - height / 2], [x - gap - halfWidth, y - height / 2],
+  ]
+  for (const [middle, top] of positions) {
+    const box = { left: middle - halfWidth, right: middle + halfWidth, top: top - padding, bottom: top + height + padding }
+    if (box.left < viewport.left || box.right > viewport.right || box.top < viewport.top || box.bottom > viewport.bottom) continue
+    if (occupied.some(other => overlaps(box, other))) continue
+    occupied.push(box)
+    lines.forEach((line, index) => {
+      ctx.strokeText(line, middle, top + index * lineHeight)
+      ctx.fillText(line, middle, top + index * lineHeight)
+    })
+    break
+  }
   ctx.restore()
 }

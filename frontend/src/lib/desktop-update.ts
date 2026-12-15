@@ -4,6 +4,26 @@ import type { DesktopUpdate, DesktopUpdateProgress } from "./api"
 // without repeatedly reaching GitHub when the user switches applications.
 export const DESKTOP_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000
 
+const DISMISS_KEY = "zwai.desktop.update.dismissed"
+
+export function dismissedDesktopVersion(): string {
+  try {
+    return localStorage.getItem(DISMISS_KEY) ?? ""
+  } catch {
+    return ""
+  }
+}
+
+export function dismissDesktopVersion(version: string) {
+  const v = version.trim()
+  if (!v) return
+  try {
+    localStorage.setItem(DISMISS_KEY, v)
+  } catch {
+    // private mode
+  }
+}
+
 export type DesktopUpdatePhase =
   | { kind: "hidden" }
   | { kind: "checking" }

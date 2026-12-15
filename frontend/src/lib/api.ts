@@ -352,7 +352,11 @@ function withToolLists(s: Settings): Settings {
       disabled: s.tools.disabled ?? [],
       enabled: s.tools.enabled ?? [],
     },
-    ui: normalizeUISettings(s.ui),
+    // normalizeUISettings keeps the appearance tokens only. The theme the
+    // server recorded still has to reach the caller: a window carrying over an
+    // old theme adopts the one another window saved first. Settings saves
+    // normalize again before sending, so this cannot write a stale theme back.
+    ui: { ...normalizeUISettings(s.ui), ...(s.ui?.theme ? { theme: s.ui.theme } : {}) },
     remote: defaultRemoteSettings(s.remote),
     search: defaultSearchSettings(s.search),
     clients: defaultClientsSettings(s.clients),
@@ -382,25 +386,7 @@ export interface DesktopUpdateProgress {
   error?: string
 }
 
-const DISMISS_KEY = "zwai.desktop.update.dismissed"
-
-export function dismissedDesktopVersion(): string {
-  try {
-    return localStorage.getItem(DISMISS_KEY) ?? ""
-  } catch {
-    return ""
-  }
-}
-
-export function dismissDesktopVersion(version: string) {
-  const v = version.trim()
-  if (!v) return
-  try {
-    localStorage.setItem(DISMISS_KEY, v)
-  } catch {
-    // private mode
-  }
-}
+export { dismissDesktopVersion, dismissedDesktopVersion } from "./desktop-update"
 
 function fileQuery(location?: FileLocation, params = new URLSearchParams()): string {
   if (location?.scope === "project") params.set("scope", location.scope)
@@ -754,10 +740,11 @@ export const api = {
     fromEventSeq?: number,
     historyReport?: boolean,
     model?: string,
+    removeImageIds?: string[],
   ) =>
     request<{ turn: Turn }>(`/api/threads/${id}/turns`, {
       method: "POST",
-      body: JSON.stringify(turnBody(text, images, files, fromEventSeq, historyReport, model)),
+      body: JSON.stringify({ ...turnBody(text, images, files, fromEventSeq, historyReport, model), remove_image_ids: removeImageIds }),
     }).then((r) => r.turn),
   /** Continues the latest failed turn from the context it had when the call
    *  failed. This does not rewind or resend the user message. */

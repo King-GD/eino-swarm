@@ -2,7 +2,6 @@ import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 
 import { AccountModelsSync } from "@/components/app/account-models-sync"
 import { EngineStartupBanner } from "@/components/app/engine-startup"
-import { DesktopUpdateBanner } from "@/components/app/desktop-update"
 import {
   AppHeader,
   AppPalette,
@@ -51,6 +50,7 @@ import type { FileLocation, Project, SkillInfo } from "@/lib/types"
 import { startSidebarSync } from "@/lib/sidebar-sync"
 import { observeSystemTheme } from "@/lib/system-theme"
 import { askingThreadIds } from "@/lib/thread-title"
+import { installWindowsCaption } from "@/lib/titlebar"
 import { useSideChatScope } from "@/lib/use-side-chat"
 import { toggleLocalePref, useT } from "@/lib/use-t"
 import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
@@ -83,6 +83,7 @@ export function App() {
     booted.current = true
     void boot()
   }, [boot])
+  useEffect(installWindowsCaption, [])
   useEffect(
     () =>
       startSidebarSync(async () => {
@@ -524,7 +525,6 @@ function AppShell() {
         <div className="flex min-w-0 flex-1">
         <main className="wb-conversation-surface relative flex min-w-0 flex-1 flex-col">
           <EngineStartupBanner />
-          <DesktopUpdateBanner />
           <ConfiguredBanner onConfigure={() => openSettings("models")} />
           <AccountModelsSync />
           <WelcomeGate />
@@ -802,8 +802,8 @@ function TranscriptPane({
   const send = useApp((s) => s.send)
   const continueFailed = useApp((s) => s.continueFailed)
   const resendUser = useCallback(
-    (text: string, seq: number) => {
-      return send(text, undefined, { fromEventSeq: seq })
+    (text: string, seq: number, removeImageIds?: string[]) => {
+      return send(text, undefined, { fromEventSeq: seq, removeImageIds })
     },
     [send],
   )

@@ -15,6 +15,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- 桌面端应用更新提示从对话顶部横幅改为侧栏底部极简图标，点击展开单行确认气泡，下载与安装期间在图标上直接以环形进度展示真实状态。
 - 目标只剩等待子智能体时，可等结果或用户指令到达再请求模型。自动续跑连续两次操作和结果相同会提示换方法，第三次仍无变化就暂停。
 - 目标进入新阶段后，主智能体为当前会话安排的后续检查可沿用新的指令。检查时间和手动标题保持原样。
 
@@ -26,6 +27,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - 电脑端的用户消息、追加指令和压缩简报支持 Markdown。计划可展开阅读，也可切换到源码编辑。
 - 电脑端和配对手机会渲染提问卡片和跨任务消息中的 Markdown。手机也能查看排版后的计划，从侧聊回复预览任务文件并返回原草稿。
 - 电脑端和配对手机的侧聊回复在流式输出和完成后都会渲染 Markdown，支持加粗、表格和代码块。提问和引用保留原文。
+
+- On Windows 11, the native title bar now matches the sidebar at launch
+  and when the theme changes.
+
 - Paired phones can return to local TLS after a failed initial connection
   or a Wi-Fi interruption without disconnecting the encrypted relay. A PC
   update request still waits for a confirmed relay route.
@@ -81,6 +86,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   implementation paths. The scope job flags files without checks. Streaming
   playback joins the suite, and abnormal TLC exits fail validation.
 
+- After rapid theme switches on desktop or Web, the latest choice keeps its
+  own save retries if the engine is temporarily unavailable.
+- Desktop and Web carry cached themes over after the engine finishes restoring.
+
 - When conversation search fails, the desktop and Web command palette matches
   local conversation titles and uses IDs only to open the selected conversation.
 
@@ -128,7 +137,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   refreshes share one workspace scan at a time.
 - First uploads for finalized macOS, Android and Windows worksets require the
   exact native-accepted installer. Invalid receipts refuse publication.
-
+- An Escape that cancels IME candidates no longer clears a restored command
+  draft.
 - Desktop and Web builds compile again after removing a duplicate transcript
   search property.
 - Semantic work-graph citations keep the full original event digest, so clipped
@@ -141,6 +151,23 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   admitted (with envelope room); other tool event frames keep the 16 KiB bound.
 
 ### Added
+
+- Desktop and Web adopt FOFA One branding (window/page title, favicon, expanded
+  and collapsed sidebar artwork with light/dark variants, and macOS desktop app
+  icons decoupled from mobile launcher slots). The FOFA home page shows a static
+  horizon earth image with CSS pulse beacons, loading only the active theme's
+  image.
+- Desktop and Web persist the light/dark/system theme choice in `config.yaml`
+  (`ui.theme`), so desktop relaunches on a fresh loopback port keep the chosen
+  theme while carrying over legacy `localStorage` choices once via
+  `theme_if_unset` without overwriting an already-saved theme.
+- A skippable modal `<dialog>` desktop launch animation, skipped automatically
+  on recovery and under reduced motion. While open it keeps the workspace
+  behind it inert against focus, clicks, IME input, paste, and app shortcuts,
+  and updates its wordmark if the saved theme differs from the system theme.
+  Click, Escape, Enter, or Space dismisses it; held dismissal keys keep
+  dropping repeats by physical key `code` until released (while a fresh press
+  clears the guard if `keyup` was lost).
 
 - A project can keep long-term knowledge separately from prompt notes.
   **Relevant project context** optionally selects whole paragraphs, skill
@@ -170,6 +197,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   with `/goal --verify`.
 
 ### Changed
+
+- Work graphs show names automatically when space permits for up to 8 nodes
+  in the sidebar or 30 in full screen. Hovering a visible ring or fold badge
+  gives its name priority, even at the edge of the canvas.
 
 - Repeated model requests can reuse the rendered task digest. Unchanged
   desktop project graph polls can reuse the displayed snapshot.

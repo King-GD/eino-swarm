@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
@@ -327,6 +328,20 @@ func (p putMemorySettings) apply(previous config.MemoryConfig) config.MemoryConf
 type putUISettings struct {
 	config.UIConfig
 	WelcomeDismissed *bool `json:"welcome_dismissed"`
+	// ThemeIfUnset makes theme a migration: it is stored only while config.yaml
+	// has none, so a tab's old localStorage cannot overwrite a choice another
+	// window saved after this tab read /api/meta.
+	ThemeIfUnset bool `json:"theme_if_unset"`
+}
+
+// uiOnly reports a save that touches nothing but chrome. Reloading the remote
+// host for it would cancel a pending device login and drop a paired phone.
+func (r putSettingsRequest) uiOnly() bool {
+	if r.UI == nil {
+		return false
+	}
+	r.UI = nil
+	return reflect.ValueOf(r).IsZero()
 }
 
 var errNoModelProviders = errors.New("at least one model provider is required")
@@ -438,6 +453,9 @@ func (s *Server) putSettings(c *gin.Context) {
 			// A language-only PUT must not reset the typeface. Blank fields
 			// keep what is already stored; Normalize maps junk to defaults.
 			next.UI = config.MergeUI(cfg.UI, req.UI.UIConfig)
+			if req.UI.ThemeIfUnset && cfg.UI.Theme != "" {
+				next.UI.Theme = cfg.UI.Theme
+			}
 			next.UI.WelcomeDismissed = cfg.UI.WelcomeDismissed
 			if req.UI.WelcomeDismissed != nil {
 				next.UI.WelcomeDismissed = *req.UI.WelcomeDismissed
@@ -586,11 +604,13 @@ func (s *Server) putSettings(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	if s.remote != nil {
-		s.remote.Reload()
-	}
-	if s.search != nil {
-		s.search.Reload()
+	if !req.uiOnly() {
+		if s.remote != nil {
+			s.remote.Reload()
+		}
+		if s.search != nil {
+			s.search.Reload()
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"settings": s.currentSettingsView()})
 }

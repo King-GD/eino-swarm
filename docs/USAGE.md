@@ -1147,8 +1147,14 @@ concentric rings with a soft glow, matching the EASM graph. Hidden subjects keep
 their places in the layout, and switching between task and project graphs starts
 with a clean fold state.
 
-By default the canvas shows only the icons and tree arrows, with no permanent
-node labels or open fold glyphs. A subject with subjects below it carries a
+The sidebar shows names when up to 8 node centers are in view. The full-screen
+graph does the same for up to 30. Above those limits, only hovered and selected
+nodes show names. Labels need enough space to avoid other names, nodes and
+fold badges. You can also point at a partially visible ring or badge to see
+its name. Sidebar labels use one line. Hover for the full display name.
+Full-screen labels wrap to two lines.
+
+A subject with subjects below it carries a
 small badge on its lower-right diagonal: folded, the badge stays visible and
 counts what it hides (`+3`, capped at `99+`); open, it reveals `−` when you
 point at the subject. Click the badge to fold or open that
@@ -1161,7 +1167,7 @@ it covers just the subjects shown here, and the panel says so, and a subject
 whose kind you switched off still counts because folding is what the badge
 describes.
 
-Pointing at a subject names it (wrapping long names up to two lines), highlights
+Pointing at a subject highlights
 the path from it back to the root together with everything below it, fades the
 rest, and draws any cross-branch verified relations from that subject as overlay
 arrows while lighting their far ends. Hovering wins over a to-do highlight, and
@@ -1515,13 +1521,19 @@ center shows them only after sign-in. See
 
 Released macOS apps check for updates at launch and every six hours while
 open. Returning to the window or reconnecting the network checks again when
-due. Background failures stay quiet. A newer Mac installer shows **Update**
-and **Not now**. Update downloads and replaces this `zwai.app`, then reopens
-it with the same data directory. The banner shows downloaded bytes and, when
-the installer size is known, a percentage, then installation and restart.
-Errors use a red alert. **Retry** after installation failure retries the
-confirmed version. A failed check retries the check. **Menu → Check for
-updates** checks immediately. A launch-command failure restores the previous
+due. Background failures stay quiet. A newer Mac installer shows a compact
+update icon with a dot in the bottom-left navigation rail. Clicking it opens a
+single-line pill with **Update** and a dismiss (**×**) button. Clicking
+**Update** closes the pill immediately, downloads and replaces this `zwai.app`,
+and reopens it with the same data directory. While checking, downloading,
+installing, or restarting, the rail icon draws a circular progress ring
+(indeterminate while preparing or when the installer size is unknown, a real
+percentage arc during download, and a full ring during installation and
+restart); clicking the icon opens a status popover with downloaded bytes and,
+when known, a percentage. Errors highlight the rail icon in red and open a
+compact popover with **Retry** and **Close**. **Retry** after installation
+failure retries the confirmed version. A failed check retries the check.
+**Menu → Check for updates** checks immediately and opens the popover. A launch-command failure restores the previous
 app and leaves its window open. Two engines using different data directories
 still share one installer lock for this app. A competing install reports busy.
 Separate app bundles can update independently. Installation requires

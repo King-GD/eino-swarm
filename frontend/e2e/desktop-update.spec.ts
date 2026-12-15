@@ -4,6 +4,7 @@ const sixHours = 6 * 60 * 60 * 1000
 const offer = { status: "available", offer: { version: "9.9.9" } }
 
 async function clock(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" })
   await page.clock.install({ time: new Date("2026-10-12T00:00:00Z") })
   await page.clock.pauseAt(new Date("2026-10-12T00:00:01Z"))
 }
@@ -40,7 +41,11 @@ test("a long-lived desktop checks again after six hours and foreground events do
   await page.clock.fastForward(sixHours - 1)
   expect(urls).toHaveLength(1)
   await page.clock.fastForward(1)
-  await expect(page.getByTestId("desktop-update").getByRole("status")).toHaveText("Version 9.9.9 is available. Update?")
+  const trigger = page.getByTestId("desktop-update-trigger")
+  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available. Update?")
+  await expect(page.getByTestId("desktop-update-popover")).toHaveCount(0)
+  await trigger.click()
+  await expect(page.getByTestId("desktop-update").getByRole("status")).toHaveText("Update v9.9.9")
   expect(urls).toHaveLength(2)
   expect(urls.every((url) => !url.includes("fresh=1"))).toBe(true)
   expect(installs).toBe(0)
@@ -59,15 +64,15 @@ test("online retries an initial failure and later background errors preserve the
   await offline
   await expect(page.getByTestId("desktop-update")).toHaveCount(0)
   await page.evaluate(() => window.dispatchEvent(new Event("online")))
-  const notice = page.getByTestId("desktop-update")
-  await expect(notice.getByRole("status")).toHaveText("Version 9.9.9 is available. Update?")
+  const trigger = page.getByTestId("desktop-update-trigger")
+  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available. Update?")
   expect(checks).toBe(2)
   await page.clock.fastForward(sixHours)
   await expect.poll(() => checks).toBe(3)
-  await expect(notice.getByRole("status")).toHaveText("Version 9.9.9 is available. Update?")
+  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available. Update?")
   await foreground(page)
   await expect.poll(() => checks).toBe(4)
-  await expect(notice.getByRole("status")).toHaveText("Version 9.9.9 is available. Update?")
+  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available. Update?")
   await foreground(page)
   expect(checks).toBe(4)
 })
@@ -115,7 +120,10 @@ test("a pending install blocks checks and keeps only one explicitly confirmed in
   })
   await page.goto("/?shell=desktop")
   const notice = page.getByTestId("desktop-update")
+  await page.getByTestId("desktop-update-trigger").click()
   await notice.getByRole("button", { name: "Update", exact: true }).click()
+  await expect(page.getByTestId("desktop-update-popover")).toHaveCount(0)
+  await expect(notice.getByRole("progressbar")).toBeVisible()
   await expect(notice.getByRole("status")).toHaveText("Downloading the update")
   await expect.poll(() => installs).toBe(1)
   await foreground(page)
@@ -127,7 +135,7 @@ test("a pending install blocks checks and keeps only one explicitly confirmed in
   await expect(notice.getByRole("status")).toHaveText("Downloading the update")
   await expect(notice.getByRole("button", { name: "Update", exact: true })).toHaveCount(0)
   await finish()
-  await expect(notice.getByRole("status")).toHaveText("Installing the update. zwai will reopen.")
+  await expect(notice.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
 })
 
 test("a delayed startup response cannot hide the result of a newer manual check", async ({ page }) => {
@@ -142,9 +150,9 @@ test("a delayed startup response cannot hide the result of a newer manual check"
   await page.goto("/?shell=desktop")
   await manualCheck(page)
   const notice = page.getByTestId("desktop-update")
-  await expect(notice.getByRole("status")).toHaveText("Version 9.9.9 is available. Update?")
+  await expect(notice.getByRole("status")).toHaveText("Update v9.9.9")
   await finishStartup()
-  await expect(notice.getByRole("status")).toHaveText("Version 9.9.9 is available. Update?")
+  await expect(notice.getByRole("status")).toHaveText("Update v9.9.9")
 })
 
 test("a browser tab does not check or offer desktop updates", async ({ page }) => {
@@ -212,6 +220,7 @@ test("an install failure is red in both themes and retries the confirmed version
   const feed = await installationFeed(page)
   await page.goto("/?shell=desktop")
   const notice = page.getByTestId("desktop-update")
+  await page.getByTestId("desktop-update-trigger").click()
   await notice.getByRole("button", { name: "Update", exact: true }).click()
   await expect(notice.getByRole("status")).toHaveText("Downloading the update · 25% (1.0 KB / 4.0 KB)")
   await expect(notice.getByRole("progressbar", { name: "Update download progress" })).toHaveAttribute("aria-valuenow", "25")
@@ -239,7 +248,7 @@ test("an install failure is red in both themes and retries the confirmed version
   expect(feed.state.versions).toEqual(["9.9.9", "9.9.9"])
   expect(feed.state.checks).toBe(1)
   await feed.finish(200, { status: "restarting" })
-  await expect(notice.getByRole("status")).toHaveText("Installing the update. zwai will reopen.")
+  await expect(notice.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
   const finishedPolls = feed.state.polls
   await page.clock.fastForward(2000)
   expect(feed.state.polls).toBe(finishedPolls)
@@ -250,6 +259,7 @@ test("download observations show real bytes, tolerate polling failure and distin
   const feed = await installationFeed(page)
   await page.goto("/?shell=desktop")
   const notice = page.getByTestId("desktop-update")
+  await page.getByTestId("desktop-update-trigger").click()
   await notice.getByRole("button", { name: "Update", exact: true }).click()
   await expect(notice.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25")
   feed.state.progress = { ...feed.state.progress, downloaded_bytes: 3072 }
@@ -281,7 +291,7 @@ test("download observations show real bytes, tolerate polling failure and distin
   await expect(notice.getByRole("progressbar")).toHaveCount(0)
   await expect(notice.getByRole("button", { name: /Retry/ })).toHaveCount(0)
   await feed.finish(200, { status: "restarting" })
-  await expect(notice.getByRole("status")).toHaveText("Installing the update. zwai will reopen.")
+  await expect(notice.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
   const stoppedPolls = feed.state.polls
   await page.clock.fastForward(2000)
   expect(feed.state.polls).toBe(stoppedPolls)

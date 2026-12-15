@@ -624,6 +624,12 @@
   html {
     /* Conversation / markdown. Chrome reads --chrome-font-size instead. */
     font-size: var(--ui-font-size, 13px);
+    /* Native controls (select, scrollbars) follow the app theme, not the OS. */
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   body {

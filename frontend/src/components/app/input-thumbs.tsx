@@ -14,12 +14,15 @@ import type { ImageRef } from "@/lib/types"
 export function InputThumbs({
   threadId,
   images,
+  onRemove,
   className,
 }: {
   threadId?: string
   images?: ImageRef[]
+  onRemove?: (id: string) => void
   className?: string
 }) {
+  const t = useT()
   if (!threadId || !images?.length) return null
   return (
     <ul
@@ -27,12 +30,20 @@ export function InputThumbs({
       className={cn("flex flex-wrap gap-2", className)}
     >
       {images.map((img) => (
-        <li key={`${threadId}:${img.id}`} className="min-w-0">
+        <li key={`${threadId}:${img.id}`} className="relative min-w-0">
           <InputImageThumb
             src={api.inputImageURL(threadId, img.id)}
             name={img.name}
             extractText={(signal) => api.extractImageText(threadId, img.id, signal)}
           />
+          {onRemove && (
+            <Button type="button" variant="outline" size="icon"
+              className="absolute right-1 top-1 size-7 rounded-full bg-background shadow-sm"
+              aria-label={t("composer.removeNamed", { name: img.name || t("image.pasted") })}
+              onClick={() => onRemove(img.id)}>
+              <X className="size-4" />
+            </Button>
+          )}
         </li>
       ))}
     </ul>

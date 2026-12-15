@@ -487,7 +487,8 @@ chrome and directory density),
 behind a live ticker: **Thinking** / **Planning next moves** (under a
 closed answer, not above it) / **Editing**
 / **Reading** / **Exec**), and
-`palette` (`zwai` / `fofa`; named color set, each with light and dark).
+`palette` (`zwai` / `fofa`; named color set, each with light and dark), and
+`theme` (`light` / `dark` / `system`; absent until a window records one).
 `locale` is also at the top level so
 an older client that only reads that field still pins the dictionary.
 
@@ -714,7 +715,15 @@ conversation column. Unknown locale values become `system`; unknown `font` /
 `ui_font_size` / `font_size` / `content_width` / `transcript_mode` / `palette` become `system` / `medium` /
 `medium` / `comfortable` / `user` / `zwai`. `content_font` blank is `ui`; `code_font` blank is `mono`.
 Omitted ui fields keep what is stored, so a language PUT cannot reset the
-typeface.
+typeface. The app sends only the ui field an action changed (`{"ui":{"theme":"dark"}}`
+for the theme toggle), so two windows on one engine do not undo each other's
+chrome. Unknown `theme` values become `system`; an omitted `theme` keeps the
+stored one. `"theme_if_unset": true` stores `theme` only while config.yaml has
+none and the reply carries the theme that was kept; a window uses it to carry
+over a light / dark choice from `localStorage` without overwriting one another
+window saved. A PUT whose only section is `ui` does not reload phone pairing or
+search, so changing chrome keeps a paired phone connected and a pending device
+login open.
 
 `product.mode` is `fofa` or `local`. Omitting `product` keeps the stored value.
 `fofa` and an empty mode are the default and are not written into the file.
@@ -3120,7 +3129,10 @@ session briefing whose `session_memory_through_seq` did. Sequence
 counters are **not** wound back, so a live `Last-Event-ID` still lands on new
 events. A running turn is interrupted first, so this is not `409 busy`. A
 seq that is not a `user_message` is `400`; a missing seq is `404`. Original
-pasted images are reused when the body has none. `POST …/steer` ignores this
+pasted images are reused when the body has none, except for IDs listed in
+`remove_image_ids`. The desktop and web editors let users remove individual
+images before resending. Cancel discards those changes. Removing every image
+requires nonblank text or another input. `POST …/steer` ignores this
 field. The cut is stored as a `rewound` event (`text` is the cut seq) with a
 seq above every removed row, before the replacement `user_message`. Clients
 drop everything from that seq up to the marker; one that lagged or reconnects

@@ -187,8 +187,10 @@ reads `GET /api/projects` when it sees a revision it has yet to apply. It
 keeps the current selection when that project still exists and retries an
 unsuccessful background read on the next tick. During Desktop and Web startup,
 the frontend applies the locale and appearance from `GET /api/meta` as soon as
-that response arrives. The project sidebar shows the empty hint after its first
-successful listing.
+that response arrives. If the engine is restoring, a legacy cached theme waits
+for a ready snapshot from the sidebar poll before its conditional settings write.
+A theme picked in the meantime supersedes the migration. The project sidebar
+shows the empty hint after its first successful listing.
 
 The launcher prepares the checkout frontend before discovering or handing off
 an existing engine, while that engine continues serving. A preparation failure
@@ -291,6 +293,11 @@ Both graphical shells load the **same** `http://127.0.0.1` origin, so there
 is exactly one implementation of uploads, downloads and the live event stream.
 Traffic lights follow the window (`?shell=desktop` or the native bridge), not
 the server mode string, because that mode is `engine` for every client.
+
+On Windows 11, WebView2 sends the rendered sidebar RGB colour and a revision
+to `internal/desktop` at startup and on theme or forced-colour changes.
+The shell checks both origin URLs and applies only newer revisions on the UI
+thread. DWM uses the system default caption colour in high-contrast mode.
 
 The renderer health nonce remains painted inside the macOS WebView. A small
 opaque native sibling covers that corner on screen and stays outside

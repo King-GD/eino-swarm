@@ -76,6 +76,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "header.hideConversations": "隐藏会话列表",
   "header.showConversations": "显示会话列表",
   "header.switchTheme": "切换主题",
+  "theme.saveFailed": "主题没有保存。当前窗口已经生效，但下次打开可能还是原来的主题。",
   "header.switchLanguage": "切换语言",
   "header.switchToWide": "切换到宽屏",
   "header.switchToStandard": "切换到标准宽度",
@@ -99,7 +100,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "surface.web": "浏览器",
   "surface.tui": "终端",
 
-  "app.name": "zwai",
+  "app.name": "FOFA One",
   "sidebar.newConversation": "新对话",
   "sidebar.searchLabel": "搜索对话",
   "sidebar.settings": "设置",
@@ -710,8 +711,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "settings.general.themeDark": "深色",
   "settings.general.palette": "配色",
   "settings.general.paletteHint":
-    "ZWAI 是当前窗口配色。FOFA 是官方控制台配色。",
-  "settings.general.paletteZWAI": "ZWAI",
+    "FOFA One 是当前窗口配色。FOFA 是官方控制台配色。",
+  "settings.general.paletteZWAI": "FOFA One",
   "settings.general.paletteFOFA": "FOFA",
   "settings.general.language": "语言",
   "settings.general.languageHint": "只改界面。代理仍用你正在说的语言回答。",
@@ -913,7 +914,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "project.instructionHint":
     "会加进这个项目里每次会话的系统提示。与设置里的个性化冲突时，以本项目为准。",
   "project.workdir": "工作目录",
-  "project.workdirPlaceholder": "留空则由 zwai 管理",
+  "project.workdirPlaceholder": "留空则由 FOFA One 管理",
   "project.workdirHint":
     "必须是已经存在的绝对路径。代理用你的权限直接读写。",
   "project.workdirChoose": "选择目录",

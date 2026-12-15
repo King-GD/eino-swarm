@@ -14,8 +14,17 @@ export function enterSendsMessage(
   composing: boolean,
 ): boolean {
   if (e.key !== "Enter" || e.shiftKey) return false
-  if (composing || e.isComposing || e.keyCode === IME_KEYCODE) return false
-  return true
+  return !imeOwnsKey(e, composing)
+}
+
+/** Whether a keydown belongs to the IME rather than to the app: composition is
+ *  live (Esc cancels candidates, arrows pick them), or this is the key that
+ *  just ended it. See `enterSendsMessage` for why `composing` is needed. */
+export function imeOwnsKey(
+  e: Pick<KeyboardEvent, "isComposing" | "keyCode">,
+  composing: boolean,
+): boolean {
+  return composing || e.isComposing || e.keyCode === IME_KEYCODE
 }
 
 /** Run `settled` after this frame's input events. WebKit delivers the

@@ -49,7 +49,10 @@ func TestWriteAppBundleInstallsPlistAndExecutable(t *testing.T) {
 		"NSLocalNetworkUsageDescription",
 		"NSMicrophoneUsageDescription",
 		"NSAllowsLocalNetworking",
-		"zwai lists models and talks to endpoints on your local network.",
+		"<key>CFBundleDisplayName</key>",
+		"<string>" + DisplayName + "</string>",
+		DisplayName + " lists models and talks to endpoints on your local network.",
+		DisplayName + " records audio when you use voice input.",
 	} {
 		if !strings.Contains(body, need) {
 			t.Fatalf("Info.plist missing %q", need)
@@ -82,7 +85,8 @@ func TestFinderIconMatchesTheRuntimeDockMark(t *testing.T) {
 	if err := os.WriteFile(icns, macAppIcon, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.Command("sips", "-s", "format", "png", "-z", "640", "640", icns, "--out", decoded).CombinedOutput(); err != nil {
+	w, h := pngIHDR(dockIcon())
+	if output, err := exec.Command("sips", "-s", "format", "png", "-z", fmt.Sprint(h), fmt.Sprint(w), icns, "--out", decoded).CombinedOutput(); err != nil {
 		t.Fatalf("macOS cannot decode the Finder icon: %v: %s", err, output)
 	}
 	gotFile, err := os.Open(decoded)

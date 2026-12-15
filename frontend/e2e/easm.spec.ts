@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 import { readFileSync } from "node:fs"
 import type { EasmResult } from "../src/lib/easm/types"
 import { firstCertificate, firstDomain, laterDomain, nextDomain, rootedEasmNodeIds, savedEasmGraph, updatedEasmGraph } from "./easm-graph-fixture"
+import { followSystemTheme } from "./theme"
 
 type GraphStage = HTMLDivElement & { __easmNodePoint?: (id: string) => { x: number; y: number } | undefined }
 
@@ -71,6 +72,7 @@ test("FOFA chart tooltips keep the plot visible through the dark glass", async (
   await servePanel(page, thread.id, { ...portrait, heat }, "finished")
   try {
     await expect(await request.put("/api/settings", { data: { ui: { palette: "fofa" } } })).toBeOK()
+    await followSystemTheme(page)
     await page.emulateMedia({ colorScheme: "dark" })
     await page.goto("/")
     await page.getByTestId("dest-chats").click()

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { defaultSpeechSettings } from "../src/lib/speech-types"
+import { expectTheme } from "./theme"
 
 // Exercise the managed-account page with declared gateway capabilities. This
 // fixture supplies the capability declaration only. Managed-mode settings saves
@@ -36,9 +37,12 @@ test("managed Gateway speech keeps independent controls and editable parameters"
   expect((await request.put("/api/settings", { data: { product: { mode: "fofa" }, speech } })).ok()).toBe(true)
   const savedSpeech = async () => (await (await request.get("/api/settings")).json()).settings.speech
   try {
+    // The light and dark captures come from emulateMedia, so follow the system
+    // whatever theme another case saved on the shared engine.
+    await page.addInitScript(() => localStorage.setItem("zwai.theme", "system"))
     await page.route("**/api/meta", async route => {
       const meta = await (await route.fetch()).json()
-      await route.fulfill({ json: { ...meta, product_mode: "fofa", model_policy, speech: snapshot } })
+      await route.fulfill({ json: { ...meta, ui: { ...meta.ui, theme: "system" }, product_mode: "fofa", model_policy, speech: snapshot } })
     })
     await page.route("**/api/settings", async route => {
       const response = await route.fetch()
@@ -153,9 +157,10 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await expect(page.getByRole("combobox", { name: "默认音色 ID", exact: true })).toHaveText("bright")
     await expect(page.getByRole("combobox", { name: "中文音色 ID", exact: true })).toHaveText("calm")
     await expect(page.getByRole("combobox", { name: "英文音色 ID", exact: true })).toHaveText("bright")
+    await expectTheme(page, "light")
     await page.screenshot({ path: testInfo.outputPath("gateway-speech-zh-light.png") })
     await page.emulateMedia({ colorScheme: "dark" })
-    await expect(page.locator("html")).toHaveClass(/dark/)
+    await expectTheme(page, "dark")
     await page.screenshot({ path: testInfo.outputPath("gateway-speech-zh-dark.png") })
   } finally {
     expect((await request.put("/api/settings", { data: { product: { mode: previous.product.mode }, speech: previous.speech, ui: previous.ui } })).ok()).toBe(true)
