@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 
-import { openSidePanel, reloadOpenConversation } from "./session"
+import { freshConversation, openSavedConversation, openSidePanel, reloadOpenConversation } from "./session"
 
 /** The whole point of a project: two conversations, one directory, one
  *  instruction, and what the first one learned available to the second. */
@@ -32,13 +32,9 @@ async function send(page: Page, text: string) {
 }
 
 async function startInProject(page: Page, name: string) {
-  const created = page.waitForResponse((response) => response.request().method() === "POST"
-    && new URL(response.url()).pathname === "/api/threads")
   await page.getByRole("button", { name: `New conversation in ${name}` }).click()
-  const response = await created
-  expect(response.ok()).toBe(true)
-  const { thread } = await response.json() as { thread: { id: string } }
-  await expect(page.locator(`[data-testid="thread-row"][data-id="${thread.id}"]`)).toHaveAttribute("aria-current", "true")
+  await expect(page.locator('[data-testid="thread-row"][aria-current="true"]')).toHaveCount(0)
+  await expect(composer(page)).toBeEnabled()
 }
 
 async function createProject(page: Page, name: string) {
@@ -133,12 +129,12 @@ test("a project carries what one conversation learned into the next", async ({
 
   const first = `Trace the ${Date.now()} material and summarise it`
   const selected = page.getByTestId("thread-row").and(page.locator('[aria-current="true"]'))
+  const accepted = page.waitForResponse((response) => response.request().method() === "POST"
+    && /^\/api\/threads\/[^/]+\/deliver$/.test(new URL(response.url()).pathname))
+  await send(page, first)
   await expect(selected).not.toHaveCSS("box-shadow", /\binset\b/, { timeout: 3000 })
   const threadID = await selected.getAttribute("data-id")
   expect(threadID).toBeTruthy()
-  const accepted = page.waitForResponse((response) => response.request().method() === "POST"
-    && new URL(response.url()).pathname === `/api/threads/${threadID}/deliver`)
-  await send(page, first)
   // Title first, project chip after it on one line. Stacking them in the 48px
   // bar made the chrome look cramped; a second copy of the model name used to
   // sit on the right of the same row. The title has to win the space, so the
@@ -152,7 +148,8 @@ test("a project carries what one conversation learned into the next", async ({
 
   const started = await accepted
   expect(started.status()).toBe(202)
-  const { turn } = await started.json() as { turn: { id: string } }
+  const { turn } = await started.json() as { turn: { id: string; thread_id: string } }
+  expect(turn.thread_id).toBe(threadID)
   await expect.poll(async () => {
     const response = await request.get(`/api/trace/${turn.id}`)
     expect(response.ok()).toBe(true)
@@ -241,7 +238,7 @@ test("a project carries what one conversation learned into the next", async ({
 
   // A second conversation in the same project starts with the first one's
   // skill already there — that is the feature.
-  await startInProject(page, project)
+  await openSavedConversation(page, project)
   await expect(page.getByTestId("thread-project")).toHaveText(project)
   await openMemory(page)
   await expect(notes(page)).toContainText(first)
@@ -271,7 +268,7 @@ test("a project carries what one conversation learned into the next", async ({
 test("long-term knowledge survives reload without using the always-on notes", async ({ page }) => {
   const name = `Knowledge ${Date.now()}`
   await createProject(page, name)
-  await startInProject(page, name)
+  await openSavedConversation(page, name)
   await openMemory(page)
   const summary = page.locator("summary", { hasText: "Long-term knowledge" })
   const editor = page.getByRole("textbox", { name: "Long-term knowledge" })
@@ -295,7 +292,7 @@ test("the Memory tab does not leave a blank Agents pane above the notes", async 
 }) => {
   const project = `Project ${Date.now()}`
   await createProject(page, project)
-  await startInProject(page, project)
+  await openSavedConversation(page, project)
   await openMemory(page)
 
   const tablist = page.getByRole("tablist")
@@ -322,7 +319,7 @@ test("the Memory tab does not leave a blank Agents pane above the notes", async 
 test("Project distillation says when there is no retained evidence", async ({ page }) => {
   const project = `Project ${Date.now()}`
   await createProject(page, project)
-  await startInProject(page, project)
+  await openSavedConversation(page, project)
   await openMemory(page)
   await page.getByTestId("project-distill").click()
   await page.getByRole("menuitem", { name: "Latest turn", exact: true }).click()
@@ -332,7 +329,7 @@ test("Project distillation says when there is no retained evidence", async ({ pa
 test("Tidy memory says when the catalog is empty", async ({ page }) => {
   const project = `Project ${Date.now()}`
   await createProject(page, project)
-  await startInProject(page, project)
+  await openSavedConversation(page, project)
   await openMemory(page)
   await page.getByRole("button", { name: "Tidy memory" }).click()
   await expect(page.getByTestId("tidy-status")).toContainText(/No memory to curate/i)
@@ -357,9 +354,7 @@ test("Tidy memory asks the model when the catalog has a skill", async ({
 })
 
 test("a conversation outside a project shows the shared skill library", async ({ page }) => {
-  await page.goto("/")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  await freshConversation(page)
   await expect(page.getByTestId("thread-project")).toBeHidden()
   await openMemory(page)
   await expect(page.getByText("Shared skills")).toBeVisible()
@@ -383,6 +378,12 @@ test("hovering a project starts a conversation in it, not in Recents", async ({
   await expect(startIn).toHaveCSS("opacity", "1")
   await expect(wrap.getByTestId("project-folder")).toHaveAttribute("data-open", "true")
   await startIn.click()
+  await expect(wrap.getByTestId("thread-row")).toHaveCount(0)
+  await expect(page.getByTestId("thread-project")).toHaveText(project)
+  await composer(page).fill("Begin a conversation in this project")
+  await composer(page).press("Enter")
+  await expect(statusBadge(page)).toContainText("Working")
+  await expect(statusBadge(page)).toContainText("Idle", { timeout: 60_000 })
 
   await expect(page.getByTestId("thread-project")).toHaveText(project)
   await expect(projectRow(page, project)).not.toHaveAttribute("aria-pressed")
@@ -413,7 +414,7 @@ test("a project topic can be pinned to the top and stays there after reload", as
 }) => {
   const project = `Project ${Date.now()}`
   await createProject(page, project)
-  await startInProject(page, project)
+  await openSavedConversation(page, project)
   const row = page.getByTestId("project-threads").getByTestId("thread-row").first()
   await row.hover()
   await row.getByRole("button", { name: "More" }).click()
@@ -461,7 +462,7 @@ test("a long project folder hides extra topics behind Show more", async ({
   await createProject(page, project)
   const wrap = page.getByTestId("project-wrap").filter({ hasText: project })
   for (let i = 0; i < 6; i++) {
-    await startInProject(page, project)
+    await openSavedConversation(page, project)
     if (i < 5) {
       await expect(wrap.getByTestId("thread-row")).toHaveCount(i + 1)
     }
@@ -483,12 +484,12 @@ test("a running conversation keeps its progress after switching away", async ({
   await startInProject(page, project)
   const wrap = page.getByTestId("project-wrap").filter({ hasText: project })
   const row = wrap.getByTestId("thread-row").first()
-  const id = await row.getAttribute("data-id")
-  expect(id).toBeTruthy()
   await composer(page).fill("Look at this from two angles and merge the findings")
   await composer(page).press("Enter")
   await expect(statusBadge(page)).toContainText("Working")
   await expect(row.getByLabel("running")).toBeVisible()
+  const id = await row.getAttribute("data-id")
+  expect(id).toBeTruthy()
   await page.getByTestId("dest-chats").click()
   await page.getByRole("button", { name: "New conversation", exact: true }).click()
   await expect(statusBadge(page)).toContainText("Idle")
