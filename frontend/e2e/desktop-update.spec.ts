@@ -45,7 +45,8 @@ test("a long-lived desktop checks again after six hours and foreground events do
   await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available. Update?")
   await expect(page.getByTestId("desktop-update-popover")).toHaveCount(0)
   await trigger.click()
-  await expect(page.getByTestId("desktop-update").getByRole("status")).toHaveText("Update v9.9.9")
+  const popover = page.getByTestId("desktop-update-popover")
+  await expect(popover.getByRole("status")).toHaveText("Update v9.9.9")
   expect(urls).toHaveLength(2)
   expect(urls.every((url) => !url.includes("fresh=1"))).toBe(true)
   expect(installs).toBe(0)
@@ -82,22 +83,47 @@ test("manual checks explain unsupported builds and let the user retry and close 
   await page.route("**/api/update**", async (route) => {
     fresh.push(new URL(route.request().url()).searchParams.get("fresh") === "1")
     const response = fresh.length <= 2
-      ? { status: "unsupported", message: "Use the packaged Mac app" }
-      : fresh.length === 3 ? { status: "error", message: "GitHub request timed out" } : { status: "current" }
+      ? { status: "unsupported", reason: "development", message: "development build" }
+      : fresh.length === 3 ? { status: "error", message: "GitHub release metadata request timed out after waiting for TLS handshake" } : { status: "current" }
     await route.fulfill({ json: response })
   })
   await page.goto("/?shell=desktop")
   await expect.poll(() => fresh.length).toBe(1)
   await manualCheck(page)
   const notice = page.getByTestId("desktop-update")
-  await expect(notice.getByRole("status")).toHaveText("Use the packaged Mac app")
-  await notice.getByRole("button", { name: "Close update notice" }).click()
+  const popover = page.getByTestId("desktop-update-popover")
+  await expect(popover.getByRole("status")).toHaveText("Development build; updates unavailable.")
+  await expect(popover.getByRole("alert")).toHaveCount(0)
+  await expect(popover.getByRole("button", { name: /Retry/ })).toHaveCount(0)
+  // Popover portals above the sidebar/composer stacking context so its right edge is never occluded.
+  const hitPopover = await popover.evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.right - 6, rect.top + rect.height / 2)
+    return {
+      insideViewport: rect.left >= 0 && rect.right <= window.innerWidth && rect.top >= 0 && rect.bottom <= window.innerHeight,
+      ownsRightEdge: Boolean(hit && el.contains(hit)),
+    }
+  })
+  expect(hitPopover).toEqual({ insideViewport: true, ownsRightEdge: true })
+  await popover.getByRole("button", { name: "Close update notice" }).click()
   await expect(notice).toHaveCount(0)
   await manualCheck(page)
-  await expect(notice.getByRole("alert")).toHaveText("GitHub request timed out")
-  await notice.getByRole("button", { name: "Retry update check" }).click()
-  await expect(notice.getByRole("status")).toHaveText("This is the latest version")
-  await notice.getByRole("button", { name: "Close update notice" }).click()
+  const longError = "GitHub release metadata request timed out after waiting for TLS handshake"
+  await expect(popover.getByRole("alert")).toHaveText(longError)
+  // Also verify narrow mobile-width viewport (<= 660px) with collapsed sidebar keeps long error inside viewport & unoccluded.
+  await page.setViewportSize({ width: 480, height: 800 })
+  await expect.poll(() => popover.evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.right - 6, rect.top + rect.height / 2)
+    return {
+      insideViewport: rect.left >= 0 && rect.right <= window.innerWidth && rect.top >= 0 && rect.bottom <= window.innerHeight,
+      ownsRightEdge: Boolean(hit && el.contains(hit)),
+    }
+  })).toEqual({ insideViewport: true, ownsRightEdge: true })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await popover.getByRole("button", { name: "Retry update check" }).click()
+  await expect(popover.getByRole("status")).toHaveText("This is the latest version")
+  await popover.getByRole("button", { name: "Close update notice" }).click()
   await expect(notice).toHaveCount(0)
   expect(fresh).toEqual([false, true, true, true])
 })
@@ -120,9 +146,10 @@ test("a pending install blocks checks and keeps only one explicitly confirmed in
   })
   await page.goto("/?shell=desktop")
   const notice = page.getByTestId("desktop-update")
+  const popover = page.getByTestId("desktop-update-popover")
   await page.getByTestId("desktop-update-trigger").click()
-  await notice.getByRole("button", { name: "Update", exact: true }).click()
-  await expect(page.getByTestId("desktop-update-popover")).toHaveCount(0)
+  await popover.getByRole("button", { name: "Update", exact: true }).click()
+  await expect(popover).toHaveCount(0)
   await expect(notice.getByRole("progressbar")).toBeVisible()
   await expect(notice.getByRole("status")).toHaveText("Downloading the update")
   await expect.poll(() => installs).toBe(1)
@@ -132,10 +159,10 @@ test("a pending install blocks checks and keeps only one explicitly confirmed in
   await manualCheck(page)
   expect(checks).toBe(1)
   expect(installs).toBe(1)
-  await expect(notice.getByRole("status")).toHaveText("Downloading the update")
-  await expect(notice.getByRole("button", { name: "Update", exact: true })).toHaveCount(0)
+  await expect(popover.getByRole("status")).toHaveText("Downloading the update")
+  await expect(popover.getByRole("button", { name: "Update", exact: true })).toHaveCount(0)
   await finish()
-  await expect(notice.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
+  await expect(popover.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
 })
 
 test("a delayed startup response cannot hide the result of a newer manual check", async ({ page }) => {
@@ -149,10 +176,10 @@ test("a delayed startup response cannot hide the result of a newer manual check"
   })
   await page.goto("/?shell=desktop")
   await manualCheck(page)
-  const notice = page.getByTestId("desktop-update")
-  await expect(notice.getByRole("status")).toHaveText("Update v9.9.9")
+  const popover = page.getByTestId("desktop-update-popover")
+  await expect(popover.getByRole("status")).toHaveText("Update v9.9.9")
   await finishStartup()
-  await expect(notice.getByRole("status")).toHaveText("Update v9.9.9")
+  await expect(popover.getByRole("status")).toHaveText("Update v9.9.9")
 })
 
 test("a browser tab does not check or offer desktop updates", async ({ page }) => {
@@ -220,31 +247,31 @@ test("an install failure is red in both themes and retries the confirmed version
   const feed = await installationFeed(page)
   await page.goto("/?shell=desktop")
   const notice = page.getByTestId("desktop-update")
+  const popover = page.getByTestId("desktop-update-popover")
   await page.getByTestId("desktop-update-trigger").click()
-  await notice.getByRole("button", { name: "Update", exact: true }).click()
+  await popover.getByRole("button", { name: "Update", exact: true }).click()
   await expect(notice.getByRole("status")).toHaveText("Downloading the update · 25% (1.0 KB / 4.0 KB)")
   await expect(notice.getByRole("progressbar", { name: "Update download progress" })).toHaveAttribute("aria-valuenow", "25")
   await feed.finish(409, { error: "update download timed out" })
-  await expect(notice.getByRole("alert")).toHaveText("update download timed out")
+  await expect(popover.getByRole("alert")).toHaveText("update download timed out")
   const stoppedPolls = feed.state.polls
   await page.clock.fastForward(2000)
   expect(feed.state.polls).toBe(stoppedPolls)
 
   for (const theme of ["light", "dark"]) {
     await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark")
-    await expectRed(notice.getByRole("alert"), "color")
-    await expectRed(notice.getByRole("button", { name: "Retry update installation" }), "backgroundColor")
+    await expectRed(popover.getByRole("alert"), "color")
+    await expectRed(popover.getByRole("button", { name: "Retry update installation" }), "backgroundColor")
   }
   await foreground(page)
   await page.evaluate(() => window.dispatchEvent(new Event("online")))
-  await expect(notice.getByRole("alert")).toHaveText("update download timed out")
+  await expect(popover.getByRole("alert")).toHaveText("update download timed out")
   expect(feed.state.checks).toBe(1)
 
   feed.state.progress = { ...feed.state.progress, downloaded_bytes: 2048 }
-  await notice.getByRole("button", { name: "Retry update installation" }).click()
+  await popover.getByRole("button", { name: "Retry update installation" }).click()
   await expect(notice.getByRole("status")).toHaveText("Downloading the update · 50% (2.0 KB / 4.0 KB)")
-  await expect(notice.getByRole("button", { name: "Retry update installation" })).toHaveCount(0)
-  await expect(notice.getByRole("button", { name: "Update", exact: true })).toHaveCount(0)
+  await expect(popover).toHaveCount(0)
   expect(feed.state.versions).toEqual(["9.9.9", "9.9.9"])
   expect(feed.state.checks).toBe(1)
   await feed.finish(200, { status: "restarting" })
@@ -259,8 +286,9 @@ test("download observations show real bytes, tolerate polling failure and distin
   const feed = await installationFeed(page)
   await page.goto("/?shell=desktop")
   const notice = page.getByTestId("desktop-update")
+  const popover = page.getByTestId("desktop-update-popover")
   await page.getByTestId("desktop-update-trigger").click()
-  await notice.getByRole("button", { name: "Update", exact: true }).click()
+  await popover.getByRole("button", { name: "Update", exact: true }).click()
   await expect(notice.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25")
   feed.state.progress = { ...feed.state.progress, downloaded_bytes: 3072 }
   await page.clock.fastForward(500)
@@ -271,9 +299,9 @@ test("download observations show real bytes, tolerate polling failure and distin
   const beforeFailure = feed.state.polls
   await page.clock.fastForward(500)
   await expect.poll(() => feed.state.polls).toBe(beforeFailure + 1)
-  await expect(notice.getByRole("alert")).toHaveCount(0)
+  await expect(popover.getByRole("alert")).toHaveCount(0)
   await expect(notice.getByRole("status")).toHaveText("Downloading the update · 75% (3.0 KB / 4.0 KB)")
-  await expect(notice.getByRole("button", { name: /Retry/ })).toHaveCount(0)
+  await expect(popover.getByRole("button", { name: /Retry/ })).toHaveCount(0)
   await manualCheck(page)
   expect(feed.state.checks).toBe(1)
   expect(feed.state.versions).toEqual(["9.9.9"])
@@ -281,17 +309,17 @@ test("download observations show real bytes, tolerate polling failure and distin
   feed.state.failPoll = false
   feed.state.progress = { ...feed.state.progress, downloaded_bytes: 4096, total_bytes: 0 }
   await page.clock.fastForward(500)
-  await expect(notice.getByRole("status")).toHaveText("Downloading the update · 4.0 KB downloaded")
-  await expect(notice.getByRole("status")).not.toContainText("%")
+  await expect(popover.getByRole("status")).toHaveText("Downloading the update · 4.0 KB downloaded")
+  await expect(popover.getByRole("status")).not.toContainText("%")
   await expect(notice.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow")
 
   feed.state.progress = { ...feed.state.progress, stage: "installing" }
   await page.clock.fastForward(500)
-  await expect(notice.getByRole("status")).toHaveText("Installing the update")
+  await expect(popover.getByRole("status")).toHaveText("Installing the update")
   await expect(notice.getByRole("progressbar")).toHaveCount(0)
-  await expect(notice.getByRole("button", { name: /Retry/ })).toHaveCount(0)
+  await expect(popover.getByRole("button", { name: /Retry/ })).toHaveCount(0)
   await feed.finish(200, { status: "restarting" })
-  await expect(notice.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
+  await expect(popover.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
   const stoppedPolls = feed.state.polls
   await page.clock.fastForward(2000)
   expect(feed.state.polls).toBe(stoppedPolls)

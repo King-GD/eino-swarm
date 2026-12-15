@@ -20,6 +20,7 @@ export function ComposerAttachments({
   if (files.length === 0) return null
   return (
     <div
+      data-slot="composer-selection"
       data-testid="composer-selection"
       aria-busy={uploading || undefined}
       className="flex max-h-[min(25vh,12rem)] flex-wrap items-center gap-2 overflow-y-auto px-3 pt-3 pb-1"

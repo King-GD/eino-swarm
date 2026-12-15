@@ -387,6 +387,22 @@ row starts that text as the next turn. Repeated Steer clicks while that
 request is pending send it once. If the row has already left the queue, the
 app refreshes it and does not send the old text again.
 
+Messages queued or edited during planning stay in the queue when you
+leave planning. This also applies to older entries whose original mode
+is unknown. Automatic delivery pauses at the first such entry. Return
+to planning and select **Steer** to use it with read-only tools. To send
+a new execution request, remove the entry and submit the new request.
+Approving a plan only approves its reviewed content.
+The computer remembers planning when you press Send, including during
+attachment uploads. If planning ends before the message arrives, a
+refusal leaves the draft editable. Return to planning to send it.
+If the connection fails and the outcome is unknown, check the conversation
+before continuing to edit. A file uploaded before refusal can already be
+in the workspace even when no turn started.
+If a planning answer finishes before the manager reads your inserted
+message, it gets the next planning turn ahead of other queued requests.
+If you already left planning, it waits in the queue instead.
+
 Unread steering sits under the working line. **Interrupt** aborts the current
 manager tool so those nudges land now; workers stay up. The pencil pulls one
 bubble into the composer and retracts it. **Delete** retracts one bubble so
@@ -1645,8 +1661,9 @@ Separate app bundles can update independently. Installation requires
 confirmation. Windows amd64 and arm64 builds are separate downloads,
 `zwai-<version>-windows-<arch>.zip`, each containing `zwai.exe`. Replace the
 old program with that file yourself. The desktop window needs the WebView2
-runtime. The in-app updater does not install Windows or Linux builds, and an
-unversioned development build has no installer in this channel.
+runtime. The in-app updater does not install Windows or Linux builds; an unversioned
+development build reports `unsupported` (with a short neutral notice on manual
+check instead of an error).
 
 Android sideload builds offer **Update** on the phone and install from GitHub
 Releases. iOS beta builds update through TestFlight. The app does not show

@@ -381,6 +381,14 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-002 One turn per conversation
 
+- PC 在按下发送时保留规划限制，保存草稿、上传附件和空闲回退都不能丢失限制。明确的规划拒绝只解锁本次发送的原草稿，不清空正文或文件。响应丢失保留原有的待确认状态。见 `frontend/e2e/plan-followup.spec.ts`、`frontend/src/lib/composer-draft.test.ts`。
+
+- 接收消息前已观察到规划，或发送者带有 `planning_only:true` 时，后续读取会话不能将其作为执行输入。普通发送、空闲回退、排队、编辑、插入、回答问题和转发原有队列行均保留该限制。测试见 `internal/server/plan_input_http_test.go`、`internal/engine/plan_input_test.go`。
+
+- 主管给出答案后尚未读取的人工补充，转入下一轮时保留规划权限。若此时已离开规划，消息留在队首，不能转入执行。验证见 `internal/engine/plan_unread_test.go` 和 `internal/engine/plan_unread_queue_test.go`。
+
+- 规划中排队或修改的消息，只能在规划中自动出队、单独启动或插入。缺少原模式的旧队列行同样处理。实施其他计划不能扩大这些消息的权限。拒绝时保留行和附件，不打断当前轮次，不跳过受限队首。覆盖 `internal/store/plan_followup_test.go`、`internal/server/plan_followup_http_test.go` 和 `internal/remote/plan_followup_relay_test.go`。
+
 - 人工继续与停止使用当前轮次及挂起身份。较早轮次或同轮上一次挂起的请求不能替当前等待作决定。普通迭代挂起身份在重新建立等待器时刷新，worker 收取沿用持久 `wait_id`，已确认的 Stop 优先。PC 与配对手机发送所显示的两个标识，旧客户端可沿用无标识的请求。证据：`models/lifecycle/HumanContinueTarget.tla`、`internal/server/continue_admission_test.go`、`internal/remote/iteration_continue_test.go`。
 
 - 状态：active；类型：consistency；作用范围：engine、server、desktop、phone；关联功能：`F-130`, `F-150`, `F-220`, `F-222`, `F-230`, `F-310`。
@@ -981,6 +989,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 契约内容：
   - 空或 `chat_completions` 的 `api_mode` 保留现有 POST /chat/completions 行为；`responses` 显式选择 POST /responses，不根据名称猜测协议。
   - Responses 流式和非流式请求默认省略可选的 `include` 字段。端点返回的加密推理继续随原始 Responses 输出保留，并用于后续回放。验证见 `internal/provider/responses_test.go`。
+  - 流式本地函数的预览、执行和 Trace 共用初始调用 ID。仅当参数或输出项已完成、位置与名称一致、完整 JSON 参数逐字节相同且 ID 无歧义时，才接受 `response.completed` 重新分配的调用 ID。完整历史与增量续接使用最终 ID 配对。流中改名换号、跨位置复用、遗漏调用或已完成参数发生变化时拒绝整批执行。验证见 `internal/provider/responses_call_identity_test.go` 和 `internal/engine/responses_call_identity_test.go`。
   - `builtin_tools` 默认空；非空只允许 Responses。每项为完整对象，`type` 为非空字符串、不得重复，当前支持 web_search/web_search_preview/file_search/code_interpreter，嵌套参数原样保存。
   - 云端工具与实际 Agent 本地函数声明合并；只有 function_call 进入本地工具调度，云端 *_call 不能伪造成本地调用、spawn 或本地成功回执。
   - 云端调用状态同模型请求归属原 turn/agent/provider/model，保存在 `builtin_tool` 事件，并可通过一 ID Trace 重建；同请求中重复的同 ID/状态不重复计数。quiet 定时检查保持 Chat 安静，同时在 Trace Full log 保留收据。流式失败或取消不得伪造完成。

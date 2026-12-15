@@ -128,7 +128,7 @@ func TestPartialKnowledgeDoesNotMoveAnEarlierRuleUnderALaterHeading(t *testing.T
 	// sources, retaining the original order is safer than guessing a position.
 	full := []RecallRecord{knowledgeParagraph(first), knowledgeParagraph(next), knowledgeParagraph(first)}
 	for _, body := range []string{line(next) + line(first), line(last) + line(first), line(next) + "{}\n", line(first) + line(next) + line(first) + line(last)} {
-		if result := scopedRecords(body, full, doc); !strings.HasSuffix(result, body) || !strings.Contains(result, "may be partial") {
+		if result := scopedRecords(body, full, doc, 1024); !strings.HasSuffix(result, body) || !strings.Contains(result, "may be partial") {
 			t.Fatal("ambiguous reference order", result)
 		}
 	}

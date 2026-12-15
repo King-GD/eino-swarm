@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- 项目记忆对照试验在 macOS 上可单独冻结进程采集方式，核对每次清理前后的进程身份。第十五轮报告保留清理超时、预演对照和错误决策，未变更默认设置。
+
 - 电脑和手机端的网关朗读设置显示音色名称和男声、女声等标注。默认、中文、英文三行都能直接试听和停止，保留原来的音色选择。手机账号模式下可从用户中心设置授权的朗读音色。
 
 - 项目记忆的历史任务对照评测增加预演、退出规划和批准实施的检查。单列跨会话表现、严重误判和完整模型用量。可用两个历史版本的原始权限检查独立复算预演题的答案。
@@ -34,11 +36,28 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- 开启相关项目上下文后，如果检索片段跨过了未显示的章节标题，会在剩余空间中提示哪些段落可能不属于前面的标题。已有原文和检查提示优先保留。
+
+- 在服务器接收消息时从另一端退出规划，原来可能把消息交给可写的主管。现在发送、排队和插入都会保留接收时的规划限制。
+
+- 启动恢复测试在检查剩余任务数前等待调度和图谱扫描结束，避免把正常的后台检查误报为恢复未完成。
+
+- 主管答完后还没读到的规划补充会排在其他待发送消息前面。如果此时退出规划，补充内容会留在队列中。移除等待中的图片不会影响原消息的图片。
+
+- 规划中排队的消息在停止、退出规划或批准其他计划后不会自动获得写入权限。电脑和配对手机会保留消息，提示回到规划模式后再发送。缺少原始模式的旧队列行也按此处理。
+
+- 修复部分 Responses 服务在生成结束时重新分配工具调用 ID，导致任务中断并提示重试的问题。每个已确认的工具只执行一次，结果按服务端最终 ID 回传。工具名、参数或调用归属冲突时仍会停止执行。
+
+- 删除会话时，确认框最多显示 48 个字符的会话名，过长时保留首尾。长网址自动换行，避免操作按钮超出弹窗。原会话名不变。
+
 - 生成计划或等待回答期间保存的人工修改会保留。根据旧草稿生成的提案及其重试都不能覆盖新版。
+- 桌面端更新气泡改用浮层 Portal 与自动定位，修复超宽提示被右侧对话区遮挡的问题；本地开发构建手动检查更新时改为中性短提示，不再报红错或显示无意义的重试按钮。
+- 工作记录图谱的节点悬停提示改为锚定在被悬停节点附近并限制在图谱区域内，不再飘到左侧遮挡对话正文。
 - 规划页只执行点击时核对过的草稿。其他窗口先保存了新版时，本次执行会停止并刷新计划。编辑和保存期间隐藏执行按钮，保存失败后保留未提交的文字。
+- 仅安装手机端依赖时，TypeScript 也能解析共享 Markdown 组件的依赖，手机端可独立构建。
 - 修复任务失败后点击「重试」、执行途中再重启引擎时，旧错误导致任务停止的问题。恢复时会保留原回合和已完成的工具进度。
 - 长回答末尾的「下一步」选项会优先出现在推荐中，按原顺序每项一条，剩余位置再补充其他建议。
-- Desktop and Web keep pending images and workspace files together inside the composer, in selection order. Dragging files over the composer leaves the draft and existing attachments visible without resizing the box.
+- Desktop and Web keep pending images and workspace files together inside the composer, in selection order, with bounded internal scrolling. Dragging files over the composer leaves the draft and existing attachments visible without resizing the box. On the home screen, the greeting and composer top edge stay anchored while drafts grow downward, and FOFA's static home earth keeps a stable size while softly dimming and hiding suggestions until the draft is cleared.
 - 定时检查和“立即运行”连续提交相同报告时，系统会核验已收到的结果，避免模型持续调用报告工具。同一轮重复指定相同周期会保留原定检查时间。升级时，仍待核验的连续相同报告只发布一次，原始回执保留。
 - 启用相关项目上下文后，主管和子智能体同批查阅专题并提交文件时，先返回原文，拒绝本次文件写入或编辑。提交计划和改动笔记、技能也要分开发出。
 - 实施计划时只采用会话中已保存的草稿。首次保存失败后残留的文件不能用来启动执行。

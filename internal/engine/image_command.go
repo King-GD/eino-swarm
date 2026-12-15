@@ -33,7 +33,7 @@ func (rt *runtime) startImageCommand(in UserInput, prompt string) (*store.Turn, 
 	if err != nil {
 		return nil, err
 	}
-	if thread.PlanMode {
+	if thread.PlanMode || in.RequirePlanning {
 		return nil, ErrImageReadOnly
 	}
 	if !e.pool.ImageAvailable(thread.ProviderID) {

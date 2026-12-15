@@ -373,6 +373,7 @@ export interface DesktopUpdateOffer {
 
 export interface DesktopUpdate {
   status: "current" | "available" | "unsupported" | "error"
+  reason?: string
   current?: string
   message?: string
   offer?: DesktopUpdateOffer
@@ -742,10 +743,11 @@ export const api = {
     historyReport?: boolean,
     model?: string,
     removeImageIds?: string[],
+    planningOnly?: boolean,
   ) =>
     request<{ turn: Turn }>(`/api/threads/${id}/turns`, {
       method: "POST",
-      body: JSON.stringify({ ...turnBody(text, images, files, fromEventSeq, historyReport, model), remove_image_ids: removeImageIds }),
+      body: JSON.stringify({ ...turnBody(text, images, files, fromEventSeq, historyReport, model), remove_image_ids: removeImageIds, planning_only: planningOnly }),
     }).then((r) => r.turn),
   /** Continues the latest failed turn from the context it had when the call
    *  failed. This does not rewind or resend the user message. */
@@ -756,38 +758,38 @@ export const api = {
     }).then((r) => r.turn),
   /** Injects into a running turn. Idle conversations start a turn instead,
    *  so a Steer click that lost the race still lands. */
-  steer: (id: string, text: string, images?: SendImage[], files?: string[], model?: string) =>
+  steer: (id: string, text: string, images?: SendImage[], files?: string[], model?: string, planningOnly?: boolean) =>
     request<{ steered: boolean; turn?: Turn }>(`/api/threads/${id}/steer`, {
       method: "POST",
-      body: JSON.stringify(turnBody(text, images, files, undefined, undefined, model)),
+      body: JSON.stringify({ ...turnBody(text, images, files, undefined, undefined, model), planning_only: planningOnly }),
     }),
   followups: (id: string) =>
     request<{ followups: Followup[] }>(`/api/threads/${id}/followups`).then(
       (r) => r.followups ?? [],
     ),
-  deliver: (id: string, mode: DeliveryMode, text: string, images?: SendImage[], files?: string[], model?: string, expectedTurnId?: string) =>
+  deliver: (id: string, mode: DeliveryMode, text: string, images?: SendImage[], files?: string[], model?: string, expectedTurnId?: string, planningOnly?: boolean) =>
     request<{ turn?: Turn; followup?: Followup; turn_id?: string; steer_seq?: number; preempted?: boolean }>(`/api/threads/${id}/deliver`, {
       method: "POST",
-      body: JSON.stringify({ ...turnBody(text, images, files, undefined, undefined, model), mode, expected_turn_id: expectedTurnId }),
+      body: JSON.stringify({ ...turnBody(text, images, files, undefined, undefined, model), mode, expected_turn_id: expectedTurnId, planning_only: planningOnly }),
     }),
-  enqueueFollowup: (id: string, text: string) =>
+  enqueueFollowup: (id: string, text: string, planningOnly?: boolean) =>
     request<{ followup: Followup }>(`/api/threads/${id}/followups`, {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, planning_only: planningOnly }),
     }).then((r) => r.followup),
   deleteFollowup: (id: string, fid: string) =>
     request<void>(`/api/threads/${id}/followups/${fid}`, { method: "DELETE" }),
-  requeueFollowup: (id: string, fid: string, text: string) =>
+  requeueFollowup: (id: string, fid: string, text: string, planningOnly?: boolean) =>
     request<{ followup: Followup }>(`/api/threads/${id}/followups/${fid}`, {
       method: "PATCH",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, planning_only: planningOnly }),
     }).then((r) => r.followup),
   /** Injects a queued row into the running turn. A stopped turn starts it
    *  as the next one (`steered: false` plus `turn`), same as `steer`. */
-  steerFollowup: (id: string, fid: string, mode?: InsertMode, expectedTurnId?: string) =>
+  steerFollowup: (id: string, fid: string, mode?: InsertMode, expectedTurnId?: string, planningOnly?: boolean) =>
     request<{ steered: boolean; turn?: Turn }>(`/api/threads/${id}/followups/${fid}/steer`, {
       method: "POST",
-      ...(mode ? { body: JSON.stringify({ mode, expected_turn_id: expectedTurnId }) } : {}),
+      ...(mode || planningOnly ? { body: JSON.stringify({ mode, expected_turn_id: expectedTurnId, planning_only: planningOnly }) } : {}),
     }),
   /** Aborts the current manager tool/generate so unread steering lands now.
    *  Workers stay up. Stop is still POST …/interrupt. */
@@ -815,7 +817,7 @@ export const api = {
     }),
   answerTurn: (
     id: string,
-    body: { expected_turn_id?: string; call_id?: string; text?: string; answers?: Record<string, { answers: string[] }> },
+    body: { expected_turn_id?: string; call_id?: string; planning_only?: boolean; text?: string; answers?: Record<string, { answers: string[] }> },
   ) =>
     request<{ answered: boolean }>(`/api/threads/${id}/answers`, {
       method: "POST",

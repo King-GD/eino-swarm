@@ -161,6 +161,24 @@ that revision with its steer receipt. A failed write leaves the row available.
 An automatic drain belongs to the completed turn and cannot consume the queue
 after a different turn took ownership, even if that successor was stopped.
 An explicit queue request crossing a new question stays queued for later.
+The PC composer captures planning when Send is pressed, before saving
+the draft and uploading files. An explicit planning refusal can reopen
+that exact pending draft for editing. A different revision, another
+send or a missing acknowledgement cannot use that refusal.
+The HTTP handler samples planning before it reads a composer request.
+That restriction and an explicit `planning_only` travel together through
+command dispatch, the second thread read and idle fallback. Check the
+mode against the active turn during live delivery. A queued row and the
+click that tries to send it can independently restrict delivery.
+Queue delivery also carries the planning restriction from the original
+request through an idle fallback. The PC persists it on each waiting row
+and rechecks the claimed revision for automatic delivery, manual start and
+live insertion. A restricted FIFO head waits outside planning.
+Before releasing a planning turn, capture the origin of any unread human
+steering. If a successful turn would start that steering as a new turn,
+first store it at the front of the same restricted queue. Claim it using
+the original predecessor and the current mode. A mode change or a competing
+turn leaves it waiting.
 PC queue actions coalesce pending clicks per
 conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log
@@ -3489,6 +3507,11 @@ restores document order for a complete match or an unambiguous selection
 with a visible Markdown heading. A fenced title cannot anchor an unseen
 section. Mixed, ambiguous or unheaded partial selections keep rank order.
 The coverage label refers to paragraphs of the knowledge file only.
+When a visible heading is followed by records from a section whose heading
+was skipped, spare space can identify the affected records by position
+starting at one. A shorter warning can flag an omission when the list
+would overflow. These notices never replace a source, an exclusion check
+or a lookup hint. Absence of a notice cannot establish completeness.
 
 The per-turn context uses remaining character space for a lookup hint and
 checks on applicability and independent decisions. A second view of a short,
@@ -3936,6 +3959,15 @@ items remain provider output and diagnostics. It preserves raw Responses output
 for the next function-result/model round and appends clickable citation links
 without buffering the answer stream. Existing HTTP silence timeouts, call
 telemetry, cancellation and model error provenance surround either adapter.
+
+The Responses stream keeps one local call ID from the first argument preview
+through dispatch and Trace. Some endpoints issue a new ID in the completed
+output. The adapter accepts that binding only for the same output slot and
+tool name after a done event has confirmed the exact argument bytes. It
+rejects missing calls and IDs claimed by different functions. The assistant
+message retains the provider's original output and the binding for this round.
+Full replay and native continuation both send tool results under the final
+provider ID. Local filtering and repairs still control which calls are sent.
 
 Each recorded model request carries its cloud receipts into
 `internal/engine/builtin_tools.go`. They use the original turn and agent plus

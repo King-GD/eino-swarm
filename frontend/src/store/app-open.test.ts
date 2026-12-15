@@ -13,11 +13,14 @@ const fake = vi.hoisted(() => ({ subscriptions: [] as Array<{ id: string; since:
   onGoalVerification: (progress: GoalVerificationProgress | null) => void
   onClose: (reason: string) => void
 } }> }))
-vi.mock("@/lib/api", () => ({ api: {
-  thread: vi.fn(), turns: vi.fn(), followups: vi.fn(), threadLog: vi.fn(), startTurn: vi.fn(),
-  files: vi.fn(async () => ({ workspace: "", files: [] })),
-  schedules: vi.fn(async () => ({ schedules: [], unread: 0 })), threads: vi.fn(async () => []),
-} }))
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import("@/lib/api")>()).ApiError,
+  api: {
+    thread: vi.fn(), turns: vi.fn(), followups: vi.fn(), threadLog: vi.fn(), startTurn: vi.fn(),
+    files: vi.fn(async () => ({ workspace: "", files: [] })),
+    schedules: vi.fn(async () => ({ schedules: [], unread: 0 })), threads: vi.fn(async () => []),
+  },
+}))
 vi.mock("@/lib/stream", () => ({ subscribeEvents: (id: string, handlers: typeof fake.subscriptions[number]["handlers"], since = 0, viewing = false) => {
   const stop = vi.fn(() => handlers.onClose("closed"))
   fake.subscriptions.push({ id, handlers, since, viewing, stop })

@@ -153,6 +153,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-130 Agent runs, tools, and live control
 
+- 规划中排队的消息及规划中保存的修改只允许在规划模式发送。退出或实施其他计划后保留原队列，回到规划可继续。旧版未保存模式的行同样保留。关联 `C-002`。回归见 `frontend/e2e/plan-followup.spec.ts`、`mobile/e2e/api-error.spec.ts` 和 `internal/engine/plan_followup_test.go`。
+
 - 桌面／Web 点击停止立即显示「正在停止…」。如果停止回执先于界面收到终态，重新订阅会话事件以同步状态，同时保留草稿。关联 `C-002`。证据：`frontend/e2e/stop-response.spec.ts`。
 
 - 桌面／Web 和手机按当前模型显示思考档位。旧目录中的「关闭思考」标为未验证。路由变化导致已保存档位不可用时，保留原选择及草稿，等用户重新选择。终端仍使用 `/reason none`。显式关闭后的实际响应只要报告推理内容或非零推理 token，就显示错误。关联 `C-009`、`F-220`、`F-230`。证据：`frontend/e2e/model-reasoning.spec.ts`、`internal/server/account_models_http_test.go`、`internal/provider/reasoning_efforts_test.go`、`mobile/e2e/model-refresh.spec.ts`。

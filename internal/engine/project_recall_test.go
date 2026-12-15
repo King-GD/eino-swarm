@@ -169,3 +169,45 @@ func TestNamedKnowledgeIncludesConditionsInTheFirstRequest(t *testing.T) {
 		t.Fatal("expected a single direct manager response")
 	}
 }
+
+// An omitted section heading must not silently bind a later paragraph
+// to the only visible title. Exercise the model request in both modes.
+func TestProjectReferenceMarksAnOmittedHeadingAtManagerInput(t *testing.T) {
+	const text = "## Orbit\n\nOrbit start.\n\n## Elsewhere\n\nOrbit end."
+	for _, enabled := range []bool{false, true} {
+		engine, requests := newScheduleCompletionHTTPEngine(t, func(writer http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
+			system := request.Messages[0].Content
+			for _, cue := range []string{"## Orbit", "Orbit end.", "Section heading omitted for record 3.", "Check exclusions first."} {
+				if strings.Contains(system, cue) != enabled {
+					t.Errorf("enabled %v changed visibility of %q", enabled, cue)
+				}
+			}
+			if strings.Contains(system, "## Elsewhere") {
+				t.Error("missing heading was silently added as a source")
+			}
+			writeContextFlowReply(writer, request.Stream, map[string]any{"content": "Recorded."}, "stop")
+		})
+		engine.cfg.Memory.AutoReview = false
+		engine.cfg.Memory.RelevantContext = enabled
+		project, thread := projectThread(t, engine)
+		storeMemory := engine.ProjectMemory(project.ID)
+		blank, err := storeMemory.Knowledge()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = engine.SaveProjectKnowledge(project.ID, blank.Rev, text); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := engine.projectContextForQuery(thread, "orbit")
+		if err != nil || strings.Contains(snapshot.workerText, "Section heading omitted for record 3.") != enabled {
+			t.Fatalf("worker context drift, enabled %v, err %v", enabled, err)
+		}
+		turn, err := engine.StartTurn(thread.ID, "orbit")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result := waitForTurn(t, engine, turn.ID); result.Status != store.TurnDone || len(requests.snapshot()) != 1 {
+			t.Fatalf("model intake failed: %+v", result)
+		}
+	}
+}

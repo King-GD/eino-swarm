@@ -12,6 +12,19 @@ import (
 )
 
 const responsesOutputKey = "responses_output"
+const responsesCallIDsKey = "responses_call_ids"
+
+// The binding is private to this assistant message. A later generation can
+// legitimately reuse a local ID. JSON-restored messages have the same shape.
+func responsesWireID(assistant *schema.Message, local string) string {
+	if assistant != nil {
+		aliases, _ := assistant.Extra[responsesCallIDsKey].(map[string]any)
+		if id, _ := aliases[local].(string); id != "" {
+			return id
+		}
+	}
+	return local
+}
 
 // ResponsesReplayJSON exposes the actual hidden provider input to the context
 // budget. It excludes removed function calls and avoids counting the rendered
@@ -29,9 +42,13 @@ func ResponsesReplayJSON(msg *schema.Message) ([]byte, error) {
 
 func responsesInput(messages []*schema.Message) ([]any, error) {
 	out := make([]any, 0, len(messages))
+	var assistant *schema.Message
 	for _, msg := range messages {
 		if msg == nil {
 			continue
+		}
+		if msg.Role == schema.Assistant {
+			assistant = msg
 		}
 		if msg.Role == schema.Assistant && msg.Extra[responsesOutputKey] != nil {
 			items, err := responsesReplay(msg)
@@ -42,7 +59,7 @@ func responsesInput(messages []*schema.Message) ([]any, error) {
 			continue
 		}
 		if msg.Role == schema.Tool {
-			out = append(out, map[string]any{"type": "function_call_output", "call_id": msg.ToolCallID, "output": msg.Content})
+			out = append(out, map[string]any{"type": "function_call_output", "call_id": responsesWireID(assistant, msg.ToolCallID), "output": msg.Content})
 			continue
 		}
 		parts, err := responsesContent(msg)
@@ -53,7 +70,7 @@ func responsesInput(messages []*schema.Message) ([]any, error) {
 			out = append(out, map[string]any{"role": msg.Role, "content": parts})
 		}
 		for _, call := range msg.ToolCalls {
-			out = append(out, map[string]any{"type": "function_call", "call_id": call.ID, "name": call.Function.Name, "arguments": call.Function.Arguments})
+			out = append(out, map[string]any{"type": "function_call", "call_id": responsesWireID(msg, call.ID), "name": call.Function.Name, "arguments": call.Function.Arguments})
 		}
 	}
 	return out, nil
@@ -73,7 +90,7 @@ func responsesReplay(msg *schema.Message) ([]any, error) {
 	}
 	current := map[string]schema.ToolCall{}
 	for _, call := range msg.ToolCalls {
-		current[call.ID] = call
+		current[responsesWireID(msg, call.ID)] = call
 	}
 	seen := map[string]bool{}
 	out := make([]any, 0, len(items))
@@ -97,8 +114,8 @@ func responsesReplay(msg *schema.Message) ([]any, error) {
 		out = append(out, item)
 	}
 	for _, call := range msg.ToolCalls {
-		if !seen[call.ID] {
-			out = append(out, map[string]any{"type": "function_call", "call_id": call.ID, "name": call.Function.Name, "arguments": call.Function.Arguments})
+		if id := responsesWireID(msg, call.ID); !seen[id] {
+			out = append(out, map[string]any{"type": "function_call", "call_id": id, "name": call.Function.Name, "arguments": call.Function.Arguments})
 		}
 	}
 	return out, nil

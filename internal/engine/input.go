@@ -48,6 +48,9 @@ type ImageInput struct {
 type UserInput struct {
 	Text   string
 	Images []ImageInput
+	// RequirePlanning carries a restriction already seen by the sender
+	// or transport. False never overrides the conversation's current mode.
+	RequirePlanning bool
 	// HistoryReport explicitly requests a source-bound history answer. Its
 	// durable turn event preserves this choice across restart and compaction.
 	HistoryReport bool
@@ -99,6 +102,7 @@ type UserInput struct {
 	retryWorkers       bool // only the explicit human goal-resume path may reset watchdog recovery
 	queuedFollowup     bool // explicit queue input cannot become an image command or a human answer
 	queuedTurn         *queuedTurnInput
+	planningOnly       bool // preserve the queue's first mode observation through the idle fallback
 	storedImages       []store.ImageRef
 	peerDelegation     *store.PeerRecord
 	peerAttachments    []store.Attachment

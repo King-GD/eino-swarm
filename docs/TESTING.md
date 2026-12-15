@@ -1,5 +1,39 @@
 # Testing
 
+For planning input, run the tests in `internal/server/plan_input_http_test.go`
+and `internal/engine/plan_input_test.go` with the race detector. Change mode
+at the first JSON read and inspect actual manager HTTP tools. Exercise
+insertion, interruption, an existing queue row and an awaiting question,
+including an explicit planning restriction when the server is already in
+execution mode. The refused request must leave those targets untouched.
+In `frontend/e2e/plan-followup.spec.ts` leave planning both after the
+browser submits text and while its upload is pending. Check the outgoing
+body, 409, unchanged turn count, editable draft and retry. Reopen the
+conversation to verify attachment retention. Exercise an unknown response
+and a late refusal against a newer send in the composer draft tests.
+
+For planning and queue changes, run the Go tests matching
+`PlanningFollowup|WaitingRequestsPreserve|QueuedTurn|Followup|Steer`
+with the race detector in `internal/store`, `internal/engine`, `internal/server`
+and `internal/remote`. The server fixture observes the manager's actual
+tool list. A worker role may have narrower permissions. Run
+`frontend/e2e/plan-followup.spec.ts` for Stop, a second client's queued
+row, refusal and retry. `mobile/e2e/api-error.spec.ts` checks the refusal message
+in Chromium and WebKit against the test host. The relay test covers the
+actual PC decision and durable delivery.
+For an unread insertion, `TestUnreadPlanningSteerCannotBecomeAnExecutionRequest`
+holds finalization after the manager's answer, delivers the message, then
+leaves planning after the terminal event. It inspects the next manager's
+HTTP tool list. `TestUnreadPlanningSteerDoesNotLoseAnImageOrClaimTheOriginal`
+decodes the saved image and checks its bytes before and after queue removal.
+
+For streamed Responses function identity, run
+`go test -race -count=1 ./internal/provider ./internal/engine -run 'Responses(Reissued|FunctionIdentity|TerminalCan|RejectedIdentity)'`.
+The HTTP fixtures verify two simultaneous calls, exact argument bytes,
+filtered replay, paired native continuation, and refusal before either write
+when the second call conflicts. The opt-in `ZWAI_E2E_BUILTIN_TOOLS=1`
+browser suite checks the real delivery, Trace and cold transcript.
+
 Phone history and navigation are covered by `mobile/e2e/conversation-open.spec.ts`
 in Chromium and iPhone WebKit. The compact fixture exercises three turns,
 one-tap Earlier, deferred work expansion and shared Chat/PC scrolling.
@@ -317,6 +351,9 @@ application entry points:
   arriving after idle commit. The HTTP tests in
   `internal/server/idle_work_admission_http_test.go` block the actual work
   before runtime claim and during the terminal write.
+  After `FinishRestore`, assert readiness immediately. The scheduler and
+  local graph projection can already hold their own admissions. Join both
+  before checking for a leaked restore admission with `ActiveWork`.
 - `HumanContinueTarget.tla` exercises prior-turn, prior-pause and Stop
   crossings. `internal/server/continue_admission_test.go` holds a real
   manager at consecutive pauses; `internal/remote/iteration_continue_test.go`

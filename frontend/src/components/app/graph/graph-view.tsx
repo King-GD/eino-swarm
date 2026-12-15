@@ -125,7 +125,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
 }) {
   const reducedMotion = usePrefersReducedMotion()
   const stageRef = useRef<HTMLDivElement>(null)
-  const [hoverName, setHoverName] = useState<string>()
+  const [hoverTip, setHoverTip] = useState<{ id: string; label: string; left: number; top: number; size: number }>()
   const mountRef = useRef<HTMLDivElement>(null)
   const graphRef = useRef<InstanceType<typeof ForceGraph<CanvasNode, CanvasLink>> | null>(null)
   const nodesRef = useRef<CanvasNode[]>([])
@@ -174,6 +174,32 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     graph.nodeVisibility(graph.nodeVisibility()).linkVisibility(graph.linkVisibility()).nodeCanvasObject(graph.nodeCanvasObject())
   }, [])
 
+  const projectHoverTip = useCallback((node: CanvasNode | undefined) => {
+    if (!node?.fullLabel) {
+      setHoverTip(undefined)
+      return
+    }
+    const stage = stageRef.current
+    const graph = graphRef.current
+    const point = graph?.graph2ScreenCoords?.(node.x ?? 0, node.y ?? 0)
+    const zoom = graph?.zoom?.()
+    const radius = Math.max(8, (node.radius ?? NODE_RADIUS) * (typeof zoom === "number" && Number.isFinite(zoom) ? zoom : 1))
+    const stageWidth = stage?.clientWidth ?? 0
+    const stageHeight = stage?.clientHeight ?? 0
+    const cx = point && Number.isFinite(point.x) ? point.x : stageWidth / 2
+    const cy = point && Number.isFinite(point.y) ? point.y : stageHeight / 2
+    const size = Math.round(radius * 2)
+    const maxLeft = stageWidth > 0 ? Math.max(0, stageWidth - size) : Infinity
+    const maxTop = stageHeight > 0 ? Math.max(0, stageHeight - size) : Infinity
+    const left = Math.round(Math.max(0, Math.min(maxLeft, cx - radius)))
+    const top = Math.round(Math.max(0, Math.min(maxTop, cy - radius)))
+    setHoverTip((prev) =>
+      prev && prev.id === node.id && prev.label === node.fullLabel && prev.left === left && prev.top === top && prev.size === size
+        ? prev
+        : { id: node.id, label: node.fullLabel!, left, top, size },
+    )
+  }, [])
+
   /** Recompute hover anchor, temporarily revealed collapsed neighbours, real
    *  unmerged ties (`litEdges` / `pathLinks`) and cross-branch relations,
    *  matching EASM's `AssetGraph.applyHighlight`. Only a fresh node entry
@@ -189,7 +215,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     const hoveredNode = hoveredId && isCurrentlyVisible(hoveredId) ? byId.get(hoveredId) : undefined
     const activeId = hoveredNode?.id ?? null
     drawState.current.hovered = activeId
-    setHoverName(hoveredNode?.fullLabel)
+    projectHoverTip(hoveredNode)
 
     if (activeId === null) {
       anchorRef.current = null
@@ -279,7 +305,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
       drawState.current.relationEnds = ends
     }
     if (stage) stage.style.cursor = activeId ? "pointer" : "grab"
-  }, [])
+  }, [projectHoverTip])
 
   const fit = useCallback(() => {
     const graph = graphRef.current
@@ -372,6 +398,12 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     }
     stage.addEventListener("pointerdown", pressBadge, true)
     stage.addEventListener("pointerup", releaseBadge, true)
+    const syncHoveredTip = () => {
+      const activeHovered = drawState.current.hovered
+      if (activeHovered) {
+        projectHoverTip(nodesRef.current.find((node) => node.id === activeHovered))
+      }
+    }
     const graph = new ForceGraph<CanvasNode, CanvasLink>(mount)
       .width(stage.clientWidth).height(stage.clientHeight)
       .minZoom(MIN_ZOOM).maxZoom(MAX_ZOOM).cooldownTime(12000)
@@ -416,15 +448,24 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
           retainedViewport.current = null
           graphRef.current.zoom(retained.zoom).centerAt(retained.x, retained.y)
         }
+        syncHoveredTip()
+      })
+      .onNodeDrag((n) => {
+        if (n && drawState.current.hovered === n.id) projectHoverTip(n)
+      })
+      .onNodeDragEnd((n) => {
+        if (n && drawState.current.hovered === n.id) projectHoverTip(n)
       })
       // The layout takes seconds to settle; framing it only then leaves the
       // first seconds showing an empty corner.
       .onEngineTick(() => {
         if (pendingFit.current) settleFit()
+        syncHoveredTip()
       })
       .onEngineStop(() => {
         if (pendingFit.current || (fitOnStop.current && !userMoved.current)) settleFit()
         fitOnStop.current = false
+        syncHoveredTip()
       })
     graph.d3Force("charge")?.strength(-220)
     graph.d3Force("link")?.distance(70)
@@ -657,13 +698,26 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
         data-flowing={flowing ? "true" : "false"} className={cn("relative overflow-hidden", fill ? "min-h-0 flex-1" : "shrink-0")}
         style={fill ? undefined : { height, minHeight: height }}>
         <div ref={mountRef} className="absolute inset-0" />
-        {!fill && active && hoverName && (
+        {!fill && active && hoverTip && (
           <TooltipProvider>
-            <Tooltip key={hoverName} defaultOpen>
-              <TooltipTrigger asChild><span className="pointer-events-none absolute left-0 top-1/2" /></TooltipTrigger>
-              <TooltipContent side="left" collisionPadding={8} aria-label={hoverName}
-                className="pointer-events-none max-w-[min(28rem,var(--radix-tooltip-content-available-width))] whitespace-pre-wrap wrap-anywhere">
-                <span data-testid="graph-hover-name">{hoverName}</span>
+            <Tooltip key={hoverTip.id} defaultOpen>
+              <TooltipTrigger asChild>
+                <span
+                  data-testid="graph-hover-anchor"
+                  className="pointer-events-none absolute"
+                  style={{ left: hoverTip.left, top: hoverTip.top, width: hoverTip.size, height: hoverTip.size }}
+                />
+              </TooltipTrigger>
+              <TooltipContent
+                side="top"
+                sideOffset={8}
+                sticky="always"
+                collisionBoundary={stageRef.current}
+                collisionPadding={8}
+                aria-label={hoverTip.label}
+                className="pointer-events-none max-w-[min(22rem,var(--radix-tooltip-content-available-width))] whitespace-pre-wrap wrap-anywhere"
+              >
+                <span data-testid="graph-hover-name">{hoverTip.label}</span>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>

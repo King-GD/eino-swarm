@@ -37,6 +37,12 @@ import type { Project, SkillInfo, Thread } from "@/lib/types"
 import { useT } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
 
+function deleteDisplayName(name: string) {
+  const characters = Array.from(name)
+  if (characters.length <= 48) return name
+  return `${characters.slice(0, 35).join("")}…${characters.slice(-12).join("")}`
+}
+
 /** The active rail item selects projects, conversations without a project or waits. */
 export function Sidebar({
   threads,
@@ -295,7 +301,7 @@ export function Sidebar({
       <ConfirmDeleteDialog
         open={Boolean(doomed)}
         title={t("thread.deleteTitle", {
-          name: doomed?.title?.trim() || t("sidebar.untitled"),
+          name: deleteDisplayName(doomed?.title?.trim() || t("sidebar.untitled")),
         })}
         description={t("thread.deleteDesc")}
         confirmLabel={t("thread.deleteConfirm")}

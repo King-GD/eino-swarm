@@ -169,6 +169,16 @@ describe("follow-up tray", () => {
     expect(useApp.getState().error).toBeUndefined()
   })
 
+  it.each(["zh", "en"] as const)("keeps a planning-only message and explains how to send it (%s)", async (locale) => {
+    const item = { id: "fu_plan", thread_id: "th_old", seq: 1, text: "pending", created_at: "" }
+    useApp.setState({ activeId: item.thread_id, followups: [item], locale })
+    fake.steerFollowupError = { status: 409, code: "followup_planning_required" }
+    await useApp.getState().steerFollowup(item.id)
+    expect(useApp.getState().followups).toEqual([item])
+    expect(useApp.getState().error).toContain(locale === "zh" ? "回到规划模式" : "Return to planning")
+    expect(fake.followupReads).toEqual([])
+  })
+
   it("allows retrying the same row after a failed injection", async () => {
     const item = { id: "fu_1", thread_id: "th_old", seq: 1, text: "retry this message", created_at: "" }
     useApp.setState({ activeId: "th_old", followups: [item] })

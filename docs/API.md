@@ -263,9 +263,9 @@ prompt. `?fresh=1` skips the six-hour memory cache (Check for updates).
 The desktop checks at launch and every six hours. Focus, becoming visible,
 and going online trigger a due check; repeated events within a successful
 check's six-hour window do not poll again. Background errors stay quiet;
-manual errors and unsupported systems are visible and can be retried.
-Other systems, and a build whose version is not `x.y.z`, do not call
-GitHub.
+manual errors are visible and can be retried, while unsupported builds show a
+closable neutral notice. Other systems, and a build whose version is not
+`x.y.z`, do not call GitHub.
 
 ```json
 {
@@ -280,10 +280,11 @@ GitHub.
 }
 ```
 
-`status` is `available`, `current`, `unsupported`, or `error`. `message`
-is set for `error` and `unsupported`. Drafts and prereleases count as
-`current`. The asset must be named `zwai-<version>-darwin-<arch>.zip` for
-this machine's architecture.
+`status` is `available`, `current`, `unsupported`, or `error`. `reason` is set
+to `development` when an unversioned macOS build returns `unsupported`.
+`message` is set for `error` and `unsupported`. Drafts and prereleases count as
+`current`. The asset must be named `zwai-<version>-darwin-<arch>.zip` for this
+machine's architecture.
 
 ### `POST /api/update`
 
@@ -3362,6 +3363,29 @@ client coalesces concurrent Steer clicks on the same conversation/row and
 refreshes its queue after a stale-row response, reporting whether refresh
 succeeded. Automatic delivery claims the oldest eligible row while its own
 predecessor still owns the idle slot.
+
+### Planning restriction on incoming messages
+
+The optional JSON boolean `planning_only` on `turns`, `steer`, `deliver`,
+`answers`, queue creation, queue edits and queued steering carries the
+sender's planning restriction. For a queued Steer click without an explicit
+delivery mode, use a body of `{"planning_only":true}` or the existing empty
+request for an unrestricted click. False or omission cannot override the
+mode observed by the HTTP handler before reading the request or a stored
+row's restriction. The current mode still applies to older clients.
+If planning has ended, a stale send can return `409 plan_changed`.
+Refresh the conversation and keep the draft. Do not retry as execution.
+Image generation remains unavailable under a planning restriction.
+
+An existing row queued or revised in planning requires a planning turn.
+An older row without a recorded mode has the same restriction. Outside
+planning, starting the row, steering it or requesting interruption with it
+returns `409 followup_planning_required`. The phone's `followup_steer` and
+`deliver` return the same code. The row stays in place, with no interruption.
+Automatic delivery stops at a restricted head. Returning to planning permits
+delivery. A PATCH of the same row cannot grant execution. A fresh queue
+request that observes planning before falling back to an idle start can
+return this conflict before any row has been created.
 
 ```json
 {"steered": true}

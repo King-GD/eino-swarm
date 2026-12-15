@@ -3,4 +3,9 @@ export type DeliveryMode = "queue" | InsertMode
 
 export const insertModes = ["steer", "interrupt"] as const
 
-export type DeliveryOptions = { deliveryMode?: DeliveryMode; expectedTurnId?: string }
+export type DeliveryOptions = {
+  deliveryMode?: DeliveryMode
+  expectedTurnId?: string
+  planningOnly?: boolean
+  onPlanningRefused?: () => void
+}

@@ -24,7 +24,7 @@ func (s *Server) deliverComposer(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	in, err := req.turnRequest.input()
+	in, err := req.turnRequest.input(th.PlanMode)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -43,7 +43,8 @@ func (s *Server) deliverComposer(c *gin.Context) {
 }
 
 type followupRequest struct {
-	Text string `json:"text"`
+	Text         string `json:"text"`
+	PlanningOnly bool   `json:"planning_only"`
 }
 
 func (s *Server) listFollowups(c *gin.Context) {
@@ -75,7 +76,7 @@ func (s *Server) enqueueFollowup(c *gin.Context) {
 	if s.rejectSignedOut(c) {
 		return
 	}
-	f, err := s.engine.EnqueueFollowup(th.ID, req.Text)
+	f, err := s.engine.EnqueueFollowupWithScope(th.ID, req.Text, th.PlanMode || req.PlanningOnly)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -105,7 +106,7 @@ func (s *Server) requeueFollowup(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	f, err := s.engine.RequeueFollowup(th.ID, c.Param("fid"), req.Text)
+	f, err := s.engine.RequeueFollowupWithScope(th.ID, c.Param("fid"), req.Text, th.PlanMode || req.PlanningOnly)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -121,20 +122,25 @@ func (s *Server) steerFollowup(c *gin.Context) {
 	if s.rejectSignedOut(c) {
 		return
 	}
+	planning := th.PlanMode
 	if c.Request.ContentLength != 0 {
 		var req struct {
 			Mode         engine.DeliveryMode `json:"mode"`
 			ExpectedTurn string              `json:"expected_turn_id"`
+			PlanningOnly bool                `json:"planning_only"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			badRequest(c, "could not read the request body: %v", err)
 			return
 		}
-		_, err := s.engine.DeliverComposerInput(th.ID, req.Mode, req.ExpectedTurn, c.Param("fid"), engine.UserInput{})
-		s.completeFollowupSteer(c, th.ID, nil, err)
-		return
+		planning = planning || req.PlanningOnly
+		if !req.PlanningOnly || req.Mode != "" || req.ExpectedTurn != "" {
+			_, err := s.engine.DeliverComposerInput(th.ID, req.Mode, req.ExpectedTurn, c.Param("fid"), engine.UserInput{RequirePlanning: planning})
+			s.completeFollowupSteer(c, th.ID, nil, err)
+			return
+		}
 	}
-	turn, err := s.engine.SteerFollowup(th.ID, c.Param("fid"))
+	turn, err := s.engine.SteerFollowupWithScope(th.ID, c.Param("fid"), planning)
 	s.completeFollowupSteer(c, th.ID, turn, err)
 }
 

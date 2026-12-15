@@ -703,6 +703,15 @@ queued while that turn runs. A later completion or failure continues the FIFO, w
 a second Stop leaves the remaining rows waiting. This queue runs on the paired PC;
 completion/error recovery requires the updated PC engine, not a new phone app.
 A failed scheduled check keeps its failed result and future wake.
+If the PC says a queued message requires planning, it keeps the message
+and does not interrupt active work. Switch back to planning on the PC
+before inserting it. This applies to messages queued or revised during
+planning and to older queue entries whose original mode is unknown.
+Automatic delivery pauses at such a row. To request execution separately,
+remove that row and send a new message.
+An insertion the manager did not read before finishing a planning answer
+also stays in this queue if planning ended in the meantime.
+
 Select text in the PC conversation and tap **Add to chat** near the selection,
 below the system Copy/Select menu when there is room, to attach it to
 the next message. The quote appears above the box and can be read, edited, or removed before

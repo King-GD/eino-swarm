@@ -92,6 +92,10 @@ func (s *streamCompletion) traceError(ctx context.Context, err error) error {
 	switch {
 	case terminal:
 		label = incomplete.Error()
+	case errors.Is(cause, errResponsesIdentity):
+		label = errResponsesIdentity.Error()
+	case errors.Is(cause, errResponsesDisagreement):
+		label = errResponsesDisagreement.Error()
 	case errors.As(cause, &timeout):
 		label = timeout.Error()
 	case errors.As(cause, &idle):

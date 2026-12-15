@@ -970,7 +970,9 @@ function AppComposer({
       goalStartedAt={thread?.goal_started_at}
       contextChars={thread?.context_chars}
       contextBudget={thread?.context_budget ?? meta?.swarm.context_char_budget}
-      onSetGoal={(text, id) => setGoal(text, id)}
+      onSetGoal={(text, id) => thread?.plan_mode
+        ? send(`/goal ${text}`, undefined, { threadId: id ?? thread.id, command: "goal", planningOnly: true })
+        : setGoal(text, id)}
       onClearGoal={() => setGoal("")}
       onEditGoal={(text) => editGoal(text)}
       onResumeGoal={() => void resumeGoal()}

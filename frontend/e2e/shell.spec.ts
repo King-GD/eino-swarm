@@ -594,6 +594,34 @@ test("switches theme and remembers it", async ({ page }) => {
 })
 
 
+test("a stopped conversation with a long URL keeps delete actions inside the dialog", async ({ page }) => {
+  await freshConversation(page)
+  const title = `https://example.invalid/${"w".repeat(48)}`
+  await send(page, title)
+  await page.getByRole("button", { name: "Stop", exact: true }).click()
+  await expect(page.getByTestId("status-badge")).toContainText("Idle")
+
+  for (const name of [title.slice(0, 48), title.padEnd(1996, "w") + "last"]) {
+    await renameRecentsRow(page, 0, name)
+    const row = page.getByTestId("thread-row").filter({ hasText: name }).first()
+    await row.hover()
+    await row.getByRole("button", { name: "More" }).click()
+    await page.getByRole("menuitem", { name: "Delete" }).click()
+    const dialog = page.getByRole("dialog")
+    const displayed = name.length === 48 ? name : `${title.slice(0, 35)}…wwwwwwwwlast`
+    await expect(dialog.getByRole("heading")).toContainText(displayed)
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.screenshot({ path: test.info().outputPath(`delete-${name.length}-${width}.png`), animations: "disabled" })
+      expect(await dialog.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
+      await expect(dialog.getByRole("button", { name: "Delete conversation" })).toBeInViewport({ ratio: 1 })
+      await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport({ ratio: 1 })
+    }
+    await dialog.getByRole("button", { name: "Cancel" }).click()
+    await expect(row).toBeVisible()
+  }
+})
+
 test("renames and deletes a conversation from the sidebar", async ({
   page,
 }) => {
@@ -740,14 +768,15 @@ test("desktop shell shows the build and asks before installing a release", async
   await expect(settingsDialog.getByText(/Version .* mode/)).toBeVisible()
   await settingsDialog.getByRole("button", { name: "Back to app" }).click()
   const notice = page.getByTestId("desktop-update")
+  const popover = page.getByTestId("desktop-update-popover")
   const trigger = page.getByTestId("desktop-update-trigger")
   await expect(trigger).toHaveAttribute(
     "aria-label",
     "Version 9.9.9 is available. Update?",
   )
   await trigger.click()
-  await expect(notice.getByRole("status")).toHaveText("Update v9.9.9")
-  await notice.getByRole("button", { name: "Update", exact: true }).click()
+  await expect(popover.getByRole("status")).toHaveText("Update v9.9.9")
+  await popover.getByRole("button", { name: "Update", exact: true }).click()
   await expect(notice.getByRole("status")).toHaveText(
     "Installing the update. FOFA One will reopen.",
   )
