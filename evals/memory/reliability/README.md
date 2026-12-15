@@ -217,3 +217,26 @@ python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --out "$R/formal" --candidate "
 ```bash
 python3 -B "$D/attempts.py" "$R/attempts.csv" "$R/scope" "$R/plan" "$R/approval-r" "$R/screen-s" "$R/plan-s" "$R/delivery-t"
 ```
+
+### 回执是否与输出请求对应
+
+[请求核对](request_coverage.py)只读已评分的开发组。第一个目录用原始 F/G，
+后续目录需要同样的题、顺序、模型和评分来源。脚本会检查文件、持久记录和
+上游日志摘要，拒绝重复组。省略筛选参数时统计整篇文档。选段按两个换行符
+分隔，从 1 开始，按所选位置核对字节。只统计最后一轮主管首次提交之前的专题，
+不覆盖初始上下文、工作者或其他工具。运行时仅输出计数。
+
+```bash
+python3 -B "$D/request_coverage.py" "$R/scope" "$R/screen-s"
+python3 -B "$D/request_coverage.py" "$R/scope" "$R/screen-s" --case "$CASE" --paragraph "$NUMBER"
+```
+
+- `legacy` 按首次输出工具通知之前的最后一次生成开始取样。
+  `at_start` 改用发出该工具的消息所对应的生成开始。
+- `linked` 按更早的主管消息、工具调用编号和相邻模型请求消息数核对。
+  同一批发出的读取不能证明本批写入时已拿到结果。`recovered` 仅计入
+  `linked` 覆盖、`legacy` 未覆盖的记录。两者都核对原文版本、偏移和内容。
+- `length_match` 表示每一批的请求内容字节增量与工具回执字节总数相符。
+  助手正文、请求专用视图和显示裁剪都会影响长度。长度相等不能证明内容相同。
+  缺少可靠关联的记录归入 `unknown`，没有主管输出和没有文档另列。
+  这些观察不改变验收、费用或默认设置。
