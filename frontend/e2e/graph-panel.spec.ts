@@ -681,7 +681,8 @@ test("hover reveals the complete sidebar filename without its directory", async 
   }))
   await page.goto("/")
   await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: title, exact: true }).click()
+  const row = page.locator(`[data-testid="thread-row"][data-id="${thread.id}"]`)
+  await row.getByRole("button", { name: title, exact: true }).click()
   await page.getByRole("tab", { name: "Work records", exact: true }).click()
   const stage = page.getByTestId("graph-panel").getByTestId("graph-stage")
   await expect.poll(async () => (await scene(stage)).length).toBe(1)
@@ -717,11 +718,15 @@ test("hover reveals the complete sidebar filename without its directory", async 
   await page.getByRole("tab", { name: "Work records", exact: true }).click()
   await expect(stage).toBeVisible()
   await expect(async () => {
-    await stage.locator("canvas").hover({ position: { x: 8, y: 8 } })
+    // A tooltip that appeared between attempts can cover the canvas corner.
+    // Read it before moving, and re-enter from outside the panel if needed.
+    if (await tooltip.isVisible()) return
+    await page.mouse.move(0, 0)
     const [file] = await scene(stage)
     await stage.locator("canvas").hover({ position: { x: file.x, y: file.y } })
     await expect(tooltip).toBeVisible({ timeout: 500 })
   }).toPass({ timeout: 5000 })
+  expect(await tooltip.innerText()).toBe(filename)
   await expect.poll(nameFits, { timeout: 3000 }).toBe(true)
   await page.mouse.move(0, 0)
   await expect(tooltip).toBeHidden()

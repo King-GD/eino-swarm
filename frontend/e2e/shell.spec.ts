@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { readComposerPlate } from "./composer-plate"
-import { freshConversation, send, waitForIdle } from "./session"
+import { freshConversation, openSavedConversation, send, waitForIdle } from "./session"
 import { restoreServerThemeAfterEach } from "./theme"
 
 // "switches theme and remembers it" saves the toggled theme on the server.
@@ -212,9 +212,7 @@ test("the command palette finds a conversation by words in its body", async ({
 test("the terminal button opens a shell in the conversation workspace", async ({
   page,
 }) => {
-  await page.goto("/")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  await freshConversation(page)
   await page.getByRole("banner").getByRole("button", { name: "Open terminal" }).click()
   const panel = page.getByTestId("terminal-panel")
   await expect(panel).toBeVisible()
@@ -236,7 +234,7 @@ test("a terminal in a new project conversation starts in its task working direct
   await page.getByLabel("Name").fill(name)
   await page.getByLabel("Working directory").fill(dir)
   await page.getByRole("button", { name: "Create project" }).click()
-  await page.getByRole("button", { name: `New conversation in ${name}` }).click()
+  await openSavedConversation(page, name)
   const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
   const files = await request.get(`/api/threads/${threadID}/files`)
   expect(files.ok()).toBe(true)
@@ -302,9 +300,7 @@ test("Projects and Conversations are separate rail lists", async ({ page }) => {
 test("collapsing Conversations hides its rows across reload", async ({
   page,
 }) => {
-  await page.goto("/")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  await freshConversation(page)
   await expect(
     page.getByTestId("recents-list").getByTestId("thread-row").first(),
   ).toBeVisible()
@@ -333,15 +329,16 @@ test("collapsing Conversations hides its rows across reload", async ({
 test("the Conversations header icon starts a conversation outside a project", async ({
   page,
 }) => {
-  await page.goto("/")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  await freshConversation(page)
   const rows = page.getByTestId("recents-list").getByTestId("thread-row")
   await expect(rows.first()).toBeVisible()
   const active = page.getByTestId("recents-list").locator('[data-testid="thread-row"][aria-current="true"]')
-  const before = await active.getAttribute("data-id")
+  await expect(active).toHaveCount(1)
+  const before = await rows.evaluateAll(items => items.map(item => item.getAttribute("data-id")))
   await page.getByTestId("recents-new").click()
-  await expect(active).not.toHaveAttribute("data-id", before!)
+  await expect(active).toHaveCount(0)
+  await expect(page.getByTestId("composer-input")).toBeFocused()
+  expect(await rows.evaluateAll(items => items.map(item => item.getAttribute("data-id")))).toEqual(before)
   await expect(
     page.getByTestId("recents-list").getByRole("button", { name: "Conversations", exact: true }),
   ).toHaveAttribute("aria-expanded", "true")
@@ -668,12 +665,9 @@ test("renames and deletes a conversation from the sidebar", async ({
 test("dragging a conversation pins that order across reload", async ({
   page,
 }) => {
-  await page.goto("/")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  await freshConversation(page)
   await renameRecentsRow(page, 0, "Alpha")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  await openSavedConversation(page)
   await renameRecentsRow(page, 0, "Beta")
   const recents = page.getByTestId("recents-list").getByTestId("thread-row")
   await expect(recents.nth(0)).toContainText("Beta")

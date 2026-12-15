@@ -18,13 +18,14 @@ for (const direction of ["promote", "demote"] as const) {
       expect(configured.ok()).toBe(true)
       await page.goto("/")
       await page.getByRole("button", { name: `New conversation in ${projectName}` }).click()
-      const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
-      expect(threadID).toBeTruthy()
       const accepted = page.waitForResponse((response) => response.request().method() === "POST"
-        && new URL(response.url()).pathname === `/api/threads/${threadID}/deliver`)
+        && /^\/api\/threads\/[^/]+\/deliver$/.test(new URL(response.url()).pathname))
       await page.getByTestId("composer-input").fill("Inspect the available inputs and summarize the result.")
       await page.getByTestId("composer-input").press("Enter")
       const { turn } = await (await accepted).json()
+      const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+      expect(threadID).toBeTruthy()
+      expect(turn.thread_id).toBe(threadID)
       await expect.poll(async () => {
         const trace = await (await request.get(`/api/trace/${turn.id}`)).json()
         return trace.turn.status

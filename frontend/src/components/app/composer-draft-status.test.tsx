@@ -33,6 +33,11 @@ describe("Composer draft notices", () => {
     expect(draft.discard).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Delete draft" }))
     expect(draft.discard).toHaveBeenCalledOnce()
+    // A new draft has no thread to return to. The planning command would create one.
+    rerender(<ComposerDraftStatus session={draft} snapshot={snapshot({ draft: { ...saved, key: "new:home" } })}
+      requiresPlanning onReturnToPlanning={resume} />)
+    expect(screen.queryByRole("button", { name: "Return to planning" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Delete draft" })).toBeEnabled()
     rerender(<ComposerDraftStatus session={draft} snapshot={snapshot({ draft: { ...saved, state: "uncertain" } })}
       requiresPlanning onReturnToPlanning={resume} />)
     expect(screen.queryByRole("button", { name: "Return to planning" })).not.toBeInTheDocument()

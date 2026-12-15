@@ -9,6 +9,9 @@ back — while you watch every agent, every tool call and every file it produced
 One Go binary. The native window, the browser and the terminal are clients of the
 same engine, so uploads, downloads and the live event stream have one implementation.
 
+Choose **New conversation** to start a draft. The desktop and web apps add
+it to the sidebar when you send your first message.
+
 **Work records** updates the current task's graph and ordered to-dos as
 agents record findings and outcomes. Select text in a saved message and choose **Update work records** to
 use it as the source for a relationship. A project task can merge its

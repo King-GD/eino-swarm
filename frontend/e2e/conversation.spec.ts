@@ -334,12 +334,13 @@ test("carries context across turns", async ({ page }) => {
   // Idle at the live edge: the last user turn, not the first tick.
   const ticks = nav.locator("[data-turn-nav-tick]")
   await expect(ticks.last()).toHaveAttribute("aria-current", "true")
-  // At the top of the thread the first send owns the rail. The next input
-  // can still sit lower in the same pane; lighting that tick disagreed
-  // with the scrollbar.
-  await transcript.evaluate((el) => {
-    el.scrollTop = 0
-  })
+  // The final render may still be following the live edge. Wheel in the
+  // gutter to leave it like a reader, avoiding the nested chart scroller.
+  await transcript.hover({ position: { x: 12, y: 24 } })
+  const height = await transcript.evaluate(el => el.scrollHeight)
+  await page.mouse.wheel(0, -height)
+  await expect.poll(() => transcript.evaluate(el => el.scrollTop)).toBe(0)
+  // At the top, a second input lower in the pane must not own the rail.
   await expect(ticks.first()).toHaveAttribute("aria-current", "true")
   await ticks.last().click()
   await expect(ticks.last()).toHaveAttribute("aria-current", "true")

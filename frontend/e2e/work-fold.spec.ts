@@ -1,12 +1,5 @@
-import { expect, test, type Page } from "@playwright/test"
-
-/** User-view folding lives here so conversation.spec.ts stays under 1000. */
-async function freshConversation(page: Page) {
-  await page.goto("/")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
-  await expect(page.getByTestId("composer-input")).toBeVisible()
-}
+import { expect, test } from "@playwright/test"
+import { freshConversation } from "./session"
 
 test("opens adjacent thinking and tools from one completed process row", async ({ page }) => {
   await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async (route) => {
