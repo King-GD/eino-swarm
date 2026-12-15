@@ -93,7 +93,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "header.linkFailed": "链接打开失败，请复制链接到浏览器打开。",
   "header.projectFolder": "项目目录：{path}",
   "header.managedProjectFolder": "应用托管的项目目录",
-  "header.directChat": "直接对话",
   "header.shared": "同时开着 {where}",
 
   "surface.desktop": "桌面",

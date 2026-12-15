@@ -15,6 +15,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop and Web omit the direct-chat badge from drafts and saved conversations outside projects.
+
 - 桌面端应用更新提示从对话顶部横幅改为侧栏底部极简图标，点击展开单行确认气泡，下载与安装期间在图标上直接以环形进度展示真实状态。
 - 目标只剩等待子智能体时，可等结果或用户指令到达再请求模型。自动续跑连续两次操作和结果相同会提示换方法，第三次仍无变化就暂停。
 - 目标进入新阶段后，主智能体为当前会话安排的后续检查可沿用新的指令。检查时间和手动标题保持原样。

@@ -92,7 +92,6 @@ export const en = {
   "header.linkFailed": "Could not open the link. Copy it into your browser.",
   "header.projectFolder": "Project folder: {path}",
   "header.managedProjectFolder": "App-managed project folder",
-  "header.directChat": "Direct chat",
   "header.shared": "Also open in {where}",
 
   "surface.desktop": "Desktop",

@@ -969,8 +969,8 @@ it is running. Explicit Light or Dark stays fixed.
 ## Projects
 
 Work that comes back belongs in a project. The title bar shows the conversation
-name followed by the project name. A new draft shows its project or the
-**Direct chat** label. The project list
+name followed by the project name, when present. A draft outside a project
+leaves the title area clear. The project list
 follows last use. Drag a row to pin it. **New conversation** is on
 **Conversations**, not on the project list. Hover a project for a
 new-conversation control on the row itself. Click a folder to collapse its
