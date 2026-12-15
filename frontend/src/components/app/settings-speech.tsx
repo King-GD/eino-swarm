@@ -1,3 +1,4 @@
+import { voiceCopy } from "../shared/voice-preview"
 import { GatewayAudioSettings } from "./settings-audio-parameters"
 import { refreshCapabilities } from "@/lib/refresh-capabilities"
 import { policyAllows, policyConfigurable } from "@/lib/model-policy"
@@ -40,7 +41,7 @@ export function speechReadyOrUnsettled(direction: { ready: boolean; enabled?: bo
   return savedOff || direction.ready
 }
 
-export const speechSettingsSearch = "speech voice microphone audio asr tts transcription read aloud 语音 麦克风 录音 识别 朗读 音色"
+export const speechSettingsSearch = "speech voice microphone audio asr tts transcription read aloud 语音 麦克风 录音 识别 朗读 音色 男声 女声 试听 preview male female"
 export const speechVoiceLabels = ["speech.voice", "speech.voiceZh", "speech.voiceEn"] as const
 
 export function editableSpeech(settings: Settings, legacyEndpoint: boolean) {
@@ -145,7 +146,17 @@ export function SpeechSettings({ settings, onChange, onFlush, query: searchQuery
     const view = snapshot?.[kind].audio
     return <GatewayAudioSettings query={query} view={view} role={kind === "input" ? "transcription" : "speech"} value={view ? speech.gateway_parameters?.[view.scope] ?? {} : {}} onChange={value => {
       if (view) onChange({ ...settings, speech: { ...speech, gateway_parameters: { ...speech.gateway_parameters, [view.scope]: value } } })
-    }} labels={{ voice: t("speech.voice"), voice_zh: t("speech.voiceZh"), voice_en: t("speech.voiceEn"), followVoice: t("speech.followVoice"), response_format: t("speech.outputFormat"), stream_format: t("speech.streamFormat"), language: t("speech.language"), speed: t("speech.speed"), instructions: t("speech.instructions"), prompt: t("speech.prompt"), follow: t("speech.audioFollow"), invalid: t("speech.audioInvalid"), unavailable: t("speech.audioUnavailable") }} />
+    }} preview={kind === "output" ? {
+      locale: t.locale,
+      ready: enabled("output") && speechReadyOrUnsettled(snapshot?.output, gatewayMode),
+      chunkChars: Math.min(speech.limits.chunk_chars, view?.parameters?.max_input_characters || Infinity),
+      synthesize: async (part, signal, language) => {
+        await onFlush()
+        if (signal.aborted) throw new DOMException("Aborted", "AbortError")
+        return synthesizeSpeech(part, signal, speech.limits.output_bytes, undefined, language)
+      },
+      message: error => speechFailureMessage(error, t),
+    } : undefined} labels={{ ...voiceCopy[t.locale], followVoice: t("speech.followVoice"), response_format: t("speech.outputFormat"), stream_format: t("speech.streamFormat"), language: t("speech.language"), speed: t("speech.speed"), instructions: t("speech.instructions"), prompt: t("speech.prompt"), follow: t("speech.audioFollow"), invalid: t("speech.audioInvalid"), unavailable: t("speech.audioUnavailable") }} />
   }
   return <>
     {inputAllowed ? <SettingsSection title={kind ? undefined : t("speech.input")} description={kind ? undefined : t("speech.description")}>
@@ -289,7 +300,8 @@ function SpeechSettingsTest({ kind, speech, inputEnabled, outputEnabled, gateway
     }
     finally { if (controller.current === owner) setBusy(false) }
   }
-  return <SettingsSection description={t("speech.testHint")} title={t(kind === "input" ? "speech.testRecording" : "speech.testReading")}>
+  const rowPreviews = kind === "output" && snapshot?.output.audio?.parameters?.voice?.configurable
+  return <SettingsSection description={t(rowPreviews ? "speech.customHint" : "speech.testHint")} title={t(kind === "input" ? "speech.testRecording" : rowPreviews ? "speech.customPreview" : "speech.testReading")}>
     {kind !== "output" ? <>
     <SettingsRow label={t("speech.testRecording")} hint={inputHint}>
       <div className="flex gap-2"><Button type="button" variant="outline" size="sm" aria-description={inputHint} disabled={Boolean(inputHint) || busy} onClick={() => void (recording ? finish() : start())}>{recording ? t("speech.finishRecording") : t("speech.testRecording")}</Button>

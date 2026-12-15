@@ -132,6 +132,7 @@ class PublicationOrderTests(unittest.TestCase):
                 order.append('ios'); return {'status':'waiting_processing'}
             with patch.dict(os.environ, {'DELIVERY_STATE':str(ledger)}), patch.object(
                     release, 'source_preflight', return_value='sha'), patch.object(
+                    release, 'verify_latest_download', return_value=None), patch.object(
                     release, 'github_platform', side_effect=published), patch.object(
                     release, 'release_notes'), patch.object(release_ios, 'IOSRelease') as ios:
                 ios.return_value.publish.side_effect=ios_publish

@@ -126,7 +126,12 @@ func TestWorkerOfferFollowsAToolUncheckedDuringTheTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := e.newTurnRegistry(nil, set, nil, &store.Turn{ID: "turn", ThreadID: "thread"})
+	thread, err := e.CreateThread("Live worker tools", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := e.newTurnRegistry(nil, set, nil, &store.Turn{ID: "turn", ThreadID: thread.ID})
+	defer reg.Close()
 	var offer *liveToolOffer
 	for _, handler := range reg.WorkerConfiguration().WorkerMiddlewares(swarm.AgentIdentity{}) {
 		if got, ok := handler.(*liveToolOffer); ok {
@@ -179,4 +184,81 @@ func toolInfoNames(infos []*schema.ToolInfo) string {
 		}
 	}
 	return strings.Join(names, ",")
+}
+
+// A worker may already have seen an execution tool when a human opens a
+// plan. Check the invocation again for both direct and streaming endpoints.
+func TestWorkerChecksPlanningAfterToolWrapping(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("Planning switch", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := e.newTurnRegistry(nil, &tools.Set{}, nil, &store.Turn{ID: "old", ThreadID: th.ID})
+	defer reg.Close()
+	var offer *liveToolOffer
+	for _, h := range reg.WorkerConfiguration().WorkerMiddlewares(swarm.AgentIdentity{}) {
+		if o, ok := h.(*liveToolOffer); ok {
+			offer = o
+		}
+	}
+	if offer == nil {
+		t.Fatal("missing worker policy")
+	}
+	list, proxy := mcpclient.ProxyNames("external")
+	denied := append(tools.MutatingCatalogNames(), list, proxy, "open_task_panel", "publish_panel_update", "run_panel_source")
+	allowed := []string{"read", "read_panel_state", ToolQueryHistory}
+	for _, name := range append(denied, allowed...) {
+		if err := e.SetPlanMode(th.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		key := &adk.ToolContext{Name: name}
+		count := 0
+		syncCall, err := offer.WrapInvokableToolCall(t.Context(), func(context.Context, string, ...tool.Option) (string, error) { count++; return "observed", nil }, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stream, err := offer.WrapStreamableToolCall(t.Context(), func(context.Context, string, ...tool.Option) (*schema.StreamReader[string], error) {
+			count++
+			return schema.StreamReaderFromArray([]string{"observed"}), nil
+		}, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.SetPlanMode(th.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		got, err := syncCall(t.Context(), "{}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader, err := stream(t.Context(), "{}")
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := reader.Recv()
+		reader.Close()
+		if err != nil || got != other {
+			t.Fatal("stream mismatch", name, got, other, err)
+		}
+		switch name {
+		case "read", "read_panel_state", ToolQueryHistory:
+			if count != 2 || got != "observed" {
+				t.Error("read lost", name, got)
+			}
+		default:
+			if count != 0 || got != switchedOffToolResult(name) {
+				t.Error("worker mutated", name, count, got)
+			}
+		}
+	}
+	if err := e.SetPlanMode(th.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	state := &adk.ChatModelAgentState{ToolInfos: []*schema.ToolInfo{{Name: "read"}, {Name: "write"}}, DeferredToolInfos: []*schema.ToolInfo{{Name: "exec"}, {Name: "read_panel_state"}}}
+	if _, next, err := offer.BeforeModelRewriteState(ctx, state, nil); err != nil || toolInfoNames(next.ToolInfos) != "read" || toolInfoNames(next.DeferredToolInfos) != "read_panel_state" {
+		t.Fatal("unknown mode allowed a mutation", err)
+	}
 }

@@ -24,7 +24,7 @@ import { generationHistory, modelFailureHistory } from "./mock-generation"
 import { backoffHistory, invalidAnswerHistory, recoveredAnswerHistory } from "./mock-backoff"
 import { longAgentRosterHistory } from "./mock-agent-roster"
 import { workerCollectionHistory, workerCollectionStopHistory, workerCollectionPaged } from "./mock-worker-collection"
-import { mockTurnEvent, predictionTurn, reasoningOnlyTurn, scriptedTurn, type Step } from "./mock-turn"
+import { hiddenSpawnTurn, mockTurnEvent, predictionTurn, reasoningOnlyTurn, scriptedTurn, streamedAgentsTurn, topicPreviewTurn, type Step } from "./mock-turn"
 import { advanceMockGoalVerification, mockGoalDetail, mockGoalFixture, resumeMockGoal } from "./mock-goal"
 import {
   OpAnswer,
@@ -154,6 +154,8 @@ export class MockHost {
       if (compactHistoryFixture(live.id)) {
         this.seed(live, compactHistorySteps(), compactHistoryRunning())
         live.readSeq = live.completedSeq
+      } else if (new URLSearchParams(location.search).get("history") === "topic-preview") {
+        this.seed(live, topicPreviewTurn(live), true)
       } else if (new URLSearchParams(location.search).get("history") === "reasoning-only") {
         this.seed(live, reasoningOnlyTurn(true), true)
       } else if (new URLSearchParams(location.search).get("history") === "restart-ask") {
@@ -178,17 +180,10 @@ export class MockHost {
       } else if (new URLSearchParams(location.search).get("history") === "file-links") {
         this.seed(live, transcriptFileLinksSeed(), true)
       } else if (new URLSearchParams(location.search).get("history") === "streamed-agents") {
-        this.seed(live, [
-          { kind: "agent_message", agentID: "manager", text: "Older manager answer" },
-          { kind: "user_message", agentID: "manager", text: "Check the current workspace" },
-        ], true)
+        this.seed(live, streamedAgentsTurn(), true)
       } else if (new URLSearchParams(location.search).get("history") === "hidden") {
         const waiting = new URLSearchParams(location.search).get("waiting") === "1"
-        this.seed(live, [
-          { kind: "agent_message", agentID: "manager", text: "Earlier answer" },
-          { kind: "tool_call", agentID: "manager", callID: "hidden-spawn", text: "spawn_agent({})" },
-          waiting ? { kind: "done", text: "" } : { kind: "tool_result", agentID: "manager", callID: "hidden-spawn", text: "started" },
-        ], !waiting)
+        this.seed(live, hiddenSpawnTurn(waiting), !waiting)
         live.waiting = waiting
       } else if (new URLSearchParams(location.search).get("ask") === "1") {
         live.askUser = true

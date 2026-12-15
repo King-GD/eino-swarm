@@ -100,6 +100,12 @@ func (e *Engine) conversationToolsForExecution(ctx context.Context, th *store.Th
 	set.Tools = append(set.Tools, &historyQueryTool{reader: reader.ForThread(th.ID), maxChars: e.cfg.Tools.ToolResultLimit(), context: identity, guard: e.admitHistoryRead,
 		graph: e.cfg.SwarmSnapshot().Graph})
 	set.Names = append(set.Names, ToolQueryHistory)
+	// The tagged worker resolver constructs its own set on recovery. Apply
+	// the conversation mode here so every caller gets the same workspace
+	// permissions, including history reads and attachment locations.
+	if th.PlanMode {
+		return tools.ExploreOnly(set), nil
+	}
 	return set, nil
 }
 

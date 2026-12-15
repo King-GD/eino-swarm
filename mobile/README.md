@@ -69,6 +69,14 @@ direction. In LOCAL mode, open **Models → Speech** to set the default, Chinese
 and English voice IDs for a personal phone model. In the account's **Speech**
 settings, a Gateway model with editable voices shows the same three choices
 from its authorized voice list. Private PC credentials never enter the phone.
+
+Each editable Gateway voice shows its name and voice type when provided.
+In Account or LOCAL mode, open **User center → Speech → Read aloud** to
+preview the default, Chinese or English choice. The Account dialog only
+shows authorized Gateway read-aloud preferences. The sign-in and PC waiting
+screens stay free of voice controls. The default uses the interface language for its sample
+and bypasses language-specific preferences. Preview uses the phone's own
+authorized speech call. Tap Stop or close the section to end it.
 When Gateway permissions cannot be verified, **User center → Retry** checks
 them again and keeps saved personal choices. Ordinary PC metadata polling and
 PC disconnection do not interrupt unchanged phone-owned Gateway speech.
@@ -713,6 +721,11 @@ In progress stays listed under its project too. **New chat** is its own
 screen: which PC, which project, then that same box. Android's system back
 leaves the screen
 before it leaves a conversation.
+
+A project topic lookup may use the complete wording of a superseded note.
+The paired PC skips this lookup when selecting an inbox preview. The phone
+also hides its arguments from row previews, the live status and tool cards.
+Expand a finished lookup to inspect the returned result.
 
 Inbox rows are cards, not a settings list. State is a badge — Running /
 Waiting / Waiting for an answer — and an idle row carries its age

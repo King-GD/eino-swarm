@@ -53,7 +53,7 @@ func TestReviewFinalCommitConflictFeedbackRetainsFixedRevisionAndSafeMetadata(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch.notesRev = before.Rev
+	batch.notesBase = &before
 	draft, err := batch.store.BeginNotesDraft()
 	if err != nil {
 		t.Fatal(err)

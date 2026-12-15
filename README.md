@@ -130,6 +130,9 @@ Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use 
 Keep longer facts under **Memory → Long-term knowledge**. To include matching
 paragraphs and supported findings from the project graph in a conversation,
 enable **Relevant project context** in Memory settings. This experiment starts off.
+Give a section in Long-term knowledge a Markdown heading. Ask the agent to
+check that topic, including its exceptions. It can read the whole section
+and look up the current version of a previously reviewed note.
 
 ## Common commands
 

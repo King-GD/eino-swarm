@@ -360,13 +360,15 @@ not stop a turn the engine is still running. `ctrl+x` does. `--task` stores a tu
 this process can exit when that turn settles; the row stays in Recents.
 `--goal` alone sends `/goal`. `--goal` with a separate task sets the
 objective, then sends the task. `--plan` alone sends `/plan`. `--plan`
-with a task turns planning on, then sends the task. `--workspace` is a
+with a task turns planning on, then sends the task. With `--plan` and
+`--goal` together and no explicit task, the terminal records the objective
+and sends the planning request. Planning pauses the objective. `--workspace` is a
 project working directory, not a scratch folder.
 
 | flag | meaning |
 |---|---|
 | `--task "..."` | run this task immediately. The process can exit when the turn settles. Words after the flags also count as the task, so quoting is optional: `zwai tui summarise the notes`. Omit it to wait at the composer (`ctrl+c` leaves), unless `--goal` or `--plan` is set. |
-| `--goal "..."` | standing objective on the conversation. Omit `--task` and the terminal sends `/goal` with this text and keeps the composer. Pass `--task` (or leftover words) when the first line should differ from the objective; the objective is patched first. |
+| `--goal "..."` | standing objective on the conversation. Omit both `--task` and `--plan` and the terminal sends `/goal` with this text and keeps the composer. Pass `--task` (or leftover words) when the first line should differ from the objective; the objective is patched first. |
 | `--plan "..."` | enter planning. Omit `--task` and the text is sent as `/plan`. With `--task`, planning is turned on and the task is the first user line. |
 | `--model NAME` | model name patched onto the conversation before the first line. Default: the provider's configured model. |
 | `--reasoning LEVEL` | thinking level patched onto the conversation: empty/`default`, `low`, `medium`, or `high`. Empty sends no `reasoning_effort`. |

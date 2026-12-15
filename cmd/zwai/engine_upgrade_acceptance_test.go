@@ -46,7 +46,7 @@ func TestUpgradeOlderEnginePreservesPrivateWorkAndHumanPause(t *testing.T) {
 	t.Logf("cross_version old_sha256=%s new_sha256=%s", oldHash, newHash)
 	t.Run("active_worker_and_schema_migration", func(t *testing.T) {
 		dir := t.TempDir()
-		runRestartProcessAcceptance(t, dir, oldBinary, newBinary, true)
+		runRestartProcessAcceptance(t, dir, oldBinary, newBinary, restartUpgrade)
 	})
 	t.Run("original_unanswered_human_pause", func(t *testing.T) {
 		dir := t.TempDir()
@@ -275,6 +275,8 @@ func runUpgradeCapPause(t *testing.T, oldBinary, newBinary string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The replacement must admit Continue on the same keyless local fixture.
+	cfg.Product.Mode = config.ProductModeLocal
 	cfg.Models.Providers = []config.Provider{{ID: "upgrade-cap-fixture", BaseURL: fixture.URL, Model: "offline-upgrade-cap", FirstByteTimeoutSeconds: 40, TimeoutSeconds: 40, ContextWindow: 128000}}
 	cfg.Models.Default = "upgrade-cap-fixture"
 	cfg.Swarm.AutoTitle, cfg.Memory.Enabled, cfg.Memory.AutoReview = false, false, false

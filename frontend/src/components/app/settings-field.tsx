@@ -164,6 +164,7 @@ export function SettingsChoice({
   label,
   hint,
   badge,
+  controlClassName,
   query = "",
   search,
   value,
@@ -177,6 +178,7 @@ export function SettingsChoice({
   label: string
   hint?: string
   badge?: ReactNode
+  controlClassName?: string
   query?: string
   search?: Array<string | undefined | null>
   value?: string
@@ -192,6 +194,7 @@ export function SettingsChoice({
       label={label}
       hint={hint}
       badge={badge}
+      controlClassName={controlClassName}
       query={query}
       search={search}
     >

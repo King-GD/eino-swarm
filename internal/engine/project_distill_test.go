@@ -121,6 +121,15 @@ func TestDistillationKeepsPeerSequenceIdentityWithinTheProject(t *testing.T) {
 	if result.State != "completed" || len(result.Changes) != 1 || result.Progress.Processed != 2 || calls.Load() != 1 {
 		t.Fatalf("wrong outcome: %+v / requests %d", result, calls.Load())
 	}
+	snap, err := e.ProjectMemory(project.ID).Read()
+	if err != nil || len(snap.Records) != 1 {
+		t.Fatal("missing distilled note")
+	}
+	versions := snap.Records[0].Versions()
+	if len(versions) != 1 || len(versions[0].Sources) != 1 || versions[0].Sources[0].ThreadID != a.ID || versions[0].Sources[0].Seq != 1 {
+		t.Fatal("wrong original source for review handle")
+	}
+
 }
 
 func TestDistillationRevalidatesEditedSteerBeforeAnyWrite(t *testing.T) {

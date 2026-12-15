@@ -26,7 +26,8 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     } },
     output: { ...speech.output, enabled: true, ready: true, model: "speech", label: "", execution: "gateway", audio: {
       version: 1, status: "configured", scope: "output", overrides: {}, parameters: {
-        voice: { values: ["calm", "bright"], default: "calm", configurable: true },
+        voice: { values: ["calm", "bright"], default: "calm", configurable: true,
+          profiles: { calm: { name: "Calm", gender: "male" }, bright: { name: "Bright", gender: "female" } } },
         response_format: { values: ["pcm"], default: "pcm", configurable: false },
         stream_format: { values: ["audio", "sse"], default: "sse", configurable: true },
         speed: { min: 0.5, max: 2, default: 1, configurable: true }, max_input_characters: 1000,
@@ -82,9 +83,9 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await expect(output.getByRole("button", { name: "Test reading", exact: true })).toBeDisabled()
     await expect(output.getByRole("button", { name: "Test reading", exact: true })).toHaveAccessibleDescription("Enter text to test playback.")
     await expect(output.getByLabel("API key", { exact: true })).toHaveCount(0)
-    const voice = output.getByRole("combobox", { name: "Default voice ID", exact: true })
-    const voiceZh = output.getByRole("combobox", { name: "Chinese voice ID", exact: true })
-    const voiceEn = output.getByRole("combobox", { name: "English voice ID", exact: true })
+    const voice = output.getByRole("combobox", { name: "Default voice", exact: true })
+    const voiceZh = output.getByRole("combobox", { name: "Chinese voice", exact: true })
+    const voiceEn = output.getByRole("combobox", { name: "English voice", exact: true })
     await voice.scrollIntoViewIfNeeded()
     const row = voice.locator("xpath=ancestor::*[@data-settings-row][1]")
     const controlBounds = (await voice.boundingBox())!
@@ -99,11 +100,11 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await output.getByRole("spinbutton", { name: "Speech speed" }).fill("1.5")
     await expect.poll(async () => (await savedSpeech()).gateway_parameters?.output).toEqual({ stream_format: "audio", speed: 1.5 })
     await voice.click()
-    await page.getByRole("option", { name: "bright", exact: true }).click()
+    await page.getByRole("option", { name: "Bright · Female", exact: true }).click()
     await expect.poll(async () => (await savedSpeech()).gateway_parameters?.output?.voice).toBe("bright")
     await expect(output.getByRole("button", { name: "Follow gateway default", exact: true })).toHaveCount(0)
     await voice.click()
-    await page.getByRole("option", { name: "Follow gateway default (calm)", exact: true }).click()
+    await page.getByRole("option", { name: "Follow gateway default (Calm · Male)", exact: true }).click()
     await expect.poll(async () => (await savedSpeech()).gateway_parameters?.output).toEqual({ stream_format: "audio", speed: 1.5 })
     await stream.click()
     await page.getByRole("option", { name: "Follow gateway default (sse)", exact: true }).click()
@@ -115,14 +116,33 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await page.keyboard.press("Enter")
     await expect(page.getByRole("listbox")).toBeVisible()
     await page.keyboard.press("End")
-    await expect(page.getByRole("option", { name: "bright", exact: true })).toBeFocused()
+    await expect(page.getByRole("option", { name: "Bright · Female", exact: true })).toBeFocused()
     await page.keyboard.press("Enter")
-    await expect(voice).toHaveText("bright")
-    await expect(voiceZh).toHaveText("Use default voice (bright)")
+    await expect(voice).toHaveText("Bright · Female")
+    await expect(voiceZh).toHaveText("Use default voice (Bright · Female)")
     await voiceZh.click()
-    await page.getByRole("option", { name: "calm", exact: true }).click()
+    await page.getByRole("option", { name: "Calm · Male", exact: true }).click()
+    const previews: { text: string; language?: string }[] = []
+    await page.route("**/api/audio/speech", async route => {
+      previews.push(route.request().postDataJSON())
+      const pcm = Buffer.alloc(24000 * 2 * 3)
+      for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(Math.sin(i * Math.PI / 80) * 1200), i)
+      await route.fulfill({ contentType: "audio/pcm", body: pcm })
+    })
     await voiceEn.click()
-    await page.getByRole("option", { name: "bright", exact: true }).click()
+    await page.getByRole("option", { name: "Bright · Female", exact: true }).click()
+    // Preview immediately after editing. Only settings carry voice IDs.
+    for (const which of ["English", "Chinese", "default"]) {
+      await output.getByRole("button", { name: "Preview " + which + " voice", exact: true }).click()
+      const stop = output.getByRole("button", { name: "Stop preview", exact: true })
+      await expect(stop).toHaveAttribute("data-playback-state", "playing")
+      await stop.click()
+    }
+    expect(previews).toEqual([
+      { language: "en", text: expect.stringMatching(/[a-z]/i) },
+      { language: "zh", text: expect.stringMatching(/\p{Script=Han}/u) },
+      { text: expect.stringMatching(/[a-z]/i) },
+    ])
     await expect.poll(async () => (await savedSpeech()).gateway_parameters?.output).toEqual({
       voice: "bright", voice_zh: "calm", voice_en: "bright",
     })
@@ -131,7 +151,7 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     await settings.getByRole("tab", { name: "Models", exact: true }).click()
     await toggleOutputDetails()
-    await expect(voice).toHaveText("bright")
+    await expect(voice).toHaveText("Bright · Female")
     for (const width of [390, 1024, 1920]) {
       await page.setViewportSize({ width, height: 1100 })
       await output.scrollIntoViewIfNeeded()
@@ -154,9 +174,13 @@ test("managed Gateway speech keeps independent controls and editable parameters"
     await page.getByRole("tab", { name: "模型", exact: true }).click()
     await page.getByRole("button", { name: "配置语音朗读", exact: true }).click()
     await expect(page.getByRole("group", { name: "语音朗读", exact: true })).toBeVisible()
-    await expect(page.getByRole("combobox", { name: "默认音色 ID", exact: true })).toHaveText("bright")
-    await expect(page.getByRole("combobox", { name: "中文音色 ID", exact: true })).toHaveText("calm")
-    await expect(page.getByRole("combobox", { name: "英文音色 ID", exact: true })).toHaveText("bright")
+    await expect(page.getByRole("combobox", { name: "默认音色", exact: true })).toHaveText("Bright · 女声")
+    await expect(page.getByRole("combobox", { name: "中文音色", exact: true })).toHaveText("Calm · 男声")
+    await expect(page.getByRole("combobox", { name: "英文音色", exact: true })).toHaveText("Bright · 女声")
+    await page.getByRole("combobox", { name: "中文音色", exact: true }).click()
+    await expect(page.getByRole("option", { name: "Bright · 女声", exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath("gateway-voice-choices.png") })
+    await page.keyboard.press("Escape")
     await expectTheme(page, "light")
     await page.screenshot({ path: testInfo.outputPath("gateway-speech-zh-light.png") })
     await page.emulateMedia({ colorScheme: "dark" })

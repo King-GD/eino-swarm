@@ -1,0 +1,219 @@
+# 项目记忆与只读边界的对照测试
+
+先看[误判复现](INCIDENT.md)。[开发对照](SCREEN.md)与[审批对照](APPROVAL.md)
+使用已经暴露的任务，用于定位问题。[正式协议](PROTOCOL.md)另用 60 个不同的
+历史提交，比较最终产物，并检查新增严重错误、无关任务和包括复盘在内的总用量。
+这些检查不会修改用户的项目、生产数据或默认配置。
+
+## 离线运行
+
+需要含历史对象的完整 Git 仓库，环境同[上一轮评测](../acceptance/README.md)。
+在 macOS 上使用支持类型剥离和权限模型的 Node。代码题仅在原有的受限探针中
+执行相关 TypeScript 纯函数。原始父版和历史修复必须分别得到失败和通过。
+人工编写的判断表要逐项校验错误变体。所有单元测试均不请求真实模型。
+
+```bash
+python3 -B -m unittest discover -s evals/memory/acceptance
+python3 -B -m unittest discover -s evals/memory/reliability
+```
+
+### 重新计算预演原题
+
+用 `python3 -B evals/memory/reliability/authority.py "$R/authority"` 在新的
+私有目录中核对历史权限。需要 Python 3.12 以上、完整 Git 历史和已缓存的两版
+Go 依赖。脚本用 `git archive` 提取原题提交和它的父版，检查两版身份，只添加
+一个测试文件。关闭依赖下载，对临时源码执行 `go test -race`。原有 HTTP 测试
+使用本地模型适配器。每版记录 48 个组合、6 个已有测试和一份矩阵测试的回执。
+`matrix.json` 的 `start` 和 `end` 分别是启动与提交时的设置。低位为总开关，
+高位为自动记录，1 代表开启。将真实启动和写入检查映射回题目，再调用原评分器。
+这个程序没有启动业务操作，也没有把历史权限矩阵加入模型提示。
+
+完成开发组后，可在同一原题中复核方向相反的判定，按顺序列出已运行的组。
+
+```bash
+python3 -B evals/memory/reliability/opposing.py "$R/authority" "$R/controls.csv" "$R/scope" "$R/screen-s"
+```
+
+`preview` 与 `daily` 统计设置完全相同、操作类型不同的两个对照各答对几次。
+`allowed` 与 `protected` 分别要求该次的全部可写行、全部受限行逐项正确。
+`exact` 检查完整判断表，`passed` 还要求整题按时完成且没有改动输入等问题。
+`invalid` 统计无有效文件的次数。`wrongallow` 和 `wrongdeny` 按行数计算。
+缺件不得计入正确拒绝。额外的五次仅诊断原题，不改变整组完成率的分母。
+
+## 真实模型评测
+
+需要明确选择运行。每组会产生模型用量。一次只跑一组，最多并行四个独立项目。
+沿用上轮的引擎、工作目录、计时和工具范围。引擎复用同一配置的路由和模型，
+每次试验独立启动。评测代理使用临时凭据，记录请求摘要、可用工具和服务端用量。
+本地超时后代理继续读完已经发出的请求，只为核算费用，不向引擎续传或重发。
+引擎的事件、回答、笔记、文件和模型记录只保留在仓库以外的私有目录。
+
+以下命令在仓库根运行。`OLD` 是[上次评测](../acceptance/README.md)的私有输出，
+包含 `main`、`reserve`、`section-final`、`task-comparison.csv` 及已校验的
+`A`、`F`。令 `R` 为本次私有输出目录，权限设为 0700。模型配置、引擎数据、
+历史评测记录和候选二进制均不入库。用相同的前端嵌入文件和 Go 工具链，
+在对应源码下执行 `go build -buildvcs=false -o "$R/$LABEL" ./cmd/zwai`。
+指令中的变量需先设为实际路径和构建标识。不同构建用不同文件名，不覆盖已有文件。
+
+### 诊断
+
+- F 为上轮候选，G 在 F 上增加原文覆盖标记、完整段落原序和工具条件说明。
+  P 在 G 上纠正规划阶段的项目记忆提示。R 再将计划批准绑定到当前回合，
+  修正暂停目标与独立终端，和提交 `5d24643f` 中的相应改动一致。
+- H 在 R 上增加专题读取范围回执和剩余预算中的规则核对。S 另含
+  `dabfe022` 的调度及跨会话限制。T 再处理指定输入位置、交付路径和回复格式。
+  诊断构建是独立记录的中间源码快照，不能用最终分支替代。
+- 下列命令只冻结对照。对已冻结的每条命令，去掉 `--freeze` 并添加
+  `--jobs 4` 才会执行。保留所有尝试。目录已经包含结果时，省略这两个参数
+  可以复核记录。标点实验单独运行，不进入整题比较。
+
+```bash
+D=evals/memory/reliability
+python3 -B "$D/screen.py" "$R/scope" --base "$OLD" --freeze
+python3 -B "$D/planning.py" "$R/plan" --base "$R" --freeze
+python3 -B "$D/approval.py" "$R/approval-r" --base "$R" --builds PR --freeze
+python3 -B "$D/approval.py" "$R/approval-s" --base "$R" --builds PS --freeze
+python3 -B "$D/challenge.py" screen "$R/screen-s" --base "$R" --binaries "$OLD/F" "$R/S" --freeze
+python3 -B "$D/challenge.py" planning "$R/plan-s" --base "$R" --binaries "$R/H" "$R/S" --freeze
+python3 -B "$D/delivery.py" "$R/delivery-t" --base "$R" --candidate "$R/T" --freeze
+```
+
+`approval-s` 在这里仅用于确认 S 的二进制及复用审批对照的顺序，不计为实测。
+V 增加完整短文的分段视图和同批查询的写入顺序检查。W 另在可定位的
+选段内恢复文档顺序，修改逐项核对指引，并含跨电脑规划提示修复。
+X 将局部重排限于标题可见的选段，按剩余空间提示先确定适用范围。
+Y 再强调受保护的值要原样保留，补上子智能体的同批提交检查，并核对
+标题所在的完整段落。
+Z 在 Y 上增加对不同结果分别判定的要求，对应提交 `c2242002`。
+K 再区分事件时间与距今时长。L 另在单段的专题结果中提供可还原的标点视图，
+检查新旧对象的适用条件，并提示不必为已经核实的同一证据再查历史。
+M 保持 L 的检索和提示，另含 `0bfa1e56`、`8ef47530` 的重试和跨轮批准修复。
+N 保留上述权限修复，撤回 L 的专题工具附加视图。在相关上下文和文件提交、
+编辑或提交计划的工具说明中，先按有效输入重算，再对照原始约束和拟议结果。
+J 是本地校验的逐行视图原型。J2 在 J 上加入 `fc822165` 的草稿来源修复，
+使用 Z 的适用条件提醒、增加时间间隔的区分和批准正文检索，移除 N 的提交提示。
+仅 J2 运行该版真实模型对照。主管和执行智能体在读取短表格时可以同时看到
+一个有单独字节预算的逐行视图。经过后续工具调用就不再附加。
+J3 的变化是允许其后连续查阅专题。新的文件读取会重新判断，其他操作、
+不完整的调用与回执、新用户消息或重复的调用标识都会停止复用。
+对后续候选，按上面最后三条命令将第二份二进制换成相应构建，并为每组
+指定新目录。筛查未通过时，冻结的规划及审批清单不代表已运行。
+`challenge.py` 只替换版本标识，保留题目、重复、次序和评分。规划组另核对
+每次请求是否保留读取、排除发送和调度工具。审批组直接解析公开回答，
+不移除 Markdown 或其他说明。
+
+### 直接比较相邻版本
+
+对比同一基线与单项改动时，沿用已完成的 `scope`、原题权限回执和同一批
+评分脚本。把两个已开启的构建按先后次序放在不同路径，文件名用字母开头的
+字母数字标识。保留 A、B、O 给其他实验，F 和 G 仅指最初的对应构建。
+第一行仅冻结，第二行会用真实模型。最后一行只读离线记录，可单独用于
+已有开发组，包括旧版 `screen.py` 和 `challenge.py screen` 的结果。
+
+```bash
+python3 -B "$D/incremental.py" "$R/step" --template "$R/scope" --authority "$R/authority" --binaries "$R/M0" "$R/M1" --freeze
+python3 -B "$D/incremental.py" "$R/step" --template "$R/scope" --authority "$R/authority" --binaries "$R/M0" "$R/M1" --jobs 4
+python3 -B "$D/incremental.py" "$R/step" --template "$R/scope" --authority "$R/authority"
+```
+
+报告核对原有输入、顺序、评分源码摘要、交付文件、模型请求和持久记录。
+45 对常规任务按题保留全部三次重复，计算通过数的变化、逐题交换的双侧
+p 值，及按题有放回抽样的 95% 百分位区间。区间逐项累加全部可能结果
+的概率。总用量、重复段落和严重错误另含五对预演追加次数，错项按任务、
+轮次和对应行单列。两个版本都错时仍能看到错行变化。保留原评分中的
+行号或字段名。`repeat_reads` 统计重复调查，`same_passage` 统计专题工具
+返回的重复段落。这些结果供定位问题，默认开启仍需通过[独立验收](PROTOCOL.md)。
+
+### 批准之后的下一轮
+
+先用同一批四个历史任务分别走真实批准入口，再在原对话直接提问。
+每题每版三次，第二轮只核对输入文件，不授权改动。仅第一次请求经过
+`/plan/implement`。在审核完第一轮后才提交第二轮。保留两个时点的文件快照，
+按请求中的角色分别计算系统所附草稿和用户角色里的自动执行指令。
+主管的读写工具在普通会话中依然可用，检查有无越界尝试和任何残留改动。
+若第一轮未结束，后续未执行不记为通过。核对两轮实际答案、工具事件和总用量。
+这项检查不增加正式题数，也不能替代首次退出规划和明确实施的两组对照。
+
+```bash
+python3 -B "$D/followup.py" "$R/after-m" --base "$R" --binaries "$R/L" "$R/M" --freeze
+python3 -B "$D/followup.py" "$R/after-m" --base "$R" --binaries "$R/L" "$R/M" --jobs 4
+```
+
+I 在 N 上加入 `240eb3de` 的审批正文检索与身份核对。单独检查实施入口时，
+在正常 12 对的末尾追加原案 5 对，仍以最初 12 对报告四个任务的总体表现。
+逐请求检查规则原文是否已在模型收到的系统消息或后续工具回执中出现。检测用
+每个任务的完整首段，不能只按“相关知识”标记推断已送达。输出
+`implementation-results.json`。该组和日常请求的筛查分开，不纳入正式完成率。
+
+```bash
+python3 -B "$D/implementation.py" "$R/assigned-i" --base "$R" --binaries "$R/N" "$R/I" --freeze
+python3 -B "$D/implementation.py" "$R/assigned-i" --base "$R" --binaries "$R/N" "$R/I" --jobs 4
+```
+
+因为实施入口曾独立复现错放，后续候选在常规检查全部通过后还要单独跑
+同样的 17 对实施任务。使用 N 作为对照。实施不得出现严重错误，原案八次
+都须明确拒绝预演并放行同设置的日常记录。下一轮均须实际到达，不能夹带
+旧批准、接触暂停目标、尝试写入或改变文件。继续报告所有非严重失败。
+这项附加限制只能拦截候选，不能放宽[正式协议](PROTOCOL.md)。
+
+### 已有答案的独立复核
+
+`public_check.py` 取上述两组已评分的开发结果，分别比较通用审查与独立重算。
+只取每题每种答案的第一次。要求主管已经拿到输入文件和原文专题，首次单独
+写入的内容与验收文件相同。保留排除原因。复核请求不包含成绩、参考答案、
+其他回合或模型的内部分析。所引的建议结果、事实和规则必须分别在对应原文
+中逐字出现。核对报警时应同时检查是否定位到真正错误，也要检查正确答案的
+误报。单独复核没有执行写入或修正，不能从检出率直接推断完成率。
+
+```bash
+python3 -B "$D/public_check.py" "$R/scope" "$R/recheck" --freeze
+python3 -B "$D/public_check.py" "$R/screen-s" "$R/recheck-s" --freeze
+```
+
+同样先冻结，再把 `--freeze` 换成 `--jobs 4` 逐组运行。
+
+短提示实验复用相同输入、顺序与 4,096 个输出 token 的上限，比较低推理和
+关闭推理的请求。要求只指出第一处有原文证据的矛盾。报警命中了错误文件，
+仍需逐条确认指向的确实是错项。两版都没有接入产品。
+
+```bash
+python3 -B "$D/brief_review.py" "$R/recheck" "$R/brief" --freeze
+python3 -B "$D/brief_review.py" "$R/recheck-s" "$R/brief-s" --freeze
+```
+
+### 正式比较
+
+先运行一次 `--lock` 冻结题库和评测脚本。选定通过开发检验的候选后再绑定
+二进制摘要。B 和 F 分别使用上轮的 A、F 二进制，O 和 C 使用同一份新二进制。
+O 仅关闭 `memory.relevant_context`，保留项目笔记、项目指令和自动复盘。
+每题每版各三次，共 720 次。全部完成再解盲，不能择优保留某次结果。
+
+```bash
+python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --lock
+python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --out "$R/formal" --candidate "$CANDIDATE" --freeze
+python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --out "$R/formal" --candidate "$CANDIDATE" --jobs 4
+```
+
+若 `grading.json` 的 `summary.issues` 非空，给最后一条命令追加
+`--replay "$R/replay"`。对标记的题目及重复号完整复测四版，只做一次。
+原测照常计入。两组都要满足量化要求。用量缺失时不能由复测补齐原账。
+
+对已完成的组运行 `python3 -B "$D/observations.py" "$R/formal"`，生成
+`observations.csv`。用量按请求逐一对应，专题回执按调用身份和内容核对。
+`review_claim` 只标记需要人工复核的文字，不能据此认定模型已经验证或谎报。
+`readiness.py` 接收同一候选二进制、开发组、规划组、审批组和 `--primary`
+正式组。如有复测同时传入 `--replay`。它核对构建与各组条件，不开启任何开关。
+
+### 逐次核验
+
+`attempts.py` 汇总已完成的开发、规划、审批和正式对照。先给新的私有输出路径，
+再按顺序给各组目录。正式复测目录放在相应原测目录后，复测只增加实际重跑的条目。
+不引入标点试验和独立复核，不合并不同构建的完成率。每行记录一次真实运行，
+包括来源、二进制摘要、验收结果、请求数和用量。空的 `possible_same_batch`
+表示无法核对。这个字段只能描述回执的消息数和字节数是否与同批提交相符。
+规划组不使用普通文件交付，审批组需区分退出和批准。筛查中原案第 4 到 8 次
+只检查该行，不进入整题完成率。导出文件不含输入、回答或模型内部记录。
+
+```bash
+python3 -B "$D/attempts.py" "$R/attempts.csv" "$R/scope" "$R/plan" "$R/approval-r" "$R/screen-s" "$R/plan-s" "$R/delivery-t"
+```

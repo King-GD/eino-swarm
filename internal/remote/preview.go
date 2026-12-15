@@ -48,17 +48,18 @@ var inboxSkipKeys = map[string]bool{
 }
 
 var inboxBookkeepingTools = map[string]bool{
-	"schedule_wake":   true,
-	"schedule_task":   true,
-	"cancel_schedule": true,
-	"memory":          true,
-	"skill_manage":    true,
-	"skill_view":      true,
-	"close_agent":     true,
-	"wait_agents":     true,
-	"ask_user":        true,
-	"spawn_agent":     true,
-	"resume_agent":    true,
+	"schedule_wake":      true,
+	"schedule_task":      true,
+	"cancel_schedule":    true,
+	"memory":             true,
+	"skill_manage":       true,
+	"skill_view":         true,
+	"read_project_topic": true,
+	"close_agent":        true,
+	"wait_agents":        true,
+	"ask_user":           true,
+	"spawn_agent":        true,
+	"resume_agent":       true,
 }
 
 func runningPreview(evts []store.Event, turnID string) string {

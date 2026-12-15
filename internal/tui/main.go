@@ -41,6 +41,7 @@ type Session struct {
 	Switcher       *Switcher
 	Ask            *AskHost
 	Plan           *PlanState
+	approvedPlan   string // local to this submission in pumpSession
 }
 
 // Run starts the bubbletea TUI for one swarm run.
@@ -128,6 +129,11 @@ func sessionConfig(s Session, task string, messages []adk.Message) swarm.RunConf
 	tools := s.ManagerTools
 	if s.Plan != nil {
 		tools = s.Plan.ManagerTools()
+		if s.Registry != nil {
+			workers := s.Registry.WorkerConfiguration()
+			workers.SubAgentTools, workers.WorkerPreamble = s.Plan.WorkerSurface()
+			s.Registry.ConfigureWorkers(workers)
+		}
 	}
 	cfg := swarm.RunConfig{Task: task, ManagerTools: tools}
 	if s.MaxIterations > 0 {
@@ -137,7 +143,7 @@ func sessionConfig(s Session, task string, messages []adk.Message) swarm.RunConf
 		cfg.Messages = messages
 	}
 	if s.Plan != nil {
-		if inst := strings.TrimSpace(s.Plan.Instruction()); inst != "" {
+		if inst := strings.TrimSpace(s.Plan.instruction(s.approvedPlan)); inst != "" {
 			cfg.Instruction = inst
 			return cfg
 		}

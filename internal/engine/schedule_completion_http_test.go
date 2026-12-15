@@ -55,6 +55,17 @@ func (f *scheduleCompletionHTTP) snapshot() []scheduleCompletionRequest {
 // while tools remain available; removing the tools would hide a forced choice.
 func newScheduleCompletionHTTPEngine(t *testing.T, reply func(http.ResponseWriter, *http.Request, int, scheduleCompletionRequest)) (*Engine, *scheduleCompletionHTTP) {
 	t.Helper()
+	url, f := scheduleCompletionHTTPEndpoint(t, reply)
+	e := newTestEngine(t)
+	e.cfg.Swarm.AutoTitle = false
+	e.cfg.Models.Providers[0].BaseURL = url
+	e.cfg.Models.Providers[0].Model = "offline-scheduled-completion"
+	e.pool = provider.New(e.cfg)
+	return e, f
+}
+
+func scheduleCompletionHTTPEndpoint(t *testing.T, reply func(http.ResponseWriter, *http.Request, int, scheduleCompletionRequest)) (string, *scheduleCompletionHTTP) {
+	t.Helper()
 	f := &scheduleCompletionHTTP{}
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request scheduleCompletionRequest
@@ -81,12 +92,7 @@ func newScheduleCompletionHTTPEngine(t *testing.T, reply func(http.ResponseWrite
 		reply(w, r, step, request)
 	}))
 	t.Cleanup(endpoint.Close)
-	e := newTestEngine(t)
-	e.cfg.Swarm.AutoTitle = false
-	e.cfg.Models.Providers[0].BaseURL = endpoint.URL
-	e.cfg.Models.Providers[0].Model = "offline-scheduled-completion"
-	e.pool = provider.New(e.cfg)
-	return e, f
+	return endpoint.URL, f
 }
 
 func writeScheduleCompletionTool(w http.ResponseWriter, request scheduleCompletionRequest, name, args string) {

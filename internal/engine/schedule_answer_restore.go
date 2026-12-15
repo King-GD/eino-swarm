@@ -12,10 +12,15 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 )
 
-func (e *Engine) restorePendingScheduleAnswer(turn *store.Turn) (*store.PendingScheduleAnswer, *pendingScheduleAnswer, *scheduleAnswerError) {
+func (e *Engine) restorePendingScheduleAnswer(turn *store.Turn, reports ...*scheduleReportSequence) (*store.PendingScheduleAnswer, *pendingScheduleAnswer, *scheduleAnswerError) {
 	rows, err := e.store.ListPendingScheduleAnswers(turn.ID)
 	if err != nil {
 		return nil, nil, &scheduleAnswerError{Code: "answer_restore_unavailable", Cause: err}
+	}
+	if len(reports) != 0 {
+		if failure := reports[0].restore(turn, rows); failure != nil {
+			return nil, nil, failure
+		}
 	}
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := &rows[i]

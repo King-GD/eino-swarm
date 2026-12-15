@@ -47,7 +47,7 @@ func reviewEvidenceSources(events []store.Event, visible map[int64]store.Event) 
 		}
 		call, ok := calls[key]
 		_, callVisible := visible[call.Seq]
-		if !ok || !callVisible || memoryWriteTool(toolCallName(call.Text)) {
+		if !ok || !callVisible || derivedMemoryTool(toolCallName(call.Text)) {
 			continue
 		}
 		var body map[string]any

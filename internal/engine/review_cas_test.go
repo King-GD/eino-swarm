@@ -130,7 +130,7 @@ func TestReviewConflictStopsBeforeRequestingRepairOfInvalidProposal(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch.notesRev = original.Rev
+	batch.notesBase = &original
 	if _, err := batch.store.OverwriteIf(original.Rev, "new human policy"); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestReviewConflictIsCheckedBeforeAnySkillWriteInTheBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch.notesRev = original.Rev
+	batch.notesBase = &original
 	if _, err := batch.store.OverwriteIf(original.Rev, "new human policy"); err != nil {
 		t.Fatal(err)
 	}
