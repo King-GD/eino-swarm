@@ -34,6 +34,16 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 	if err := requireStartupReady(eng, req.Op); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
+	if strings.TrimSpace(req.Op) == OpPlanningInput {
+		if !req.planningSubmission() {
+			return fail(req.ID, path, sessionID, "bad_request", "planning_input requires a supported submission and thread_id")
+		}
+		req.Op = req.PlanningAction
+		req.requirePlanning = true
+	}
+	if err := req.observeInputMode(eng); err != nil {
+		return mapErr(req.ID, path, sessionID, err)
+	}
 	switch strings.TrimSpace(req.Op) {
 	case OpSetProductMode:
 		return handleProductMode(eng, req, path, sessionID)
@@ -164,7 +174,7 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		}
 		return attachFollowups(eng, okBase(req.ID, path, sessionID), req.ThreadID)
 	case OpFollowupSteer:
-		_, err := eng.SteerFollowup(req.ThreadID, req.FollowupID)
+		_, err := eng.SteerFollowupWithScope(req.ThreadID, req.FollowupID, req.requirePlanning)
 		if err != nil {
 			return mapErr(req.ID, path, sessionID, err)
 		}
@@ -258,7 +268,7 @@ func handleOpen(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, 
 }
 
 func handleAnswer(eng *engine.Engine, req Request, path, sessionID string) Response {
-	in := engine.AskInput{ExpectedTurnID: req.ExpectedTurn, CallID: req.CallID, Text: req.Text}
+	in := engine.AskInput{ExpectedTurnID: req.ExpectedTurn, CallID: req.CallID, Text: req.Text, RequirePlanning: req.requirePlanning}
 	if len(req.Answers) > 0 && string(req.Answers) != "null" {
 		if err := json.Unmarshal(req.Answers, &in.Answers); err != nil {
 			return fail(req.ID, path, sessionID, "bad_request", "could not read answers")

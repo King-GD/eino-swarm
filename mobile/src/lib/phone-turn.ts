@@ -3,7 +3,7 @@ import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
 
 import { LinkFault, linkError, remoteError } from "./client"
 import type { RemoteLink } from "./link"
-import { OpAnswer, OpContinue, OpDeliver, OpRetryFailed, OpSend, type RemoteRequest, type RemoteResponse } from "./rpc"
+import { inputOp, OpAnswer, OpContinue, OpDeliver, OpFollowupSteer, OpRetryFailed, OpSend, type RemoteRequest, type RemoteResponse } from "./rpc"
 import { t } from "./i18n"
 import type { PhoneView } from "./session"
 import { markRunning, withFollowupSnapshot } from "./session"
@@ -14,6 +14,7 @@ import { imageGenerationLabel } from "./image-generation-labels"
 import type { ContinuePauseTarget } from "./iteration-limit"
 
 type TurnDeps = {
+  planningThread?: string
   link: () => RemoteLink | null
   view: () => PhoneView
   commit: (view: PhoneView) => void
@@ -21,6 +22,12 @@ type TurnDeps = {
   setError: (message: string) => void
   setPending: (pending: boolean) => void
   refreshModels?: () => void | Promise<void>
+}
+
+// Watch can advance before React has replaced a handler from a planning
+// screen. Either observation restricts a submission from that conversation.
+function requiresPlanning(deps: Pick<TurnDeps, "planningThread">, view: PhoneView, threadId: string) {
+  return deps.planningThread === threadId || (view.detail?.id === threadId && view.detail.plan_on === true)
 }
 
 export function reasoningRefusal(response: RemoteResponse, refreshModels?: TurnDeps["refreshModels"]) {
@@ -57,7 +64,7 @@ export async function retryPhoneTurn(deps: Pick<TurnDeps, "link" | "view" | "ref
 }
 
 export async function answerPhoneQuestion(
-  deps: Pick<TurnDeps, "link" | "setError" | "setPending">,
+  deps: Pick<TurnDeps, "link" | "setError" | "setPending" | "planningThread" | "view">,
   threadId: string,
   answer: Pick<RemoteRequest, "text" | "call_id" | "answers" | "expected_turn_id">,
 ) {
@@ -67,10 +74,11 @@ export async function answerPhoneQuestion(
     if (answer.answers === undefined) deps.setError(message)
     throw new Error(message)
   }
+  const planning = requiresPlanning(deps, deps.view(), threadId)
   deps.setPending(true)
   let response
   try {
-    response = await target.rpc({ op: OpAnswer, thread_id: threadId, ...answer })
+    response = await target.rpc({ ...inputOp(OpAnswer, planning), thread_id: threadId, ...answer })
   } catch (error) {
     const message = linkError(error)
     if (answer.answers === undefined) deps.setError(message)
@@ -79,7 +87,7 @@ export async function answerPhoneQuestion(
     deps.setPending(false)
   }
   if (!response.ok) {
-    const message = remoteError(response.error || response.code || "")
+    const message = deliveryError(response)
     if (answer.answers === undefined) deps.setError(message)
     throw new Error(message)
   }
@@ -93,16 +101,17 @@ export async function sendPhoneQueue(
 ) {
   const target = deps.link()
   if (!target?.alive()) return
-  const before = deps.view().followups
+  const before = deps.view()
+  const planning = op === OpFollowupSteer && requiresPlanning(deps, before, threadId)
   try {
-    const r = await target.rpc({ op, thread_id: threadId, followup_id: followupId })
+    const r = await target.rpc({ ...inputOp(op, planning), thread_id: threadId, followup_id: followupId })
     const view = deps.view()
     if (deps.link() !== target || view.threadId !== threadId) return
     if (!r.ok) {
       deps.setError(deliveryError(r))
       return
     }
-    const next = followupsFromReply(view, before, r, followupId)
+    const next = followupsFromReply(view, before.followups, r, followupId)
     if (next !== view) deps.commit(next)
   } catch (e) {
     deps.fail(e)
@@ -115,10 +124,11 @@ export async function deliverPhoneFollowup(deps: TurnDeps, threadId: string, fol
     deps.setError(linkError(new LinkFault("offline", "network")))
     return
   }
-  const before = deps.view().followups
+  const before = deps.view()
   try {
     const response = await target.rpc({
-      op: OpDeliver, thread_id: threadId, followup_id: followupId, mode, expected_turn_id: turnId,
+      ...inputOp(OpDeliver, requiresPlanning(deps, before, threadId)),
+      thread_id: threadId, followup_id: followupId, mode, expected_turn_id: turnId,
     })
     const view = deps.view()
     if (deps.link() !== target || view.threadId !== threadId) return
@@ -126,7 +136,7 @@ export async function deliverPhoneFollowup(deps: TurnDeps, threadId: string, fol
       deps.setError(deliveryError(response))
       return
     }
-    const next = followupsFromReply(view, before, response, followupId)
+    const next = followupsFromReply(view, before.followups, response, followupId)
     if (next !== view) deps.commit(next)
   } catch (e) {
     deps.fail(e)
@@ -146,17 +156,18 @@ export async function sendPhoneTurn(
     deps.setError(linkError(new LinkFault("offline", "network")))
     throw new Error("offline")
   }
+  const before = deps.view()
+  const planning = requiresPlanning(deps, before, threadId)
   deps.setPending(true)
   try {
-    const before = deps.view()
-    const request = { op, thread_id: threadId, text, ...await pcWebSelection(target), ...(op === OpDeliver ? {
+    const request = { ...inputOp(op, planning), thread_id: threadId, text, ...await pcWebSelection(target), ...(op === OpDeliver ? {
       mode: insertion?.mode ?? ("queue" as const), expected_turn_id: insertion?.turnId,
     } : {}) }
     const rpc = (req: Parameters<typeof target.rpc>[0]) => target.rpc(req)
     let r = await sendComposed(rpc, request, extra)
     // An older PC can still send ordinary text using its legacy default.
     // Its attachment send would steer, so it needs an explicit upgrade.
-    if (op === OpDeliver && r.code === "unknown_op" && !insertion && !extra?.files.length && !extra?.images.length) {
+    if (!planning && op === OpDeliver && r.code === "unknown_op" && !insertion && !extra?.files.length && !extra?.images.length) {
       r = await sendComposed(rpc, { ...request, op: OpSend }, extra)
     }
     if (!r.ok) {
@@ -191,6 +202,7 @@ function followupsFromReply(
 }
 
 function deliveryError(response: RemoteResponse) {
+  if (response.code === "plan_changed") return t("delivery.planChanged")
   if (response.code === "followup_planning_required") return t("delivery.planningRequired")
   if (response.code === "delivery_turn_changed") return t("delivery.turnChanged")
   if (response.code === "unknown_op") return t("delivery.updatePC")

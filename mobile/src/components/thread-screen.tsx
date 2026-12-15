@@ -573,6 +573,7 @@ export function ThreadScreen({
                 <PhoneFileLinkContext.Provider value={fileLink ? openLinkedFile : undefined}>
                 <ThreadLog key={`${panelOwnerKey}:${agentPage}`} blocks={selectedAgent ? selectedAgent.blocks : manager}
                   allowInputEdit={agentPage === "chat"}
+                  planning={detail.plan_on}
                   historyWork={selectedAgent ? historyWork : scheduleHistoryWork(historyWork, blocks, quietChecks)}
                   historyAgent={selectedAgent?.id}
                   providerId={detail.provider_id}

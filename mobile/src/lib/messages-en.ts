@@ -336,6 +336,7 @@ export const en = {
   "delivery.turnChanged": "The turn changed. Your message was kept.",
   "delivery.planningRequired": "Return to planning on the PC before sending this message, or remove it from the queue and send a new request.",
   "delivery.updatePC": "Update the paired PC to use this send option. Your message was kept.",
+  "delivery.planChanged": "Planning changed on the PC. Nothing was sent to the agent. Return to planning on the PC before trying again.",
   "queue.remove": "Remove queued message",
   "queue.interrupt": "Interrupt",
   "thread.rosterDone": "{n} done",

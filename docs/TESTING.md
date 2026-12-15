@@ -1,5 +1,15 @@
 # Testing
 
+For paired input, run `internal/remote/plan_input_relay_test.go` with
+the race detector. Exit planning after the first PC mode read and after
+a planning snapshot but before delivery over the encrypted relay. Check
+the stored turn count, attachment reuse, queued row and retry mode.
+Cover the outer operation in restore, login and LAN fallback checks.
+Run the mobile unit tests and `mobile/e2e/planning-input.spec.ts` in
+Chromium and WebKit. A stale PC or an unsupported operation must keep
+the draft editable without issuing a second unrestricted send. Check
+an attachment and a historical edit separately.
+
 For planning input, run the tests in `internal/server/plan_input_http_test.go`
 and `internal/engine/plan_input_test.go` with the race detector. Change mode
 at the first JSON read and inspect actual manager HTTP tools. Exercise

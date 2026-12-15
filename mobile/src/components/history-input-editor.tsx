@@ -7,12 +7,13 @@ import { linkError, remoteError } from "@/lib/client"
 import { MAX_PAYLOAD } from "@/lib/frame"
 import { t } from "@/lib/i18n"
 import { formatQuotedMessage, parseQuotedMessage } from "@/lib/quote"
-import { encodeRequest, nextRPCId, OpEditInput, PROTOCOL_V, type RemoteResponse } from "@/lib/rpc"
+import { encodeRequest, inputOp, nextRPCId, OpEditInput, PROTOCOL_V, type RemoteResponse } from "@/lib/rpc"
 import type { TranscriptImageOwner } from "./transcript-image"
 
 function editError(response: RemoteResponse): string {
   switch (response.code) {
     case "unknown_op": return t("editInput.updatePC")
+    case "plan_changed": return t("delivery.planChanged")
     case "not_found": return t("editInput.missing")
     case "too_large": return t("editInput.tooLarge")
     case "edit_input_command": return t("editInput.command")
@@ -20,9 +21,10 @@ function editError(response: RemoteResponse): string {
   }
 }
 
-export function HistoryInputEditor({ owner: { link, threadId }, seq, disabled, onClose }: {
+export function HistoryInputEditor({ owner: { link, threadId }, seq, planning, disabled, onClose }: {
   owner: TranscriptImageOwner
   seq: number
+  planning?: boolean
   disabled?: boolean
   onClose: (seq: number) => void
 }) {
@@ -68,7 +70,7 @@ export function HistoryInputEditor({ owner: { link, threadId }, seq, disabled, o
   const submit = async () => {
     if (disabled || !ready || inFlight.current) return
     const request = {
-      v: PROTOCOL_V, id: nextRPCId(), op: OpEditInput, thread_id: threadId, from_event_seq: seq, replacement,
+      v: PROTOCOL_V, id: nextRPCId(), ...inputOp(OpEditInput, planning), thread_id: threadId, from_event_seq: seq, replacement,
     }
     // The sealed frame adds an 8-byte counter and a 16-byte authentication tag.
     if (encodeRequest(request).byteLength + 24 > MAX_PAYLOAD) {

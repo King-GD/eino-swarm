@@ -28,6 +28,7 @@ import {
   OpAudioChunk,
   OpCatalog,
   OpDeliver,
+  OpPlanningInput,
   OpFileChunk,
   OpFiles,
   OpGeneratedImageChunk,
@@ -82,7 +83,7 @@ const RETRYABLE_LAN_READS = new Set([
   OpGoalVerificationReceipt, OpHello, OpInboxCheck, OpInputImageChunk, OpList, OpLog, OpMeta, OpMore, OpOpen, OpProjectGet, OpSearchThreads,
 ])
 const GATEWAY_UPDATE_OPS = new Set([OpHostUpdateCheck, OpHostUpdateStart, OpHostUpdateStatus])
-const USER_WRITE_OPS = new Set([OpAnswer, OpDeliver, OpSend, OpStart, OpSteer, OpStop])
+const USER_WRITE_OPS = new Set([OpAnswer, OpDeliver, OpPlanningInput, OpSend, OpStart, OpSteer, OpStop])
 const WRITE_RECEIPT_MS = 1_000
 
 export type FaultKind = "network" | "remote"

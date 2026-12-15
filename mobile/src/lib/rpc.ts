@@ -16,6 +16,7 @@ export const OpOpen = "open"
 export const OpRead = "read"
 export const OpStart = "start"
 export const OpSend = "send"
+export const OpPlanningInput = "planning_input"
 export const OpEditInput = "edit_input"
 export const OpRetryFailed = "retry_failed"
 export const OpDeliver = "deliver"
@@ -87,6 +88,7 @@ export type RemoteRequest = {
   v: number
   id: string
   op: string
+  planning_action?: string
   cursor?: string
   query?: string
   inbox_tail_ids?: string[]
@@ -547,6 +549,12 @@ export type ClientCatalog = {
   enabled: boolean
   pending?: boolean
   tools?: ClientTool[]
+}
+
+// An older PC ignores an unknown field but rejects an unknown operation.
+// Keep the restriction on the outer envelope until the PC can enforce it.
+export function inputOp(op: string, planning?: boolean): Pick<RemoteRequest, "op" | "planning_action"> {
+  return planning ? { op: OpPlanningInput, planning_action: op } : { op }
 }
 
 export function encodeRequest(req: RemoteRequest): Uint8Array {

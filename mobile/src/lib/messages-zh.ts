@@ -166,6 +166,7 @@ export const zh: Record<MessageKey, string> = {
   "delivery.turnChanged": "当前轮次已变化，消息已保留。",
   "delivery.planningRequired": "请在电脑上回到规划模式再发送这条消息，或从队列移除后重新发起请求。",
   "delivery.updatePC": "请更新配对的 PC 以使用此发送方式，消息已保留。",
+  "delivery.planChanged": "电脑上的规划状态已变更，消息未交给智能体。请在电脑上恢复规划后重试。",
   "queue.remove": "移除排队消息",
   "queue.interrupt": "中断插入",
 

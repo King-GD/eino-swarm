@@ -30,6 +30,7 @@ const (
 	OpRead                = "read"
 	OpStart               = "start"
 	OpSend                = "send"
+	OpPlanningInput       = "planning_input"
 	OpEditInput           = "edit_input"
 	OpRetryFailed         = "retry_failed"
 	OpDeliver             = "deliver"
@@ -121,17 +122,21 @@ type Request struct {
 	HostUpdateVerify    bool   `json:"host_update_verify,omitempty"`
 	HostUpdateChallenge string `json:"host_update_challenge,omitempty"`
 	// ProductMode is explicit install-wide debug intent, never phone credentials.
-	ProductMode  string   `json:"product_mode,omitempty"`
-	V            int      `json:"v"`
-	ID           string   `json:"id"`
-	Op           string   `json:"op"`
-	Cursor       string   `json:"cursor,omitempty"`
-	ThreadID     string   `json:"thread_id,omitempty"`
-	ProjectID    string   `json:"project_id,omitempty"`
-	Text         string   `json:"text,omitempty"`
-	Query        string   `json:"query,omitempty"`
-	InboxTailIDs []string `json:"inbox_tail_ids,omitempty"`
-	FromEventSeq int64    `json:"from_event_seq,omitempty"`
+	ProductMode string `json:"product_mode,omitempty"`
+	V           int    `json:"v"`
+	ID          string `json:"id"`
+	Op          string `json:"op"`
+	// A separate operation makes an older PC reject a planning-only
+	// submission instead of ignoring an unfamiliar optional field.
+	PlanningAction  string `json:"planning_action,omitempty"`
+	requirePlanning bool
+	Cursor          string   `json:"cursor,omitempty"`
+	ThreadID        string   `json:"thread_id,omitempty"`
+	ProjectID       string   `json:"project_id,omitempty"`
+	Text            string   `json:"text,omitempty"`
+	Query           string   `json:"query,omitempty"`
+	InboxTailIDs    []string `json:"inbox_tail_ids,omitempty"`
+	FromEventSeq    int64    `json:"from_event_seq,omitempty"`
 	// Replacement is nil when the phone is opening the editor for a saved input.
 	Replacement  *string         `json:"replacement,omitempty"`
 	DeliveryMode string          `json:"mode,omitempty"`

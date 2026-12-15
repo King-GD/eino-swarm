@@ -39,7 +39,7 @@ func editInput(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, s
 		return fail(req.ID, path, sessionID, "edit_input_command", "edit and resend requires a chat message")
 	}
 	_, err = eng.StartTurnInput(req.ThreadID, engine.UserInput{
-		Text: *req.Replacement, FromEventSeq: ev.Seq,
+		Text: *req.Replacement, FromEventSeq: ev.Seq, RequirePlanning: req.requirePlanning,
 	})
 	if err != nil {
 		return mapErr(req.ID, path, sessionID, err)

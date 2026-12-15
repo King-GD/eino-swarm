@@ -79,6 +79,7 @@ import {
   type ThreadDetail,
   type ThreadView,
 } from "./rpc"
+import { mockPlanningRefusal } from "./mock-planning-input"
 import { stopReplayEnd, stopReplayStart } from "./mock-stop-replay"
 
 /** A phone with no PC in reach. The walkthrough host answers the same ops
@@ -499,6 +500,7 @@ export class MockHost {
 
   detail(th: MockThread): ThreadDetail {
     return {
+      plan_on: new URLSearchParams(location.search).has("planningInput") || undefined,
       ...(compactHistoryFixture(th.id) ? { turns: compactTurnSummaries() } : {}),
       ...(new URLSearchParams(location.search).get("history") === "restore-pending" && !th.running ? { turns: [{ id: "stored-before-restart", status: "running" }] } : {}),
       id: th.id, project_id: th.projectID || undefined,
@@ -760,9 +762,8 @@ export class MockLink {
     if (mode) return this.ok({ id, ...mode })
     if (this.speech.accepts(req)) return this.ok({ id, ...await this.speech.handle(req) })
     const thread = () => this.host.find(req.thread_id ?? "")
-    if (req.followup_id && (req.op === OpFollowupSteer || req.op === OpDeliver) && new URLSearchParams(location.search).has("planningQueue")) {
-      return { ...this.ok({ id }), ok: false, code: "followup_planning_required" }
-    }
+    const refusal = mockPlanningRefusal(req)
+    if (refusal) return this.ok({ id, ok: false, code: refusal })
     const panel = mockTaskPanelRPC(this, req, Boolean(thread()))
     if (panel) return this.ok({ id, ...panel })
     const graph = this.host.graphs.handle(req, this.host.projects, thread, this.host)

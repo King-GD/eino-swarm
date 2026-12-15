@@ -474,8 +474,8 @@ export function PhoneApp() {
       setComposerPending(false)
     }
   }
-
   const turnDeps = {
+    planningThread: view.detail?.plan_on ? view.detail.id : undefined,
     link: () => linkRef.current,
     view: () => viewRef.current,
     commit: commitView,
