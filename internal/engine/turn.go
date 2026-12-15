@@ -263,6 +263,14 @@ func (e *Engine) wireWorkerSurface(reg *swarm.Registry, toolset *tools.Set, pc *
 	// Fresh slice: appending ask_user in place would hand the deny stub to
 	// the manager if workerTools returned the catalog's backing array.
 	workers := append([]tool.BaseTool(nil), pc.workerTools(toolset)...)
+	if turn != nil && pc.memoryLive() {
+		scope := e.turnMemoryScope(turn.ThreadID, turn.ID, pc, false)
+		if err := scope.bindTaskTools(context.Background(), workers[len(toolset.Tools):]); err != nil {
+			// The catalog suffix failed inspection. Leave workspace tools available.
+			e.log.Warn("could not bind worker catalog tools", "err", err)
+			workers = workers[:len(toolset.Tools)]
+		}
+	}
 	workers = append(workers, AskUserTool(func(context.Context, []AskQuestion) (AskAnswers, error) {
 		return nil, fmt.Errorf("workers cannot ask")
 	}))

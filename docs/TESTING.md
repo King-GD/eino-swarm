@@ -5311,6 +5311,13 @@ Concurrent runs follow the [E2E isolation rules](#end-to-end-tests).
 
 ## Memory review provenance and commit (F-420 / C-025 / C-012)
 
+`internal/engine/task_memory_read_test.go` holds the first manager or
+worker request and changes a memory switch. Check subsequent tool schemas,
+exact returned content and skill usage, including planning and shared
+skills. Withdraw access while a topic source is being resolved and check
+that the full result is withheld. Keep the original catalog and revision
+test in `skill_receipt_http_test.go` green across a conversation move.
+
 `internal/engine/task_memory_scope_test.go` changes memory settings or
 moves a conversation while the manager's HTTP response is pending. Compare
 both tool results, the next provider offer and both projects' stored state.

@@ -890,6 +890,11 @@ data directory) and `skill_view` opens one. With `auto_review` on, a finished
 turn there can record another procedure in that library. Copying a file into
 a project is how that project's own agent follows it.
 
+The manager and workers check `enabled` and applicable project switches
+again before opening a skill. With `relevant_context` off, they can no
+longer call `read_project_topic`. That switch alone does not disable
+`skill_view`, the external skill loader or `query_history`.
+
 Direct note and skill writes by the manager require `enabled` and the
 original project's memory switch at the time of the call. They remain
 available independently of `auto_review`. Re-enabling both switches can

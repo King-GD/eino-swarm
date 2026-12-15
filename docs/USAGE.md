@@ -1416,6 +1416,12 @@ Expand a review change to see the source event numbers for notes and skills.
 Where available, the same task's graph records that cite those events appear
 alongside them. Open Trace for the source turn to inspect the original events.
 
+Turning off memory blocks new skill and topic lookups in an active task,
+including workers and planning. Switching off **Relevant project context**
+alone leaves recorded skills available. If you move the conversation, a
+pending read stays with the original catalog while both projects allow
+memory. A later turn uses the new project.
+
 If you move a conversation while the assistant is responding, its pending
 note and skill edits cannot follow it to the new project or change the old
 one while the conversation is elsewhere. Turning off project or global

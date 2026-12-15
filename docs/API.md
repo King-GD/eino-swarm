@@ -4379,6 +4379,12 @@ switches no longer match. `memory_scope_unavailable` means ownership could
 not be checked. Neither result confirms a change. Both are tool receipts
 in the conversation and do not create a review event.
 
+The same refusal codes apply to a late `skill_view` or `read_project_topic`
+call from a task or worker. A refusal returns no catalog content. No skill
+read or usage is recorded for that refused call. A topic lookup requires
+the relevant context switch. Original history queries have separate access
+rules.
+
 A `scope_changed` refusal ends this turn review without another repair
 request. The conversation or its memory permissions no longer allow the
 pending change. Earlier committed changes retain their receipts. An automatic

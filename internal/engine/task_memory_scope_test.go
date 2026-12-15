@@ -154,13 +154,13 @@ func TestTaskMemoryCannotBindAnUnverifiedWriterOrUseACancelledScope(t *testing.T
 	}
 	turn := mustStoredTurn(t, e, th.ID, store.Turn{})
 	scope := e.turnMemoryScope(th.ID, turn.ID, pc, false)
-	for _, bad := range []tool.BaseTool{&reviewBoundaryBadInfoTool{}, &reviewReceiptFixture{}, descriptorOnlyMemoryWriter{}} {
-		if err := scope.bindTaskWrites(t.Context(), []tool.BaseTool{bad}); err == nil {
+	for _, bad := range []tool.BaseTool{nil, &reviewBoundaryBadInfoTool{}, &reviewReceiptFixture{}, descriptorOnlyMemoryWriter{}} {
+		if err := scope.bindTaskTools(t.Context(), []tool.BaseTool{bad}); err == nil {
 			t.Fatalf("unverified tool %T was mounted", bad)
 		}
 	}
 	mounted := append([]tool.BaseTool(nil), pc.tools...)
-	if err := scope.bindTaskWrites(t.Context(), mounted); err != nil {
+	if err := scope.bindTaskTools(t.Context(), mounted); err != nil {
 		t.Fatal(err)
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
@@ -170,7 +170,7 @@ func TestTaskMemoryCannotBindAnUnverifiedWriterOrUseACancelledScope(t *testing.T
 		writer, ok := base.(*scopedMemoryTool)
 		if !ok {
 			if pc.tools[i] != base {
-				t.Fatal("changed a read-only tool")
+				t.Fatal("changed an unrelated tool")
 			}
 			continue
 		}
@@ -184,8 +184,8 @@ func TestTaskMemoryCannotBindAnUnverifiedWriterOrUseACancelledScope(t *testing.T
 		}
 	}
 	notes, err := pc.memory.Read()
-	if checked != 2 || err != nil || len(notes.Entries) != 0 {
-		t.Fatalf("writers=%d notes=%v err=%v", checked, notes.Entries, err)
+	if checked != 3 || err != nil || len(notes.Entries) != 0 {
+		t.Fatalf("catalog tools=%d notes=%v err=%v", checked, notes.Entries, err)
 	}
 }
 

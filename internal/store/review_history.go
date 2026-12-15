@@ -46,16 +46,25 @@ func (s *Store) ReviewTurnWithinDreamLimit(ctx context.Context, threadID, turnID
 	return count <= DreamToolEventLimit, nil
 }
 
-// MemoryTargetActive checks the original conversation and turn against the
-// current destination without loading message text. An empty destination is
-// the shared catalog, which is eligible only for projectless conversations.
-func (s *Store) MemoryTargetActive(ctx context.Context, threadID, turnID, projectID string) (bool, error) {
-	var active bool
-	err := s.db.WithContext(ctx).Raw(`SELECT EXISTS (
-  SELECT 1 FROM turns t JOIN threads h ON h.id=t.thread_id
-  WHERE t.id=? AND h.id=? AND h.project_id=?
-   AND (h.project_id='' OR EXISTS (
-    SELECT 1 FROM projects p WHERE p.id=h.project_id AND p.memory_enabled=1))
- )`, turnID, threadID, projectID).Scan(&active).Error
-	return active, err
+// MemoryAccess distinguishes a catalog already bound to an active task from
+// the current write destination. A move never redirects a skill read. Both
+// catalogs must still allow memory, and the original source must exist.
+type MemoryAccess struct {
+	Read  bool
+	Write bool
+}
+
+// TurnMemoryAccess checks both capabilities without loading message bodies.
+// An empty project ID denotes the shared catalog. A missing row leaves
+// both capabilities disabled. The global and topic switches are checked in the engine.
+func (s *Store) TurnMemoryAccess(ctx context.Context, threadID, turnID, projectID string) (MemoryAccess, error) {
+	var a MemoryAccess
+	err := s.db.WithContext(ctx).Raw(`SELECT 1 AS read, h.project_id=? AS write
+ FROM turns t JOIN threads h ON h.id=t.thread_id
+ WHERE t.id=? AND h.id=?
+ AND (?='' OR EXISTS (SELECT 1 FROM projects p WHERE p.id=? AND p.memory_enabled=1))
+ AND (h.project_id=? OR h.project_id='' OR EXISTS (
+   SELECT 1 FROM projects p WHERE p.id=h.project_id AND p.memory_enabled=1))`,
+		projectID, turnID, threadID, projectID, projectID, projectID).Scan(&a).Error
+	return a, err
 }

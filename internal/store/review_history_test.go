@@ -109,12 +109,33 @@ func TestReviewTargetMustStillOwnTheConversationAndTurn(t *testing.T) {
 	}
 	check := func(threadID, turnID, projectID string, want bool) {
 		t.Helper()
-		got, err := s.MemoryTargetActive(t.Context(), threadID, turnID, projectID)
-		if err != nil || got != want {
+		got, err := s.TurnMemoryAccess(t.Context(), threadID, turnID, projectID)
+		if err != nil || got.Write != want || (want && !got.Read) {
 			t.Fatalf("target active=%v, want %v, err=%v", got, want, err)
 		}
 	}
 	check(th.ID, turn.ID, p.ID, true)
+	other := Project{Name: "Next", MemoryEnabled: true}
+	if err := s.CreateProject(&other); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetThreadProject(th.ID, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	original := func(read bool) {
+		t.Helper()
+		if got, err := s.TurnMemoryAccess(t.Context(), th.ID, turn.ID, p.ID); err != nil || got != (MemoryAccess{Read: read}) {
+			t.Fatalf("moved catalog access=%+v, want read=%v, err=%v", got, read, err)
+		}
+	}
+	original(true)
+	if err := s.UpdateProject(other.ID, map[string]any{"memory_enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	original(false)
+	if err := s.SetThreadProject(th.ID, p.ID); err != nil {
+		t.Fatal(err)
+	}
 	check("other", turn.ID, p.ID, false)
 	check(th.ID, "other", p.ID, false)
 	check(th.ID, turn.ID, "", false)
@@ -122,6 +143,7 @@ func TestReviewTargetMustStillOwnTheConversationAndTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(th.ID, turn.ID, p.ID, false)
+	original(false)
 	if err := s.SetThreadProject(th.ID, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +151,7 @@ func TestReviewTargetMustStillOwnTheConversationAndTurn(t *testing.T) {
 	check(th.ID, turn.ID, "", true)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if ok, err := s.MemoryTargetActive(ctx, th.ID, turn.ID, ""); ok || err == nil {
+	if ok, err := s.TurnMemoryAccess(ctx, th.ID, turn.ID, ""); ok != (MemoryAccess{}) || err == nil {
 		t.Fatalf("cancelled lookup authorized a review: %v %v", ok, err)
 	}
 	if err := s.DeleteThread(th.ID); err != nil {
