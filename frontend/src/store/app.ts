@@ -191,9 +191,9 @@ export interface AppState extends ScheduleSlice {
   continueFailed: (turnId: string) => Promise<boolean>
   setGoal: (text: string, threadId?: string) => Promise<boolean>
   setPlan: (text: string, threadId?: string) => Promise<boolean>
-  savePlan: (text: string) => Promise<void>
+  savePlan: (text: string, threadId: string) => Promise<boolean>
   leavePlan: () => Promise<void>
-  implementPlan: () => Promise<void>
+  implementPlan: (reviewed: Pick<Thread, "id" | "plan_markdown">) => Promise<void>
   answerAsk: (
     callId: string,
     answers: Record<string, { answers: string[] }>,

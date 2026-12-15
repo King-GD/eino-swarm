@@ -257,6 +257,8 @@ export const en = {
   "plan.empty": "No plan yet",
   "plan.edit": "Edit plan",
   "plan.implement": "Implement plan",
+  "plan.changed": "The draft changed. Review the current plan before starting.",
+  "plan.refreshFailed": "The draft changed and could not be refreshed. Reopen the conversation to review it.",
   "plan.leave": "Leave planning",
 
   "ask.waiting": "Waiting for your answer",

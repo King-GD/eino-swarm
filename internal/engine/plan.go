@@ -29,7 +29,8 @@ const (
 // plan file. Renaming it is a protocol change.
 const ToolProposePlan = "propose_plan"
 
-const planMaxRunes = 100_000
+// PlanMaxRunes bounds a published plan, including a client approval snapshot.
+const PlanMaxRunes = 100_000
 
 const planImplementedNotice = "The human accepted the plan. Execute it."
 
@@ -157,7 +158,7 @@ func (e *Engine) SavePlanMarkdown(id, markdown string) error {
 	if !th.PlanMode {
 		return fmt.Errorf("engine: the conversation is not planning")
 	}
-	markdown = clip(strings.TrimSpace(markdown), planMaxRunes)
+	markdown = clip(strings.TrimSpace(markdown), PlanMaxRunes)
 	if markdown == "" {
 		return fmt.Errorf("engine: a plan cannot be empty")
 	}
@@ -176,7 +177,7 @@ func (e *Engine) SavePlanMarkdown(id, markdown string) error {
 }
 
 func (e *Engine) proposePlanJSON(threadID, markdown string) (string, error) {
-	markdown = clip(strings.TrimSpace(markdown), planMaxRunes)
+	markdown = clip(strings.TrimSpace(markdown), PlanMaxRunes)
 	if markdown == "" {
 		return askToolFailure("propose_plan needs markdown"), nil
 	}
@@ -208,9 +209,19 @@ func (e *Engine) proposePlanJSON(threadID, markdown string) (string, error) {
 // ImplementPlan leaves planning and starts an execute turn with the current
 // plan in the manager prompt. It does not resume a paused /goal.
 func (e *Engine) ImplementPlan(id string) (*store.Turn, error) {
+	return e.ImplementPlanIfCurrent(id, nil)
+}
+
+// ImplementPlanIfCurrent binds a reviewed draft to the same bytes at
+// preparation and durable turn admission. A nil expectation explicitly
+// selects the current saved plan, as in ImplementPlan.
+func (e *Engine) ImplementPlanIfCurrent(id string, reviewed *string) (*store.Turn, error) {
 	th, err := e.store.GetThread(id)
 	if err != nil {
 		return nil, err
+	}
+	if reviewed != nil && (!th.PlanMode || th.PlanMarkdown != *reviewed) {
+		return nil, store.ErrPlanChanged
 	}
 	if e.Status(id).Running {
 		return nil, ErrBusy

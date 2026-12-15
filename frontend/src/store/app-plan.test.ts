@@ -15,6 +15,7 @@ const fake = vi.hoisted(() => ({
   patches: [] as Array<Record<string, unknown>>,
   answers: [] as Array<Record<string, unknown>>,
   implements: [] as string[],
+  approvedDrafts: [] as string[],
   steers: [] as Array<{ id: string; text: string }>,
   starts: [] as Array<{ id: string; text: string }>,
   deletedFollowups: [] as string[],
@@ -26,6 +27,8 @@ const fake = vi.hoisted(() => ({
   planMarkdown: "",
   startFailure: undefined as Error | undefined,
   patchFailure: undefined as Error | undefined,
+  approvalFailure: undefined as Error | undefined,
+  readFailure: undefined as Error | undefined,
   acknowledgement: undefined as Promise<Turn> | undefined,
   implementationAck: undefined as Promise<void> | undefined,
   threadGate: undefined as Promise<void> | undefined,
@@ -93,6 +96,7 @@ vi.mock("@/lib/api", () => {
       thread: async (id: string) => {
         fake.probedThreads.push(id)
         await fake.threadGate
+        if (fake.readFailure) throw fake.readFailure
         return { thread: thread(id), status: fake.threadStatuses.shift() ?? { running: false } }
       },
       turns: async () => [],
@@ -127,8 +131,10 @@ vi.mock("@/lib/api", () => {
         await fake.answerGate
         return { answered: true }
       },
-      implementPlan: async (id: string) => {
+      implementPlan: async (id: string, markdown: string) => {
         fake.implements.push(id)
+        fake.approvedDrafts.push(markdown)
+        if (fake.approvalFailure) throw fake.approvalFailure
         fake.planMode = false
         await fake.implementationAck
         return {
@@ -170,6 +176,9 @@ beforeEach(() => {
   fake.patches.length = 0
   fake.answers.length = 0
   fake.implements.length = 0
+  fake.approvedDrafts.length = 0
+  fake.approvalFailure = undefined
+  fake.readFailure = undefined
   fake.steers.length = 0
   fake.starts.length = 0
   fake.deletedFollowups.length = 0
@@ -356,7 +365,7 @@ describe("plan and ask store", () => {
     fake.planMode = true
     await useApp.getState().boot()
     await useApp.getState().openThread("th_old")
-    await useApp.getState().savePlan("# Plan\n\nDo the work.\n")
+    expect(await useApp.getState().savePlan("# Plan\n\nDo the work.\n", "th_old")).toBe(true)
     expect(fake.patches[0]).toMatchObject({
       id: "th_old",
       plan_markdown: "# Plan\n\nDo the work.\n",
@@ -372,12 +381,64 @@ describe("plan and ask store", () => {
     expect(fake.steers).toEqual([])
   })
 
+  it("does not save or implement a draft from a different conversation or an empty approval", async () => {
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    const { savePlan, implementPlan } = useApp.getState()
+    expect(await savePlan("# Edit", "th_other")).toBe(false)
+    await implementPlan({ id: "th_other", plan_markdown: "# Draft" })
+    await implementPlan({ id: "th_old", plan_markdown: "  " })
+    expect(fake.implements).toHaveLength(0)
+    expect(fake.patches).toHaveLength(0)
+    fake.patchFailure = new Error("save failed")
+    expect(await savePlan("# Edit", "th_old")).toBe(false)
+    expect(useApp.getState().error).toContain("save failed")
+  })
+
+  it.each([true, false])("refreshes a replaced draft without approving it (read succeeds=%s)", async (readOK) => {
+    fake.planMode = true
+    fake.planMarkdown = "# Before"
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    const reviewed = useApp.getState().threads.find((thread) => thread.id === "th_old")!
+    fake.approvalFailure = new ApiError("stale", 409, "plan_changed")
+    fake.planMarkdown = "# After"
+    if (!readOK) fake.readFailure = new Error("read failed")
+    await useApp.getState().implementPlan(reviewed)
+    expect(fake.approvedDrafts).toEqual(["# Before"])
+    expect(useApp.getState().threads.find((row) => row.id === "th_old")).toMatchObject({
+      plan_mode: true, plan_markdown: readOK ? "# After" : "# Before",
+    })
+    expect(useApp.getState().error).toBeTruthy()
+    expect(useApp.getState().status.running).toBe(false)
+  })
+
+  it("does not overwrite an even newer plan when conflict refresh returns late", async () => {
+    fake.planMode = true
+    fake.planMarkdown = "# One"
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    fake.approvalFailure = new ApiError("stale", 409, "plan_changed")
+    fake.planMarkdown = "# Two"
+    let release!: () => void
+    fake.threadGate = new Promise<void>((resolve) => { release = resolve })
+    const n = fake.probedThreads.length
+    const pending = useApp.getState().implementPlan({ id: "th_old", plan_markdown: "# One" })
+    await waitFor(() => expect(fake.probedThreads.length).toBeGreaterThan(n))
+    useApp.setState((s) => ({ threads: s.threads.map((row) => ({ ...row, plan_markdown: "# Three" })) }))
+    release()
+    await pending
+    expect(useApp.getState().threads[0]?.plan_markdown).toBe("# Three")
+    expect(fake.approvedDrafts).toEqual(["# One"])
+  })
+
   it("implements the current plan", async () => {
     fake.planMode = true
     fake.planMarkdown = "# Plan"
     await useApp.getState().boot()
     await useApp.getState().openThread("th_old")
-    await useApp.getState().implementPlan()
+    await useApp.getState().implementPlan({ id: "th_old", plan_markdown: fake.planMarkdown })
+    expect(fake.approvedDrafts).toEqual(["# Plan"])
     expect(fake.implements).toEqual(["th_old"])
     expect(useApp.getState().threads[0]?.plan_mode).toBe(false)
     expect(useApp.getState().threads[0]?.running).toBe(true)
@@ -390,7 +451,7 @@ describe("plan and ask store", () => {
     await useApp.getState().openThread("th_old")
     let release!: () => void
     fake.implementationAck = new Promise<void>((resolve) => { release = resolve })
-    const implementation = useApp.getState().implementPlan()
+    const implementation = useApp.getState().implementPlan({ id: "th_old", plan_markdown: "# Saved" })
 
     fake.readyStatus = { running: true, turn_id: "turn-other" }
     await useApp.getState().openThread("th_other")
@@ -407,7 +468,7 @@ describe("plan and ask store", () => {
     await useApp.getState().openThread("th_old")
     let release!: () => void
     fake.implementationAck = new Promise<void>((resolve) => { release = resolve })
-    const implementation = useApp.getState().implementPlan()
+    const implementation = useApp.getState().implementPlan({ id: "th_old", plan_markdown: "# Saved" })
     const event = { thread_id: "th_old", turn_id: "tn_imp", agent_id: "manager", created_at: "2026-12-01T00:00:00Z" }
     fake.onEvent?.({ ...event, kind: "plan_implemented", seq: 1 })
     fake.onEvent?.({ ...event, kind: "done", seq: 2 })

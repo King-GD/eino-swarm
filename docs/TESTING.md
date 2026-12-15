@@ -1763,6 +1763,14 @@ a mode failure is evidence failure and never replaces an earlier command failure
 
 ## Plan scope and approval
 
+`frontend/e2e/plan-approval.spec.ts` replaces the saved plan after a click
+and before the HTTP request arrives. Require a conflict, no turn, a refreshed
+draft, and one execution only after a new click. Hold and reject a save to
+check the editor retains the change without offering execution. The server
+test in `plan_saved_draft_test.go` compares the exact Markdown, malformed
+requests and the admitted digest. The existing transactional test in
+`plan_admission_http_test.go` still covers a save during preparation.
+
 `TestExplicitDeliveryInstructionsReachActualManagersAndPlanningWorkers`
 checks the upload path on the wire after switching to planning with a
 real attachment. A plan includes no output location. The normal turn

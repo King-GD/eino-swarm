@@ -1946,6 +1946,12 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    `$ZWAI_HOME/plans/<thread>/PLAN.md` and emits `plan_updated`. Implement
    clears the flag, remounts those tools, and starts an execute turn with a
    generic cue (it does not resume a paused `/goal`).
+   The banner binds the click to the displayed thread and the exact Markdown
+   it rendered. It hides Implement during editing, including the asynchronous
+   save. A rejected save keeps the edit open. HTTP compares the reviewed
+   bytes before preparation, then the existing claim transaction checks the
+   same snapshot again. A conflict can refresh the draft but never retries
+   implementation. Legacy clients without a snapshot select the saved draft.
    Implementation reads the published thread draft exclusively. A failed
    save can leave a different on-disk copy that the editor cannot display.
    The conversation prompt includes the draft only during planning.

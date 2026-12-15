@@ -776,7 +776,11 @@ formatted plan. Click **Planning** to fold or expand it. Choose **Edit plan**
 to change the Markdown source, then leave the editor to save or press Escape
 to cancel. Choose **Implement** to remount those tools and start the work. Entering plan
 pauses an open `/goal`. Implement does not resume it.
-If saving fails, check the draft in the banner before proceeding.
+**Implement** is hidden while you edit or save. If saving fails, the
+editor keeps your text. Leave the editor again to retry the save or press
+Escape to discard the edit. If another window changes the draft before
+execution starts, the app stops and refreshes the plan. Review it before
+selecting **Implement** again.
 Implement uses the saved conversation draft. A copy of `PLAN.md` alone
 cannot start work. To use a recovered file, save its text in the banner first.
 

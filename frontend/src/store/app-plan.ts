@@ -1,4 +1,5 @@
-import { api } from "@/lib/api"
+import { ApiError, api } from "@/lib/api"
+import { resolveLocale, t, type LocalePref } from "@/lib/i18n"
 import { askStatusFromTranscript, completeAskAnswers } from "@/lib/transcript-ask"
 import { MANAGER_ID, type TranscriptState } from "@/lib/transcript"
 import { setThreadRunning } from "@/lib/thread-title"
@@ -10,9 +11,9 @@ import { applyAcceptedAsks, finishAskSubmission, trackAskSubmission } from "./th
 
 export type PlanAskSlice = {
   setPlan: (text: string, threadId?: string) => Promise<boolean>
-  savePlan: (text: string) => Promise<void>
+  savePlan: (text: string, threadId: string) => Promise<boolean>
   leavePlan: () => Promise<void>
-  implementPlan: () => Promise<void>
+  implementPlan: (reviewed: Pick<Thread, "id" | "plan_markdown">) => Promise<void>
   answerAsk: (
     callId: string,
     answers: Record<string, { answers: string[] }>,
@@ -22,6 +23,7 @@ export type PlanAskSlice = {
 
 type PlanHost = {
   activeId?: string
+  locale: LocalePref
   meta?: Meta
   transcript: TranscriptState
   status: ThreadStatus
@@ -79,14 +81,18 @@ export function planAskActions(
       }
     },
 
-    savePlan: async (text) => {
-      const id = get().activeId
-      if (!id) return
+    savePlan: async (text, id) => {
+      if (!id || id !== get().activeId) return false
+      const generation = deps.openGeneration()
+      const ownsView = () => get().activeId === id && deps.openGeneration() === generation
       try {
         const updated = await api.patchThread(id, { plan_markdown: text })
+        if (!ownsView()) return false
         patchThreads(id, updated)
+        return true
       } catch (e) {
-        set({ error: deps.fail(e) })
+        if (ownsView()) set({ error: deps.fail(e) })
+        return false
       }
     },
 
@@ -101,14 +107,14 @@ export function planAskActions(
       }
     },
 
-    implementPlan: async () => {
+    implementPlan: async (reviewed) => {
       const { activeId: id, meta, status: before } = get()
-      if (!id) return
+      if (!id || reviewed.id !== id || !reviewed.plan_markdown?.trim()) return
       const generation = deps.openGeneration()
       const ownsView = () => get().activeId === id && deps.openGeneration() === generation &&
         get().meta?.data_generation === meta?.data_generation
       try {
-        const { turn } = await api.implementPlan(id)
+        const { turn } = await api.implementPlan(id, reviewed.plan_markdown)
         if (!ownsView()) return
         set((s) => {
           const current = s.status.turn_id
@@ -128,7 +134,24 @@ export function planAskActions(
           }
         })
       } catch (e) {
-        if (ownsView()) set({ error: deps.fail(e) })
+        if (!ownsView()) return
+        if (!(e instanceof ApiError && e.code === "plan_changed")) {
+          set({ error: deps.fail(e) })
+          return
+        }
+        // Refresh only the draft the click referred to. A newer update or a
+        // switch to a different conversation owns its own state.
+        try {
+          const { thread } = await api.thread(id)
+          if (!ownsView()) return
+          set((s) => ({
+            threads: s.threads.map((row) => row.id === id && row.plan_mode && row.plan_markdown === reviewed.plan_markdown
+              ? { ...row, plan_mode: thread.plan_mode, plan_markdown: thread.plan_markdown } : row),
+            error: t(resolveLocale(s.locale), "plan.changed"),
+          }))
+        } catch {
+          if (ownsView()) set({ error: t(resolveLocale(get().locale), "plan.refreshFailed") })
+        }
       }
     },
 

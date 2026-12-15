@@ -3414,13 +3414,27 @@ receipt/checkpoint order. Repeated answers do not create another model call.
 
 ### `POST /api/threads/:id/plan/implement` → `202`
 
+Send the exact saved Markdown the user reviewed. Preserve whitespace and
+line endings. The plan banner sends this precondition with every click.
+
+```json
+{"expected_plan_markdown":"# Inventory\n\nReview the selected columns."}
+```
+
+For compatibility, a bodyless POST or `{}` explicitly selects the current
+saved plan and cannot check what an earlier client displayed. An invalid,
+blank, repeated or unknown field returns `400`. A mismatched draft or a
+planning session that has ended returns `409 plan_changed` for a request
+with a precondition. Read the current draft and obtain fresh approval.
+Never automatically retry a conflict with the newer body.
+
 Leaves planning, remounts implementation tools, and starts an execute turn
 with a generic cue and the accepted `PLAN.md` in the manager extra. The
 transition to execution, accepted draft and implementation marker commit with
 turn creation. Recovery uses the marker to retain implementation identity.
-`409 plan_changed` means
-a newer save won before implementation was admitted. `400` means there is no
-plan body. A paused `/goal` stays paused.
+An edit that wins during preparation also returns `409 plan_changed`.
+A request for the latest draft without a saved body returns `400`.
+A paused `/goal` stays paused.
 
 ```json
 {"turn": {"id": "tn_cd34…", "status": "running", "…": "…"}}

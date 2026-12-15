@@ -257,6 +257,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "plan.empty": "还没有计划",
   "plan.edit": "编辑计划",
   "plan.implement": "开始执行",
+  "plan.changed": "草稿已变更，请核对当前计划后再执行。",
+  "plan.refreshFailed": "草稿已变更，刷新失败。请重新打开会话核对计划。",
   "plan.leave": "退出规划",
 
   "ask.waiting": "等待你回答",

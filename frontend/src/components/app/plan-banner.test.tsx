@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { PlanBanner } from "./plan-banner"
@@ -9,8 +9,8 @@ describe("PlanBanner", () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it("edits, implements, and leaves", () => {
-    const onEdit = vi.fn()
+  it("edits, implements, and leaves", async () => {
+    const onEdit = vi.fn().mockResolvedValue(true)
     const onImplement = vi.fn()
     const onLeave = vi.fn()
     render(
@@ -39,8 +39,28 @@ describe("PlanBanner", () => {
     const box = screen.getByTestId("plan-edit")
     expect(box).toHaveValue("# Plan\n\nDo the work.")
     fireEvent.change(box, { target: { value: "# Plan\n\nRevised." } })
-    fireEvent.blur(box)
+    await act(async () => { fireEvent.blur(box) })
     expect(onEdit).toHaveBeenCalledWith("# Plan\n\nRevised.")
+  })
+
+  it("keeps unsaved text available without an approval action until save or discard", async () => {
+    let finish!: (saved: boolean) => void
+    const saving = new Promise<boolean>((resolve) => { finish = resolve })
+    render(<PlanBanner mode markdown="# Before" onEdit={() => saving} onImplement={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Edit plan" }))
+    const box = screen.getByTestId("plan-edit")
+    fireEvent.change(box, { target: { value: "# Unsaved" } })
+    expect(screen.queryByTestId("plan-implement")).toBeNull()
+    fireEvent.blur(box)
+    expect(box).toBeDisabled()
+    expect(screen.queryByTestId("plan-implement")).toBeNull()
+    await act(async () => { finish(false) })
+    expect(box).toBeEnabled()
+    expect(box).toHaveValue("# Unsaved")
+    expect(screen.queryByTestId("plan-implement")).toBeNull()
+    fireEvent.keyDown(box, { key: "Escape" })
+    expect(screen.getByTestId("plan-implement")).toBeVisible()
+    expect(screen.getByTestId("plan-text")).toHaveTextContent("Before")
   })
 
   it("hides implement while a turn is running", () => {
