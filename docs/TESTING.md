@@ -1,5 +1,15 @@
 # Testing
 
+For planning and queue changes, run the Go tests matching
+`PlanningFollowup|WaitingRequestsPreserve|QueuedTurn|Followup|Steer`
+with the race detector in `internal/store`, `internal/engine`, `internal/server`
+and `internal/remote`. The server fixture observes the manager's actual
+tool list. A worker role may have narrower permissions. Run
+`frontend/e2e/plan-followup.spec.ts` for Stop, a second client's queued
+row, refusal and retry. `mobile/e2e/api-error.spec.ts` checks the refusal message
+in Chromium and WebKit against the test host. The relay test covers the
+actual PC decision and durable delivery.
+
 Phone history and navigation are covered by `mobile/e2e/conversation-open.spec.ts`
 in Chromium and iPhone WebKit. The compact fixture exercises three turns,
 one-tap Earlier, deferred work expansion and shared Chat/PC scrolling.

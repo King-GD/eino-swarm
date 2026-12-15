@@ -161,6 +161,10 @@ that revision with its steer receipt. A failed write leaves the row available.
 An automatic drain belongs to the completed turn and cannot consume the queue
 after a different turn took ownership, even if that successor was stopped.
 An explicit queue request crossing a new question stays queued for later.
+Queue delivery also carries the planning restriction from the original
+request through an idle fallback. The PC persists it on each waiting row
+and rechecks the claimed revision for automatic delivery, manual start and
+live insertion. A restricted FIFO head waits outside planning.
 PC queue actions coalesce pending clicks per
 conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log

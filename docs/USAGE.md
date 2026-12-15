@@ -385,6 +385,13 @@ row starts that text as the next turn. Repeated Steer clicks while that
 request is pending send it once. If the row has already left the queue, the
 app refreshes it and does not send the old text again.
 
+Messages queued or edited during planning stay in the queue when you
+leave planning. This also applies to older entries whose original mode
+is unknown. Automatic delivery pauses at the first such entry. Return
+to planning and select **Steer** to use it with read-only tools. To send
+a new execution request, remove the entry and submit the new request.
+Approving a plan only approves its reviewed content.
+
 Unread steering sits under the working line. **Interrupt** aborts the current
 manager tool so those nudges land now; workers stay up. The pencil pulls one
 bubble into the composer and retracts it. **Delete** retracts one bubble so

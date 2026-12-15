@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 
 import type { RemoteLink } from "./link"
+import { t } from "./i18n"
 import { answerPhoneQuestion, deliverPhoneFollowup, sendPhoneQueue } from "./phone-turn"
-import { OpAnswer, OpDeliver, OpEvent, OpFollowupDrop, OpReady, type RemoteResponse, type WatchStatus } from "./rpc"
+import { OpAnswer, OpDeliver, OpEvent, OpFollowupDrop, OpFollowupSteer, OpReady, type RemoteResponse, type WatchStatus } from "./rpc"
 import { applyPush, emptyView, type PhoneView } from "./session"
 
 describe("answerPhoneQuestion", () => {
@@ -66,6 +67,14 @@ describe("deliverPhoneFollowup", () => {
       expect(deps.view().followups).toEqual([first])
     })
   }
+
+  it.each(["idle", "steer", "interrupt"] as const)("keeps planning work on a mode conflict (%s)", async (mode) => {
+    const deps = fixture(vi.fn(async () => ({ v: 1, id: "1", ok: false, code: "followup_planning_required" })))
+    if (mode === "idle") await sendPhoneQueue(deps, OpFollowupSteer, "thread", "second")
+    else await deliverPhoneFollowup(deps, "thread", "second", mode, "turn-a")
+    expect(deps.commit).not.toHaveBeenCalled()
+    expect(deps.setError).toHaveBeenCalledWith(t("delivery.planningRequired"))
+  })
 
   it("keeps the row when the target finishes before the request arrives", async () => {
     const deps = fixture(vi.fn(async () => ({ v: 1, id: "1", ok: false, code: "delivery_turn_changed" })))

@@ -69,6 +69,10 @@ export function followupActions(
         }))
       } catch (error) {
         if (get().activeId !== id) return
+        if (error instanceof ApiError && error.code === "followup_planning_required") {
+          set({ error: t(resolveLocale(get().locale), "queue.planningRequired") })
+          return
+        }
         if (!unavailable(error)) {
           if (!(error instanceof ApiError && error.code === "idle")) {
             set({ error: fail(error) })

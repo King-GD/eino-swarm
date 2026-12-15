@@ -381,6 +381,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-002 One turn per conversation
 
+- 规划中排队或修改的消息，只能在规划中自动出队、单独启动或插入。缺少原模式的旧队列行同样处理。实施其他计划不能扩大这些消息的权限。拒绝时保留行和附件，不打断当前轮次，不跳过受限队首。覆盖 `internal/store/plan_followup_test.go`、`internal/server/plan_followup_http_test.go` 和 `internal/remote/plan_followup_relay_test.go`。
+
 - 人工继续与停止使用当前轮次及挂起身份。较早轮次或同轮上一次挂起的请求不能替当前等待作决定。普通迭代挂起身份在重新建立等待器时刷新，worker 收取沿用持久 `wait_id`，已确认的 Stop 优先。PC 与配对手机发送所显示的两个标识，旧客户端可沿用无标识的请求。证据：`models/lifecycle/HumanContinueTarget.tla`、`internal/server/continue_admission_test.go`、`internal/remote/iteration_continue_test.go`。
 
 - 状态：active；类型：consistency；作用范围：engine、server、desktop、phone；关联功能：`F-130`, `F-150`, `F-220`, `F-222`, `F-230`, `F-310`。

@@ -129,6 +129,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	}
 	admitAtClaim = admitAtClaim || in.planImplementation != nil
 	planMode := th.PlanMode
+	if in.planningOnly && !planMode {
+		return nil, store.ErrFollowupPlanning
+	}
 	if in.oneShotFire != nil && planMode {
 		return nil, ErrBusy
 	}

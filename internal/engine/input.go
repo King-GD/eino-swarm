@@ -99,6 +99,7 @@ type UserInput struct {
 	retryWorkers       bool // only the explicit human goal-resume path may reset watchdog recovery
 	queuedFollowup     bool // explicit queue input cannot become an image command or a human answer
 	queuedTurn         *queuedTurnInput
+	planningOnly       bool // preserve the queue's first mode observation through the idle fallback
 	storedImages       []store.ImageRef
 	peerDelegation     *store.PeerRecord
 	peerAttachments    []store.Attachment

@@ -70,7 +70,7 @@ func (e *Engine) DeliverComposerInput(threadID string, mode DeliveryMode, expect
 	if mode != DeliveryQueue {
 		return e.deliverSteer(threadID, expectedTurn, followupID, in, mode == DeliveryInterrupt)
 	}
-	item, err := e.enqueueFollowupInput(threadID, in)
+	item, err := e.enqueueFollowupInput(threadID, &in)
 	if !errors.Is(err, ErrIdle) {
 		return DeliveryReceipt{Followup: item}, err
 	}
@@ -79,7 +79,7 @@ func (e *Engine) DeliverComposerInput(threadID string, mode DeliveryMode, expect
 	in.queuedFollowup = true
 	turn, err := e.startTurnInput(threadID, in)
 	if errors.Is(err, ErrBusy) {
-		item, err = e.enqueueFollowupInput(threadID, in)
+		item, err = e.enqueueFollowupInput(threadID, &in)
 		return DeliveryReceipt{Followup: item}, err
 	}
 	return DeliveryReceipt{Turn: turn}, err
@@ -92,7 +92,7 @@ func (e *Engine) deliveryRuntime(threadID string) *runtime {
 }
 
 func (e *Engine) followupInput(item *store.Followup) (UserInput, error) {
-	in := UserInput{Text: item.Text, Files: item.Files, storedImages: item.Images, queuedFollowup: true}
+	in := UserInput{Text: item.Text, Files: item.Files, storedImages: item.Images, queuedFollowup: true, planningOnly: !item.ExecutionAllowed}
 	for _, image := range item.Images {
 		input, err := e.readInputRef(item.ThreadID, image)
 		if err != nil {

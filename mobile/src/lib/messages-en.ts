@@ -334,6 +334,7 @@ export const en = {
   "delivery.sendNow": "Send now",
   "delivery.attachments": "Attachments ({n})",
   "delivery.turnChanged": "The turn changed. Your message was kept.",
+  "delivery.planningRequired": "Return to planning on the PC before sending this message, or remove it from the queue and send a new request.",
   "delivery.updatePC": "Update the paired PC to use this send option. Your message was kept.",
   "queue.remove": "Remove queued message",
   "queue.interrupt": "Interrupt",
