@@ -762,7 +762,7 @@ export class MockLink {
     if (mode) return this.ok({ id, ...mode })
     if (this.speech.accepts(req)) return this.ok({ id, ...await this.speech.handle(req) })
     const thread = () => this.host.find(req.thread_id ?? "")
-    const refusal = mockPlanningRefusal(req)
+    const refusal = mockPlanningRefusal(req, this.host)
     if (refusal) return this.ok({ id, ok: false, code: refusal })
     const panel = mockTaskPanelRPC(this, req, Boolean(thread()))
     if (panel) return this.ok({ id, ...panel })
