@@ -904,6 +904,19 @@ files and image references. The oldest row starts the next turn after the
 current turn completes or fails. Submitting an edit of a text-only row
 assigns a new `seq` at the back of that FIFO.
 
+The internal `execution_allowed` bit records whether a request may be
+delivered outside planning. It starts true only when both the original
+queue request and storage observe normal mode. An edit clears it if either
+the initial read or the update observes planning. It defaults to false
+for pre-upgrade rows. The bit is absent from the
+wire format. Both delivery transactions check the row returned by DELETE
+and roll back if a restricted row would leave planning. A newer plan's
+approval does not include earlier queued requests.
+Unread planning input carried to a new turn is stored with
+`execution_allowed=false` before earlier queued work. Any attached image
+gets a new private copy. Dropping the row cannot delete the original
+steer event's image. A queue storage error does not grant an ordinary start.
+
 Insertion of a selected row admits the displayed turn and commits deletion
 of the selected ID and revision, the attachment bindings, the `steer` event,
 and the linked `messages` row in one transaction. Immediate insertion also

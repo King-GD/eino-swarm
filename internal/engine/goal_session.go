@@ -119,12 +119,17 @@ func keepHumanSteers(leftover []*schema.Message) (texts []string, images []Image
 		if m == nil || m.Role != schema.User || turnLocalInput(m.Role, messageSource(m)) {
 			continue
 		}
-		t := strings.TrimSpace(strings.TrimPrefix(userMessageText(m), "[steer] "))
-		if t == "" || (messageSource(m) == "" && isGoalSessionWrapSteer(t)) {
+		raw := userMessageText(m)
+		t := strings.TrimSpace(strings.TrimPrefix(raw, "[steer] "))
+		if messageSource(m) == "" && isGoalSessionWrapSteer(t) {
 			continue
 		}
-		texts = append(texts, t)
-		images = append(images, imagesFromMessage(m)...)
+		pictures := imagesFromMessage(m)
+		// BuildUserMessage trims the trailing space of an image-only steer.
+		if t != "" && !(raw == "[steer]" && len(pictures) != 0) {
+			texts = append(texts, t)
+		}
+		images = append(images, pictures...)
 	}
 	return texts, images
 }

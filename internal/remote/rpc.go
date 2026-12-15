@@ -348,6 +348,8 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "plan_changed", err.Error())
 	case errors.Is(err, store.ErrGoalAdmissionChanged):
 		return fail(id, path, sessionID, "goal_changed", err.Error())
+	case errors.Is(err, store.ErrFollowupPlanning):
+		return fail(id, path, sessionID, "followup_planning_required", err.Error())
 	case errors.Is(err, engine.ErrDeliveryTurnChanged):
 		return fail(id, path, sessionID, "delivery_turn_changed", err.Error())
 	case errors.Is(err, engine.ErrInvalidDelivery):

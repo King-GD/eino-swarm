@@ -3364,6 +3364,16 @@ refreshes its queue after a stale-row response, reporting whether refresh
 succeeded. Automatic delivery claims the oldest eligible row while its own
 predecessor still owns the idle slot.
 
+An existing row queued or revised in planning requires a planning turn.
+An older row without a recorded mode has the same restriction. Outside
+planning, starting the row, steering it or requesting interruption with it
+returns `409 followup_planning_required`. The phone's `followup_steer` and
+`deliver` return the same code. The row stays in place, with no interruption.
+Automatic delivery stops at a restricted head. Returning to planning permits
+delivery. A PATCH of the same row cannot grant execution. A fresh queue
+request that observes planning before falling back to an idle start can
+return this conflict before any row has been created.
+
 ```json
 {"steered": true}
 ```

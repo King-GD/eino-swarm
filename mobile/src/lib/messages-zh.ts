@@ -164,6 +164,7 @@ export const zh: Record<MessageKey, string> = {
   "delivery.sendNow": "立即发送",
   "delivery.attachments": "附件（{n}）",
   "delivery.turnChanged": "当前轮次已变化，消息已保留。",
+  "delivery.planningRequired": "请在电脑上回到规划模式再发送这条消息，或从队列移除后重新发起请求。",
   "delivery.updatePC": "请更新配对的 PC 以使用此发送方式，消息已保留。",
   "queue.remove": "移除排队消息",
   "queue.interrupt": "中断插入",

@@ -1,5 +1,27 @@
 # Testing
 
+For planning and queue changes, run the Go tests matching
+`PlanningFollowup|WaitingRequestsPreserve|QueuedTurn|Followup|Steer`
+with the race detector in `internal/store`, `internal/engine`, `internal/server`
+and `internal/remote`. The server fixture observes the manager's actual
+tool list. A worker role may have narrower permissions. Run
+`frontend/e2e/plan-followup.spec.ts` for Stop, a second client's queued
+row, refusal and retry. `mobile/e2e/api-error.spec.ts` checks the refusal message
+in Chromium and WebKit against the test host. The relay test covers the
+actual PC decision and durable delivery.
+For an unread insertion, `TestUnreadPlanningSteerCannotBecomeAnExecutionRequest`
+holds finalization after the manager's answer, delivers the message, then
+leaves planning after the terminal event. It inspects the next manager's
+HTTP tool list. `TestUnreadPlanningSteerDoesNotLoseAnImageOrClaimTheOriginal`
+decodes the saved image and checks its bytes before and after queue removal.
+
+For streamed Responses function identity, run
+`go test -race -count=1 ./internal/provider ./internal/engine -run 'Responses(Reissued|FunctionIdentity|TerminalCan|RejectedIdentity)'`.
+The HTTP fixtures verify two simultaneous calls, exact argument bytes,
+filtered replay, paired native continuation, and refusal before either write
+when the second call conflicts. The opt-in `ZWAI_E2E_BUILTIN_TOOLS=1`
+browser suite checks the real delivery, Trace and cold transcript.
+
 Phone history and navigation are covered by `mobile/e2e/conversation-open.spec.ts`
 in Chromium and iPhone WebKit. The compact fixture exercises three turns,
 one-tap Earlier, deferred work expansion and shared Chat/PC scrolling.

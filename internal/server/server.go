@@ -389,6 +389,8 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "idle"})
 	case errors.Is(err, engine.ErrInvalidContinueTarget):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bad_request"})
+	case errors.Is(err, store.ErrFollowupPlanning):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "followup_planning_required"})
 	case errors.Is(err, engine.ErrDeliveryTurnChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "delivery_turn_changed"})
 	case errors.Is(err, engine.ErrInvalidDelivery):
