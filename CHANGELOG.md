@@ -170,8 +170,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   can share the line with ongoing work. Each cloud progress message stays
   above its batch of calls, including when you reopen the elapsed time.
   Opening a batch shows
-  just the counted calls and keeps the message in place. User view shows
-  progress and cloud wait status without a running clock. The total duration
+  just the counted calls and keeps the message in place. User view keeps the
+  title bar's running clock while the activity line shows progress and cloud
+  wait status without a timer. The total duration
   appears when the turn ends.
   You can copy or read aloud finished progress messages while the
   turn runs. Scheduling a future check keeps running tools

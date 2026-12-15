@@ -99,7 +99,7 @@ step and calls a tool, the explanation appears above that batch of calls.
 Open a batch to see just its calls, including any failure details. The
 explanation stays above the button. After five seconds without an update
 following the last child tool result, the line shows **Waiting for cloud response**.
-In user view, the title bar and activity line show progress without a timer.
+In user view, the title bar keeps a running elapsed clock while the activity line shows progress without a timer.
 When the turn ends, the steps and intermediate replies collapse under the
 elapsed time. The final answer stays visible. Open the elapsed time to see
 the same cloud explanations and batches in order, even after reloading.

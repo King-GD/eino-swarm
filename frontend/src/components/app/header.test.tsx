@@ -241,13 +241,7 @@ describe("Header status", () => {
     expect(screen.getByTestId("status-badge")).not.toHaveTextContent("Compressing")
   })
 
-  it("shows only the current status in user view even on long turns", () => {
-    renderHeader({ status: { running: true, started_at: new Date(Date.now() - 82_000).toISOString() } })
-    expect(screen.getByTestId("status-badge")).toHaveTextContent(/^Working$/)
-  })
-
-  it("counts elapsed time from when the turn started in developer view, including hours", () => {
-    useApp.setState({ transcriptMode: "developer" })
+  it("counts elapsed time from when the turn started, including hours", () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date("2026-01-01T10:10:06.000Z"))
     renderHeader({

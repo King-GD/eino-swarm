@@ -72,8 +72,7 @@ export function Header({
 }) {
   const t = useT()
   const scheduled = useApp((s) => s.scheduleInboxOpen)
-  const developer = useApp((s) => s.transcriptMode === "developer")
-  const startedAt = developer && status.running && !scheduled ? status.started_at : undefined
+  const startedAt = status.running && !scheduled ? status.started_at : undefined
   useLayoutEffect(() => {
     // Sample after the title bar has committed the new corner background.
     if (trafficInset) document.dispatchEvent(new Event("zwai:render-cover-change"))
