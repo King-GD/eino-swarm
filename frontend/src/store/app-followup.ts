@@ -17,7 +17,7 @@ type SetFollowups = (patch: FollowupPatch | ((s: FollowupHost) => FollowupPatch)
 
 export function followupActions(
   set: SetFollowups,
-  get: () => FollowupHost & { deleteFollowup: (id: string) => Promise<boolean> },
+  get: () => FollowupHost & { deleteFollowup: (id: string, expectedSeq?: number) => Promise<boolean> },
   fail: (error: unknown) => string,
 ) {
   const injecting = new Set<string>()
@@ -38,6 +38,13 @@ export function followupActions(
     }
   }
 
+  const changed = (id: string, error: unknown) => {
+    if (!(error instanceof ApiError) || error.code !== "draft_followup_changed") return false
+    set({ error: t(resolveLocale(get().locale), "queue.changed") })
+    void refresh(id).catch(() => undefined)
+    return true
+  }
+
   return {
     refreshFollowups: async () => {
       const id = get().activeId
@@ -52,7 +59,7 @@ export function followupActions(
       }
     },
 
-    steerFollowup: async (fid: string, mode?: InsertMode, expectedTurnId?: string) => {
+    steerFollowup: async (fid: string, mode?: InsertMode, expectedTurnId?: string, expectedSeq?: number) => {
       const id = get().activeId
       if (!id) return
       const key = JSON.stringify([id, fid])
@@ -61,7 +68,7 @@ export function followupActions(
       const previousError = get().error
       try {
         const planning = get().threads.find((row) => row.id === id)?.plan_mode || undefined
-        await api.steerFollowup(id, fid, mode, expectedTurnId, planning)
+        await api.steerFollowup(id, fid, mode, expectedTurnId, planning, expectedSeq)
         if (get().activeId !== id) return
         bumpFollowups()
         set((s) => ({
@@ -70,6 +77,7 @@ export function followupActions(
         }))
       } catch (error) {
         if (get().activeId !== id) return
+        if (changed(id, error)) return
         if (error instanceof ApiError && error.code === "followup_planning_required") {
           set({ error: t(resolveLocale(get().locale), "queue.planningRequired") })
           return
@@ -112,7 +120,7 @@ export function followupActions(
         set((s) => ({ followups: s.followups.filter((f) => f.id !== fid) }))
         return true
       } catch (error) {
-        if (get().activeId !== id) return false
+        if (get().activeId !== id || changed(id, error)) return false
         void refresh(id).catch(() => undefined)
         // A missing versioned row may already have been sent.
         if (expectedSeq === undefined && error instanceof ApiError && error.status === 404 && error.code !== "thread_not_found") return true
@@ -137,9 +145,9 @@ export function followupActions(
       }
     },
 
-    clearFollowups: async () => {
-      const items = get().followups
-      await Promise.all(items.map((f) => get().deleteFollowup(f.id)))
+    clearFollowups: async (items = get().followups) => {
+      const id = get().activeId
+      await Promise.all(items.filter(f => f.thread_id === id).map(f => get().deleteFollowup(f.id, f.seq)))
     },
   }
 }

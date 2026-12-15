@@ -82,3 +82,56 @@ for (const stage of ["save", "remove"] as const) {
     }
   })
 }
+
+test("a new turn with identical text keeps an independent planning request in the queue", async ({ page, request }) => {
+  const { base, text, row, queue, edit } = await queuedWhilePlanning(page, request)
+  const deleted: number[] = []
+  page.on("response", (res) => {
+    if (res.request().method() === "DELETE" && new URL(res.url()).pathname === row) deleted.push(res.status())
+  })
+  // Another client sends an independent request. Its event must not
+  // cause this tab to drop an older, restricted row.
+  const started = await request.post(base + "/turns", { data: { text } })
+  expect(started.status()).toBe(202)
+  await expect(page.getByTestId("user-message").filter({ hasText: text }).last()).toBeVisible({ timeout: 20_000 })
+  await waitForIdle(page)
+  expect(deleted).toEqual([])
+  expect((await (await request.get(queue)).json()).followups).toMatchObject([{ text }])
+  await expect(edit).toBeEnabled()
+})
+
+test("a duplicate cleanup cannot remove a newer revision", async ({ page, request }) => {
+  const { base, text, queue } = await queuedWhilePlanning(page, request)
+  // Keep the restricted head in place, so the ordinary row behind it
+  // cannot be consumed by the automatic drain in either turn.
+  const start = async (message: string) => {
+    const result = await request.post(base + "/turns", { data: { text: message } })
+    expect(result.status()).toBe(202)
+  }
+  await start("Prepare the first comparison")
+  const enqueued = await request.post(queue, { data: { text } })
+  expect(enqueued.status()).toBe(202)
+  const { followup } = await enqueued.json()
+  expect((await request.post(base + "/interrupt")).status()).toBe(202)
+  await waitForIdle(page)
+  await reloadOpenConversation(page)
+  await expect(page.getByRole("button", { name: `Edit queued message: ${text}` })).toHaveCount(2)
+  const target = queue + "/" + followup.id
+  const next = "Collect the next review"
+  await page.route(`**${target}*`, async route => {
+    if (route.request().method() === "DELETE") {
+      expect((await request.patch(target, { data: { text: next } })).status()).toBe(200)
+    }
+    await route.continue()
+  })
+  const pending = page.waitForResponse(r => r.url().includes(target) && r.request().method() === "DELETE")
+  await start(text)
+  const result = await pending
+  expect(result.status()).toBe(409)
+  expect(new URL(result.url()).searchParams.get("expected_seq")).toBe(String(followup.seq))
+  await waitForIdle(page)
+  expect((await (await request.get(queue)).json()).followups).toMatchObject([
+    { text, planning_only: true }, { text: next, planning_only: false },
+  ])
+  await expect(page.getByTestId("followup-queue")).toContainText(next)
+})

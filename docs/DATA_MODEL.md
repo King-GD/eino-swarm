@@ -219,7 +219,11 @@ to history SQL, SSE and ordinary replay.
 ## Durable composer snapshots (`F-145` / `C-033`)
 
 `composer_drafts` stores one current snapshot per `draft_key` (primary key):
-`revision`, `text`, JSON `quotes` and `files`, `state`, and `updated_at`.
+`revision`, `text`, JSON `quotes` and `files`, nullable JSON `selection`, `state`,
+and `updated_at`. Only new drafts use `selection` for the optional
+`provider_id`, `model` and `reasoning_effort`. Older rows default to NULL.
+The setting shares the draft revision and clears with the acknowledged draft.
+Saved conversations keep their own model fields on the thread.
 `composer_draft_blobs` stores original binary `data`, with composite primary key
 `(draft_key, file_id)`. File metadata retains its name, MIME, kind, byte count and
 modification time. Browser object URLs and temporary upload paths are not stored.
@@ -908,8 +912,9 @@ The internal `execution_allowed` bit records whether a request may be
 delivered outside planning. It starts true only when both the original
 queue request and storage observe normal mode. An edit clears it if either
 the initial read or the update observes planning. It defaults to false
-for pre-upgrade rows. The bit is absent from the
-wire format. Both delivery transactions check the row returned by DELETE
+for pre-upgrade rows. The storage field stays internal. Web queue replies
+expose its inverse as `planning_only` so duplicate cleanup can preserve
+restricted requests. Both delivery transactions check the row returned by DELETE
 and roll back if a restricted row would leave planning. A newer plan's
 approval does not include earlier queued requests.
 Unread planning input carried to a new turn is stored with

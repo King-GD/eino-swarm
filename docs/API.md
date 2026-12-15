@@ -156,6 +156,7 @@ PUT has exactly one `snapshot` JSON form field:
 ```json
 {
   "key": "new:home", "revision": 0,
+  "selection": {"reasoning_effort": "high"},
   "text": "", "quotes": [{"id": "quote_id", "text": "quoted source"}],
   "files": [{"id": "file_id", "name": "notes.txt", "mime": "text/plain",
     "kind": "file", "size": 3, "last_modified": 123}],
@@ -170,6 +171,14 @@ edit. Check the returned revision and flag. DELETE clears both content and
 scope under the expected revision. Sending is a separate operation. A client
 must honor this field when retrying and carry it on the delivery request.
 Earlier clients cannot enforce a field they do not read.
+
+New drafts may include `selection` with optional string fields `provider_id`,
+`model` and `reasoning_effort`. They share the text budget and revision with
+the draft. A selection change preserves an existing `planning_only` restriction.
+Before creating a thread, check the flag returned by the last save. A new
+thread starts in direct mode and cannot receive a planning-only draft.
+A thread-scoped draft rejects a selection. Set an existing
+conversation's model through `PATCH /api/threads/:id`.
 
 The encoded snapshot field is capped at 8 MiB, allowing JSON escapes for the
 1 MiB original UTF-8 text budget; total multipart body is capped at attachment
@@ -2772,15 +2781,22 @@ cannot consume a newer completion. See `C-023` in [CONTRACTS](CONTRACTS.md).
 
 ### `POST /api/threads` → `201`
 
-Body `{"title": "optional", "provider_id": "optional", "project_id": "optional"}`
-(an empty body is fine). A conversation created without a title shows its first
+The optional JSON body accepts `title`, `provider_id`, `project_id`, `model` and
+`reasoning_effort` as optional strings. An empty body still works. This call
+creates a conversation immediately. Desktop and Web call it when submitting
+the first message from a new draft. The server checks model permissions and
+the selected thinking level before inserting the row, so an invalid selection
+leaves the draft available for correction without creating a conversation.
+
+A conversation created without a title shows its first
 message as a placeholder, then gets a short generated name from that opening
 line (`swarm.auto_title`, on by default) — not after the first reply, so a long
 first turn cannot rename a conversation the human has already found. `title_auto`
 on the thread (also on `GET /api/threads`) is
 true while the engine still owns that name; a title supplied here, or typed
-later via rename, or a landed generated name, clears it and is never overwritten. It follows the provider's default
-model until the composer picks one (`model` on the thread). With a `project_id`
+later via rename, or a landed generated name, clears it and is never overwritten.
+An explicit `model` applies from the first message. Omitting it uses the
+current conversation default. With a `project_id`
 it works in that project's directory, carries its instruction and its memory, and
 an unknown id is rejected (`404`).
 
@@ -3306,10 +3322,15 @@ steer.
 
 ```json
 {"followups": [{"id": "fu_ab12…", "thread_id": "th_ab12…", "seq": 1,
-                "text": "…", "created_at": "2026-09-16T12:00:00.000+08:00"}]}
+                "text": "…", "planning_only": false, "created_at": "2026-09-16T12:00:00.000+08:00"}]}
 ```
 
-Oldest first. Empty is `[]`, not `null`.
+Oldest first. An empty list is `[]`. The Web queue list, enqueue, edit
+and queued `deliver` replies include `planning_only` on each row. It reflects
+the committed restriction even when the request omitted it or sent false.
+Treat a missing field from an older server as unknown. A client cleaning up
+a duplicate may only remove a plain text row with an explicit false value.
+Pass the displayed `expected_seq` to DELETE, including a zero revision.
 
 ### `POST /api/threads/:id/deliver` → `202`
 
@@ -3379,6 +3400,15 @@ same click starts that text as the next turn (`steered: false` plus `turn`).
 The queue row is removed only when the matching revision commits with a
 steer receipt or a successor turn and its input. A refused start leaves the
 waiting row available.
+
+For a manual selection pass `expected_followup_seq` in the JSON body.
+Use the displayed row's `seq`, including zero. The field may appear alone
+when sending a stopped row, or with the mode, turn and planning fields.
+`POST …/deliver` also accepts it with a selected `followup_id`. A changed
+row at selection returns `409 draft_followup_changed`. Fetch the new queue
+and let the user choose again. Without a revision an older client can only
+select the ID. A later concurrent change still prevents the original
+transaction from claiming the updated row.
 
 A missing waiting row is `404 followup_unavailable` with `thread_id`,
 `followup_id`, `request_id`, `method` and `route`. It may already have been

@@ -32,9 +32,10 @@ test("paired phones open the work graph and honor the PC setting", async ({ page
   // The real force-graph draws on a canvas; a blank one means the shared view broke on the phone.
   const canvas = panel.locator("canvas").first()
   await expect(canvas).toBeVisible()
-  const labels = () => canvas.evaluate((el) => (el as HTMLCanvasElement & { labels?: string[] }).labels ?? [])
-  // Clean default canvas like EASM: no permanent node labels or relationship text.
-  await expect.poll(labels).toEqual([])
+  const labels = () => canvas.evaluate((el) => [...((el as HTMLCanvasElement & { labels?: string[] }).labels ?? [])].sort())
+  // This sparse graph fits the anchor and three subjects. Wait for a
+  // painted frame and reject any extra text such as relationship names.
+  await expect.poll(labels).toEqual(["Current task", "Example Org", "example.test", "old.example.test"])
   const legend = panel.getByRole("list", { name: "Subject kinds" })
   await expect(legend).toBeVisible()
   const names = await legend.getByRole("listitem").locator("button").evaluateAll((items) =>

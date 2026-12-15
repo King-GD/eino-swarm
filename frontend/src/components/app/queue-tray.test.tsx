@@ -43,13 +43,13 @@ describe("QueueTray", () => {
     )
     expect(screen.getByTestId("followup-queue")).toHaveTextContent("2 Queued")
     fireEvent.click(screen.getByRole("button", { name: "Steer: after this" }))
-    expect(onSteer).toHaveBeenCalledWith("fu_1")
+    expect(onSteer).toHaveBeenCalledWith(item("fu_1", "after this"))
     fireEvent.click(
       screen.getByRole("button", { name: "Remove queued message: then that" }),
     )
     expect(onDelete).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Remove" }))
-    expect(onDelete).toHaveBeenCalledWith("fu_2")
+    expect(onDelete).toHaveBeenCalledWith(item("fu_2", "then that"))
     fireEvent.click(screen.getByRole("button", { name: "Clear queue" }))
     expect(onClear).not.toHaveBeenCalled()
     fireEvent.click(
@@ -76,4 +76,23 @@ describe("QueueTray", () => {
     expect(onEdit).toHaveBeenCalledWith(first)
     expect(screen.queryByRole("textbox")).toBeNull()
   })
+})
+
+it("confirms only the displayed revisions even when the queue changes behind the dialog", () => {
+  const onClear = vi.fn()
+  const onDelete = vi.fn()
+  const original = item("original", "Review", 0)
+  const props = { onSteer: vi.fn(), onEdit: vi.fn(), onClear, onDelete }
+  const first = <QueueTray {...props} items={[original]} />
+  const second = <QueueTray {...props} items={[item("original", "Revised", 1), item("new", "Later", 2)]} />
+  const { rerender } = render(first)
+  fireEvent.click(screen.getByRole("button", { name: "Clear queue" }))
+  rerender(second)
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Clear queue" }))
+  expect(onClear).toHaveBeenCalledWith([original])
+  rerender(first)
+  fireEvent.click(screen.getByRole("button", { name: "Remove queued message: Review" }))
+  rerender(second)
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }))
+  expect(onDelete).toHaveBeenCalledWith(original)
 })

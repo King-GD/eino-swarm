@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { explicitComposerRecovery, installComposerRecoveryAttribution } from "./composer-recovery"
 import { composerDraftSession } from "./composer-draft"
 import { api } from "@/lib/api"
+import { LIBRARY_ID } from "@/lib/library"
 import type { Thread } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { useProjects } from "@/store/projects"
@@ -36,6 +37,18 @@ function notifications() {
 }
 
 describe("Native recovery attribution", () => {
+  it.each(["other", undefined])("publishes only the requested draft when leaving a project thread for %s", (target) => {
+    useProjects.setState({ selectedId: "previous", loadMemory: vi.fn(async () => undefined) })
+    useApp.setState({ activeId: "existing", threads: [thread("existing", "previous")] })
+    const rows = notifications()
+    useApp.getState().startDraft(target)
+    useApp.getState().startDraft(target)
+    expect(rows.map(row => row.attribution.draft_key)).toEqual(["thread:existing", "new:" + (target ?? "home")])
+    expect(attribution()?.thread_id).toBeUndefined()
+    expect(attribution()?.project_id).toBe(target)
+    expect(useProjects.getState().loadMemory).toHaveBeenLastCalledWith(target ?? LIBRARY_ID)
+  })
+
   it("accepts explicit matching recovery scopes only in the desktop shell", () => {
     expect(explicitComposerRecovery("?recovery_thread=th_a")).toEqual({})
     expect(explicitComposerRecovery("?shell=desktop&recovery_thread=th_a&recovery_draft=thread:th_a")).toEqual({ threadId: "th_a", draftKey: "thread:th_a" })

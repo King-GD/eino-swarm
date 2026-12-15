@@ -77,7 +77,14 @@ leaves the rail where you left it. The saved language and palette take effect
 when settings arrive. The Projects sidebar shows its empty hint once the
 project list has loaded and has no entries.
 
-New conversation is the first sidebar action, also available in the collapsed rail. The composer’s model, tools and thinking menus open over the draft next to the toolbar button, one at a time. Select a model or thinking level to close the menu. Tool switches stay open for additional changes. Press Escape to dismiss.
+**New conversation** opens a draft. Use the first sidebar action, the collapsed
+rail, the command palette or `⌘N` / `Ctrl+N`. Use the button on a project row
+for a draft in that project. Each project and the home screen keep separate
+drafts. Reopen the same draft after a refresh to resume with your text, files,
+images, model and thinking level. The first Send creates one conversation
+and its working directory. Earlier untitled conversations remain available.
+
+The composer’s model, tools and thinking menus open over the draft next to the toolbar button, one at a time. Select a model or thinking level to close the menu. Tool switches stay open for additional changes. Press Escape to dismiss.
 
 On the home screen, choose a suggested task to fill the composer, or type your own. The FOFA home composer has a gradient search rim and a magnifier send button. Other palettes keep their own composer and arrow send button. The inspector starts folded on home. It stays folded in a newly created empty conversation and opens beside the first turn on wide windows. Opening or closing it by hand takes precedence in that conversation; another conversation follows these rules again. On compact windows, the title-bar control opens it over the conversation. Its title-bar toggle still works in either view. During a turn the live activity sits beside the conversation, and a completed turn ends with a check mark and its local completion time.
 
@@ -382,11 +389,18 @@ also starts the next queued message and keeps the failed result. Stop,
 cancellation, and an engine restart keep the queue waiting. Paired phones use
 the PC queue. Click a waiting row to pull it into the composer; Enter queues
 that draft at the back. **Steer** on that row, or ⌘Enter, injects into the
-current turn at the next model boundary. It does not kill an in-flight tool,
-and it drops a queued copy of the same text. After Stop, Steer on a leftover
+current turn at the next model boundary. It does not kill an in-flight tool.
+The Web client can remove a waiting copy when an ordinary message with the
+same text starts a turn. Messages restricted to planning, messages with
+attachments and entries of unknown scope stay in the queue. A concurrent
+edit keeps the newer version. After Stop, Steer on a leftover
 row starts that text as the next turn. Repeated Steer clicks while that
 request is pending send it once. If the row has already left the queue, the
 app refreshes it and does not send the old text again.
+If someone edits the row before a send or removal reaches the computer,
+review the new text before choosing again. **Clear queue** applies to
+the entries and versions shown when you opened the confirmation.
+Later edits and additions stay in the queue.
 
 Messages queued or edited during planning stay in the queue when you
 leave planning. This also applies to older entries whose original mode
@@ -1074,9 +1088,9 @@ it is running. Explicit Light or Dark stays fixed.
 Work that comes back belongs in a project. The title bar shows the conversation
 name followed by the project name. A new draft shows its project or the
 **Direct chat** label. The project list
-follows last use. Drag a row to pin it. **New conversation** is on
-**Conversations**, not on the project list. Hover a project for a
-new-conversation control on the row itself. Click a folder to collapse its
+follows last use. Drag a row to pin it. The sidebar's **New conversation**
+opens the home draft in **Conversations**. Hover a project and use the
+new-conversation control on its row for a project draft. Click a folder to collapse its
 topics. On **Projects**, click **Pinned** or **Projects** to fold that
 section. Pin a topic from the row menu to keep it in **Pinned**.
 

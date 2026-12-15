@@ -51,6 +51,9 @@ type UserInput struct {
 	// RequirePlanning carries a restriction already seen by the sender
 	// or transport. False never overrides the conversation's current mode.
 	RequirePlanning bool
+	// ExpectedFollowupSeq binds a manual insertion to the version the
+	// user selected. Zero is a valid queue position.
+	ExpectedFollowupSeq *int64
 	// HistoryReport explicitly requests a source-bound history answer. Its
 	// durable turn event preserves this choice across restart and compaction.
 	HistoryReport bool

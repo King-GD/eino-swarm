@@ -203,6 +203,13 @@ Queue delivery also carries the planning restriction from the original
 request through an idle fallback. The PC persists it on each waiting row
 and rechecks the claimed revision for automatic delivery, manual start and
 live insertion. A restricted FIFO head waits outside planning.
+Web queue receipts describe the stored planning restriction. A matching
+message may only remove an ordinary text copy at the observed revision.
+The delivery transaction remains responsible for enforcing the restriction.
+A Web queue selection carries the displayed revision through idle start,
+steering, interruption or removal. The initial check rejects a different
+revision before hydration. The transaction still checks the selected row
+at consumption. Clear uses the list at confirmation opening.
 Before releasing a planning turn, capture the origin of any unread human
 steering. If a successful turn would start that steering as a new turn,
 first store it at the front of the same restricted queue. Claim it using
@@ -769,6 +776,13 @@ The engine owns `composer_drafts` and scoped `composer_draft_blobs`. A browser
 origin is not a persistence identity: restarting the engine may change its
 loopback port. A snapshot transaction saves text, quotations, attachment metadata
 and new original bytes under `thread:<id>`, `new:<project-id>` or `new:home`.
+Desktop and Web enter a new draft by closing the previous conversation's
+stream and clearing its active selection. Reopening the same draft reuses
+its text, attachments and optional model preferences. On first submission,
+`createDraftThread` flushes that scope and sends its project and model choices
+to `CreateThreadWithSelection`. The engine validates and stores them in the
+initial thread insert. The returned ID belongs to this submission even if
+the reader has since switched away. Only the current visit can take focus.
 Revision CAS and versioned empty tombstones reject delayed writes from an old
 page. Existing immutable attachment IDs avoid copying large files on each
 keystroke. Sending freezes the target, flushes the draft and records `sending`;

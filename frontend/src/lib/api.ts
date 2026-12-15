@@ -49,7 +49,7 @@ import type { ClientCatalog } from "./local-clients"
 import type { SendImage } from "./paste-image"
 import type { ThreadLog } from "./thread-log"
 import { distillationPath, type DistillRequest, type DistillResult } from "./distillation"
-import type { ComposerDraftRecord } from "./composer-draft"
+import type { ComposerDraftRecord, ComposerSelection } from "./composer-draft"
 import type { MCPServerInput, MCPServerView, MCPToolCatalog } from "./mcp-settings"
 
 /** The fields a project dialog can send. Each is optional so a patch changes
@@ -672,13 +672,15 @@ export const api = {
       `/api/threads${query ? `?${query}` : ""}`,
     ).then((r) => r.threads)
   },
-  createThread: (title?: string, providerId?: string, projectId?: string) =>
+  createThread: (title?: string, providerId?: string, projectId?: string, selection?: ComposerSelection) =>
     request<{ thread: Thread }>("/api/threads", {
       method: "POST",
       body: JSON.stringify({
         title,
         provider_id: providerId,
         project_id: projectId,
+        model: selection?.model,
+        reasoning_effort: selection?.reasoning_effort,
       }),
     }).then((r) => r.thread),
   thread: (id: string) =>
@@ -786,10 +788,10 @@ export const api = {
     }).then((r) => r.followup),
   /** Injects a queued row into the running turn. A stopped turn starts it
    *  as the next one (`steered: false` plus `turn`), same as `steer`. */
-  steerFollowup: (id: string, fid: string, mode?: InsertMode, expectedTurnId?: string, planningOnly?: boolean) =>
+  steerFollowup: (id: string, fid: string, mode?: InsertMode, expectedTurnId?: string, planningOnly?: boolean, expectedSeq?: number) =>
     request<{ steered: boolean; turn?: Turn }>(`/api/threads/${id}/followups/${fid}/steer`, {
       method: "POST",
-      ...(mode || planningOnly ? { body: JSON.stringify({ mode, expected_turn_id: expectedTurnId, planning_only: planningOnly }) } : {}),
+      ...(mode || planningOnly || expectedSeq !== undefined ? { body: JSON.stringify({ mode, expected_turn_id: expectedTurnId, planning_only: planningOnly, expected_followup_seq: expectedSeq }) } : {}),
     }),
   /** Aborts the current manager tool/generate so unread steering lands now.
    *  Workers stay up. Stop is still POST …/interrupt. */
