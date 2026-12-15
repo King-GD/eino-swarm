@@ -4031,6 +4031,10 @@ delayed creation across navigation, original attachment bytes, image dimensions
 and the persisted model. Run the loopback `model-reasoning.spec.ts` with
 `ZWAI_E2E_MODEL_REASONING=1` to inspect the first model request. Tests needing
 an already saved row use `freshConversation` or `openSavedConversation`.
+In particular, schedule tests bind waits to the selected row instead of
+guessing the newest conversation, and process folding loads that row's log.
+Run the quiet schedule case separately with `ZWAI_MOCK_SCHEDULE_QUIET=1`
+and `-g 'unattended quiet checks'`. The other cases require findings.
 For the Go boundaries run the store, engine and server packages with
 `-race -run 'FirstSend|ComposerDraft|NewDraftModel|ThreadReasoning'`.
 
