@@ -15,6 +15,13 @@ leaves planning after the terminal event. It inspects the next manager's
 HTTP tool list. `TestUnreadPlanningSteerDoesNotLoseAnImageOrClaimTheOriginal`
 decodes the saved image and checks its bytes before and after queue removal.
 
+For streamed Responses function identity, run
+`go test -race -count=1 ./internal/provider ./internal/engine -run 'Responses(Reissued|FunctionIdentity|TerminalCan|RejectedIdentity)'`.
+The HTTP fixtures verify two simultaneous calls, exact argument bytes,
+filtered replay, paired native continuation, and refusal before either write
+when the second call conflicts. The opt-in `ZWAI_E2E_BUILTIN_TOOLS=1`
+browser suite checks the real delivery, Trace and cold transcript.
+
 Phone history and navigation are covered by `mobile/e2e/conversation-open.spec.ts`
 in Chromium and iPhone WebKit. The compact fixture exercises three turns,
 one-tap Earlier, deferred work expansion and shared Chat/PC scrolling.

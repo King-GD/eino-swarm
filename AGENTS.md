@@ -700,6 +700,11 @@ Do not `cap add` those platforms again.
 
 ## Backend rules
 
+- For Responses call mismatches, compare each streamed slot through its done
+  event and the completed output. Check the actual next HTTP input, including
+  previous_response_id and full replay. Matching a local preview alone cannot
+  prove the provider received one correctly paired result per executed call.
+
 - A human prohibition on parking the current conversation is persisted state,
   attributed to that human message's seq and exact source text. Extract its
   meaning through the read-only policy model, never task-word matching or
