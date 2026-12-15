@@ -49,3 +49,81 @@ test("a stopped planning request stays queued until planning resumes", async ({ 
   expect(await turns()).toHaveLength(2)
   await stop()
 })
+
+test("leaving planning while a message is in flight keeps the draft out of execution", async ({ page, request }) => {
+  await freshConversation(page)
+  const id = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  expect(id).toBeTruthy()
+  const base = `/api/threads/${id}`
+  const plan = async (plan_mode: boolean) => {
+    expect((await request.patch(base, { data: { plan_mode } })).ok()).toBe(true)
+  }
+  await plan(true)
+  await reloadOpenConversation(page)
+  await expect(page.getByTestId("plan-banner")).toBeVisible()
+  const input = composer(page)
+  const text = "Review the remaining records"
+  await input.fill(text)
+  const routePattern = new RegExp(`${base}/(turns|deliver|steer)$`)
+  await page.route(routePattern, async (route) => {
+    if (route.request().method() !== "POST") return route.continue()
+    await plan(false)
+    await route.continue()
+  })
+  const sent = page.waitForResponse((r) => r.request().method() === "POST" && routePattern.test(r.url()))
+  await input.press("Enter")
+  const refused = await sent
+  expect(refused.request().postDataJSON()).toMatchObject({ text, planning_only: true })
+  expect(refused.status()).toBe(409)
+  expect((await refused.json()).code).toBe("plan_changed")
+  await expect(input).toHaveValue(text)
+  await expect(input).toBeEnabled()
+  await expect(page.getByText(/send status is unknown/i)).toHaveCount(0)
+  await expect(page.getByText(/Planning ended before this message arrived/).first()).toBeVisible()
+  const turns = async () => (await (await request.get(base + "/turns")).json()).turns ?? []
+  expect(await turns()).toHaveLength(0)
+  await page.unroute(routePattern)
+  await plan(true)
+  await expect(page.getByTestId("plan-banner")).toBeVisible()
+  await input.press("Enter")
+  await expect(page.getByTestId("composer-dock").getByTestId("ask-card")).toBeVisible({ timeout: 30_000 })
+  expect(await turns()).toHaveLength(1)
+  expect((await request.post(base + "/interrupt")).status()).toBe(202)
+  await waitForIdle(page)
+})
+
+test("a planning send keeps the original mode while its attachment uploads", async ({ page, request }) => {
+  await freshConversation(page)
+  const id = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  expect(id).toBeTruthy()
+  const base = `/api/threads/${id}`
+  expect((await request.patch(base, { data: { plan_mode: true } })).ok()).toBe(true)
+  await reloadOpenConversation(page)
+  const banner = page.getByTestId("plan-banner")
+  await expect(banner).toBeVisible()
+  await page.route(`**${base}/files`, async (route) => {
+    if (route.request().method() === "POST") {
+      expect((await request.patch(base, { data: { plan_mode: false } })).ok()).toBe(true)
+      await expect(banner).toHaveCount(0)
+    }
+    await route.continue()
+  })
+  const text = "Check the attached records."
+  const name = "first-page.txt"
+  await composer(page).fill(text)
+  await page.getByTestId("file-input").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from("original bytes") })
+  const sent = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith(base + "/deliver"))
+  await composer(page).press("Enter")
+  const refused = await sent
+  expect(refused.request().postDataJSON()).toMatchObject({ text, planning_only: true, files: [expect.stringContaining(name)] })
+  expect(refused.status()).toBe(409)
+  expect((await refused.json()).code).toBe("plan_changed")
+  await expect(composer(page)).toBeEnabled()
+  await expect(composer(page)).toHaveValue(text)
+  await expect(page.getByTestId("composer-attachments")).toContainText(name)
+  await reloadOpenConversation(page)
+  await expect(composer(page)).toHaveValue(text)
+  await expect(composer(page)).toBeEnabled()
+  await expect(page.getByTestId("composer-attachments")).toContainText(name)
+  expect((await (await request.get(base + "/turns")).json()).turns ?? []).toHaveLength(0)
+})

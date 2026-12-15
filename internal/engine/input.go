@@ -48,6 +48,9 @@ type ImageInput struct {
 type UserInput struct {
 	Text   string
 	Images []ImageInput
+	// RequirePlanning carries a restriction already seen by the sender
+	// or transport. False never overrides the conversation's current mode.
+	RequirePlanning bool
 	// HistoryReport explicitly requests a source-bound history answer. Its
 	// durable turn event preserves this choice across restart and compaction.
 	HistoryReport bool

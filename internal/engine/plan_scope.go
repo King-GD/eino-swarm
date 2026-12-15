@@ -1,6 +1,23 @@
 package engine
 
-import "github.com/LubyRuffy/eino-swarm/internal/store"
+import (
+	"context"
+
+	"github.com/LubyRuffy/eino-swarm/internal/store"
+)
+
+// A live delivery already owns rt.mu or a specific pending question.
+// For short edits without a turn claim the caller holds planStateMu.
+func (rt *runtime) requirePlanning() error {
+	planning, err := rt.engine.store.ThreadPlanMode(context.Background(), rt.threadID)
+	if err != nil {
+		return err
+	}
+	if !planning {
+		return store.ErrPlanChanged
+	}
+	return nil
+}
 
 // Compatibility with unfinished legacy turns relies on the same approval
 // event as manager recovery. A bound turn also needs the matching body.

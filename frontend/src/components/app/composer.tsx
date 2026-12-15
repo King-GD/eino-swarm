@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
 import { useComposerDraft } from "@/lib/use-composer-draft"
 import { composerDraftSession } from "@/lib/composer-draft"
+import { composerDelivery, filesForSend } from "@/lib/composer-delivery"
 
 import { ComposerAttachments } from "@/components/app/composer-attachments"
 import { ComposerDropOverlay } from "@/components/app/composer-drop-overlay"
@@ -484,6 +485,7 @@ export function Composer({
     submittingRef.current = true
     setSubmitting(true)
     const sourceSession = durable.session
+    const delivery = composerDelivery(planMode)
     const releaseSource = sourceSession?.retain()
     let session = sourceSession
     let receipt: Awaited<ReturnType<NonNullable<typeof session>["beginSend"]>> | undefined
@@ -498,18 +500,14 @@ export function Composer({
       if (sourceSession && sourceSession !== session) sourceReceipt = await sourceSession.beginSend()
       let accepted: void | boolean
       if (slash?.id === "image") {
-        accepted = await onSend(payload, undefined, threadId ? { threadId } : undefined)
+        accepted = await onSend(payload, undefined, planMode ? { threadId, ...delivery.options } : threadId ? { threadId } : undefined)
       } else if (slash?.arg) {
         const action = slash.id === "plan" ? onSetPlan : onSetGoal
         const result = threadId ? action?.(slash.arg, threadId) : action?.(slash.arg)
         accepted = result instanceof Promise ? await result : result
       } else {
         let uploaded: Attachment[] = []
-        const owned = session?.getSnapshot().draft.files
-        const uploadList = owned ? owned.filter((file) => file.kind === "file").map((file) => file.file) : pending
-        const imageList = owned ? owned.filter((file) => file.kind === "image").map((file) => ({
-          id: file.id, name: file.name, mime: file.mime, file: file.file, previewUrl: file.previewUrl || "",
-        })) : pasted
+        const { uploadList, imageList } = filesForSend(session, pending, pasted)
         if (uploadList.length > 0) {
           setUploading(true)
           uploaded = (await (threadId ? onUpload(uploadList, threadId) : onUpload(uploadList))) ?? []
@@ -518,6 +516,7 @@ export function Composer({
         const images = imageList.length > 0 ? await toSendImages(imageList) : undefined
         const files = uploaded.map((a) => a.rel_path).filter(Boolean)
         const result = onSend(payload, images, {
+          ...delivery.options,
           deliveryMode: mode, expectedTurnId: mode === "queue" ? undefined : activeTurnId,
           files: files.length > 0 ? files : undefined,
           ...(threadId ? { threadId } : {}),
@@ -530,8 +529,8 @@ export function Composer({
       else { setText(""); changeQuotes([]); revokePasteImages(pasted); setPasted([]); setPending([]) }
       if (sourceSession && sourceReceipt) await sourceSession.completeSend(sourceReceipt)
     } catch {
-      if (session && receipt) await session.markUncertain().catch(() => undefined)
-      if (sourceSession && sourceReceipt) await sourceSession.markUncertain().catch(() => undefined)
+      await delivery.failed(session, receipt)
+      await delivery.failed(sourceSession, sourceReceipt)
     } finally { releaseSource?.(); submittingRef.current = false; setSubmitting(false); setUploading(false) }
   }
 

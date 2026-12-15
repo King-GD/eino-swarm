@@ -69,6 +69,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 			return nil, err
 		}
 	}
+	if in.RequirePlanning && !th.PlanMode {
+		return nil, store.ErrPlanChanged
+	}
 
 	var keep []store.ImageRef
 	if in.FromEventSeq > 0 {
@@ -97,10 +100,14 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	}
 
 	admitAtClaim := in.FromEventSeq == 0 && in.peerDelegation == nil && !in.ExtractGraph
-	var requiresPlanning bool
 	// Decide from the original input: a command's argument is never another
 	// command, and a leading /plan owns any trailing /goal in its argument.
 	if in.peerDelegation == nil && !in.queuedFollowup && in.newScheduleThread == nil {
+		// A normal send reads the thread again after command dispatch.
+		// Retain the first observation across that read and idle fallback.
+		if !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule {
+			in.RequirePlanning = in.RequirePlanning || th.PlanMode
+		}
 		_, goalCommand := slash.Lookup(in.Text, "goal")
 		_, planCommand := slash.Lookup(in.Text, "plan")
 		admitAtClaim = admitAtClaim && (!goalCommand || planCommand)
@@ -120,7 +127,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 			} else if done {
 				return turn, nil
 			}
-			requiresPlanning = planCommand && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule
+			if planCommand && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule {
+				in.RequirePlanning = true
+			}
 		}
 		th, err = e.store.GetThread(threadID)
 		if err != nil {
@@ -135,7 +144,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	if in.oneShotFire != nil && planMode {
 		return nil, ErrBusy
 	}
-	if requiresPlanning && !planMode {
+	if in.RequirePlanning && !planMode {
 		return nil, store.ErrPlanChanged
 	}
 	if implement := in.planImplementation; implement != nil {
@@ -149,7 +158,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	var admissionBaseline string
 	if in.FromEventSeq == 0 {
 		if in.peerDelegation == nil && !in.HistoryReport && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule && !in.ExtractGraph && !in.queuedFollowup && rt.awaitingAnswer() {
-			if err := e.AnswerTurnText(threadID, in.Text); err != nil {
+			if err := e.AnswerTurnInput(threadID, AskInput{Text: in.Text, RequirePlanning: in.RequirePlanning}); err != nil {
 				return nil, err
 			}
 			id := rt.currentTurnID()

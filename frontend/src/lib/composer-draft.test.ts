@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { ComposerDraftSession, type ComposerDraftRecord, type ComposerDraftTransport } from "./composer-draft"
 import { ApiError } from "./api"
+import { composerDelivery } from "./composer-delivery"
 
 function fixture(key = "thread:a") {
   let stored: ComposerDraftRecord = { key, revision: 0, text: "", quotes: [], files: [], state: "editing" }
@@ -187,6 +188,26 @@ describe("Durable composer snapshots", () => {
     await expect(home.transferTo(new ComposerDraftSession("thread:new", destination.transport))).rejects.toThrow("disk full")
     expect(source.stored().text).toBe("not moved yet")
     expect(source.transport.clear).not.toHaveBeenCalled()
+  })
+
+  it("opens only the definitely refused planning send for editing and keeps attachment bytes", async () => {
+    const f = fixture()
+    const session = new ComposerDraftSession("thread:a", f.transport)
+    await session.load()
+    session.update({ text: "Compare the alternatives" })
+    session.addFiles([new File(["evidence"], "evidence.txt")], "file")
+    const first = composerDelivery(true)
+    const sent = await session.beginSend()
+    first.options.onPlanningRefused?.()
+    await first.failed(session, sent)
+    expect(f.stored()).toMatchObject({ text: "Compare the alternatives", state: "editing" })
+    expect(f.blobs.size).toBe(1)
+    const next = await session.beginSend()
+    await first.failed(session, sent)
+    expect(f.stored().state).toBe("sending")
+    await composerDelivery(true).failed(session, next)
+    expect(f.stored().state).toBe("uncertain")
+    expect(f.transport.clear).not.toHaveBeenCalled()
   })
 
   it("does not clear a newer draft when an earlier send acknowledgement arrives", async () => {

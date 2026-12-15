@@ -573,6 +573,10 @@ export const useApp = create<AppState>((set, get, store) => ({
 
   send: async (text, images, opts) => {
     if (get().meta?.startup === "restoring") return false
+    // Capture the sender's view before navigation, upload acknowledgement
+    // or an idle queue fallback can replace the thread's mode.
+    const observed = get().threads
+    const planningAtSend = (id: string) => opts?.planningOnly || observed.find((row) => row.id === id)?.plan_mode || undefined
     if (opts?.fromEventSeq) {
       const id = get().activeId
       if (!id) return false
@@ -601,8 +605,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       }))
       try {
         const shown = shownComposerModel(get(), id)
-        if (opts.historyReport) await api.startTurn(id, text, images, opts.files, from, true, shown, opts.removeImageIds)
-        else await api.startTurn(id, text, images, opts.files, from, undefined, shown, opts.removeImageIds)
+        await api.startTurn(id, text, images, opts.files, from, opts.historyReport || undefined, shown, opts.removeImageIds, planningAtSend(id))
         void get().refreshFollowups()
         void get().refreshThreads()
         return true
@@ -613,7 +616,7 @@ export const useApp = create<AppState>((set, get, store) => ({
         const recoveryGeneration = openGeneration
         await recovery
         if (get().activeId === id && openGeneration === recoveryGeneration) {
-          set({ error: message(e), rejectedEdit: { threadId: id, seq: from, text, removeImageIds: opts.removeImageIds } })
+          set({ error: sendError(e, get().locale), rejectedEdit: { threadId: id, seq: from, text, removeImageIds: opts.removeImageIds } })
           if (cut?.turnId) await get().loadUntilTurn(cut.turnId)
         }
         return false
@@ -630,7 +633,9 @@ export const useApp = create<AppState>((set, get, store) => ({
         id = await get().newThread()
         if (!id) return false
       }
-      const status = id === get().activeId ? get().status : (await api.thread(id)).status
+      const remote = id === get().activeId ? undefined : await api.thread(id)
+      const status = remote?.status ?? get().status
+      const planning = planningAtSend(id) || remote?.thread.plan_mode || undefined
       // A live question is not a follow-up: Enter is Other for every
       // unanswered prompt. Queueing here would wait for a turn that cannot
       // finish until this answer lands.
@@ -644,7 +649,7 @@ export const useApp = create<AppState>((set, get, store) => ({
           ? get().transcript.agents.manager?.blocks.filter((block) =>
             block.turnId === turn && block.question?.pending).at(-1)?.question?.callId
           : undefined
-        await api.answerTurn(id, { text, ...(turn ? { expected_turn_id: turn } : {}), ...(call ? { call_id: call } : {}) })
+        await api.answerTurn(id, { text, ...(turn ? { expected_turn_id: turn } : {}), ...(call ? { call_id: call } : {}), ...(planning ? { planning_only: true } : {}) })
         set({ error: undefined })
         return true
       }
@@ -664,7 +669,7 @@ export const useApp = create<AppState>((set, get, store) => ({
           return false
         }
         try {
-          const item = await api.enqueueFollowup(id, text)
+          const item = await api.enqueueFollowup(id, text, planning)
           bumpFollowups()
           set((s) => s.activeId === id ? { followups: [...s.followups, item] } : {})
           return true
@@ -672,7 +677,7 @@ export const useApp = create<AppState>((set, get, store) => ({
           if (!(e instanceof ApiError && e.code === "idle")) throw e
         }
       }
-      if (!command && opts?.steer && id === get().activeId) {
+      if (!planning && !command && opts?.steer && id === get().activeId) {
         const kept = dropMatchingFollowups(get().followups, text)
         if (kept.length !== get().followups.length) {
           const dropped = get().followups.filter((f) => !kept.includes(f))
@@ -687,7 +692,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       const sentSeq = get().activeId === id ? get().transcript.lastSeq : 0
       // Plan entry must reject a newly busy target, while goals may update its live turn.
       const shown = shownComposerModel(get(), id)
-      const delivery = deliveryMode && await api.deliver(id, deliveryMode, text, images, opts?.files, shown, opts?.expectedTurnId)
+      const delivery = deliveryMode && await api.deliver(id, deliveryMode, text, images, opts?.files, shown, opts?.expectedTurnId, planning)
       if (delivery && delivery.followup) {
         const item = delivery.followup
         bumpFollowups()
@@ -697,10 +702,10 @@ export const useApp = create<AppState>((set, get, store) => ({
       const accepted = delivery
         ? { steered: Boolean(delivery.steer_seq), turn: delivery.turn }
         : opts?.historyReport
-        ? { steered: false, turn: await api.startTurn(id, text, images, opts?.files, undefined, true, shown) }
+        ? { steered: false, turn: await api.startTurn(id, text, images, opts?.files, undefined, true, shown, undefined, planning) }
         : (command === "plan" || command === "image")
-          ? { steered: false, turn: await api.startTurn(id, text, images, opts?.files, undefined, undefined, shown) }
-          : await api.steer(id, text, images, opts?.files, shown)
+          ? { steered: false, turn: await api.startTurn(id, text, images, opts?.files, undefined, undefined, shown, undefined, planning) }
+          : await api.steer(id, text, images, opts?.files, shown, planning)
       set((s) => {
         // The acknowledgement may arrive after this turn's terminal event.
         if (s.activeId !== id || (!s.status.running &&
@@ -716,7 +721,8 @@ export const useApp = create<AppState>((set, get, store) => ({
       void get().refreshThreads()
       return true
     } catch (e) {
-      set({ error: command === "image" ? imageSendError(e, get().locale) : message(e) })
+      if (opts?.planningOnly && e instanceof ApiError && e.status === 409 && e.code === "plan_changed") opts.onPlanningRefused?.()
+      set({ error: command === "image" ? imageSendError(e, get().locale) : sendError(e, get().locale) })
       return false
     } finally {
       inflightDrafts.delete(key)
@@ -820,7 +826,7 @@ export const useApp = create<AppState>((set, get, store) => ({
   ...planAskActions(set, get, {
     currentThread: () => currentThread(get),
     openGeneration: () => openGeneration,
-    fail: message,
+    fail: (error) => sendError(error, get().locale),
     withRunningClock,
   }),
 
@@ -843,7 +849,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     }
   },
 
-  ...followupActions(set, get, message),
+  ...followupActions(set, get, (error) => sendError(error, get().locale)),
 
   ...turnControlActions(set, get, () => openGeneration, () => threadStream?.reconnect(), message),
 
@@ -923,6 +929,12 @@ export const useApp = create<AppState>((set, get, store) => ({
 async function currentThread(get: () => AppState): Promise<string | undefined> {
   if (creating) await creating
   return get().activeId
+}
+
+function sendError(error: unknown, locale: AppState["locale"]): string {
+  return error instanceof ApiError && error.code === "plan_changed"
+    ? t(resolveLocale(locale), "plan.sendChanged")
+    : message(error)
 }
 
 function imageSendError(error: unknown, locale: AppState["locale"]): string {

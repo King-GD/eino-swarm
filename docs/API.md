@@ -3364,6 +3364,19 @@ refreshes its queue after a stale-row response, reporting whether refresh
 succeeded. Automatic delivery claims the oldest eligible row while its own
 predecessor still owns the idle slot.
 
+### Planning restriction on incoming messages
+
+The optional JSON boolean `planning_only` on `turns`, `steer`, `deliver`,
+`answers`, queue creation, queue edits and queued steering carries the
+sender's planning restriction. For a queued Steer click without an explicit
+delivery mode, use a body of `{"planning_only":true}` or the existing empty
+request for an unrestricted click. False or omission cannot override the
+mode observed by the HTTP handler before reading the request or a stored
+row's restriction. The current mode still applies to older clients.
+If planning has ended, a stale send can return `409 plan_changed`.
+Refresh the conversation and keep the draft. Do not retry as execution.
+Image generation remains unavailable under a planning restriction.
+
 An existing row queued or revised in planning requires a planning turn.
 An older row without a recorded mode has the same restriction. Outside
 planning, starting the row, steering it or requesting interruption with it

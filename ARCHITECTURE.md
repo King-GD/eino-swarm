@@ -161,6 +161,15 @@ that revision with its steer receipt. A failed write leaves the row available.
 An automatic drain belongs to the completed turn and cannot consume the queue
 after a different turn took ownership, even if that successor was stopped.
 An explicit queue request crossing a new question stays queued for later.
+The PC composer captures planning when Send is pressed, before saving
+the draft and uploading files. An explicit planning refusal can reopen
+that exact pending draft for editing. A different revision, another
+send or a missing acknowledgement cannot use that refusal.
+The HTTP handler samples planning before it reads a composer request.
+That restriction and an explicit `planning_only` travel together through
+command dispatch, the second thread read and idle fallback. Check the
+mode against the active turn during live delivery. A queued row and the
+click that tries to send it can independently restrict delivery.
 Queue delivery also carries the planning restriction from the original
 request through an idle fallback. The PC persists it on each waiting row
 and rechecks the claimed revision for automatic delivery, manual start and
