@@ -407,3 +407,42 @@ func TestReviewSourceOmitsOversizedFramingAsACompleteGroup(t *testing.T) {
 		}
 	}
 }
+
+// A paired response can report a refusal at the very end, outside the
+// review excerpt. The first request must distinguish it from a usable
+// observation without inserting host wording into the quotable text.
+func TestReviewSourceMarksUnusableResultsEvenWhenTheRefusalIsClipped(t *testing.T) {
+	const warning = "[diagnostic only, do not cite]"
+	for _, tc := range []struct {
+		result  string
+		err     string
+		refused bool
+	}{
+		{"partial data", "stream closed", true},
+		{"error: path unavailable", "", true},
+		{`{"value":"` + strings.Repeat("样本", reviewMaxCharsPerMessage) + `","ok":false}`, "", true},
+		{`{"ok":true,"rows":[{"success":false}]}`, "", false},
+		{"observed", "", false},
+	} {
+		events := []store.Event{
+			{Seq: 1, Kind: KindUser, Text: "Check the record."},
+			{Seq: 2, Kind: "tool_call", AgentID: "reader", ToolCallID: "lookup", Text: "inspect({})"},
+			{Seq: 3, Kind: "tool_result", AgentID: "reader", ToolCallID: "lookup", Text: tc.result, Err: tc.err},
+		}
+		input := selectReviewInput(events, "", "")
+		_, admitted := reviewEvidenceSources(events, input.Events)[3]
+		body := input.Events[3].Text
+		if admitted == tc.refused || body == "" || !strings.HasPrefix(tc.result, body) || strings.Contains(body, warning) {
+			t.Fatalf("wrong evidence or changed raw result, admitted=%v body=%.60s", admitted, body)
+		}
+		if (strings.Count(input.Transcript, warning) == 1) != tc.refused ||
+			tc.refused && !strings.Contains(input.Transcript, warning+" tool: ") {
+			t.Fatalf("wrong guidance for %.40s (%s)", tc.result, tc.err)
+		}
+		_, result, found := strings.Cut(input.Transcript, "[seq=3 ")
+		line, _, _ := strings.Cut(result, "\n\n")
+		if !found || utf8.RuneCountInString(input.Transcript) > reviewMaxChars || utf8.RuneCountInString("[seq=3 "+line+"\n\n") > reviewMaxCharsPerMessage {
+			t.Fatal("warning bypassed the selection budget")
+		}
+	}
+}
