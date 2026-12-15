@@ -92,3 +92,48 @@ func TestWorkerBriefingReadsNullableLegacyCallAndItsReceipt(t *testing.T) {
 		t.Fatal("cancelled turn ends read succeeded")
 	}
 }
+
+func TestReviewTargetMustStillOwnTheConversationAndTurn(t *testing.T) {
+	s := openTestStore(t)
+	p := Project{Name: "P", MemoryEnabled: true}
+	if err := s.CreateProject(&p); err != nil {
+		t.Fatal(err)
+	}
+	th := Thread{ProjectID: p.ID}
+	if err := s.CreateThread(&th); err != nil {
+		t.Fatal(err)
+	}
+	turn := Turn{ThreadID: th.ID, Status: TurnDone}
+	if err := s.CreateTurn(&turn); err != nil {
+		t.Fatal(err)
+	}
+	check := func(threadID, turnID, projectID string, want bool) {
+		t.Helper()
+		got, err := s.ReviewTargetActive(t.Context(), threadID, turnID, projectID)
+		if err != nil || got != want {
+			t.Fatalf("target active=%v, want %v, err=%v", got, want, err)
+		}
+	}
+	check(th.ID, turn.ID, p.ID, true)
+	check("other", turn.ID, p.ID, false)
+	check(th.ID, "other", p.ID, false)
+	check(th.ID, turn.ID, "", false)
+	if err := s.UpdateProject(p.ID, map[string]any{"memory_enabled": false}); err != nil {
+		t.Fatal(err)
+	}
+	check(th.ID, turn.ID, p.ID, false)
+	if err := s.SetThreadProject(th.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	check(th.ID, turn.ID, p.ID, false)
+	check(th.ID, turn.ID, "", true)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if ok, err := s.ReviewTargetActive(ctx, th.ID, turn.ID, ""); ok || err == nil {
+		t.Fatalf("cancelled lookup authorized a review: %v %v", ok, err)
+	}
+	if err := s.DeleteThread(th.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(th.ID, turn.ID, "", false)
+}

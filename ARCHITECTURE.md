@@ -3621,6 +3621,17 @@ of up to 64 KiB lets the ordinary decoder catch a refusal before truncation.
 If a possible object exceeds that fallback limit and cannot be parsed, skip
 the record. Returned evidence always uses the original bytes and offset.
 
+Once a turn review acquires its project gate, `reviewScope` checks that
+the conversation and source turn still exist, the conversation still belongs
+to the selected destination, and memory is enabled. This also runs before
+a repair request. Each skill mutation and the final note commit recheck
+ownership under the workspace and history locks. Settings publication waits
+for the local commit under a configuration read lock. The model request
+itself holds none of these locks. A projectless destination requires a
+projectless conversation. Losing a project cannot turn an ineligible review
+into a shared library write. Manual reviews and catalog folding retain their
+separate eligibility when only automatic extraction is disabled.
+
 Review validation binds original event identities at each successful draft
 operation, independently of the presentation order of net changes. The
 existing prepared ledger publishes the history with the Markdown. A

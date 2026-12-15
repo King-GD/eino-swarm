@@ -1,7 +1,7 @@
 import type { Locale } from "./i18n"
 import type { ReviewAttempt, ReviewOutcome, ReviewRefusal } from "./types"
 
-const codes = ["evidence", "stale_evidence", "numeric", "capacity", "validation", "conflict", "storage"] as const
+const codes = ["evidence", "stale_evidence", "scope_changed", "numeric", "capacity", "validation", "conflict", "storage"] as const
 const stops = ["completed", "iteration_limit", "proposal_missing", "error"] as const
 const statuses = ["accepted", "refused", "error"] as const
 const labels = {
@@ -11,6 +11,7 @@ const labels = {
     numeric: "Number not supported by the cited evidence",
     capacity: "Notes capacity exceeded",
     validation: "Proposal did not pass validation",
+    scope_changed: "The conversation or memory settings changed during review",
     conflict: "Memory changed during review",
     storage: "Memory could not be written",
   },
@@ -20,6 +21,7 @@ const labels = {
     numeric: "数字缺少所引证据支持",
     capacity: "记忆容量不足",
     validation: "提案未通过校验",
+    scope_changed: "会话归属或记忆设置已改变，复盘已停止",
     conflict: "复盘期间记忆发生变化",
     storage: "记忆写入失败",
   },

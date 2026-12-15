@@ -891,6 +891,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-025 Memory review evidence and commit
 
+- 回合复盘排队结束、请求模型和提交写入时，必须仍有原会话、原回合及匹配的记忆目标。每次技能写入、笔记提交和同类技能整理前重查归属与开关。关闭自动复盘后仍可手动复盘和整理已有技能。关闭项目或全局记忆时不再允许这些写入。已发出的请求可能返回，后续写入遭拒时记录 `scope_changed`，保留此前已完成的变更。移动会话不能将原提案改投另一项目或共享库。见 `internal/engine/review_scope_test.go`。
+
 - 自动复盘及项目提炼在草稿操作处绑定事件身份。补充和例外保留原文，重复的完整行不追加。引用均早于现版最新来源时拒绝修改或删除，诊断为 `stale_evidence`。草稿提交时校验笔记身份、更新时间、来源和人工保护状态，允许期间的阅读和激活。专题查阅的结果不能用作图谱、复盘或提炼的新证据。实现见 `internal/memory/note_history.go`、`internal/engine/review_validation.go` 和 `internal/engine/project_topic.go`。验证见 `internal/engine/review_lineage_test.go`、`internal/engine/project_topic_test.go`。
 
 - `memory-move`：迁移前在 Store 锁内检查记忆根、技能目录、单项目录及两端文档。允许目标尚不存在；符号链接、类型不符及无法确认的路径不得作为可删源的独立副本。原子写入使用独占创建的新临时文件，不覆盖遗留 `.tmp`。模型检查完整正文、先存后删、部分删除回执和重试状态；不覆盖绕过 Store 锁的外部并发文件替换或断电持久化。

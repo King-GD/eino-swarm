@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -171,6 +172,11 @@ func (e *Engine) scheduleReview(threadID string, turn *store.Turn, status string
 	// A conversation in no project has no project memory. Its procedures
 	// still land, in the shared library, so they can be copied later.
 	if !pc.memoryLive() {
+		// Moving a conversation after a project turn cannot make its
+		// previously disabled sources eligible for the shared library.
+		if turn.ProjectID != "" || pc != nil && pc.project != nil {
+			return
+		}
 		pc = e.libraryContextForThread(threadID)
 	}
 	if !pc.memoryLive() {
@@ -342,6 +348,7 @@ type reviewRun struct {
 	onText     func(full string)
 	sequential bool
 	completed  func() (string, bool)
+	scope      *reviewScope
 }
 
 func collectReviewChange(outcome *reviewOutcome, c memory.Change) {
@@ -383,6 +390,19 @@ func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectCo
 			outcome.Timing = &reviewTiming{QueueUS: started.Sub(history.queuedAt).Microseconds(), started: started}
 		}
 	}
+	scope := e.turnReviewScope(threadID, turn.ID, pc, automatic)
+	if err := scope.check(context.Background()); err != nil {
+		if automatic && errors.Is(err, errReviewScopeChanged) {
+			if turn.Status == store.TurnDone {
+				e.foldSkillsAfterTurn(threadID, turn, pc)
+			}
+			return
+		}
+		outcome.Err = (&reviewTerminalError{cause: err}).Error()
+		outcome.StopReason = "error"
+		e.finishReview(threadID, turn, pc, outcome)
+		return
+	}
 	var notes *memory.Snapshot
 	if !pc.library {
 		snapshot, err := pc.memory.Read()
@@ -398,7 +418,7 @@ func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectCo
 	deduplicateFeedback := memorySettings.ReviewDeduplicateFeedback
 	instruction := memory.ReviewPromptWithFeedback(deduplicateFeedback, e.cfg.SwarmSnapshot().Graph)
 	description := "curates this project's memory after a conversation"
-	batch := &reviewBatchTool{store: pc.memory, sources: reviewEvidenceSources(sourceEvents, input.Events),
+	batch := &reviewBatchTool{store: pc.memory, scope: scope, sources: reviewEvidenceSources(sourceEvents, input.Events),
 		humanOnly: turn.Status == store.TurnError, library: pc.library, mu: &mu, outcome: &outcome,
 		deduplicateFeedback: deduplicateFeedback, finish: finishReviewBatch}
 	batch.notesBase = notes
@@ -423,6 +443,7 @@ func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectCo
 	}
 	effort, optionalEffort := memorySettings.ReviewEffort(turn.ReasoningEffort)
 	e.driveReviewer(reviewRun{
+		scope:          scope,
 		threadID:       threadID,
 		turnID:         turn.ID,
 		providerID:     turn.ProviderID,
@@ -532,7 +553,7 @@ func (e *Engine) driveReviewer(run reviewRun, mu *sync.Mutex, outcome *reviewOut
 		Name:        ReviewAgentID,
 		Description: run.description,
 		Instruction: run.instruction,
-		Model:       &reviewStreamModel{inner: reviewer, completed: run.completed},
+		Model:       &reviewStreamModel{inner: reviewer, completed: run.completed, scope: run.scope},
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: swarm.RegisteredToolsNode(run.tools, run.sequential),
 		},
@@ -678,7 +699,7 @@ func (e *Engine) finishReviewWithDream(threadID string, turn *store.Turn, pc *pr
 		}
 	}
 	if turn.Status != store.TurnError {
-		e.applySkillFold(pc, &outcome)
+		e.applySkillFold(threadID, turn.ID, pc, &outcome)
 	}
 	if outcome.StopReason == "completed" && outcome.Err != "" {
 		outcome.StopReason = "error"
@@ -700,7 +721,7 @@ func (e *Engine) foldSkillsAfterTurn(threadID string, turn *store.Turn, pc *proj
 		outcome.Catalog = pc.reviewKey()
 		outcome.Library = pc.library
 	}
-	e.applySkillFold(pc, &outcome)
+	e.applySkillFold(threadID, turn.ID, pc, &outcome)
 	if !outcome.Changed && outcome.Err == "" {
 		return
 	}
@@ -710,11 +731,20 @@ func (e *Engine) foldSkillsAfterTurn(threadID string, turn *store.Turn, pc *proj
 	e.recordReview(threadID, turn.ID, outcome)
 }
 
-func (e *Engine) applySkillFold(pc *projectContext, outcome *reviewOutcome) {
+func (e *Engine) applySkillFold(threadID, turnID string, pc *projectContext, outcome *reviewOutcome) {
 	if pc == nil || pc.memory == nil || outcome == nil {
 		return
 	}
-	changes, err := pc.memory.FoldSkillFamilies()
+	// Consolidation remains eligible when only automatic extraction is off.
+	scope := e.turnReviewScope(threadID, turnID, pc, false)
+	var changes []memory.Change
+	var err error
+	if denied := scope.publish(context.Background(), func() { changes, err = pc.memory.FoldSkillFamilies() }); denied != nil {
+		if !errors.Is(denied, errReviewScopeChanged) && outcome.Err == "" {
+			outcome.Err = reviewRefusalReason("storage")
+		}
+		return
+	}
 	for _, c := range changes {
 		outcome.Changed = true
 		outcome.Changes = append(outcome.Changes, c)
@@ -758,6 +788,7 @@ func (e *Engine) recordReview(threadID, turnID string, outcome reviewOutcome) {
 type reviewStreamModel struct {
 	inner     model.BaseChatModel
 	completed func() (string, bool)
+	scope     *reviewScope
 }
 
 func (m *reviewStreamModel) Generate(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.Message, error) {
@@ -765,6 +796,9 @@ func (m *reviewStreamModel) Generate(ctx context.Context, in []*schema.Message, 
 		if note, done := m.completed(); done {
 			return schema.AssistantMessage(note, nil), nil
 		}
+	}
+	if err := m.scope.check(ctx); err != nil {
+		return nil, err
 	}
 	return compactStream(ctx, m.inner, in, opts...)
 }
@@ -774,6 +808,9 @@ func (m *reviewStreamModel) Stream(ctx context.Context, in []*schema.Message, op
 		if note, done := m.completed(); done {
 			return schema.StreamReaderFromArray([]*schema.Message{schema.AssistantMessage(note, nil)}), nil
 		}
+	}
+	if err := m.scope.check(ctx); err != nil {
+		return nil, err
 	}
 	return m.inner.Stream(ctx, in, opts...)
 }

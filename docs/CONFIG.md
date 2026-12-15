@@ -890,6 +890,12 @@ data directory) and `skill_view` opens one. With `auto_review` on, a finished
 turn there can record another procedure in that library. Copying a file into
 a project is how that project's own agent follows it.
 
+Turn reviews check the current switches when leaving the queue and before
+each write. Disabling `auto_review` blocks pending automatic extraction.
+Explicit **Review now** and consolidation of existing skill families still
+require `enabled` and, for a project, the project's memory switch. A request
+already sent may finish. A change already saved remains in place.
+
 | key | default | meaning |
 |---|---|---|
 | `enabled` | `true` | the master switch. Off means no project carries notes or skills, no review runs, and a conversation outside a project does not add to the shared skill library, whatever a project's own switch says. What is already stored stays readable in the Memory panel. Settings → Memory then shows only this switch. |
