@@ -169,7 +169,7 @@ func GraphSemanticHumanEvidenceKind(kind string) bool {
 // GraphSemanticSubstantiveToolText reports whether a complete result or quoted
 // value avoids known failure receipts and bare acknowledgements.
 func GraphSemanticSubstantiveToolText(text string) bool {
-	return substantiveGraphResult(text) && !graphResultStatusCannotSettle(text) && !graphResultCannotSettle(text)
+	return substantiveGraphResult(text) && !unfinishedToolStatus(text) && !ToolResultCannotSettle(text)
 }
 
 // Bare acknowledgements describe the call, including when a tool wraps them
@@ -210,7 +210,7 @@ func substantiveGraphText(text string) bool {
 	case "", "ok", "success", "done", "completed", "passed", "exit code 0", "exit status 0", "成功", "完成", "已完成":
 		return false
 	}
-	return !graphResultStatusCannotSettle(text)
+	return !unfinishedToolStatus(text)
 }
 
 func (w *graphWriter) verifyCitationSource(ref int64) (verifiedGraphSource, error) {
@@ -274,7 +274,7 @@ func (w *graphWriter) verifyCitationSource(ref int64) (verifiedGraphSource, erro
 			return verified, nil
 		}
 	}
-	if event.Kind == "tool_result" && event.Err == "" && !graphResultCannotSettle(event.Text) {
+	if event.Kind == "tool_result" && event.Err == "" && !ToolResultCannotSettle(event.Text) {
 		verified.settlement = !semantic
 		if semantic && event.ToolCallID != "" {
 			// Match the actual call/result scope, even when the evidence was
@@ -289,59 +289,11 @@ func (w *graphWriter) verifyCitationSource(ref int64) (verifiedGraphSource, erro
 		}
 	}
 	if event.Kind == "builtin_tool" && event.Err == "" {
-		if _, body, ok := graphBuiltinCitationBody(event); ok && !graphResultCannotSettle(body) {
+		if _, body, ok := graphBuiltinCitationBody(event); ok && !ToolResultCannotSettle(body) {
 			verified.settlement = !semantic
 		}
 	}
 	return verified, nil
-}
-
-// Tools can return an unfinished or failed receipt without setting Event.Err.
-// Such a receipt still supports evidence of the attempt.
-func graphResultCannotSettle(body string) bool {
-	body = strings.TrimSpace(body)
-	if strings.HasPrefix(strings.ToLower(body), "error:") {
-		return true
-	}
-	if !strings.HasPrefix(body, "{") {
-		return false
-	}
-	var parsed struct {
-		Error    json.RawMessage `json:"error"`
-		IsError  bool            `json:"isError"`
-		Success  *bool           `json:"success"`
-		OK       *bool           `json:"ok"`
-		Status   string          `json:"status"`
-		Failed   bool            `json:"failed"`
-		ExitCode int             `json:"exit_code"`
-	}
-	if json.Unmarshal([]byte(body), &parsed) != nil {
-		return false
-	}
-	if parsed.IsError || parsed.Failed || parsed.ExitCode != 0 || (parsed.Success != nil && !*parsed.Success) || (parsed.OK != nil && !*parsed.OK) {
-		return true
-	}
-	if graphResultStatusCannotSettle(parsed.Status) {
-		return true
-	}
-	switch string(parsed.Error) {
-	case "", "null", `""`, "false", "0":
-		return false
-	default:
-		return true
-	}
-}
-
-func graphResultStatusCannotSettle(status string) bool {
-	status = strings.ToLower(strings.TrimSpace(status))
-	status = strings.ReplaceAll(strings.ReplaceAll(status, "-", "_"), " ", "_")
-	switch status {
-	case "error", "failed", "cancelled", "canceled", "pending", "running", "unknown", "timed_out", "stalled", "cleanup_failed",
-		"in_progress", "partial", "incomplete", "started", "queued", "blocked", "aborted", "timeout":
-		return true
-	default:
-		return false
-	}
 }
 
 func (w *graphWriter) verifyCitationTurn(turnID string) error {

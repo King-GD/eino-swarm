@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"encoding/json"
 	"regexp"
 	"strings"
 
@@ -50,8 +49,7 @@ func reviewEvidenceSources(events []store.Event, visible map[int64]store.Event) 
 		if !ok || !callVisible || derivedMemoryTool(toolCallName(call.Text)) {
 			continue
 		}
-		var body map[string]any
-		if json.Unmarshal([]byte(ev.Text), &body) == nil && body["success"] == false {
+		if store.ToolResultCannotSettle(ev.Text) {
 			continue
 		}
 		sources[ev.Seq] = selected

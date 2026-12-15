@@ -3599,6 +3599,16 @@ the usual permissions. Each manager and each worker has its own state. This
 ordering check covers those tools only. It cannot interpret the lookup,
 validate the conclusion, or control commands and external effects.
 
+Review and project distillation check a tool receipt in full before
+accepting the visible quote as a source. They share the work graph's
+check for a failed or unfinished result. A transport error, a textual
+error prefix or a negative top-level status excludes the result from
+successful evidence. JSON fields are checked independently, including
+duplicate keys. A nested data field does not describe the outer call.
+The review can still see diagnostic context. A separate successful result
+may supply evidence for the repair. Graph citations can still document the
+attempt but cannot use that receipt to mark work complete.
+
 Review validation binds original event identities at each successful draft
 operation, independently of the presentation order of net changes. The
 existing prepared ledger publishes the history with the Markdown. A

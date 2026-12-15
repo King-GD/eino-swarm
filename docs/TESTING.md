@@ -5416,6 +5416,13 @@ memory files and stored outcomes, not agreement with the old reviewer's answer:
   new numeric details, whole JSON parsing, repair within the existing cap,
   no partial notes on failure, actual skills surviving later refusal, and
   duplicate completion. Numeric checks explicitly do not prove entailment.
+- `internal/engine/review_refusal_test.go` uses a rejected history query
+  and an independent success through the actual reviewer HTTP endpoint.
+  Verify the rejected source is available for diagnosis, only the successful
+  source is cited and only the corrected note reaches disk. Test project
+  distillation and a refusal outside the visible excerpt too. Store tests
+  cover nested data and conflicting top-level status fields, including
+  the actual graph writer refusing completion.
 - `internal/engine/review_diagnostics_test.go`: full-capacity review input and
   structured refusal receipts (`usage`, `over_by`, `current_entries`, `matched`),
   supported repair within the existing cap, iteration exhaustion without pending

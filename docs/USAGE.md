@@ -1403,6 +1403,11 @@ including a deletion. A delayed supplement can also be refused. Check the
 sources before editing a note yourself. The reviewer still decides whether
 an assertion is a correction or a supplement.
 
+A tool can return a refusal even when the call reaches the service.
+Failed and unfinished requests stay in Trace. They cannot support a
+memory change or mark a task complete. A later successful check can
+support a correction.
+
 Expand a review change to see the source event numbers for notes and skills.
 Where available, the same task's graph records that cite those events appear
 alongside them. Open Trace for the source turn to inspect the original events.
