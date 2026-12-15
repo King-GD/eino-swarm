@@ -398,6 +398,12 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     }
     stage.addEventListener("pointerdown", pressBadge, true)
     stage.addEventListener("pointerup", releaseBadge, true)
+    const syncHoveredTip = () => {
+      const activeHovered = drawState.current.hovered
+      if (activeHovered) {
+        projectHoverTip(nodesRef.current.find((node) => node.id === activeHovered))
+      }
+    }
     const graph = new ForceGraph<CanvasNode, CanvasLink>(mount)
       .width(stage.clientWidth).height(stage.clientHeight)
       .minZoom(MIN_ZOOM).maxZoom(MAX_ZOOM).cooldownTime(12000)
@@ -442,19 +448,24 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
           retainedViewport.current = null
           graphRef.current.zoom(retained.zoom).centerAt(retained.x, retained.y)
         }
-        const activeHovered = drawState.current.hovered
-        if (activeHovered) {
-          projectHoverTip(nodesRef.current.find((node) => node.id === activeHovered))
-        }
+        syncHoveredTip()
+      })
+      .onNodeDrag((n) => {
+        if (n && drawState.current.hovered === n.id) projectHoverTip(n)
+      })
+      .onNodeDragEnd((n) => {
+        if (n && drawState.current.hovered === n.id) projectHoverTip(n)
       })
       // The layout takes seconds to settle; framing it only then leaves the
       // first seconds showing an empty corner.
       .onEngineTick(() => {
         if (pendingFit.current) settleFit()
+        syncHoveredTip()
       })
       .onEngineStop(() => {
         if (pendingFit.current || (fitOnStop.current && !userMoved.current)) settleFit()
         fitOnStop.current = false
+        syncHoveredTip()
       })
     graph.d3Force("charge")?.strength(-220)
     graph.d3Force("link")?.distance(70)
