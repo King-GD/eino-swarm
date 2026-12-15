@@ -72,7 +72,7 @@ export function GatewayAccountScreen({ account, providers, modelBusy, modelError
         {modeError ? <p role="alert" className="text-sm text-destructive">{modeError}</p> : null}
         <GatewaySignIn account={signIn} />
         {authorized && !pcRequired ? <WebExecutionSettings pcWeb={pcWeb} /> : null}
-        {!waiting && !pcRequired ? <SpeechStatus /> : null}
+        {!waiting && (!pcRequired || (authorized && onClose)) ? <SpeechStatus gatewayOnly={pcRequired} /> : null}
         {authorized && account.bootstrap?.capability_status !== "ready" ? <p role="status" className="text-sm text-muted-foreground">{t("account.capabilitiesUnknown")}</p> : null}
         {authorized ? <>
           {!pcRequired && (providers.length > 0 || modelBusy || modelError) ? <section className="flex flex-col gap-2">

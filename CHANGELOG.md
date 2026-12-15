@@ -8,7 +8,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
-- 电脑和手机端的网关朗读设置显示音色名称和男声、女声等标注。默认、中文、英文三行都能直接试听和停止，保留原来的音色选择。
+- 电脑和手机端的网关朗读设置显示音色名称和男声、女声等标注。默认、中文、英文三行都能直接试听和停止，保留原来的音色选择。手机账号模式下可从用户中心设置授权的朗读音色。
 
 - 项目记忆的历史任务对照评测增加预演、退出规划和批准实施的检查。单列跨会话表现、严重误判和完整模型用量。可用两个历史版本的原始权限检查独立复算预演题的答案。
 
@@ -34,10 +34,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
-- Desktop and Web keep pending images and workspace files together inside the composer, in selection order. Dragging files over the composer leaves the draft and existing attachments visible without resizing the box.
+- 生成计划或等待回答期间保存的人工修改会保留。根据旧草稿生成的提案及其重试都不能覆盖新版。
 - 规划页只执行点击时核对过的草稿。其他窗口先保存了新版时，本次执行会停止并刷新计划。编辑和保存期间隐藏执行按钮，保存失败后保留未提交的文字。
 - 修复任务失败后点击「重试」、执行途中再重启引擎时，旧错误导致任务停止的问题。恢复时会保留原回合和已完成的工具进度。
 - 长回答末尾的「下一步」选项会优先出现在推荐中，按原顺序每项一条，剩余位置再补充其他建议。
+- Desktop and Web keep pending images and workspace files together inside the composer, in selection order. Dragging files over the composer leaves the draft and existing attachments visible without resizing the box.
 - 定时检查和“立即运行”连续提交相同报告时，系统会核验已收到的结果，避免模型持续调用报告工具。同一轮重复指定相同周期会保留原定检查时间。升级时，仍待核验的连续相同报告只发布一次，原始回执保留。
 - 启用相关项目上下文后，主管和子智能体同批查阅专题并提交文件时，先返回原文，拒绝本次文件写入或编辑。提交计划和改动笔记、技能也要分开发出。
 - 实施计划时只采用会话中已保存的草稿。首次保存失败后残留的文件不能用来启动执行。

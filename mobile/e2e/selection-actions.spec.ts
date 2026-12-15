@@ -1,19 +1,29 @@
 import { expect, test } from "@playwright/test"
 import { fixtureCapabilities } from "../src/test/capabilities"
 
-test("selected passages use the Chinese and English voices configured on the phone", async ({ page }, info) => {
+for (const mode of ["local", "account"] as const) test(`${mode} selected passages use the Chinese and English voices configured on the phone`, async ({ page }, info) => {
   const user = { id: "voice-owner", username: "voice-owner", approval_status: "approved", enabled: true }
   const device = { id: "voice-mobile", expires_at: "2099-01-01T00:00:00Z" }
   const token = "agm_" + "a".repeat(64)
   const voiceCatalog = "/client/models/v1/preset/models"
   const capabilities = fixtureCapabilities()
   capabilities.sources.preset!.capabilities.speech!.audio_parameters_version = 1
-  await page.addInitScript(({ user, device, token }) => {
+  await page.addInitScript(({ user, device, token, mode }) => {
     const origin = location.origin
+    if (mode === "account") {
+      localStorage.removeItem("zwai.phone.mode")
+      // Only a PC bound to this device can open the account-mode inbox.
+      const write = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "zwai.remote.links") value = JSON.stringify(JSON.parse(value).map((link: { fingerprint: string }) =>
+          link.fingerprint === "walkthrough" ? { ...link, gatewayOrigin: origin, gatewayOwnerID: user.id, gatewayMobileID: device.id, gatewayHostID: "selected-pc" } : link))
+        write.call(this, key, value)
+      }
+    }
     localStorage.setItem("zwai.phone.locale", "zh")
     localStorage.setItem("zwai.phone.gateway.origin", origin)
     localStorage.setItem("zwai.phone.gateway.session", JSON.stringify({ origin, token, user, device }))
-  }, { user, device, token })
+  }, { user, device, token, mode })
   await page.route(/\/client\/(api\/v1\/|models\/v1\/preset\/models$)/, async route => {
     const { origin, pathname } = new URL(route.request().url())
     const data = pathname.endsWith("/capabilities") ? capabilities
@@ -48,9 +58,20 @@ test("selected passages use the Chinese and English voices configured on the pho
 
   await page.goto("/?mock=1&tick=0&speech=gateway&speech_format=pcm")
   await page.getByRole("button", { name: "返回", exact: true }).click()
-  await page.getByRole("button", { name: "菜单", exact: true }).click()
-  await page.getByRole("menuitem", { name: "用户中心", exact: true }).click()
-  const settings = page.getByTestId("speech-status")
+  if (mode === "account") {
+    await page.getByRole("button", { name: "用户中心", exact: true }).click()
+  } else {
+    await page.getByRole("button", { name: "菜单", exact: true }).click()
+    await page.getByRole("menuitem", { name: "用户中心", exact: true }).click()
+  }
+  const center = page.getByRole("dialog", { name: "用户中心", exact: true })
+  await expect(center).toBeVisible()
+  if (mode === "account") {
+    await expect(center.getByLabel("手机直聊联网工具", { exact: true })).toHaveCount(0)
+    await expect(center.getByText("transcription", { exact: false })).toHaveCount(0)
+  }
+  const settings = center.getByTestId("speech-status")
+  await expect(settings).toBeVisible()
   await settings.locator("summary").filter({ hasText: "语音朗读" }).click()
   await settings.getByRole("combobox", { name: "中文音色" }).selectOption("value:speaker-zh")
   await settings.getByRole("combobox", { name: "英文音色" }).selectOption("value:speaker-en")

@@ -239,9 +239,7 @@ func TestPlanSectionIsGenericAndUnmountsWriteInWords(t *testing.T) {
 func TestProposePlanToolNeedsPlanning(t *testing.T) {
 	e := newTestEngine(t)
 	th, _ := e.CreateThread("", "", "")
-	tl, ok := ProposePlanTool(func(markdown string) (string, error) {
-		return e.proposePlanJSON(th.ID, markdown)
-	}).(tool.InvokableTool)
+	tl, ok := ProposePlanTool(e.runtimeFor(th.ID).planProposer("")).(tool.InvokableTool)
 	if !ok {
 		t.Fatal("propose_plan must be invokable")
 	}

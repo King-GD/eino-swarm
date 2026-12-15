@@ -783,6 +783,9 @@ editor keeps your text. Leave the editor again to retry the save or press
 Escape to discard the edit. If another window changes the draft before
 execution starts, the app stops and refreshes the plan. Review it before
 selecting **Implement** again.
+You can save changes while the assistant is drafting or waiting for your
+answer. A proposal based on the previous draft cannot replace your edit.
+Send a new planning request if you want the assistant to revise your version.
 Implement uses the saved conversation draft. A copy of `PLAN.md` alone
 cannot start work. To use a recovered file, save its text in the banner first.
 
