@@ -614,9 +614,9 @@ timeouts.
 
 ### Tools in the transcript
 
-File read/write/edit, shell `exec` (also directory listings and filename and
-content search), web search and fetch come from
-[eino-tools](https://github.com/LubyRuffy/eino-tools). The transcript shows the
+File read/write/edit, web search and fetch come from
+[eino-tools](https://github.com/LubyRuffy/eino-tools). Agents use `exec` to run
+commands, list directories and search files. The transcript shows the
 command or query. A failed `exec` is a red error. A running `exec` stays one
 line; open the row to watch the stream. A `\r` overwrites the current line.
 The output box follows the tail; wheel-up unpins. The body does not stay open
@@ -630,7 +630,11 @@ A `skill_manage patch` row shows added and deleted line counts. Click it to
 compare the original text with its replacement. The same diff remains after
 reload, and a failed patch keeps its error beside the attempted change.
 
-Agents are told which OS, shell, and date they are on.
+Agents are told which OS, shell, and date they are on. On a Windows computer,
+`exec` uses Windows PowerShell without a profile or console window. No Bash
+installation is needed. Use PowerShell syntax, or `cmd.exe /c` for commands
+built into Command Prompt. The command runs in the foreground. When it exits
+or you stop it, its child processes are stopped too.
 
 ### Answers
 
@@ -1078,12 +1082,14 @@ the playback controls to pause or seek. M4A opens in the audio player.
 In Web mode, **Download** saves the original file. In the native desktop app,
 **Show in file manager** opens the location of the local file.
 
-The title-bar terminal (⌘J, and every click on the icon) starts a real shell
+On macOS and Linux the title-bar terminal (⌘J, and every click on the icon)
+starts a real shell
 in the task's `work/` directory, matching the agents. The project terminal
 still opens the project root. Changing the Files view does not change either
 working directory. The integrated terminal follows the app's light, dark, and color
 theme, including a hidden tab. Appearance **System** follows the system while
-it is running. Explicit Light or Dark stays fixed.
+it is running. Explicit Light or Dark stays fixed. On Windows, agents can run
+PowerShell commands through `exec`. The interactive terminal is unavailable.
 
 ## Projects
 
@@ -1683,7 +1689,7 @@ center shows them only after sign-in. See
 
 ## Updates
 
-Released macOS apps check for updates at launch and every six hours while
+Released macOS and Windows apps check for updates at launch and every six hours while
 open. Returning to the window or reconnecting the network checks again when
 due. Background failures stay quiet. A newer Mac installer shows a compact
 update icon with a dot in the bottom-left navigation rail. Clicking it opens a
@@ -1702,11 +1708,15 @@ app and leaves its window open. Two engines using different data directories
 still share one installer lock for this app. A competing install reports busy.
 Separate app bundles can update independently. Installation requires
 confirmation. Windows amd64 and arm64 builds are separate downloads,
-`zwai-<version>-windows-<arch>.zip`, each containing `zwai.exe`. Replace the
-old program with that file yourself. The desktop window needs the WebView2
-runtime. The in-app updater does not install Windows or Linux builds; an unversioned
-development build reports `unsupported` (with a short neutral notice on manual
-check instead of an error).
+`zwai-<version>-windows-<arch>.zip`. Extract the ZIP and double-click
+`zwai.exe` with the app icon to open the desktop without an extra console.
+The window needs the WebView2 runtime.
+
+On Windows, **Menu → Check for updates** looks for the ZIP that matches the
+running application. **Download ZIP** opens it in the system browser. Extract
+the download, quit the app, then replace the old `zwai.exe` with the extracted
+file. Windows and Linux builds do not use the macOS installer. An unversioned
+development build shows a short neutral notice on manual check.
 
 Android sideload builds offer **Update** on the phone and install from GitHub
 Releases. iOS beta builds update through TestFlight. The app does not show

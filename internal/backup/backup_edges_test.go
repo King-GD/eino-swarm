@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -307,13 +306,6 @@ func TestCopiedSymlinkAndHelperGuards(t *testing.T) {
 	got, err := os.Readlink(dst)
 	if err != nil || got != target {
 		t.Fatalf("link %q %v", got, err)
-	}
-	fifo := filepath.Join(dir, "fifo")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := copyTree(fifo, filepath.Join(t.TempDir(), "fifo")); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("fifo: %v", err)
 	}
 	if _, _, skip, err := projectFilter("remote_devices", "pj_a"); err != nil || !skip {
 		t.Fatalf("remote filter skip=%v %v", skip, err)

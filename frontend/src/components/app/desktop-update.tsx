@@ -69,7 +69,8 @@ export function DesktopUpdateControl() {
   if (phase.kind === "hidden") return null
 
   const statusText = phaseText(phase, t)
-  const pillText = phase.kind === "available"
+  const manualDownload = phase.kind === "available" && !!phase.downloadURL
+  const pillText = phase.kind === "available" && !phase.downloadURL
     ? t("update.pillAvailable", { version: phase.version })
     : statusText
   const closable = phase.kind === "error" || phase.kind === "unsupported" || phase.kind === "current"
@@ -82,7 +83,7 @@ export function DesktopUpdateControl() {
   const percent = working && phase.progress && phase.progress.total_bytes > 0
     ? Math.min(100, Math.floor(phase.progress.downloaded_bytes / phase.progress.total_bytes * 100))
     : undefined
-  const mayWrap = phase.kind === "error" || phase.kind === "unsupported"
+  const mayWrap = phase.kind === "error" || phase.kind === "unsupported" || manualDownload
 
   return (
     <div
@@ -168,6 +169,7 @@ export function DesktopUpdateControl() {
               : "rounded-full py-1 pr-1.5 pl-3",
             !closable && phase.kind !== "available" && "pr-3",
             phase.kind === "error" && "border-destructive/40",
+            manualDownload && "relative max-w-[min(23rem,calc(100vw-16px))] flex-col items-start gap-2.5 p-3",
           )}
         >
           {phase.kind === "error" ? (
@@ -176,34 +178,52 @@ export function DesktopUpdateControl() {
           <span
             className={cn(
               "text-(length:--chrome-font-size)",
-              mayWrap ? "min-w-0 flex-1 wrap-break-word" : "truncate",
+              mayWrap ? "min-w-0 wrap-break-word" : "truncate",
+              mayWrap && !manualDownload && "flex-1",
               phase.kind === "available" && "font-medium",
               phase.kind === "error" && "text-destructive",
             )}
             role={phase.kind === "error" ? "alert" : "status"}
           >
-            {pillText}
+            {manualDownload ? (
+              <>
+                <span className="block pr-6 font-semibold">{pillText}</span>
+                <span className="mt-1 block text-xs leading-relaxed font-normal text-muted-foreground">{t("update.windowsReplace")}</span>
+              </>
+            ) : pillText}
           </span>
           {phase.kind === "available" ? (
             <>
-              <Button
-                type="button"
-                size="sm"
-                className="h-6 shrink-0 rounded-full px-2.5 text-xs"
-                aria-label={t("update.upgrade")}
-                onClick={(event) => {
-                  restoreFocus.current = event.detail === 0
-                  setOpen(false)
-                  controller.current?.install()
-                }}
-              >
-                {t("update.upgrade")}
-              </Button>
+              {phase.downloadURL ? (
+                <Button asChild size="sm" className="h-7 rounded-full px-3 text-xs">
+                  <a href={phase.downloadURL} target="_blank" rel="noopener noreferrer">
+                    <ArrowDownToLine className="size-3.5" aria-hidden />
+                    {t("update.downloadZip")}
+                  </a>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-6 shrink-0 rounded-full px-2.5 text-xs"
+                  aria-label={t("update.upgrade")}
+                  onClick={(event) => {
+                    restoreFocus.current = event.detail === 0
+                    setOpen(false)
+                    controller.current?.install()
+                  }}
+                >
+                  {t("update.upgrade")}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                className="size-6 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                className={cn(
+                  "size-6 shrink-0 rounded-full text-muted-foreground hover:text-foreground",
+                  manualDownload && "absolute top-2 right-2",
+                )}
                 aria-label={t("update.later")}
                 title={t("update.later")}
                 onClick={() => controller.current?.dismiss()}
@@ -352,7 +372,7 @@ function phaseText(phase: DesktopUpdatePhase, t: Translate): string {
     case "hidden": return ""
     case "checking": return t("update.checking")
     case "current": return t("update.current")
-    case "available": return t("update.available", { version: phase.version })
+    case "available": return t(phase.downloadURL ? "update.windows" : "update.available", { version: phase.version })
     case "working": {
       const progress = phase.progress
       if (progress?.stage === "checking") return t("update.preparing")

@@ -26,10 +26,11 @@ var updateTransport = func() *http.Transport {
 
 // Offer is one newer build on the public release.
 type Offer struct {
-	Version   string `json:"version"`
-	PageURL   string `json:"page_url"`
-	AssetURL  string `json:"asset_url"`
-	AssetName string `json:"asset_name"`
+	Version      string `json:"version"`
+	PageURL      string `json:"page_url"`
+	AssetURL     string `json:"asset_url"`
+	AssetName    string `json:"asset_name"`
+	DownloadOnly bool   `json:"download_only,omitempty"`
 }
 
 // Result is what GET /api/update returns. Status is current, available,
@@ -98,7 +99,7 @@ func system(goos, goarch string) string {
 	if archFor(goos, goarch) == "" {
 		return "other"
 	}
-	return "darwin"
+	return goos
 }
 
 func (s *Service) now() time.Time {
@@ -108,12 +109,12 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
-// Check reads the newest public release containing this Mac package. A fresh check ignores the
+// Check reads the newest release for this desktop platform. A fresh check ignores the
 // six-hour memory cache the automatic banner uses.
 func (s *Service) Check(ctx context.Context, fresh bool) Result {
 	current := Canonical(s.Current)
-	if s.os() != "darwin" || s.arch() == "" {
-		return Result{Status: "unsupported", Current: s.Current, Message: "desktop updates are published for macOS"}
+	if archFor(s.os(), s.arch()) == "" {
+		return Result{Status: "unsupported", Current: s.Current}
 	}
 	if current == "" {
 		return Result{Status: "unsupported", Reason: "development", Current: s.Current, Message: "development build"}
@@ -127,15 +128,15 @@ func (s *Service) Check(ctx context.Context, fresh bool) Result {
 	if err != nil {
 		return Result{Status: "error", Current: current, Message: err.Error()}
 	}
-	result := classify(current, s.arch(), body)
-	if result.Status == "error" && result.Message == "this release has no macOS build" {
-		result = s.checkMacReleases(ctx, current)
+	result, missing := s.classify(current, body)
+	if missing {
+		result = s.checkDesktopReleases(ctx, current)
 	}
 	s.store(current, result)
 	return result
 }
 
-func (s *Service) checkMacReleases(ctx context.Context, current string) Result {
+func (s *Service) checkDesktopReleases(ctx context.Context, current string) Result {
 	best := Result{Status: "current", Current: current}
 	for page := 1; page <= 10; page++ {
 		body, err := s.getJSON(ctx, fmt.Sprintf("%s?per_page=100&page=%d", releasesURL, page))
@@ -151,7 +152,7 @@ func (s *Service) checkMacReleases(ctx context.Context, current string) Result {
 			if row.Draft || row.Prerelease || version == "" || !Newer(version, current) {
 				continue
 			}
-			offer := pickAsset(version, s.arch(), row)
+			offer := s.pickAsset(version, row)
 			if offer != nil && (best.Offer == nil || Newer(version, best.Offer.Version)) {
 				best = Result{Status: "available", Current: current, Offer: offer}
 			}
@@ -258,13 +259,15 @@ func githubMessage(raw []byte) string {
 	return strings.TrimSpace(row.Message)
 }
 
-func classify(current, arch string, body []byte) Result {
+// A valid, newer release with no matching desktop asset calls for a paged
+// lookup. Keep that decision independent of errors shown in the menu.
+func (s *Service) classify(current string, body []byte) (result Result, missing bool) {
 	var row releaseDoc
 	if err := json.Unmarshal(body, &row); err != nil {
-		return Result{Status: "error", Current: current, Message: "the version response could not be read"}
+		return Result{Status: "error", Current: current, Message: "the version response could not be read"}, false
 	}
 	if row.Draft || row.Prerelease {
-		return Result{Status: "current", Current: current}
+		return Result{Status: "current", Current: current}, false
 	}
 	tag := Canonical(row.TagName)
 	if tag == "" {
@@ -272,16 +275,16 @@ func classify(current, arch string, body []byte) Result {
 		if msg == "" {
 			msg = "the version response could not be read"
 		}
-		return Result{Status: "error", Current: current, Message: msg}
+		return Result{Status: "error", Current: current, Message: msg}, false
 	}
 	if !Newer(tag, current) {
-		return Result{Status: "current", Current: current}
+		return Result{Status: "current", Current: current}, false
 	}
-	offer := pickAsset(tag, arch, row)
+	offer := s.pickAsset(tag, row)
 	if offer == nil {
-		return Result{Status: "error", Current: current, Message: "this release has no macOS build"}
+		return Result{}, true
 	}
-	return Result{Status: "available", Current: current, Offer: offer}
+	return Result{Status: "available", Current: current, Offer: offer}, false
 }
 
 type releaseDoc struct {
@@ -299,8 +302,11 @@ type releaseAsset struct {
 	Digest string `json:"digest"`
 }
 
-func pickAsset(version, arch string, row releaseDoc) *Offer {
-	want := DarwinAssetName(version, arch)
+func (s *Service) pickAsset(version string, row releaseDoc) *Offer {
+	if s.os() == "windows" {
+		return pickWindowsAsset(version, s.arch(), row)
+	}
+	want := DarwinAssetName(version, s.arch())
 	page := AllowedPage(row.HTMLURL)
 	var assetURL, assetName string
 	for _, item := range row.Assets {
@@ -318,6 +324,29 @@ func pickAsset(version, arch string, row releaseDoc) *Offer {
 		return nil
 	}
 	return &Offer{Version: version, PageURL: page, AssetURL: assetURL, AssetName: assetName}
+}
+
+// The user's browser follows this link without the installer's redirect
+// checks. Return only an unambiguous, exact URL for this tag and CPU.
+func pickWindowsAsset(version, arch string, row releaseDoc) *Offer {
+	tag := "v" + version
+	if row.TagName != tag {
+		return nil
+	}
+	name := WindowsAssetName(version, arch)
+	root := "https://github.com/" + ReleaseRepo + "/releases/"
+	link := root + "download/" + tag + "/" + name
+	var found *Offer
+	for _, asset := range row.Assets {
+		if asset.Name != name {
+			continue
+		}
+		if asset.URL != link || found != nil {
+			return nil
+		}
+		found = &Offer{Version: version, PageURL: root + "tag/" + tag, AssetName: name, AssetURL: link, DownloadOnly: true}
+	}
+	return found
 }
 
 // AllowedDownload accepts only this repo's release files on github.com.

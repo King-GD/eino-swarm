@@ -56,6 +56,26 @@ describe("DesktopUpdateControl", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Installing the update")
   })
 
+  it("offers a browser download for Windows and explains how to replace the executable", async () => {
+    const name = "zwai-1.2.4-windows-amd64.zip"
+    const root = "https://github.com/LubyRuffy/eino-swarm/releases/"
+    desktopUpdate.mockResolvedValue({
+      status: "available",
+      offer: { version: "1.2.4", download_only: true, asset_name: name, asset_url: root + "download/v1.2.4/" + name, page_url: root + "tag/v1.2.4" },
+    })
+    render(<DesktopUpdateControl />)
+    fireEvent.click(await screen.findByTestId("desktop-update-trigger"))
+    expect(screen.getByRole("status")).toHaveTextContent(/Windows.*1\.2\.4.*zwai\.exe/)
+    const link = screen.getByRole("link", { name: "Download ZIP" })
+    expect(link).toHaveAttribute("href", root + "download/v1.2.4/" + name)
+    expect(link).not.toHaveAttribute("download")
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }))
+    expect(screen.queryByTestId("desktop-update-trigger")).toBeNull()
+    expect(installDesktopUpdate).not.toHaveBeenCalled()
+    expect(desktopUpdateProgress).not.toHaveBeenCalled()
+  })
+
   it("hides a dismissed version until a manual check", async () => {
     localStorage.setItem("zwai.desktop.update.dismissed", "1.2.4")
     desktopUpdate.mockResolvedValue({

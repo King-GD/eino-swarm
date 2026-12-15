@@ -21,6 +21,58 @@ async function manualCheck(page: Page) {
   await page.getByRole("menuitem", { name: "Check for updates", exact: true }).click()
 }
 
+for (const arch of ["amd64", "arm64"]) {
+  test(`Windows ${arch} checks for its ZIP and hands only that download to the native browser`, async ({ page }) => {
+    const name = `zwai-9.9.9-windows-${arch}.zip`
+    const root = "https://github.com/LubyRuffy/eino-swarm/releases/"
+    const href = root + "download/v9.9.9/" + name
+    const browser: string[] = []
+    const requests: string[] = []
+    await page.route("**/api/meta", async (route) => {
+      const response = await route.fetch()
+      const meta = await response.json()
+      await route.fulfill({ response, json: { ...meta, capabilities: { ...meta.capabilities, open_url: true } } })
+    })
+    await page.route("**/api/update**", async (route) => {
+      const req = route.request()
+      const url = new URL(req.url())
+      requests.push(req.method() + " " + url.pathname + url.search)
+      const desktop = { version: "9.9.9", download_only: true, asset_name: name, asset_url: href, page_url: root + "tag/v9.9.9" }
+      await route.fulfill({ json: url.search ? { status: "available", offer: desktop } : { status: "current" } })
+    })
+    await page.route("**/api/open", async (route) => {
+      browser.push(route.request().postDataJSON().url)
+      await route.fulfill({ json: { opened: href } })
+    })
+    await page.goto("/?shell=desktop")
+    await expect.poll(() => requests.length).toBe(1)
+    const before = page.url()
+    await manualCheck(page)
+    const notice = page.getByTestId("desktop-update-popover")
+    await expect(notice.getByRole("status")).toContainText("Windows")
+    await expect(notice).not.toContainText("macOS")
+    await expect(notice).toContainText("zwai.exe")
+    await expect(notice.getByRole("button", { name: "Update", exact: true })).toHaveCount(0)
+    const link = notice.getByRole("link", { name: "Download ZIP" })
+    await expect(link).toHaveAttribute("href", href)
+    // Wait for the placement to settle after the compact checking state.
+    await expect.poll(async () => {
+      const box = await notice.boundingBox()
+      const instructions = await notice.getByRole("status").boundingBox()
+      const action = await link.boundingBox()
+      return !!(box && instructions && action && box.y >= 0 && box.x >= 0 &&
+        box.y + box.height <= page.viewportSize()!.height &&
+        box.x + box.width <= page.viewportSize()!.width &&
+        action.y >= instructions.y + instructions.height)
+    }).toBe(true)
+    expect(browser).toEqual([])
+    await link.click()
+    await expect.poll(() => browser).toEqual([href])
+    expect(page.url()).toBe(before)
+    expect(requests).toEqual(["GET /api/update", "GET /api/update?fresh=1"])
+  })
+}
+
 test("a long-lived desktop checks again after six hours and foreground events do not flood successful checks", async ({ page }) => {
   await clock(page)
   const urls: string[] = []

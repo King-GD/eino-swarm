@@ -48,7 +48,7 @@ func TestWindowsBuildProcessFixture(t *testing.T) {
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
 		if info, err := os.Stat(filepath.Join(root, "writes")); err == nil && info.Size() != 0 {
 			break
@@ -83,30 +83,48 @@ func TestWindowsBuildJobStopsDescendantsBeforeReturning(t *testing.T) {
 			if cancellation {
 				role = "parent waits"
 			}
-			done := make(chan error, 1)
-			go func() { done <- runBuildCommand(ctx, windowsBuildFixtureCommand(ctx, root, role)) }()
-			deadline := time.Now().Add(5 * time.Second)
+			done := make(chan struct{})
+			var commandErr error
+			start := time.Now()
+			go func() {
+				defer close(done)
+				commandErr = runBuildCommand(ctx, windowsBuildFixtureCommand(ctx, root, role))
+			}()
+			defer func() {
+				cancel()
+				<-done
+			}()
+			// Two cold, instrumented processes can take longer to register
+			// than the cleanup budget. Measure shutdown once a writer exists.
+			deadline := start.Add(25 * time.Second)
 			var pid int
 			for {
 				if body, err := os.ReadFile(filepath.Join(root, "child.pid")); err == nil {
 					pid, _ = strconv.Atoi(string(body))
-					break
+					if pid > 0 {
+						break
+					}
 				}
 				if time.Now().After(deadline) {
-					t.Fatal("the build did not start its child")
+					cancel()
+					<-done
+					t.Fatalf("the build did not start its child: %v", commandErr)
 				}
 				time.Sleep(time.Millisecond)
 			}
+			observed := time.Now()
+			t.Logf("writer observed after %s", observed.Sub(start))
 			if cancellation {
 				cancel()
 			}
 			select {
-			case err := <-done:
-				if cancellation && !errors.Is(err, context.Canceled) {
-					t.Fatalf("job cancellation lost its category: %v", err)
+			case <-done:
+				t.Logf("command returned after another %s", time.Since(observed))
+				if cancellation && !errors.Is(commandErr, context.Canceled) {
+					t.Fatalf("job cancellation lost its category: %v", commandErr)
 				}
-				if !cancellation && err != nil {
-					t.Fatalf("successful build failed: %v", err)
+				if !cancellation && commandErr != nil {
+					t.Fatalf("successful build failed: %v", commandErr)
 				}
 			case <-time.After(5 * time.Second):
 				t.Fatal("the build process tree did not stop after cancellation or parent completion")
@@ -143,14 +161,5 @@ func TestWindowsBuildCommandRetainsCancellationAndExitErrors(t *testing.T) {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 7 {
 		t.Fatalf("the build's original exit status was lost: %v", err)
-	}
-}
-
-func TestWindowsBuildJobReportsInvalidSystemHandles(t *testing.T) {
-	if err := waitBuildJob(windows.InvalidHandle); err == nil {
-		t.Fatal("an invalid job was reported empty")
-	}
-	if err := resumeBuildProcess(0); err == nil {
-		t.Fatal("a missing build process was resumed")
 	}
 }

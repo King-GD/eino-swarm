@@ -29,6 +29,7 @@ ModelModeAdmission(active, admissions, restoring, frozen) ==
 
 CONSTANTS
     DeadlineKillsChild,     \* the handoff deadline also bounds the replacement child
+    OpenHandleMeansAlive,  \* an exited Windows process still has an open handle
     RestoreBeforeListen,    \* the replacement restores before publishing its lease
     StopRacesRestore,       \* Stop is not serialized with one conversation's restoration
     HeadlessWaiterUnheld,   \* pre-170: web --no-open reports ready without a held client
@@ -290,12 +291,16 @@ HandoffTimesOut ==
     /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
 
+(* A kernel handle may outlive the old process. Treating a successful     *)
+(* OpenProcess as liveness makes the launcher abandon a saved checkpoint *)
+(* after ACK even when the old engine has already released the lease.    *)
 OldExits ==
     /\ launcher = "acked" /\ eng["old"] = "frozen"
     /\ eng' = [eng EXCEPT !["old"] = "exited"]
+    /\ launcher' = IF OpenHandleMeansAlive THEN "failed" ELSE launcher
     /\ lease' = IF lease = "old" THEN "none" ELSE lease
     /\ updateHold' = FALSE
-    /\ UNCHANGED <<stopping, sampled, hold, launcher, target, deadline, work, owner,
+    /\ UNCHANGED <<stopping, sampled, hold, target, deadline, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, transfer>>
 
 Spawn ==
