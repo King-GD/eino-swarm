@@ -316,6 +316,22 @@ python3 -B "$D/review_receipts.py" "${groups[@]}" "$R/screen-m7" "$R/screen-m8" 
 `passed_with_timely_review`。原任务通过数 `passed` 不变。
 [实测结果](PHASES.md#复核结束和复核通过)单列了两种统计。
 
+### 复核开始时的笔记正文
+
+使用上面的 `groups` 再加后续五组，保留每次试验。程序只读已有证据，输出
+[聚合数量](PHASES.md#复核开始时主管已经更新了哪些笔记)，不打印笔记。
+`different_start` 是主管执行后文本发生变化的次数。只有及时复核明确完成且
+未修改笔记时才把回合后文件用于比对。迟到的复核在 `late_` 项单独列示。
+
+```bash
+python3 -B "$D/foreground_notes.py" "${groups[@]}" "$R/screen-m7" "$R/screen-m8" "$R/screen-m9" "$R/screen-m10" "$R/screen-m12"
+```
+
+在隔离复核中，可用 `foreground_notes.before_review(text, events)` 从本轮
+开始时的项目笔记文本和该轮全部工具调用及回执重建输入。只支持测试项目中
+由主管笔记工具写入的情形。无法确认配对、完整性或先后关系时停止复算。
+不要把回合后的文件直接用作复核输入，这会提前泄露复核结果。
+
 ### 逐次核验
 
 `attempts.py` 汇总已完成的开发、规划、审批和正式对照。先给新的私有输出路径，
