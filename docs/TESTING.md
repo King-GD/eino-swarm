@@ -1129,7 +1129,10 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   A terminal event received ahead of its admission reply keeps the display idle.
   Run `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts --output=/absolute/private/phone-graph-results`
   for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
-  split transfers and graph setting using MockLink. The Back regression calls
+  split transfers and graph setting using MockLink. In both phone layouts
+  the small graph fits its task anchor and three subject names. Check all
+  four names in one painted frame, independent of draw order. A blank canvas
+  or additional relationship labels fail the case. The Back regression calls
   the Android bridge and checks that it dismisses the legend menu, full-screen
   graph and Work records in order. It also checks that finishing a relationship
   correction leaves the full-screen graph next in the Back stack. The preview
