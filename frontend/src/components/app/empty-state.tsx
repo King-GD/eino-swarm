@@ -44,16 +44,18 @@ export function EmptyState({ onPick }: { onPick: (text: string) => void }) {
           <h1 id="welcome-title"><span className="home-title-gradient">{name ? t("empty.greeting", { name }) : t("empty.title")}</span></h1>
         </div>
       </div>
-      <div className="wb-ideas wb-home-column">
-        {ideas.map(({ icon: Icon, title, hint, text }) => (
-          <button key={title} type="button" onClick={() => onPick(text)}
-            title={hint} className={cn(chromeTypeClass, "wb-idea")}>
-            <span className="wb-idea-icon"><Icon aria-hidden="true" size={18} /></span>
-            <span>{title}</span>
-          </button>
-        ))}
+      <div className="wb-home-lower">
+        <div className="wb-ideas wb-home-column">
+          {ideas.map(({ icon: Icon, title, hint, text }) => (
+            <button key={title} type="button" onClick={() => onPick(text)}
+              title={hint} className={cn(chromeTypeClass, "wb-idea")}>
+              <span className="wb-idea-icon"><Icon aria-hidden="true" size={18} /></span>
+              <span>{title}</span>
+            </button>
+          ))}
+        </div>
+        {fofa && <HomeEarth />}
       </div>
-      {fofa && <HomeEarth />}
     </section>
   )
 }

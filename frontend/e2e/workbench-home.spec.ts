@@ -251,6 +251,57 @@ test("FOFA home earth stays inside the narrowest tall layout", async ({ page }) 
   }), { message: "FOFA home must not overflow horizontally at 320x970" }).toEqual({ overflow: [0, 0, 0], earthInside: true })
 })
 
+test("FOFA home earth keeps a stable size while typing multiline text and clearing it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await pinTheme(page, "light", { palette: "fofa" })
+  await page.goto("/")
+  await expect(page.locator("#welcome-title")).toBeVisible()
+  const stage = page.getByTestId("composer-stage")
+  const input = page.getByTestId("composer-input")
+  const earth = stage.locator(".wb-home-earth")
+  const ideas = stage.locator(".wb-ideas")
+  await expect(earth).toBeVisible()
+
+  const snapshot = async () => {
+    const earthBox = (await earth.boundingBox())!
+    const ideasBox = (await ideas.boundingBox())!
+    const inputBox = (await input.boundingBox())!
+    const stageBox = (await stage.boundingBox())!
+    const overflow = await page.evaluate(() => {
+      const s = document.querySelector<HTMLElement>("[data-testid='composer-stage']")
+      return [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), s]
+        .map(el => el ? el.scrollWidth - el.clientWidth : null)
+    })
+    return { earthBox, ideasBox, inputBox, stageBox, overflow }
+  }
+
+  const empty = await snapshot()
+  expect(empty.earthBox.height).toBeGreaterThan(200)
+  expect(empty.earthBox.y).toBeGreaterThanOrEqual(empty.ideasBox.y + empty.ideasBox.height)
+  expect(empty.overflow).toEqual([0, 0, 0])
+
+  const multiline = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a longer request`).join("\n")
+  await input.fill(multiline)
+  await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThanOrEqual(195)
+
+  const filled = await snapshot()
+  expect(Math.abs(filled.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+  expect(Math.abs(filled.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+  expect(filled.earthBox.y).toBeGreaterThanOrEqual(filled.ideasBox.y + filled.ideasBox.height)
+  expect(Math.ceil(filled.earthBox.x + filled.earthBox.width)).toBeLessThanOrEqual(Math.ceil(filled.stageBox.x + filled.stageBox.width))
+  expect(filled.overflow).toEqual([0, 0, 0])
+  await expect(earth.locator(".wb-earth-pulse")).toHaveCount(3)
+
+  await input.fill("")
+  await expect.poll(async () => (await input.boundingBox())!.height).toBeLessThanOrEqual(empty.inputBox.height + 1)
+
+  const cleared = await snapshot()
+  expect(Math.abs(cleared.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+  expect(Math.abs(cleared.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+  expect(cleared.earthBox.y).toBeGreaterThanOrEqual(cleared.ideasBox.y + cleared.ideasBox.height)
+  expect(cleared.overflow).toEqual([0, 0, 0])
+})
+
 test("home shows no earth outside the FOFA palette", async ({ page }) => {
   await page.goto("/")
   await expect(page.locator("#welcome-title")).toBeVisible()
