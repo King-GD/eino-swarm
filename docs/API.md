@@ -4373,6 +4373,12 @@ metadata keep the submitted action. Committed note diffs still use
 the latest source of the selected note's edit. Note snapshots do not include
 the private history ledger.
 
+In an ordinary task, a late `memory` or `skill_manage` call can return
+`success: false` with `code: "scope_changed"` if its destination or memory
+switches no longer match. `memory_scope_unavailable` means ownership could
+not be checked. Neither result confirms a change. Both are tool receipts
+in the conversation and do not create a review event.
+
 A `scope_changed` refusal ends this turn review without another repair
 request. The conversation or its memory permissions no longer allow the
 pending change. Earlier committed changes retain their receipts. An automatic

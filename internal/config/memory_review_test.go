@@ -220,7 +220,7 @@ func TestReviewWriteOrdersLiveSettingsAndPreservesManualExtraction(t *testing.T)
 	} {
 		c.Memory.Enabled, c.Memory.AutoReview = tc.enabled, tc.auto
 		ran := false
-		allowed := c.WithMemoryReviewWrite(tc.automatic, func() {
+		allowed := c.WithMemoryWrite(tc.automatic, func() {
 			ran = true
 			if c.mutex().TryLock() {
 				c.mutex().Unlock()

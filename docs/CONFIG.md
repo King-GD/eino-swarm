@@ -890,6 +890,11 @@ data directory) and `skill_view` opens one. With `auto_review` on, a finished
 turn there can record another procedure in that library. Copying a file into
 a project is how that project's own agent follows it.
 
+Direct note and skill writes by the manager require `enabled` and the
+original project's memory switch at the time of the call. They remain
+available independently of `auto_review`. Re-enabling both switches can
+restore originally mounted tools on the next model request in that project.
+
 Turn reviews check the current switches when leaving the queue and before
 each write. Disabling `auto_review` blocks pending automatic extraction.
 Explicit **Review now** and consolidation of existing skill families still

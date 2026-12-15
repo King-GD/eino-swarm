@@ -5311,6 +5311,12 @@ Concurrent runs follow the [E2E isolation rules](#end-to-end-tests).
 
 ## Memory review provenance and commit (F-420 / C-025 / C-012)
 
+`internal/engine/task_memory_scope_test.go` changes memory settings or
+moves a conversation while the manager's HTTP response is pending. Compare
+both tool results, the next provider offer and both projects' stored state.
+Repeat with unchanged settings, with restored access and with a cancelled
+scope check. Run these with the manager, planning and review suites.
+
 `internal/engine/review_scope_test.go` pauses the HTTP reviewer and queues
 work behind a busy project. Cover current project membership, deleted sources,
 settings changes, automatic versus manual admission, skill folding and the

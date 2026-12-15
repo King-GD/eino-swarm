@@ -46,10 +46,10 @@ func (s *Store) ReviewTurnWithinDreamLimit(ctx context.Context, threadID, turnID
 	return count <= DreamToolEventLimit, nil
 }
 
-// ReviewTargetActive checks the original conversation and turn against the
+// MemoryTargetActive checks the original conversation and turn against the
 // current destination without loading message text. An empty destination is
 // the shared catalog, which is eligible only for projectless conversations.
-func (s *Store) ReviewTargetActive(ctx context.Context, threadID, turnID, projectID string) (bool, error) {
+func (s *Store) MemoryTargetActive(ctx context.Context, threadID, turnID, projectID string) (bool, error) {
 	var active bool
 	err := s.db.WithContext(ctx).Raw(`SELECT EXISTS (
   SELECT 1 FROM turns t JOIN threads h ON h.id=t.thread_id

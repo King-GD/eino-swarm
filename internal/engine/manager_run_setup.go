@@ -10,6 +10,7 @@ import (
 )
 
 type managerRunSetup struct {
+	memoryWrites            *memoryWriteScope
 	thread                  *store.Thread
 	audience                historyAudience
 	instruction             string
@@ -69,6 +70,12 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	// backing array, and appending complete_goal / block_goal in place
 	// would hand them to every sub-agent.
 	managerTools := append([]tool.BaseTool(nil), pc.managerTools(toolset)...)
+	if !planning && pc.memoryLive() && !pc.library && toolset != nil {
+		setup.memoryWrites = e.turnMemoryScope(th.ID, turn.ID, pc, false)
+		if err := setup.memoryWrites.bindTaskWrites(ctx, managerTools[len(toolset.Tools):]); err != nil {
+			return err
+		}
+	}
 	if managedExecIndex >= 0 {
 		settings := e.cfg.Snapshot().Tools
 		setup.adaptiveExecObservation = settings.IsEnabled(adaptiveExecObservationOption) && !settings.IsDisabled(adaptiveExecObservationOption)
