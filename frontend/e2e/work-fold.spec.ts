@@ -449,7 +449,7 @@ test("opening five calls preserves progress and shows the failed child without i
   const [progress, button] = [transcript.getByTestId("cloud-progress").first(), transcript.getByTestId("work-fold").first()]
   await expect(progress).toHaveText(note)
   await expect(button).toHaveAttribute("aria-invalid", "true")
-  await expect(button).toContainText("5 tools")
+  await expect(button).toContainText("5 calls completed")
   const top = (await progress.boundingBox())!.y
   const buttonTop = (await button.boundingBox())!.y
   await button.click()
@@ -511,7 +511,7 @@ for (const palette of ["zwai", "fofa"]) {
     const top = (await preview.boundingBox())!.y
     await emit(cloud(8, "review", "running", next), cloud(9, "calendar", "started"))
     await expect(preview).toHaveText([note, next])
-    await expect(toggle.first()).toContainText("2 个工具")
+    await expect(toggle.first()).toContainText("已完成 2 次工具调用")
     await expect(toggle.last()).toContainText("核对日历 · 已开始")
     await expect(transcript.getByTestId("swap-line")).toHaveCount(1)
     await expect(transcript).not.toContainText("正在等待云端响应")
@@ -538,7 +538,7 @@ for (const palette of ["zwai", "fofa"]) {
     await expect(preview).toHaveCount(0)
     await transcript.getByTestId("turn-process").click()
     await expect(preview).toHaveText([note, next])
-    await expect(toggle).toHaveText(["2 个工具", "1 个工具"])
+    await expect(toggle).toHaveText(["已完成 2 次工具调用", "已完成 1 次工具调用"])
     await expect(transcript.getByTestId("swap-line")).toHaveCount(0)
     await expect(transcript.getByTestId("cloud-tool-notice")).toHaveCount(0)
     await expect(transcript).not.toContainText("清单核对报告")

@@ -136,7 +136,7 @@ for (const mode of ["user", "developer"] as const) {
       await expect(worker).toBeVisible()
       expect(workerRequests).toBe(0)
 
-      const legacy = transcript.getByTestId("work-fold").filter({ hasText: /Thought.*104 tools/ })
+      const legacy = transcript.getByTestId("work-fold").filter({ hasText: /104 calls completed/ })
       const histories = transcript.getByTestId("turn-process")
       const summary = mode === "user" ? histories.first() : legacy
       const compact = transcript.getByText(/Context compressed.*78000.*23000/)
@@ -176,7 +176,7 @@ for (const mode of ["user", "developer"] as const) {
       expect(order[0]).toBeGreaterThanOrEqual(0)
       expect(order.slice(1).every((at, i) => at > order[i])).toBe(true)
       if (mode === "user") {
-        const delegated = transcript.getByTestId("work-fold").filter({ hasText: /Thought.*105 tools/ })
+        const delegated = transcript.getByTestId("work-fold").filter({ hasText: /105 calls completed/ })
         await expect(delegated).toHaveAttribute("aria-expanded", "false")
         expect(failExpansion).toBe(true)
         await delegated.click()
@@ -193,7 +193,7 @@ for (const mode of ["user", "developer"] as const) {
       expect(expansionRequests).toBeGreaterThan(3)
       await expect(transcript.getByText("worker fixture argument", { exact: true })).toHaveCount(0)
       if (mode === "user") {
-        const delegated = transcript.getByTestId("work-fold").filter({ hasText: /Thought.*105 tools/ })
+        const delegated = transcript.getByTestId("work-fold").filter({ hasText: /105 calls completed/ })
         const loadedRequests = expansionRequests
         await delegated.click()
         await expect(tool).toHaveCount(0)

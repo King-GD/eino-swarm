@@ -271,7 +271,7 @@ describe("WorkFold live ticker", () => {
       />,
     )
     expect(screen.queryByTestId("swap-line")).toBeNull()
-    expect(screen.getByTestId("work-fold")).toHaveTextContent("Thought · 1 tool")
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("1 call completed")
   })
 
   it("does not keep spinning after the turn stops, even if a tool is still pending", () => {
@@ -309,7 +309,7 @@ describe("WorkFold live ticker", () => {
     })
     render(<WorkFold renderBlock={paint} blocks={[failedTool, okTool]} />)
     const fold = screen.getByTestId("work-fold")
-    expect(fold).toHaveTextContent("2 tools")
+    expect(fold).toHaveTextContent("2 calls completed")
     expect(fold).toHaveAttribute("aria-invalid", "true")
     expect(fold).toHaveClass("text-muted-foreground")
     expect(fold.querySelector("svg.lucide-wrench")).not.toBeNull()
@@ -373,7 +373,7 @@ describe("TurnBlockList live ticker", () => {
     const folds = screen.getAllByTestId("work-fold")
     expect(folds).toHaveLength(1)
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
-    expect(folds[0]).toHaveTextContent("Thought · 1 tool")
+    expect(folds[0]).toHaveTextContent("1 call completed")
     expect(screen.getByTestId("row-n1")).toBeVisible()
     expect(screen.getByTestId("row-k2")).toBeInTheDocument()
   })

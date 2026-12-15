@@ -184,7 +184,7 @@ test("runs a swarm turn end to end and keeps it after a reload", async ({ page }
   if (await process.getAttribute("aria-expanded") === "false") await process.click()
   const delegation = transcript.getByTestId("work-fold")
   await expect(delegation).toHaveAttribute("aria-expanded", "false")
-  await expect(delegation).toContainText("2 tools")
+  await expect(delegation).toContainText("2 calls completed")
   await delegation.click()
   await expect(transcript.getByTestId("thought-toggle").first()).toBeVisible()
 

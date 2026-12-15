@@ -248,10 +248,9 @@ function ClientWorkFold({ entries }: { entries: ClientEntry[] }) {
 }
 
 function foldLabel(entries: ClientEntry[], t: Translate): string {
-  const { thoughts, tools } = clientWorkCounts(entries)
-  const toolLabel =
-    tools === 1 ? t("transcript.workFoldTool") : t("transcript.workFoldTools", { n: String(tools) })
-  if (thoughts > 0 && tools > 0) return t("transcript.workFoldBoth", { tools: toolLabel })
-  if (tools > 0) return toolLabel
+  const { tools } = clientWorkCounts(entries)
+  if (tools > 0) {
+    return tools === 1 ? t("transcript.workFoldTool") : t("transcript.workFoldTools", { n: String(tools) })
+  }
   return t("transcript.thought")
 }

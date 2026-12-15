@@ -43,7 +43,7 @@ describe("ClientChat", () => {
     expect(screen.getByTestId("user-message")).toHaveClass("wb-user-message")
     expect(screen.getByTestId("assistant-message").textContent).toContain("found the file")
     const fold = screen.getByTestId("work-fold")
-    expect(fold).toHaveTextContent("Thought · 2 tools")
+    expect(fold).toHaveTextContent("2 calls completed")
     expect(screen.queryByTestId("client-tool")).toBeNull()
     fireEvent.click(fold)
     expect(screen.getByTestId("client-thought").textContent).toContain("checked the path")

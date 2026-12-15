@@ -262,7 +262,7 @@ export function WorkFold({
         <>
           {!frame && <Wrench aria-hidden className="size-3.5 shrink-0" />}
           {frame ? <><LiveTicker frame={frame} />{activitySuffix}</> :
-            <span className={cn("min-w-0 truncate", chromeTypeClass)}>{foldLabel(note ? { ...stats, thoughts: 0 } : stats, t)}</span>}
+            <span className={cn("min-w-0 truncate", chromeTypeClass)}>{foldLabel(stats, t)}</span>}
           {stats.failed && <>
             <CircleAlert aria-hidden className="size-3.5 shrink-0 text-destructive" />
             <span className="sr-only">{t("transcript.workFailures")}</span>
@@ -339,13 +339,10 @@ function LiveTicker({ frame }: { frame: WorkTickerFrame }) {
 }
 
 function foldLabel(stats: WorkFoldStats, t: Translate): string {
-  const tools =
-    stats.tools === 1
+  if (stats.tools > 0) {
+    return stats.tools === 1
       ? t("transcript.workFoldTool")
       : t("transcript.workFoldTools", { n: String(stats.tools) })
-  if (stats.thoughts > 0 && stats.tools > 0) {
-    return t("transcript.workFoldBoth", { tools })
   }
-  if (stats.tools > 0) return tools
   return t("transcript.thought")
 }

@@ -424,7 +424,7 @@ describe("goal session answers", () => {
     expect(folds).toHaveLength(1)
     expect(screen.getByTestId("single-work")).toHaveTextContent("Collecting sub-agent results")
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
-    expect(folds[0]).toHaveTextContent("Thought · 1 tool")
+    expect(folds[0]).toHaveTextContent("1 call completed")
     expect(screen.getByText("Collecting sub-agent results")).toBeInTheDocument()
   })
 })

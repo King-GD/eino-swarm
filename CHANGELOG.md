@@ -215,8 +215,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   above its batch of calls, including when you reopen the elapsed time.
   Opening a batch shows
   just the counted calls and keeps the message in place. Settled tool batches
-  use one consistent count label and icon whether all calls succeeded or some
-  failed, adding only a warning marker when failures are present. User view keeps the
+  (including groups that also contain thinking) use one consistent completed-calls
+  label and icon whether all calls succeeded or some failed, adding only a warning
+  marker when failures are present. User view keeps the
   title bar's running clock while the activity line shows progress and cloud
   wait status without a timer. The total duration
   appears when the turn ends.
