@@ -4661,6 +4661,21 @@ failure details and their recovery-settings links. Run them with
 
 ## Automatic restart handoff (F-110 / C-027)
 
+`internal/engine/retry_restart_test.go` runs a command before a model
+failure and interrupts a second command during the retry. The replacement
+must send the original input, the first command's result and the unknown
+outcome of the second command exactly once to the manager over HTTP. A cold
+start also covers repeated retries, an older checkpoint, later terminal
+events and explicit Stop. An old error cannot authorize handoff after a
+retry loses its terminal writes. Store and engine tests reject a skipped
+or failed retry write before any broadcast or new request.
+
+The `retried` subtest of `TestRestartReplacesTheRealProcessAndResumesTheSameTaskWithin30Seconds`
+uses the HTTP retry endpoint and two real engine processes. Check the
+same turn and worker IDs, one external write, a fresh manager generation
+after `restart_resumed` and the verified final answer. The conversation
+diagnostic `engine_restore` alone cannot establish continued execution.
+
 `TestRestartBlockedWorkerLeavesTimeForDurableCheckpoints` runs a real worker
 tool through Registry and ADK. The tool stays blocked through acknowledgement,
 while the final SQLite checkpoint takes over one second to write. The test

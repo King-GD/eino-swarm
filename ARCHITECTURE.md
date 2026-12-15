@@ -3052,6 +3052,14 @@ user message and completed tool results, drops a trailing tool call that
 never received a result, and does not rewind later history. The stream
 records `failure_continued`. Editing a bubble still uses `from_event_seq`.
 Historical `retry_turn_id` is read-only lineage and is not followed.
+
+Reopening a failed turn and appending its manager `failure_continued` event
+share a transaction. The engine publishes the committed event before starting
+the manager. Handoff and startup use the latest such event on this turn to
+separate attempts. A prior failure cannot settle the retry. A later manager
+terminal event still settles it even if the process exited before updating the
+turn row. Explicit Stop remains authoritative.
+
 `⌘F` finds in the open conversation rather than in the window chrome
 (`frontend/src/lib/find.ts`, `frontend/src/lib/find-dom.ts`): a floating bar
 over the transcript, CSS Custom Highlights on the live text nodes, and the

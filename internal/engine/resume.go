@@ -380,7 +380,7 @@ func (e *Engine) closeOrphanedToolCalls(turn *store.Turn, snapshots ...*restoreS
 		return
 	}
 	running, finished := e.workersFromThread(turn.ThreadID, snapshots...)
-	for _, c := range orphanedToolCalls(events) {
+	for _, c := range orphanedToolCalls(currentAttemptEvents(events)) {
 		if isAskUserToolText(c.Text) {
 			// Re-arm the wait in run(); closing it as stopped would swallow
 			// the question the human never saw a chance to answer.

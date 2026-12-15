@@ -3433,6 +3433,11 @@ continue notices for the same turn so repeated Retry clicks do not stack
 traces. Trace keeps every stored event. The turn's original provider and model
 are reused. The current `max_completion_tokens` applies to the continuation.
 
+The engine commits the reopened turn and `failure_continued` together before
+acknowledging the retry. If storage rejects either write, the original failure
+remains and the engine sends no model request. On restart a running retry
+continues under the same ID unless it has since finished or been stopped.
+
 `400` when `turn_id` is missing or blank. `409 no_failed_turn` when that id
 is not the latest failed human turn, including a goal or schedule turn, a
 cancelled turn, a turn with no stored user message, or a gateway safety

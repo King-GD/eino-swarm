@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -515,27 +516,50 @@ func (s *Store) FinishTurn(id, status, final, errText string) error {
 	})
 }
 
-// ReopenFailedTurn puts one error turn back to running. startedAt already
-// excludes the idle gap before the click; this method does not add time.
-// ended_at has to be an expression: a nil pointer is skipped by Updates.
-func (s *Store) ReopenFailedTurn(id string, startedAt time.Time) error {
-	res := s.db.Model(&Turn{}).Where("id = ? AND status = ?", id, TurnError).Updates(map[string]any{
-		"status":     TurnRunning,
-		"error":      "",
-		"final":      "",
-		"ended_at":   gorm.Expr("NULL"),
-		"started_at": startedAt.UTC(),
+// KindFailureContinued begins another attempt on the same failed turn.
+const KindFailureContinued = "failure_continued"
+
+// ReopenFailedTurn commits the retry boundary with the running row. A crash
+// before the manager starts must leave either the old failure or both writes.
+func (s *Store) ReopenFailedTurn(threadID, id string, startedAt time.Time, notice string) (*Turn, Event, error) {
+	ev := Event{ThreadID: threadID, TurnID: id, Kind: KindFailureContinued, AgentID: swarm.DefaultManagerID, Text: notice}
+	var reopened Turn
+	err := s.appendEvent(s.db, &ev, func(db *gorm.DB, event *Event) error {
+		return db.Transaction(func(tx *gorm.DB) error {
+			res := tx.Model(&Turn{}).Where("id = ? AND thread_id = ? AND status = ?", id, threadID, TurnError).
+				Updates(map[string]any{
+					"status": TurnRunning, "error": "", "final": "",
+					"ended_at": gorm.Expr("NULL"), "started_at": startedAt.UTC(),
+				})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				var n int64
+				if err := tx.Model(&Turn{}).Where("id = ? AND thread_id = ?", id, threadID).Count(&n).Error; err != nil {
+					return err
+				}
+				if n == 0 {
+					return ErrNotFound
+				}
+				return ErrTurnNotFailed
+			}
+			if err := insertTimelineEvent(tx, event); err != nil {
+				return err
+			}
+			// Read the row back with its marker. An AFTER INSERT trigger can
+			// remove or change the marker despite a successful insert.
+			return tx.Joins("JOIN events AS ev ON ev.turn_id = turns.id AND ev.thread_id = turns.thread_id").
+				Where("turns.id = ? AND turns.thread_id = ? AND turns.status = ?", id, threadID, TurnRunning).
+				Where("ev.id = ? AND ev.seq = ? AND ev.kind = ? AND ev.agent_id = ? AND ev.text = ?",
+					event.ID, event.Seq, event.Kind, event.AgentID, event.Text).
+				First(&reopened).Error
+		})
 	})
-	if res.Error != nil {
-		return fmt.Errorf("store: reopen turn: %w", res.Error)
+	if err != nil {
+		return nil, Event{}, fmt.Errorf("store: reopen turn: %w", err)
 	}
-	if res.RowsAffected == 0 {
-		if _, err := s.GetTurn(id); err != nil {
-			return err
-		}
-		return ErrTurnNotFailed
-	}
-	return nil
+	return &reopened, ev, nil
 }
 
 func (s *Store) applyTurnUpdate(id string, fields map[string]any) error {

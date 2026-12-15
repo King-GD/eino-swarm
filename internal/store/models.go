@@ -193,7 +193,7 @@ type Turn struct {
 	UserText  string `json:"user_text"`
 	Final     string `json:"final"`
 	Error     string `json:"error,omitempty"`
-	// The edit transaction may have already written the user event of this run.
+	// Edits and retries reuse an already stored user event.
 	UserEventStored bool   `gorm:"-" json:"-"`
 	ProviderID      string `gorm:"size:64" json:"provider_id"`
 	Model           string `gorm:"size:128" json:"model"`

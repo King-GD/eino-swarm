@@ -1385,6 +1385,13 @@ is retained when the event counter is reseeded after restart (`C-023`).
 
 ## Restart checkpoints (`C-027`)
 
+The latest manager `failure_continued` sequence separates attempts within
+one `turn_id`. Only later manager `done` or `error` events can settle that
+retry during startup. Earlier manager checkpoints, pauses and open tool
+calls cannot resume it. Original input, stored results, worker history and
+explicit Stop evidence remain available. The `running` transition and the
+retry event commit together without changing the schema.
+
 No new table is needed. A version-1 `engine_restart_checkpoint` event belongs
 to the original conversation/turn and stores `pause`, iteration-cap state and `cap_decision`, an accepted question
 `answer`, `human_stopped`,

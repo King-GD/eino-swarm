@@ -52,14 +52,32 @@ func TestRestartReplacesTheRealProcessAndResumesTheSameTaskWithin30Seconds(t *te
 		t.Fatal(err)
 	}
 
-	runRestartProcessAcceptance(t, dir, oldBinary, newBinary, false)
+	t.Run("active", func(t *testing.T) {
+		runRestartProcessAcceptance(t, t.TempDir(), oldBinary, newBinary, restartActive)
+	})
+	t.Run("retried", func(t *testing.T) {
+		runRestartProcessAcceptance(t, t.TempDir(), oldBinary, newBinary, restartRetried)
+	})
 }
 
-func runRestartProcessAcceptance(t *testing.T, dir, oldBinary, newBinary string, legacySchema bool) {
-	t.Helper()
+type restartScenario int
 
+const (
+	restartActive restartScenario = iota
+	restartRetried
+	restartUpgrade
+)
+
+func runRestartProcessAcceptance(t *testing.T, dir, oldBinary, newBinary string, scenario restartScenario) {
+	t.Helper()
+	legacySchema := scenario == restartUpgrade
 	marker := filepath.Join(dir, "effect.txt")
 	fixture := newRestartProcessFixture(t, marker)
+	if scenario == restartRetried {
+		fixture.mu.Lock()
+		fixture.refuseNextManager = true
+		fixture.mu.Unlock()
+	}
 	dataDir := filepath.Join(dir, "data")
 	cfg, err := config.Load(dataDir)
 	if err != nil {
@@ -116,6 +134,20 @@ func runRestartProcessAcceptance(t *testing.T, dir, oldBinary, newBinary string,
 		Turn store.Turn `json:"turn"`
 	}
 	restartJSON(t, http.MethodPost, oldRecord.URL+"/api/threads/"+created.Thread.ID+"/turns", map[string]string{"text": "Complete and verify the assigned work."}, http.StatusAccepted, &started)
+	if scenario == restartRetried {
+		// Reopen through the public endpoint, leaving the original failure in
+		// Trace. A fresh send would hide the stale terminal from recovery.
+		waitRestartCondition(t, 10*time.Second, "the first manager request to fail", func() bool {
+			return restartTrace(t, oldRecord.URL, started.Turn.ID).Turn.Status == store.TurnError
+		})
+		var retried struct {
+			Turn store.Turn `json:"turn"`
+		}
+		restartJSON(t, http.MethodPost, oldRecord.URL+"/api/threads/"+created.Thread.ID+"/retry", map[string]string{"turn_id": started.Turn.ID}, http.StatusAccepted, &retried)
+		if retried.Turn.ID != started.Turn.ID || retried.Turn.Status != store.TurnRunning {
+			t.Fatalf("retry did not reopen the original turn: %+v", retried.Turn)
+		}
+	}
 	waitRestartCondition(t, 10*time.Second, "the worker's first real side effect", func() bool {
 		content, _ := os.ReadFile(marker)
 		return string(content) == "recorded\n"
@@ -153,6 +185,13 @@ func runRestartProcessAcceptance(t *testing.T, dir, oldBinary, newBinary string,
 	}
 	waitRestartCondition(t, 30*time.Second-time.Since(began), "the original live manager and worker", func() bool {
 		restartJSON(t, http.MethodGet, newRecord.URL+"/api/threads/"+created.Thread.ID, nil, http.StatusOK, &live)
+		if scenario == restartRetried && !live.Status.Running {
+			// Discovery can precede restoration. The held worker cannot have
+			// completed yet, so a closed turn here is a recovery defect.
+			if turn := restartTrace(t, newRecord.URL, started.Turn.ID).Turn; turn.Status != store.TurnRunning {
+				t.Fatalf("restart closed the retried turn %s before verification: status=%s error=%q", turn.ID, turn.Status, turn.Error)
+			}
+		}
 		return live.Status.Running && live.Status.TurnID == started.Turn.ID && live.Status.Workers == 1
 	})
 	restartElapsed := time.Since(began)
@@ -225,6 +264,9 @@ func runRestartProcessAcceptance(t *testing.T, dir, oldBinary, newBinary string,
 	if finished != 1 || !checkpointed || !resumed {
 		t.Errorf("Trace must retain a checkpoint, recovery and one actual worker completion: finished=%d checkpointed=%v resumed=%v events=%+v", finished, checkpointed, resumed, final.Events)
 	}
+	if scenario == restartRetried {
+		assertRetriedRestart(t, final)
+	}
 	if legacySchema {
 		assertUpgradeWorkerGeneration(t, final, workerID)
 	}
@@ -268,6 +310,26 @@ func runRestartProcessAcceptance(t *testing.T, dir, oldBinary, newBinary string,
 		t.Errorf("automatic restart asked for manual force confirmation: %s", shell.output())
 	}
 	t.Logf("real engine %d → %d ready in %s; resumed turn=%s worker=%s; side effects=1", oldRecord.PID, newRecord.PID, restartElapsed, started.Turn.ID, workerID)
+}
+
+func assertRetriedRestart(t *testing.T, final restartProcessTrace) {
+	t.Helper()
+	want := []string{
+		engine.KindUser, swarm.NotifyError.String(), engine.KindFailureContinued,
+		engine.KindRestartReady, engine.KindRestartResumed,
+		swarm.NotifyGenerationStarted.String(), swarm.NotifyGenerationCompleted.String(), swarm.NotifyDone.String(),
+	}
+	for _, event := range final.Events {
+		if event.TurnID != final.Turn.ID || event.AgentID != swarm.DefaultManagerID {
+			continue
+		}
+		if len(want) > 0 && event.Kind == want[0] {
+			want = want[1:]
+		}
+	}
+	if len(want) != 0 || final.Turn.Final != restartVerifiedAnswer {
+		t.Fatalf("missing original manager recovery events %v or verified HTTP answer: %+v", want, final.Turn)
+	}
 }
 
 type restartProcessTrace struct {
@@ -414,6 +476,8 @@ type restartModelInput struct {
 	ToolChoice string `json:"tool_choice"`
 }
 
+const restartVerifiedAnswer = "The operation and its persisted result are verified."
+
 type restartProcessFixture struct {
 	policyPrompt                         string
 	server                               *httptest.Server
@@ -423,7 +487,7 @@ type restartProcessFixture struct {
 	errors                               []string
 	spawnCalls, effectCalls, verifyCalls int
 	workerID, recoveredInput             string
-	recoveredWorker                      bool
+	refuseNextManager, recoveredWorker   bool
 	marker                               string
 }
 
@@ -457,7 +521,7 @@ func (f *restartProcessFixture) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, msg := range input.Messages {
 		if msg != nil && msg.Role == schema.System && strings.HasPrefix(msg.Content, "## Schedule answer claims\n") {
-			if !restartClassificationMatches(input, f.policyPrompt, "The operation and its persisted result are verified.") {
+			if !restartClassificationMatches(input, f.policyPrompt, restartVerifiedAnswer) {
 				f.mu.Lock()
 				f.errors = append(f.errors, "answer classifier used an unknown candidate or protocol")
 				f.mu.Unlock()
@@ -477,6 +541,12 @@ func (f *restartProcessFixture) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.mu.Lock()
+	if manager && f.refuseNextManager {
+		f.refuseNextManager = false
+		f.mu.Unlock()
+		http.Error(w, `{"error":{"message":"request refused","type":"invalid_request_error"}}`, http.StatusUnauthorized)
+		return
+	}
 	if manager && f.spawnCalls == 0 {
 		f.spawnCalls++
 		f.mu.Unlock()
@@ -519,7 +589,7 @@ func (f *restartProcessFixture) serve(w http.ResponseWriter, r *http.Request) {
 			done = done || (message.Role == schema.Tool && strings.Contains(message.Content, `"status":"done"`))
 		}
 		if done {
-			f.reply(w, input.Stream, "The operation and its persisted result are verified.", "", "", nil)
+			f.reply(w, input.Stream, restartVerifiedAnswer, "", "", nil)
 			return
 		}
 		f.mu.Lock()

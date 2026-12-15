@@ -15,7 +15,7 @@ import (
 
 // KindFailureContinued marks a human retry that keeps the failed turn and
 // its stored tool progress. It is not a crash resume and not a new user message.
-const KindFailureContinued = "failure_continued"
+const KindFailureContinued = store.KindFailureContinued
 
 // failureContinuedNotice is stored on the event and matched by the desktop
 // and phone catalogs. Changing the sentence requires both translations.
@@ -86,7 +86,13 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	// The idle gap before the click is not part of the turn. Shift the
 	// start back by the duration already recorded so the next finish adds
 	// only the continuation.
-	if err := e.store.ReopenFailedTurn(current.ID, retryStartedAt(current)); err != nil {
+	e.recordMu.Lock()
+	reopened, marker, err := e.store.ReopenFailedTurn(threadID, current.ID, retryStartedAt(current), failureContinuedNotice)
+	if err == nil {
+		e.broadcast(marker)
+	}
+	e.recordMu.Unlock()
+	if err != nil {
 		rt.mu.Unlock()
 		reg.Close()
 		if errors.Is(err, store.ErrTurnNotFailed) {
@@ -94,29 +100,14 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 		}
 		return nil, err
 	}
-	reopened, err := e.store.GetTurn(current.ID)
-	if err != nil {
-		_ = e.store.FinishTurn(current.ID, store.TurnError, current.Final, current.Error)
-		rt.mu.Unlock()
-		reg.Close()
-		return nil, err
-	}
+	reopened.UserEventStored = true
 	ctx, cancel := context.WithCancel(context.Background())
 	idle := make(chan struct{})
 	rt.occupyLocked(reg, cancel, reopened.ID, idle)
-	rt.failureRetry = true
 	rt.mu.Unlock()
 	_ = e.store.TouchThread(threadID)
 	go rt.run(ctx, cancel, idle, reopened, reg, toolset, pc, messages, len(messages), images, false)
 	return reopened, nil
-}
-
-func (rt *runtime) takeFailureRetry() bool {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	on := rt.failureRetry
-	rt.failureRetry = false
-	return on
 }
 
 func retryStartedAt(turn *store.Turn) time.Time {

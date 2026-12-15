@@ -392,6 +392,7 @@ func (e *Engine) resumeConversation(turn *store.Turn, snapshots ...*restoreSnaps
 	if err != nil {
 		return nil, err
 	}
+	events = currentAttemptEvents(events)
 	var prior, live []adk.Message
 	if checkpoint, index := checkpointFromRestoreEvents(events, snapshots); checkpoint != nil && len(checkpoint.ManagerHistory) > 0 {
 		live = supersededManagerHistory(checkpointManagerMessages(checkpoint, events, index))
@@ -419,12 +420,10 @@ func (e *Engine) resumeConversation(turn *store.Turn, snapshots ...*restoreSnaps
 	if hasUnfinishedManagedExec(events) {
 		msgs = append(msgs, runtimeUserMessage(managedExecResumeCue))
 	}
-	if events, err := e.restoreTurnEvents(turn.ID, snapshots...); err == nil {
-		for _, call := range orphanedToolCalls(events) {
-			name := toolCallName(call.Text)
-			if name != waitAgentsToolName && name != ToolAskUser {
-				msgs = append(msgs, runtimeUserMessage("This tool has an unknown outcome after restart. Inspect actual state or an external receipt before deciding whether retry is safe; do not assume failure: "+call.Text))
-			}
+	for _, call := range orphanedToolCalls(events) {
+		name := toolCallName(call.Text)
+		if name != waitAgentsToolName && name != ToolAskUser {
+			msgs = append(msgs, runtimeUserMessage("This tool has an unknown outcome after restart. Inspect actual state or an external receipt before deciding whether retry is safe; do not assume failure: "+call.Text))
 		}
 	}
 	if len(running) > 0 && !hasUserContent(msgs, resumeWorkersCue) {
