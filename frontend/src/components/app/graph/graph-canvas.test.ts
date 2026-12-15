@@ -272,7 +272,7 @@ describe("links", () => {
 describe("labels", () => {
   const viewport = { left: 0, top: 0, right: 600, bottom: 280 }
   const named = (label: string, x: number, y: number, radius = 9) => node({ id: label, label, x, y, radius })
-  const paint = (nodes: CanvasNode[], focus = state(), bounds = viewport, zoom = 1) => {
+  const paint = (nodes: CanvasNode[], focus = state(), bounds = viewport, zoom = 1, expanded = false) => {
     const fillText = vi.fn<(label: string, x: number, y: number) => void>()
     const ctx = {
       save: vi.fn(), restore: vi.fn(), strokeText: vi.fn(), fillText, font: "",
@@ -281,23 +281,86 @@ describe("labels", () => {
         return { width: Array.from(text).length * fontSize * 2 / 3 }
       },
     } as unknown as CanvasRenderingContext2D
-    drawLabels(ctx, zoom, nodes, bounds, focus, palette)
+    drawLabels(ctx, zoom, nodes, bounds, focus, palette, expanded)
     return fillText.mock.calls
   }
   const names = (calls: ReturnType<typeof paint>) => calls.map(([label]) => label)
 
-  it("draws no labels by default and names only the hovered node, matching EASM", () => {
-    const spread = [named("ordinary", 120, 100), named("highlighted", 220, 100), named("selected", 320, 100), named("hovered", 420, 100)]
-    expect(names(paint(spread))).toEqual([])
-    expect(names(paint(spread, state({ selected: "selected", highlighted: new Set(["highlighted"]) })))).toEqual([])
-    expect(names(paint(spread, state({ hovered: "hovered", selected: "selected", highlighted: new Set(["highlighted"]) })))).toEqual(["hovered"])
+  it("keeps titles clear of rings and fold badges peeking into the viewport", () => {
+    const title = named("title", 23, 100)
+    const branch = named("branch", -15, 118)
+    const folded = state({ descendants: new Map([["branch", 1]]), folded: new Set(["branch"]) })
+    expect(paint([title, named("edge", -5, 132)])[0][2]).toBeLessThan(100)
+    expect(paint([title, branch], folded)[0][2]).toBeLessThan(100)
+    expect(paint([title, branch])[0][2]).toBeGreaterThan(100)
+    expect(paint([title, { ...branch, hidden: true }], folded)[0][2]).toBeGreaterThan(100)
+  })
+
+  it.each([8, 30])("names up to %i visible nodes and keeps selected and hovered names above the limit", (limit) => {
+    const nodes = Array.from({ length: limit + 1 }, (_, index) => named(`n${index}`, 50 + index * 45, 100))
+    const render = (focus = state(), bounds = { ...viewport, right: 1500 }) => names(paint(nodes, focus, bounds, 1, limit === 30))
+    expect(render()).toEqual([])
+    expect(render(state({ selected: "n0", hovered: "n1" })).sort()).toEqual(["n0", "n1"])
+    expect(render(state({ selected: "n0", hovered: "n0" }))).toEqual(["n0"])
+    const visible = nodes.slice(0, limit).map(node => node.label)
+    expect(render(state(), { ...viewport, right: nodes[limit].x! - 1 })).toEqual(visible)
+    nodes[limit].hidden = true
+    expect(render()).toEqual(visible)
+  })
+
+  it.each([8, 30])("names a hovered edge ring without counting it toward the %i-node limit", limit => {
+    const inside = Array.from({ length: limit }, (_, index) => named(`n${index}`, 100 + index * 45, 100))
+    const bounds = { ...viewport, right: 1500 }
+    const edge = named("edge", -1, 100)
+    const render = (nodes: CanvasNode[]) => names(paint(nodes, state({ hovered: edge.id }), bounds, 1, limit === 30))
+    expect(render([edge, ...inside])).toEqual(["edge", ...inside.map(node => node.label)])
+    expect(render([edge, ...inside, named("extra", 100, 200)])).toEqual(["edge"])
+    expect(render([named("edge", -100, 100)])).toEqual([])
+  })
+
+  it("names a full-screen branch when only its fold badge is visible and hovered", () => {
+    const branch = named("branch", -15, 100)
+    const focus = state({ hovered: branch.id, descendants: new Map([[branch.id, 1]]), folded: new Set([branch.id]) })
+    expect(names(paint([branch], focus, viewport, 1, true))).toEqual(["branch"])
+    expect(names(paint([branch], state({ hovered: branch.id }), viewport, 1, true))).toEqual([])
+  })
+
+  it("separates adjacent two-line titles on opposite sides of their nodes", () => {
+    const calls = paint([named("abcdefghijklmnopqrst", 180, 100), named("ABCDEFGHIJKLMNOPQRST", 242, 105)], state(), viewport, 1, true)
+    expect(calls).toHaveLength(4)
+    expect(calls[0][2]).toBeGreaterThan(110)
+    expect(calls[3][2]).toBeLessThan(90)
+  })
+
+  it("keeps sidebar titles on one line while full screen keeps two", () => {
+    const title = named("abcdefghijklmnopqrst", 180, 100)
+    expect(names(paint([title]))).toEqual(["abcdefghijk…"])
+    expect(names(paint([title], state(), viewport, 1, true)).join("")).toBe(title.label)
+  })
+
+  it("gives scarce label space to the hovered and selected subjects", () => {
+    const close = [named("ordinary", 100, 100), named("selected", 114, 100), named("hovered", 128, 100)]
+    const narrow = { ...viewport, left: 55, right: 175 }
+    expect(names(paint(close, state({ selected: "selected", hovered: "hovered" }), narrow))).toEqual(["hovered", "selected"])
+    expect(names(paint(close, state({ selected: "selected" })))).toContain("selected")
+  })
+
+  it("uses free space beside a subject when nodes block both vertical positions", () => {
+    const calls = paint([named("title", 100, 100), named("next", 100, 135), named("previous", 100, 65)])
+    expect(calls[0][0]).toBe("title")
+    expect(calls[0][1]).toBeGreaterThan(130)
+  })
+
+  it("keeps a title off the node directly below it", () => {
+    const calls = paint([named("title", 100, 100), named("next", 100, 135)])
+    expect(calls[0][2]).toBeLessThan(90)
   })
 
   it("keeps the hovered node's label readable even when zoomed out", () => {
     const small = named("report.md", 200, 100)
     const zoom = 0.1
     const bounds = { ...viewport, right: viewport.right / zoom, bottom: viewport.bottom / zoom }
-    expect(names(paint([small], state(), bounds, zoom))).toEqual([])
+    expect(names(paint([small], state(), bounds, zoom))).toEqual([small.label])
     expect(names(paint([small], state({ hovered: small.id }), bounds, zoom))).toEqual([small.label])
   })
 

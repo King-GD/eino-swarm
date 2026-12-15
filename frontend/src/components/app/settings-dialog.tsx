@@ -69,7 +69,7 @@ function sections(t: Translate) {
       id: "general",
       label: t("settings.nav.general"),
       icon: Palette,
-      keys: "appearance theme light dark palette zwai fofa font size serif mono width full wide standard comfortable transcript user developer compact 语言 中文 english 外观 主题 配色 字体 字号 UI 正文 代码 铺满 宽屏 标准 宽度 用户 开发 精简",
+      keys: "appearance theme light dark palette zwai fofa fofa one font size serif mono width full wide standard comfortable transcript user developer compact 语言 中文 english 外观 主题 配色 字体 字号 UI 正文 代码 铺满 宽屏 标准 宽度 用户 开发 精简",
     },
     {
       id: "personality",

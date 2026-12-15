@@ -40,6 +40,23 @@ describe("AskCardView", () => {
     answerAsk.mockClear()
   })
 
+  it("formats the question and choice without nested controls or changing the submitted value", async () => {
+    const label = "**First**"
+    const questions = [{ id: "q", prompt: "## Choose", options: [
+      { id: "a", label, description: "Use `one` [reference](https://example.invalid)" },
+      { id: "b", label: "Second" },
+    ] }]
+    render(<AskCardView card={card({ questions })} />)
+    expect(screen.getByRole("heading")).toHaveTextContent("Choose")
+    const choice = screen.getByText("First").closest("button")!
+    expect(choice.querySelector("strong")).toHaveTextContent("First")
+    expect(choice.querySelector("code")).toHaveTextContent("one")
+    expect(choice.querySelector("a, button, input")).toBeNull()
+    fireEvent.click(choice)
+    fireEvent.click(screen.getByTestId("ask-submit"))
+    await waitFor(() => expect(answerAsk).toHaveBeenCalledWith("tc_1", { q: { answers: [label] } }, undefined))
+  })
+
   it("posts the chosen label after Submit", async () => {
     render(<AskCardView card={card()} turnId="original-turn" />)
     expect(screen.getByTestId("ask-card").textContent).toContain("Your answer needed")

@@ -93,7 +93,7 @@ test("a restored form can be answered even when the earlier acceptance arrives l
   const id = created.thread?.id ?? created.id
   expect(id).toBeTruthy()
   const base = { thread_id: id, turn_id: "restored-turn", agent_id: "manager", tool_call_id: "restored-ask", created_at: "2026-10-23T12:00:00Z" }
-  const args = JSON.stringify({ questions: [{ id: "path", prompt: "Choose a route", options: [{ id: "one", label: "First" }, { id: "two", label: "Second" }] }] })
+  const args = JSON.stringify({ questions: [{ id: "path", prompt: "Choose a **route**", options: [{ id: "one", label: "**First**", description: "Use `one`" }, { id: "two", label: "Second" }] }] })
   const waiting = { running: true, turn_id: base.turn_id, awaiting_answer: true }
   await page.addInitScript((threadId: string) => {
     const NativeEventSource = window.EventSource
@@ -141,10 +141,12 @@ test("a restored form can be answered even when the earlier acceptance arrives l
     await page.getByRole("button", { name: title, exact: true }).click()
     const form = page.getByTestId("pending-asks")
     const first = form.getByRole("radio", { name: "First", exact: true })
+    await expect(form.locator("strong")).toHaveText(["route", "First"])
+    await expect(first.locator("code")).toHaveText("one")
     await first.click()
     await form.getByTestId("ask-submit").click()
     const expected = { expected_turn_id: base.turn_id, call_id: base.tool_call_id }
-    const firstAnswer = { ...expected, answers: { path: { answers: ["First"] } } }
+    const firstAnswer = { ...expected, answers: { path: { answers: ["**First**"] } } }
     await expect.poll(() => submitted).toEqual([firstAnswer])
 
     await page.evaluate((rows) => window.dispatchEvent(new CustomEvent("send-ask-recovery-events", { detail: rows })), [

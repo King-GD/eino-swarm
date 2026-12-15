@@ -279,7 +279,7 @@ func runDesktopAttachment(control io.Reader, readyPipe io.Writer) error {
 		u.RawQuery = q.Encode()
 		windowURL = u.String()
 	}
-	opts := desktop.Options{URL: windowURL, Title: "zwai", Version: version}
+	opts := desktop.Options{URL: windowURL, Title: desktop.DisplayName, Version: version}
 	opts, cleanup, err := attachDesktopRecovery(opts, spec, func(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -336,6 +336,7 @@ func recoveryWindowURL(base, threadID, projectID string) string {
 		return base
 	}
 	q := u.Query()
+	q.Set("recovery", "1")
 	if threadID != "" {
 		q.Set("recovery_thread", threadID)
 	} else if projectID != "" {

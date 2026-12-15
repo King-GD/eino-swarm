@@ -25,7 +25,7 @@ func admitGoalTurn(tx *gorm.DB, threadID string, admission *GoalTurnAdmission, r
 		return err
 	}
 	if expected.ID != threadID || !sameGoal(&current, GoalTurnScope{Goal: expected.Goal, GoalStartedAt: expected.GoalStartedAt}) ||
-		current.GoalVerificationSeq != expected.GoalVerificationSeq {
+		current.GoalRevisionSeq != expected.GoalRevisionSeq || current.GoalVerificationSeq != expected.GoalVerificationSeq {
 		return ErrGoalAdmissionChanged
 	}
 	var predecessor Turn
@@ -39,7 +39,7 @@ func admitGoalTurn(tx *gorm.DB, threadID string, admission *GoalTurnAdmission, r
 		resume.TurnID = predecessor.ID
 		fields = map[string]any{
 			"goal_complete": false, "goal_auto_turns": 0, "goal_capped": false,
-			"goal_blocked": false, "goal_block_reason": "", "goal_idle": false,
+			"goal_blocked": false, "goal_block_reason": "", "goal_idle": false, "goal_pause_reason": "",
 		}
 	} else if predecessor.ID != admission.Predecessor || current.GoalAutoTurns != expected.GoalAutoTurns ||
 		current.GoalComplete || current.GoalBlocked || current.GoalCapped || current.GoalIdle || current.PlanMode {

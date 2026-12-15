@@ -59,7 +59,7 @@ func (e *Engine) runScheduleTitle(id, origin, prompt string) {
 	if title == "" {
 		return
 	}
-	if _, err := e.store.ApplyAutoScheduleTitle(id, title); err != nil {
+	if _, err := e.store.ApplyAutoScheduleTitle(id, prompt, title); err != nil {
 		e.log.Warn("could not apply the generated schedule title", "schedule", id, "err", err)
 	}
 }

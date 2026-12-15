@@ -310,7 +310,7 @@ const managerControlKinds = new Set([
   "turn", "user_message", "resumed", "restart_resumed", "failure_continued", "done", "error",
   "max_iterations", "max_iterations_continued", "workers_collection_resumed", "workers_collection_declined",
   "image_generation", "schedule", "schedule_fired", "schedule_skipped", "schedule_cancelled", "goal",
-  "goal_complete", "goal_blocked", "goal_capped", "goal_idle", "goal_resumed", "goal_continued", "goal_edited",
+  "goal_progress", "goal_complete", "goal_blocked", "goal_capped", "goal_idle", "goal_resumed", "goal_continued", "goal_edited",
 ])
 
 function isManagerControl(event: RemoteEvent): boolean {

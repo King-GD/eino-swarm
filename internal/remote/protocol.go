@@ -504,6 +504,7 @@ type ThreadDetail struct {
 	GoalBlockReason  string                          `json:"goal_block_reason,omitempty"`
 	GoalCapped       bool                            `json:"goal_capped,omitempty"`
 	GoalIdle         bool                            `json:"goal_idle,omitempty"`
+	GoalPauseReason  string                          `json:"goal_pause_reason,omitempty"`
 	GoalStartedAt    string                          `json:"goal_started_at,omitempty"`
 	PlanOn           bool                            `json:"plan_on,omitempty"`
 	ProviderID       string                          `json:"provider_id,omitempty"`

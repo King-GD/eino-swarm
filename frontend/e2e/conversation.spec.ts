@@ -733,7 +733,7 @@ test("edits a sent message in place and restarts from there", async ({
   page,
 }) => {
   await freshConversation(page)
-  const first = "Look at this from two angles and merge the findings"
+  const first = "Look at this from **two angles** and merge the findings"
   const second = "Now compare those findings with the first pass"
   await send(page, first)
   await waitForIdle(page)
@@ -741,10 +741,12 @@ test("edits a sent message in place and restarts from there", async ({
   await waitForIdle(page)
   await expect(page.getByTestId("user-message")).toHaveCount(2)
 
+  await expect(page.getByTestId("user-message").first().locator("strong")).toHaveText("two angles")
   await page.getByTestId("user-message").first().hover()
   await page.getByRole("button", { name: "Edit message" }).first().click()
   const editor = page.getByTestId("user-message-editor")
   await expect(editor).toBeVisible()
+  await expect(editor.getByRole("textbox", { name: "Edit message" })).toHaveValue(first)
   await expect(composer(page)).toHaveValue("")
   const edited = "Look at this from two angles and merge the findings again"
   await editor.getByRole("textbox", { name: "Edit message" }).fill(edited)

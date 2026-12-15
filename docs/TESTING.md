@@ -415,6 +415,14 @@ that the main draft and transcript are preserved. The browser outcomes cover
 the phone web bundle. Native packaged UI and physical-device acceptance use
 their separate runs.
 
+The phone file-link scenario in that spec uses the scripted host. Check
+headings and table cells, then open the completed side reply's file and
+return to the same draft and focused link. The component test also checks
+Android Back and rejects links in the streaming preview. On PC, run
+`plan.spec.ts`, `ask-restart.spec.ts`, `quotes.spec.ts` and the edit and
+compact cases in `conversation.spec.ts`. Assert the rendered elements and
+the original Markdown sent by edit, copy and answer actions separately.
+
 ```bash
 go test -race -count=1 ./internal/remote -run '^TestPhone(SideChat|AndPCShare)'
 (cd mobile && npm test -- side-chat client.test.ts)
@@ -2109,6 +2117,31 @@ ZWAI_E2E_WORKER_COMPLETION=1 ZWAI_E2E_PORT=8990 ZWAI_E2E_DATA_DIR=/tmp/zwai-coll
 Trace、窗口截图及完整 cleanup。正常离线脚本的窗口验收不能替代提前 final 的
 故障分支回归；生产源码变化后须重新绑定候选，不能复用旧包证据。
 
+## Ordinary goal acceptance and automatic recovery
+
+Run these tests with a local, isolated provider fixture.
+
+```bash
+go test -race -count=1 -timeout 8m ./internal/engine -run 'Goal|ModelRetry|WorkerCollection'
+go test -race -count=1 -timeout 5m . ./internal/store ./internal/provider ./internal/remote -run 'Goal|PendingChange|ScheduleTitle'
+```
+
+- `goal_progress_http_test.go` covers a partial target, discarded conditions,
+  local verification failures, a lost progress tool result and a live edit.
+  Compare the completion's `progress_seq` with the ready snapshot in its turn.
+  `goal_progress_wake_test.go` and the store suite check claimed prompt
+  refresh, recadence, manual edits, title ownership and rollback.
+- `goal_final_worker_http_test.go` attempts closure with running and finished
+  uncollected workers. It checks collection of the same worker, zero polling
+  during a wait, steering and Stop at the real manager and worker boundary.
+- `goal_outage_http_test.go` and `goal_repetition_http_test.go` exercise
+  provider recovery, local side effects, persistent failure and repeated
+  results. Count manager requests and inspect the saved reason after pause.
+- `TestOrdinaryGoalProgressAndCompletionReachEncryptedWatchAndReopen`
+  checks encrypted phone delivery and paged history. Run
+  `mobile/e2e/goal-completion.spec.ts` for expandable evidence and completion.
+  The PC pause and scheduled suites below also check persistence on reload.
+
 ## Trailing goals and verified scheduling reports (F-150 / C-009 / C-012)
 
 Verified `/goal` completion is covered by
@@ -2120,8 +2153,8 @@ The completion executor verifies that its own assistant batch contains only
 `complete_goal`. A storage fault on that call's asynchronous Trace insert
 preserves valid completion when the earlier exec receipt is durable.
 A new sibling tool in the completion batch still refuses the proof.
-The semantic control and successful verified case each use three manager
-requests and one actual verification command. The keyless
+The ordinary goal control uses four manager requests including its evidence
+submission. The verified case uses three. Each runs one local command. The keyless
 `ZWAI_E2E_GOAL_SCHEDULE=1` browser suite checks the open goal after refusal
 and the persisted completion reference after a successful check.
 `TestConcurrentGoalModeChangeKeepsPlainGoalCompletable` and
@@ -7913,8 +7946,9 @@ the goal, either tool order must agree, the last check can finish, and independe
 waits remain valid. Database failure checks must leave completion state and its
 Trace event together. The keyless loopback HTTP fixture in
 `frontend/e2e/goal-schedule.spec.ts` exercises Run now and automatic fires through
-the real tool graph, checks the recoverable `goal_schedule_conflict`, then ends
-the wait and completes the goal. It verifies Waiting/Open, then Idle with the
+the real tool graph, checks the recoverable `goal_schedule_conflict` and
+the new instruction on the original wake, then ends the wait, submits
+the final checklist and completes the goal. It verifies Waiting/Open, then Idle with the
 completed goal strip hidden and the completion notice retained after reload,
 preserving screenshots and Trace JSON. The verified local command case follows
 failure, retry, a stale pass and eventual completion through the actual HTTP
@@ -9138,6 +9172,13 @@ a client at all is verified in the engine and reducer tests.
   launch may prompt for Local Network access (LAN model endpoints); denying
   it looks like `no route to host` while Terminal curl still works. ⌘Q should return the shell promptly without
   `Window #1 not found` warnings. Wails cannot be driven by these tests.
+- **Windows caption colour**: in a Windows 11 guest, hold the OS theme fixed,
+  open the desktop client and switch the application between light and dark via
+  its menu. Compare a flat part of the native caption with the conversation
+  sidebar in each screenshot. Check that the native title, minimize,
+  maximize and close controls remain legible and in place. The caption follows
+  the rendered sidebar colour, including palette changes. Windows high
+  contrast uses the system caption colour.
 - **CJK IME**: leftover Latin confirmed with Enter must stay in the composer;
   the next Enter sends. The desktop window is WebKit, which fires
   `compositionend` before that key — Chromium unit tests cannot replace a real

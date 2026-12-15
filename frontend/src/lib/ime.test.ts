@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { afterImeSettles, enterSendsMessage, IME_KEYCODE } from "./ime"
+import { afterImeSettles, enterSendsMessage, IME_KEYCODE, imeOwnsKey } from "./ime"
 
 function key(
   partial: Partial<Pick<KeyboardEvent, "key" | "shiftKey" | "isComposing" | "keyCode">> = {},
@@ -36,6 +36,18 @@ describe("enterSendsMessage", () => {
 
   it("does not send the IME Process key", () => {
     expect(enterSendsMessage(key({ keyCode: IME_KEYCODE }), false)).toBe(false)
+  })
+})
+
+describe("imeOwnsKey", () => {
+  it("claims keys while composing and the key that ended composition", () => {
+    expect(imeOwnsKey(key({ key: "Escape", isComposing: true, keyCode: 27 }), false)).toBe(true)
+    expect(imeOwnsKey(key({ key: "Escape", keyCode: IME_KEYCODE }), false)).toBe(true)
+    expect(imeOwnsKey(key({ key: "Escape", keyCode: 27 }), true)).toBe(true)
+  })
+
+  it("leaves settled keys to the app", () => {
+    expect(imeOwnsKey(key({ key: "Escape", keyCode: 27 }), false)).toBe(false)
   })
 })
 

@@ -50,16 +50,19 @@ it("streams in the side panel and keeps the running task's draft and Stop", asyn
     fireEvent.change(question, { target: { value: text } })
     fireEvent.click(within(panel).getByRole("button", { name: "Send side question" }))
   }
-  ask("Where is the evidence?")
-  await advance(0, OpSideChatDelta, "First streamed text")
-  expect(within(panel).getByTestId("side-chat-partial")).toHaveTextContent("First streamed text")
-  await advance(0, OpSideChat, "Complete side answer")
-  expect(within(panel).getByRole("log")).toHaveTextContent("Complete side answer")
+  ask("Where is the **evidence**?")
+  await advance(0, OpSideChatDelta, "**First streamed text**")
+  expect(within(panel).getByRole("log")).toHaveTextContent("Where is the **evidence**?")
+  expect(within(panel).getByRole("strong")).toHaveTextContent("First streamed text")
+  const answer = "| Check |\n| --- |\n| Done |\n\n```text\nresult\n```"
+  await advance(0, OpSideChat, answer)
+  expect(within(panel).getByRole("cell", { name: "Done" })).toBeInTheDocument()
+  expect(within(panel).getByRole("log").querySelector("pre")).toHaveTextContent("result")
   expect(within(panel).queryByTestId("side-chat-partial")).not.toBeInTheDocument()
   ask("Any other evidence?")
   expect(rpc).toHaveBeenCalledWith(expect.objectContaining({
     op: OpSideChat, thread_id: "t1", side_chat: { question: "Any other evidence?", history: [
-      { question: "Where is the evidence?", answer: "Complete side answer" },
+      { question: "Where is the **evidence**?", answer },
     ] },
   }), expect.anything())
   await advance(1, OpSideChatDelta, "Draft side reply")
@@ -143,4 +146,28 @@ it("keeps the draft local until the replacement link's task data is ready", () =
   view.rerender(<ThreadScreen {...props} fileLink={nextLink} sideChatTransportReady />)
   expect(within(panel).getByRole("button", { name: "Send side question" })).toBeEnabled()
   expect(rpc).not.toHaveBeenCalledWith(expect.objectContaining({ op: OpSideChat }), expect.anything())
+})
+
+it("previews only completed file links and returns to the same side draft before leaving the task", async () => {
+  const { props, handlers, advance } = fixture()
+  render(<ThreadScreen {...props} />)
+  fireEvent.click(screen.getByRole("button", { name: "Task side chat" }))
+  const panel = screen.getByRole("dialog")
+  const input = within(panel).getByRole("textbox", { name: "Side question" })
+  fireEvent.change(input, { target: { value: "Where?" } })
+  fireEvent.click(within(panel).getByRole("button", { name: "Send side question" }))
+  await advance(0, OpSideChatDelta, "See `draft.txt`.")
+  expect(within(panel).queryByRole("button", { name: "draft.txt" })).toBeNull()
+  await advance(0, OpSideChat, "See `draft.txt`.")
+  fireEvent.change(input, { target: { value: "Follow-up" } })
+  const button = within(panel).getByRole("button", { name: "draft.txt" })
+  fireEvent.click(button)
+  expect(await screen.findByTestId("phone-file-browser")).toBeVisible()
+  act(() => { expect(window.__zwaiAndroidBack?.()).toBe(true) })
+  expect(screen.queryByTestId("phone-file-browser")).toBeNull()
+  expect(button).toHaveFocus()
+  expect(input).toHaveValue("Follow-up")
+  act(() => { expect(window.__zwaiAndroidBack?.()).toBe(true) })
+  expect(screen.queryByRole("dialog")).toBeNull()
+  expect(handlers.onBack).not.toHaveBeenCalled()
 })

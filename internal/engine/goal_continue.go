@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -62,13 +61,28 @@ func (rt *runtime) continueGoal(status string) {
 		rt.reapParked()
 		return
 	}
-	// A failed answer was withheld, not an empty successful continuation.
-	// Its separate durable limit still bounds retries even without tool work.
-	if last != nil && !isStoredScheduleClaimMismatch(last) && last.GoalContinue &&
-		!rt.engine.turnHasCountedGoalActivity(rt.threadID, last.ID) {
-		rt.reapParked()
-		rt.engine.holdGoalIdle(rt.threadID)
-		return
+	// Only a successful continuation can decide it had nothing to do. An
+	// unavailable provider never gave the manager that opportunity.
+	text := GoalContinueText()
+	if last != nil && last.Status == store.TurnError && !isStoredScheduleClaimMismatch(last) {
+		text += " " + recoveryEffectsCue
+	}
+	if last != nil && last.Status == store.TurnDone && last.GoalContinue {
+		cue, hold, err := rt.nextGoalAction(last)
+		if err != nil {
+			rt.engine.log.Warn("could not check goal progress", "thread", rt.threadID, "err", err)
+			rt.engine.capGoalRetry(th, last.ID, `{"reason":"goal_progress_unavailable"}`)
+			rt.reapParked()
+			return
+		}
+		if hold != "" {
+			rt.reapParked()
+			rt.engine.pauseGoalAfterTurn(th, last.ID, KindGoalIdle, hold)
+			return
+		}
+		if cue != "" {
+			text += " " + cue
+		}
 	}
 	goal := &store.GoalTurnAdmission{Expected: *th}
 	if last != nil {
@@ -80,7 +94,7 @@ func (rt *runtime) continueGoal(status string) {
 	var startErr error
 	for attempt := 0; attempt < 8; attempt++ {
 		_, startErr = rt.engine.StartTurnInput(rt.threadID, UserInput{
-			Text: GoalContinueText(), ContinueGoal: true, goalAdmission: goal,
+			Text: text, ContinueGoal: true, goalAdmission: goal,
 		})
 		if startErr == nil {
 			return
@@ -203,7 +217,7 @@ func (e *Engine) pauseOpenGoalOnInterrupt(threadID string) {
 		return
 	}
 	if err := e.store.UpdateThread(threadID, map[string]any{
-		"goal_capped": true,
+		"goal_capped": true, "goal_pause_reason": "interrupted",
 	}); err != nil {
 		e.log.Warn("could not pause the standing objective after interrupt",
 			"thread", threadID, "err", err)
@@ -221,7 +235,7 @@ func (rt *runtime) markGoalCapped(th *store.Thread, capN int) {
 		return
 	}
 	if err := rt.engine.store.UpdateThread(rt.threadID, map[string]any{
-		"goal_capped": true,
+		"goal_capped": true, "goal_pause_reason": "",
 	}); err != nil {
 		rt.engine.log.Warn("could not mark the standing objective as capped",
 			"thread", rt.threadID, "err", err)
@@ -236,44 +250,16 @@ func (rt *runtime) markGoalCapped(th *store.Thread, capN int) {
 }
 
 func lastThreadTurn(e *Engine, threadID string) *store.Turn {
-	turns, err := e.store.ListTurns(threadID)
-	if err != nil || len(turns) == 0 {
+	last, err := e.store.LatestTurn(threadID)
+	if err != nil || last.ID == "" {
 		return nil
 	}
-	return &turns[len(turns)-1]
-}
-
-func (e *Engine) holdGoalIdle(threadID string) {
-	th, err := e.store.GetThread(threadID)
-	if err != nil || !pursuingGoal(th) || th.GoalIdle {
-		return
-	}
-	if err := e.store.UpdateThread(threadID, map[string]any{"goal_idle": true}); err != nil {
-		e.log.Warn("could not hold auto-continue after a no-progress continuation",
-			"thread", threadID, "err", err)
-		return
-	}
-	e.record(store.Event{
-		ThreadID: threadID, TurnID: e.lastTurnID(threadID),
-		Kind: KindGoalIdle, AgentID: swarm.DefaultManagerID,
-		Text: goalIdleNotice,
-	})
-}
-
-// turnHasCountedGoalActivity reports tool work that moved the objective.
-// complete_goal / block_goal close pursuit themselves and must not count
-// as "keep going" activity. reopen_goal only restores pursuit.
-func (e *Engine) turnHasCountedGoalActivity(threadID, turnID string) bool {
-	if turnID == "" {
-		return false
-	}
-	counted, err := e.store.HasTurnToolCall(context.Background(), threadID, turnID, goalToolActivity)
-	return err == nil && counted
+	return &last
 }
 
 func goalToolActivity(text string) bool {
 	switch toolCallName(text) {
-	case ToolCompleteGoal, ToolBlockGoal, ToolReopenGoal, "":
+	case ToolCompleteGoal, ToolBlockGoal, ToolReopenGoal, ToolGoalProgress, "":
 		return false
 	default:
 		return true

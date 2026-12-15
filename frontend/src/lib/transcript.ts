@@ -31,6 +31,7 @@ import {
   steerRevisionsBefore,
 } from "./transcript-steer"
 import { applyScheduleEvent, sealQuietTurns } from "./transcript-schedule"
+import { goalProgress, type GoalProgress } from "./goal-progress"
 import { goalVerification, type GoalVerification } from "./goal-verification"
 import { applyToolEvent, splitToolCall, summarise } from "./transcript-tool-block"
 import { keepWorkerLive, closePendingTools, parseWorkerRetention, settleFailedWorkers, type WorkerRetention } from "./transcript-worker-ownership"
@@ -52,15 +53,8 @@ export { toolNameOf } from "./transcript-tool-block"
 export { parseIterationLimit, parsePulse } from "./transcript-pulse"
 export { splitQueuedSteers } from "./transcript-steer"
 
-export {
-  compactBriefing,
-  compactNotice,
-  goalCappedNotice,
-  goalIdleNotice,
-  goalNotice,
-  goalSessionNotice,
-  modelRetryNotice,
-}
+export { compactBriefing, compactNotice, goalCappedNotice, goalIdleNotice,
+  goalNotice, goalSessionNotice, modelRetryNotice }
 export { parseReview, reviewNotice, reviewPanelHint } from "./transcript-review"
 
 /** A transcript is a list of blocks per agent. The event stream is flat and
@@ -94,11 +88,12 @@ export interface Block {
   text: string
   /** Source goal event for chat projection; the original receipt stays in Trace. */
   goalNoticeKind?: "goal_resumed" | "goal_continued"
+  goalProgress?: GoalProgress
   goalVerification?: GoalVerification
   /** The firing receipt identifies a scheduled result outside its folded process. */
   scheduleFired?: boolean
   /** Incoming peer messages belong to the conversation even during a quiet check. */
-  peerTask?: { threadId?: string; turnId?: string }
+  peerTask?: { threadId?: string; turnId?: string; body: string }
   /** Only successful/in-flight compaction receives secondary status styling. */
   compacted?: boolean
   /** Shared service cooldown identity, independent of the waiting role/turn. */
@@ -363,7 +358,7 @@ export function reduceEvent(
   if (ev.kind === "task_message") {
     const manager = touchAgent(next, MANAGER_ID)
     const notice = block(ev, "notice", `Peer task ${ev.source_thread_id ?? ""}: ${ev.text ?? ""}`)
-    notice.peerTask = { threadId: ev.source_thread_id, turnId: ev.source_turn_id }
+    notice.peerTask = { threadId: ev.source_thread_id, turnId: ev.source_turn_id, body: ev.text ?? "" }
     if (!manager.blocks.some((b) => b.id === notice.id)) append(manager, notice)
     return next
   }
@@ -394,6 +389,11 @@ export function reduceEvent(
   // compact-summarizer (or similar) worker in the roster.
   if (ev.kind === "goal") {
     append(touchAgent(next, MANAGER_ID), block(ev, "notice", goalNotice(ev.text)))
+    return next
+  }
+  if (ev.kind === "goal_progress") {
+    const progress = goalProgress(ev)
+    if (progress) append(touchAgent(next, MANAGER_ID), { ...block(ev, "notice", "Goal checklist"), goalProgress: progress })
     return next
   }
   if (ev.kind === "goal_complete") {

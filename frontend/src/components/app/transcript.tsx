@@ -3,6 +3,7 @@ import { SpeechReadButton } from "./speech-read-button"
 import { IterationLimitCard } from "./iteration-limit-card"
 import { BackoffNotice } from "./backoff-notice"
 import { GenerationNotice } from "./generation-notice"
+import { GoalProgressNotice } from "../goal-progress-notice"
 import { GoalVerificationNotice } from "./goal-verification-notice"
 import {
   ArrowUpToLine,
@@ -102,7 +103,7 @@ export function Transcript({
   onSelectAgent: (id: string) => void
   /** Edit-and-resend from this user_message seq: the bubble below is cleared
    *  and the turn starts again at that position. */
-  onResendUser?: (text: string, seq: number) => void | Promise<boolean>
+  onResendUser?: (text: string, seq: number, removeImageIds?: string[]) => void | Promise<boolean>
   /** Continue the latest failed turn from the context it had when it failed. */
   onContinueFailed?: (turnId: string) => void | Promise<boolean>
   /** Pull one unread steer into the composer. The caller retracts it. */
@@ -326,7 +327,7 @@ export function Transcript({
                     onRetry={b.kind === "error" && canRetryInput(b.turnId) ? () => void retryInput(b.turnId) : undefined}
                     retrying={retryingTurn === b.turnId}
                     editing={(editingSeq === b.seq || rejectedEdit?.seq === b.seq) && !rewindHidesEdit(state.rewindCut, b.seq)}
-                    editText={rejectedEdit?.seq === b.seq ? rejectedEdit.text : undefined}
+                    editDraft={rejectedEdit?.seq === b.seq ? rejectedEdit : undefined}
                     onBeginEdit={beginEdit}
                     onCancelEdit={cancelEdit}
                   />
@@ -381,7 +382,7 @@ const BlockView = memo(function TranscriptBlockView({
   onRetry,
   retrying,
   editing,
-  editText,
+  editDraft,
   onBeginEdit,
   onCancelEdit,
 }: {
@@ -398,11 +399,11 @@ const BlockView = memo(function TranscriptBlockView({
   onReadAnswer: () => void
   collapseProcess?: boolean
   onSelectAgent: (id: string) => void
-  onResendUser?: (text: string, seq: number) => void
+  onResendUser?: (text: string, seq: number, removeImageIds?: string[]) => void
   onRetry?: () => void
   retrying?: boolean
   editing?: boolean
-  editText?: string
+  editDraft?: { text: string; removeImageIds?: string[] }
   onBeginEdit?: (seq: number) => void
   onCancelEdit?: () => void
 }) {
@@ -414,7 +415,7 @@ const BlockView = memo(function TranscriptBlockView({
           block={block}
           threadId={threadId}
           editing={editing}
-          editText={editText}
+          editDraft={editDraft}
           onBeginEdit={
             onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined
           }
@@ -492,6 +493,7 @@ const BlockView = memo(function TranscriptBlockView({
       return <IterationLimitCard block={block} />
 
     case "notice":
+      if (block.goalProgress) return <GoalProgressNotice progress={block.goalProgress} t={t} />
       if (block.goalVerification) return <GoalVerificationNotice turnId={block.turnId} proof={block.goalVerification} />
       if (block.backoff?.resolvedAt) return null
       if (block.backoff) return <BackoffNotice block={block} />
@@ -822,7 +824,7 @@ function UserMessage({
   block,
   threadId,
   editing,
-  editText,
+  editDraft,
   onBeginEdit,
   onCancelEdit,
   onResend,
@@ -830,33 +832,37 @@ function UserMessage({
   block: Block
   threadId?: string
   editing?: boolean
-  editText?: string
+  editDraft?: { text: string; removeImageIds?: string[] }
   onBeginEdit?: () => void
   onCancelEdit?: () => void
-  onResend?: (text: string, seq: number) => void
+  onResend?: (text: string, seq: number, removeImageIds?: string[]) => void
 }) {
   const t = useT()
   const quoted = parseQuotedMessage(block.text)
   const [draft, setDraft] = useState(
     quoted.quotes.length > 0 ? quoted.body : block.text,
   )
+  const [removed, setRemoved] = useState<string[]>([])
+  const images = block.images?.filter((image) => !removed.includes(image.id))
   const composingRef = useRef(false)
   const cancelIme = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (!editing) return
-    const text = editText ?? block.text
+    setRemoved(editDraft?.removeImageIds ?? [])
+    const text = editDraft?.text ?? block.text
     const next = parseQuotedMessage(text)
     setDraft(next.quotes.length > 0 ? next.body : text)
-  }, [editing, editText, block.text])
+  }, [editing, editDraft, block.text])
   useEffect(() => () => cancelIme.current?.(), [])
 
   const submit = () => {
     const next = parseQuotedMessage(block.text)
     const payload =
       next.quotes.length > 0 ? formatQuotedMessage(next.quotes, draft) : draft
-    if (!payload.trim() && !(block.images && block.images.length > 0)) return
+    if (!payload.trim() && !images?.length) return
     onCancelEdit?.()
-    onResend?.(payload, block.seq)
+    if (removed.length) onResend?.(payload, block.seq, removed)
+    else onResend?.(payload, block.seq)
   }
 
   return (
@@ -869,7 +875,8 @@ function UserMessage({
           >
             <InputThumbs
               threadId={threadId}
-              images={block.images}
+              images={images}
+              onRemove={(id) => setRemoved((ids) => [...ids, id])}
               className={draft || quoted.quotes.length > 0 ? "mb-2" : undefined}
             />
             {quoted.quotes.length > 0 ? (
@@ -924,7 +931,7 @@ function UserMessage({
                 disabled={
                   !draft.trim() &&
                   quoted.quotes.length === 0 &&
-                  !(block.images && block.images.length > 0)
+                  !images?.length
                 }
                 onClick={submit}
               >

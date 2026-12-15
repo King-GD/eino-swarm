@@ -18,6 +18,7 @@ import { flatten, jsonPreview, looksPacked } from "./tool-preview"
 import { scheduleToolNotice } from "./inbox-preview"
 import { quietScheduleTurns, scheduleCompletionQuiet, scheduleReportOutcome } from "./schedule"
 import { applyAnswerBackoff, modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
+import { goalPauseKey, goalProgress, type GoalProgress } from "../../../frontend/src/lib/goal-progress"
 import { goalVerification, type GoalVerification } from "../../../frontend/src/lib/goal-verification"
 
 export type BlockKind =
@@ -71,10 +72,12 @@ export type CompactBlock = {
   cooldownId?: string
   scheduleCheck?: "fired" | "quiet" | "findings"
   scheduleQuiet?: boolean
-  peerTask?: { threadId?: string; turnId?: string }
+  planMarkdown?: boolean
+  peerTask?: { threadId?: string; turnId?: string; body: string }
   generation?: GenerationInterruption
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
+  goalProgress?: GoalProgress
   goalVerification?: GoalVerification
 }
 
@@ -249,7 +252,7 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       return generationEvent(next, ev)
     case "task_message":
       if (!next.some((b) => b.id === blockId(ev))) {
-        next.push({ id: blockId(ev), kind: "notice", peerTask: { threadId: ev.source_thread_id, turnId: ev.source_turn_id },
+        next.push({ id: blockId(ev), kind: "notice", peerTask: { threadId: ev.source_thread_id, turnId: ev.source_turn_id, body: ev.text ?? "" },
           text: t("notice.peerTask", { id: ev.source_thread_id ?? "", text: ev.text }) })
       }
       return next
@@ -503,6 +506,11 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       return settled.concat({ id: blockId(ev), kind: cancelled ? "notice" : "error",
         text: code ? imageGenerationLabel(code) : ev.err || ev.text }, ended)
     }
+    case "goal_progress": {
+      const progress = goalProgress(ev)
+      if (progress) next.push({ id: blockId(ev), kind: "notice", text: t("goal.checklist", { passed: progress.passed, total: progress.total }), goalProgress: progress, turnId: ev.turn_id })
+      return next
+    }
     case "goal_complete": {
       const notice: CompactBlock = { id: blockId(ev), kind: "notice", text: t("notice.goalCompleted") }
       const verification = goalVerification(ev)
@@ -531,15 +539,22 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     }
     case "max_iterations_continued":
       return next
-    case "goal":
+    case "plan_updated":
+      if (ev.text.trim()) next.push({ id: blockId(ev), kind: "notice", text: ev.text, planMarkdown: true })
+      return next
     case "goal_capped":
-    case "goal_idle":
+    case "goal_idle": {
+      const key = goalPauseKey(ev.text)
+      if (key) next.push({ id: blockId(ev), kind: "notice", text: t(key) })
+      else if (ev.text && !looksPacked(ev.text)) next.push({ id: blockId(ev), kind: "notice", text: ev.text })
+      return next
+    }
+    case "goal":
     case "goal_blocked":
     case "goal_edited":
     case "goal_resumed":
     case "goal_continued":
     case "plan":
-    case "plan_updated":
     case "plan_implemented":
     case "plan_cancelled":
     case "compacted":

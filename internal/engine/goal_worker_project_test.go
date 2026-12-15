@@ -27,6 +27,8 @@ func TestGoalResumeWaitsForTaggedWorkerProjectRepair(t *testing.T) {
 				case 1:
 					scriptedToolReply(w, request, "repair-wait", "wait_agents", fmt.Sprintf(`{"agent_ids":[%q],"timeout_s":5}`, workerID))
 				case 2:
+					scriptedToolReply(w, request, "repair-progress", ToolGoalProgress, goalProgressWithReceipt("repair-wait"))
+				case 3:
 					scriptedToolReply(w, request, "repair-complete", ToolCompleteGoal, `{"summary":"Recovered and collected the original worker."}`)
 				default:
 					writeContextFlowReply(w, request.Stream, map[string]any{"content": "Recovery finished."}, "stop")

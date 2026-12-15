@@ -5,6 +5,10 @@ import { join } from "node:path"
 
 import { readComposerPlate } from "./composer-plate"
 import { freshConversation, send, waitForIdle } from "./session"
+import { restoreServerThemeAfterEach } from "./theme"
+
+// "switches theme and remembers it" saves the toggled theme on the server.
+restoreServerThemeAfterEach()
 
 test("launch with an existing conversation stays on the home page", async ({
   page,
@@ -736,11 +740,15 @@ test("desktop shell shows the build and asks before installing a release", async
   await expect(settingsDialog.getByText(/Version .* mode/)).toBeVisible()
   await settingsDialog.getByRole("button", { name: "Back to app" }).click()
   const notice = page.getByTestId("desktop-update")
-  await expect(notice.getByRole("status")).toHaveText(
+  const trigger = page.getByTestId("desktop-update-trigger")
+  await expect(trigger).toHaveAttribute(
+    "aria-label",
     "Version 9.9.9 is available. Update?",
   )
-  await notice.getByRole("button", { name: "Update" }).click()
+  await trigger.click()
+  await expect(notice.getByRole("status")).toHaveText("Update v9.9.9")
+  await notice.getByRole("button", { name: "Update", exact: true }).click()
   await expect(notice.getByRole("status")).toHaveText(
-    "Installing the update. zwai will reopen.",
+    "Installing the update. FOFA One will reopen.",
   )
 })

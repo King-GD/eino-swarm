@@ -509,7 +509,7 @@ func carriesWatchStatus(kind string) bool {
 	switch kind {
 	case "turn", "done", "error", "image_generation",
 		"schedule", "schedule_fired", "schedule_skipped", "schedule_cancelled",
-		"goal", "goal_complete", "goal_blocked", "goal_capped", "goal_idle",
+		"goal", "goal_progress", "goal_complete", "goal_blocked", "goal_capped", "goal_idle",
 		"goal_resumed", "goal_continued", "goal_edited":
 		return true
 	default:

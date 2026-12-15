@@ -38,6 +38,19 @@ function manager(state: TranscriptState) {
 }
 
 describe("standing objective and compact notices", () => {
+  it("keeps the acceptance evidence distinct from goal completion", () => {
+    const items = [{ criterion: "Check all items", done: false, observed: 2, expected: 3, evidence: "Two results read." }, { criterion: "Review", done: true, evidence: "Report returned." }]
+    const text = JSON.stringify({ items, ready: false, next_step: "Review the remaining item." })
+    const progress = ev({ kind: "goal_progress", text })
+    const state = fold([progress])
+    expect(manager(state).blocks[0].goalProgress).toMatchObject({ items, passed: 1, total: 2, nextStep: "Review the remaining item." })
+    expect(manager(state).blocks).toHaveLength(1)
+    expect(manager(state).blocks[0].text).not.toContain("completed")
+    for (const invalid of [ev({ kind: "goal_progress", agent_id: "worker", text }), ev({ kind: "goal_progress", text: text.slice(0, -4) })]) {
+      expect(manager(fold([invalid]))?.blocks ?? []).toHaveLength(0)
+    }
+  })
+
   it("only presents evidence from a manager completion with an earlier durable result", () => {
     const raw = JSON.stringify({ verification_call_id: "exec-check", verification_seq: 40 })
     for (const fields of [

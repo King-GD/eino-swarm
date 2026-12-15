@@ -57,3 +57,26 @@ func (r *Registry) WaitPendingCompletion(ctx context.Context, expected []Pending
 	}
 	return nil
 }
+
+// WaitPendingChange waits for a pending result or manager input. No worker
+// result or message is consumed. A terminal or empty roster returns at once.
+// This observation grants no authority to close a task or skip wait_agents.
+func (r *Registry) WaitPendingChange(ctx context.Context) error {
+	r.mu.Lock()
+	signals := make([]<-chan struct{}, 0, len(r.pending))
+	for _, h := range r.pending {
+		done, ready := h.waitSignal(true)
+		if ready || done == nil {
+			signals = nil
+			break
+		}
+		signals = append(signals, done)
+	}
+	r.mu.Unlock()
+	if len(signals) > 0 {
+		if inbox, queued := r.waitManagerInbox(); !queued {
+			waitOnWorkerSignals(ctx, signals, inbox, nil)
+		}
+	}
+	return ctx.Err()
+}

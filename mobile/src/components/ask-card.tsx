@@ -1,5 +1,6 @@
 import { useRef, useState } from "react"
 
+import { StaticMarkdown } from "../../../frontend/src/lib/static-markdown"
 import { ASK_OTHER_ID, type AskQuestion } from "@/lib/ask"
 import { t } from "@/lib/i18n"
 import { Button } from "@/components/ui/button"
@@ -67,11 +68,11 @@ export function AskCard({
         }}
       >
         {questions.map((q) => (
-          <fieldset key={q.id} className="flex flex-col gap-2">
+          <fieldset key={q.id} className="flex min-w-0 flex-col gap-2 wrap-anywhere">
             {q.header ? (
-              <legend className="text-xs text-muted-foreground">{q.header}</legend>
+              <legend className="text-xs text-muted-foreground"><StaticMarkdown text={q.header} inline /></legend>
             ) : null}
-            <p className="text-sm font-medium">{q.prompt}</p>
+            <div className="md-body text-sm font-medium"><StaticMarkdown text={q.prompt} /></div>
             <div className="flex flex-col gap-1">
               {q.options.map((o) => (
                 <button
@@ -84,10 +85,10 @@ export function AskCard({
                   )}
                   onClick={() => setPicks((p) => ({ ...p, [q.id]: o.id }))}
                 >
-                  {o.id === ASK_OTHER_ID ? t("ask.other") : o.label +
-                    (o.id === q.recommended_option_id ? t("ask.recommendedSuffix") : "")}
+                  <StaticMarkdown inline text={o.id === ASK_OTHER_ID ? t("ask.other") : o.label +
+                    (o.id === q.recommended_option_id ? t("ask.recommendedSuffix") : "")} />
                   {o.description ? (
-                    <span className="mt-0.5 block text-xs text-muted-foreground">{o.description}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground"><StaticMarkdown text={o.description} inline /></span>
                   ) : null}
                 </button>
               ))}

@@ -1,11 +1,12 @@
 /** Desktop update states and actions, shared by both locale catalogs. */
 export const updateEN = {
   "update.available": "Version {version} is available. Update?",
+  "update.pillAvailable": "Update v{version}",
   "update.later": "Not now",
   "update.upgrade": "Update",
   "update.checking": "Checking the latest version",
   "update.current": "This is the latest version",
-  "update.restarting": "Installing the update. zwai will reopen.",
+  "update.restarting": "Installing the update. FOFA One will reopen.",
   "update.working": "Downloading the update",
   "update.preparing": "Preparing the update",
   "update.installing": "Installing the update",
@@ -23,11 +24,12 @@ export const updateEN = {
 
 export const updateZH: { [K in keyof typeof updateEN]: string } = {
   "update.available": "有新版本 {version}，是否升级？",
+  "update.pillAvailable": "新版本 v{version}",
   "update.later": "暂不",
   "update.upgrade": "升级",
   "update.checking": "正在检查最新版本",
   "update.current": "已是最新版本",
-  "update.restarting": "正在安装更新，zwai 会重新打开。",
+  "update.restarting": "正在安装更新，FOFA One 会重新打开。",
   "update.working": "正在下载更新",
   "update.preparing": "正在准备更新",
   "update.installing": "正在安装更新",

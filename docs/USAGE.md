@@ -437,8 +437,10 @@ numbered question (`ask_user`). The card says **Your answer needed**, the
 title bar says **Your turn**, and the sidebar swaps the working pulse for a
 pinging question mark. The manager puts its recommended option first, marks
 it **(Recommended)** and gives a short reason. Pick a row, then Submit.
-Other opens a box. The same
-turn continues after the answer. Workers cannot ask. While a card is waiting,
+Questions render Markdown. Choices and their descriptions support inline
+formatting. A link inside a choice is plain text so clicking anywhere on the
+row selects the choice. Submit sends the original label. Other opens a box.
+The same turn continues after the answer. Workers cannot ask. While a card is waiting,
 Enter in the composer is Other, not a follow-up. On a paired phone, a rejected
 submission shows the PC error and keeps the selected option or Other text.
 Options whose IDs are omitted still appear, including after you reopen the
@@ -451,7 +453,9 @@ chat**. A selection within a saved message brings its message into context,
 even when the message is older than the recent preview. The panel reads the
 task's recent record, including tool and worker findings, plus the project's
 notes and recorded skills. It can search that
-task and open a recorded skill. Drag its left edge to resize it. Its model
+task and open a recorded skill. Replies render Markdown as they stream and
+in the panel's history. Questions and quotes stay in plain text.
+Drag the panel's left edge to resize it. Its model
 picker can follow the task model or use another one. Closing it, switching
 conversations, or reloading clears its temporary history. It does not write
 into the turn, the transcript, the notes, the skills, or the schedule.
@@ -572,6 +576,9 @@ Agents are told which OS, shell, and date they are on.
 
 ### Answers
 
+Your messages and mid-turn instructions render Markdown. Quoted passages
+keep their literal text. Copy and Edit use the original message text.
+
 Streamed tokens are folded into one event every few milliseconds. Answers
 render as markdown as they arrive. A fenced block with a language tag is
 highlighted and has a copy control, including paired and direct phone
@@ -655,6 +662,22 @@ cancel it. The final check can then complete the objective. Conflicting calls
 return a recoverable tool error. Human-created waits and independent jobs keep
 their own lifecycle.
 
+For an ordinary goal the manager records what the whole request requires.
+Expand **Goal checklist** in the conversation to see the conditions, checked
+items, observations and next step. Exact counts and minimum targets are
+tracked separately. For a minimum, a larger actual count also passes.
+A continuing check created by the manager for this conversation can carry
+the next step into its next instruction. Its timing and any manually assigned
+title stay unchanged. Human-created checks and independent jobs are unaffected.
+
+Completing one stage leaves the goal open. The manager must collect pending
+workers or explicitly discard unneeded work, check each condition and submit
+the final evidence before calling `complete_goal` separately. A first checklist
+submitted as entirely complete requires a successful tool receipt from this
+turn for each item. Edits start a new checklist. A manager cannot remove
+conditions or lower an agreed total. Descriptive evidence is still the
+manager's judgment. Use a command when you need an exact executable check.
+
 Use `/goal --verify "<command>" <objective>` to give a goal an executable
 completion check. Quote the command as a JSON string. The PC composer keeps
 the typed punctuation in `/goal` drafts. The manager runs the check
@@ -691,8 +714,14 @@ A turn finishes after answer verification and worker ownership or collection
 are settled. The runtime then continues, unless an active thread wake is
 waiting on this conversation. Context pressure compacts in place. Hitting the
 manager tool-round slice keeps the same turn going. In-flight sub-agents
-survive a pursuing turn that ends while they are still running. A continuation
-that makes no tool progress stops auto-continue until you hit **Start**.
+survive a pursuing turn that ends while they are still running. If a
+continuation only waits for delegated work, the engine can wait for a worker
+to finish or for new input before calling the model again. Stop still works.
+An empty continuation with no pending worker pauses automatic work.
+If consecutive continuations repeat the same actions with unchanged results,
+the manager is asked to change approach after the second one. A third match
+pauses pursuit. New results or measurable checklist progress break the streak.
+The banner explains the pause. Use **Start** to resume.
 Hitting the auto-continue budget, or a stop, pauses the same way. The final
 automatic continuation requires collecting or explicitly discarding pending
 workers when no active conversation wake will take over. If it hits an
@@ -706,7 +735,14 @@ and retain each turn's error. Ordinary messages still leave that pause in
 place. **Start** explicitly resumes it. Truncated tool JSON, a `429`, a
 dropped stream, or a mid-stream TCP read timeout retries in-turn. The
 transcript names the model service for a rate limit, an outage, or a dropped
-connection. A TCP read timeout during a response has its own notice. For
+connection. A failed model request does not count as an idle continuation.
+If three consecutive ordinary goal turns exhaust recovery, the banner reports
+the model failure and offers **Start**. A pending scheduled check keeps its
+own timing. During recovery the manager must inspect previous effects before
+repeating a write. The runtime rejects the same recent operation until a
+separate inspection succeeds. This cannot identify every equivalent command
+or prove what happened on an external service.
+A TCP read timeout during a response has its own notice. For
 the received bytes, last-read time and Gateway request ID when present, use
 `zwai trace <turn>`. A concrete API rejection stays as that status and cause. Three
 consecutive worker lifetime watchdog failures stop automatic resume: the turn
@@ -738,13 +774,16 @@ The goal text is editable in place, and a live turn is told immediately. The
 runtime starts the next turn itself. A queued follow-up still wins.
 
 **plan** unmounts write, edit, exec, and similar tools. The manager explores,
-asks, and writes `$ZWAI_HOME/plans/<thread>/PLAN.md`. Edit it on the banner,
-then **Implement** to remount those tools and start the work. Entering plan
+asks, and writes `$ZWAI_HOME/plans/<thread>/PLAN.md`. The banner displays the
+formatted plan. Click **Planning** to fold or expand it. Choose **Edit plan**
+to change the Markdown source, then leave the editor to save or press Escape
+to cancel. Choose **Implement** to remount those tools and start the work. Entering plan
 pauses an open `/goal`. Implement does not resume it.
 
 **compact** folds earlier turns into a briefing for later prompts. The
 transcript you see does not change. A secondary **Context compressed** status
-offers **View compressed briefing**. Old tool results that can be re-read are
+offers **View compressed briefing**. Expand it to read formatted Markdown.
+The copy button below the briefing copies the original text. Old tool results that can be re-read are
 cleared first. The briefing prefers a rolling session summary extracted from
 the event log, so a long `/goal` does not teach the project's memory from a
 compacted view. The same fold also runs on its own before a manager call would
@@ -1121,8 +1160,14 @@ concentric rings with a soft glow, matching the EASM graph. Hidden subjects keep
 their places in the layout, and switching between task and project graphs starts
 with a clean fold state.
 
-By default the canvas shows only the icons and tree arrows, with no permanent
-node labels or open fold glyphs. A subject with subjects below it carries a
+The sidebar shows names when up to 8 node centers are in view. The full-screen
+graph does the same for up to 30. Above those limits, only hovered and selected
+nodes show names. Labels need enough space to avoid other names, nodes and
+fold badges. You can also point at a partially visible ring or badge to see
+its name. Sidebar labels use one line. Hover for the full display name.
+Full-screen labels wrap to two lines.
+
+A subject with subjects below it carries a
 small badge on its lower-right diagonal: folded, the badge stays visible and
 counts what it hides (`+3`, capped at `99+`); open, it reveals `−` when you
 point at the subject. Click the badge to fold or open that
@@ -1135,7 +1180,7 @@ it covers just the subjects shown here, and the panel says so, and a subject
 whose kind you switched off still counts because folding is what the badge
 describes.
 
-Pointing at a subject names it (wrapping long names up to two lines), highlights
+Pointing at a subject highlights
 the path from it back to the root together with everything below it, fades the
 rest, and draws any cross-branch verified relations from that subject as overlay
 arrows while lighting their far ends. Hovering wins over a to-do highlight, and
@@ -1489,13 +1534,19 @@ center shows them only after sign-in. See
 
 Released macOS apps check for updates at launch and every six hours while
 open. Returning to the window or reconnecting the network checks again when
-due. Background failures stay quiet. A newer Mac installer shows **Update**
-and **Not now**. Update downloads and replaces this `zwai.app`, then reopens
-it with the same data directory. The banner shows downloaded bytes and, when
-the installer size is known, a percentage, then installation and restart.
-Errors use a red alert. **Retry** after installation failure retries the
-confirmed version. A failed check retries the check. **Menu → Check for
-updates** checks immediately. A launch-command failure restores the previous
+due. Background failures stay quiet. A newer Mac installer shows a compact
+update icon with a dot in the bottom-left navigation rail. Clicking it opens a
+single-line pill with **Update** and a dismiss (**×**) button. Clicking
+**Update** closes the pill immediately, downloads and replaces this `zwai.app`,
+and reopens it with the same data directory. While checking, downloading,
+installing, or restarting, the rail icon draws a circular progress ring
+(indeterminate while preparing or when the installer size is unknown, a real
+percentage arc during download, and a full ring during installation and
+restart); clicking the icon opens a status popover with downloaded bytes and,
+when known, a percentage. Errors highlight the rail icon in red and open a
+compact popover with **Retry** and **Close**. **Retry** after installation
+failure retries the confirmed version. A failed check retries the check.
+**Menu → Check for updates** checks immediately and opens the popover. A launch-command failure restores the previous
 app and leaves its window open. Two engines using different data directories
 still share one installer lock for this app. A competing install reports busy.
 Separate app bundles can update independently. Installation requires
@@ -1584,6 +1635,8 @@ Managers can discover other active tasks on this PC with `list_tasks`, compare
 actual workspaces, and negotiate through `send_task_message` and
 `read_task_messages`. Messages show their source in desktop and paired-phone
 conversations and remain in the event log when a recipient stops or restarts.
+Peer messages render Markdown without activating links or loading images
+from the other task.
 Incoming messages stay visible when you collapse the work details or a
 scheduled check finishes quietly.
 Reading uses a saved cursor by default. Explicit cursors recover earlier

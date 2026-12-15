@@ -85,7 +85,8 @@ type UserInput struct {
 	newScheduleThread  *store.Thread // workspace prepared for a fresh independent one-shot
 	// FromEventSeq, when set, truncates the conversation at that user_message
 	// and starts again from there. It is a rewind, not a new turn on top.
-	FromEventSeq int64
+	FromEventSeq   int64
+	RemoveImageIDs []string
 	// ComposerModel is the name the composer is showing for this send. It is
 	// remembered only when the conversation has no model yet and that provider
 	// has no user-configured default. A stored name and a settings default

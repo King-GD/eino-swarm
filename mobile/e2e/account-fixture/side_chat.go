@@ -110,7 +110,7 @@ func (f *sideChatFixture) model(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Unlock()
 	}()
-	frame, _ := json.Marshal(fixtureSideDelta("Side evidence", ""))
+	frame, _ := json.Marshal(fixtureSideDelta("**Side evidence**", ""))
 	if _, err := fmt.Fprintf(w, "data: %s\n\n", frame); err != nil {
 		return
 	}

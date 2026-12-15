@@ -1,13 +1,20 @@
 import * as Dialog from "@radix-ui/react-dialog"
 import { ArrowUp, Square, X } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
 
+import { PhoneMarkdown } from "@/components/markdown"
 import { Button } from "@/components/ui/button"
 import { installAndroidBack } from "@/lib/android-back"
 import { t } from "@/lib/i18n"
 import { SIDE_CHAT_QUESTION_BYTES, sideChatQuestionTooLong, type useSideChat } from "@/lib/use-side-chat"
 
-export function PhoneSideChat({ chat, ready }: { chat: ReturnType<typeof useSideChat>; ready: boolean }) {
+const SideAnswer = memo(PhoneMarkdown)
+
+export function PhoneSideChat({ chat, ready, onDismissPreview }: {
+  chat: ReturnType<typeof useSideChat>
+  ready: boolean
+  onDismissPreview?: () => void
+}) {
   const { session, close, ask, cancel, edit, clearQuote } = chat
   const content = useRef<HTMLDivElement>(null)
   const log = useRef<HTMLDivElement>(null)
@@ -18,7 +25,11 @@ export function PhoneSideChat({ chat, ready }: { chat: ReturnType<typeof useSide
   const exchangeCount = session?.exchanges.length
 
   closeRef.current = close
-  useEffect(() => installAndroidBack(() => { closeRef.current(); return true }), [])
+  // Keep the dialog mounted so Back returns to its draft, scroll and file trigger.
+  useEffect(() => {
+    if (onDismissPreview) return
+    return installAndroidBack(() => { closeRef.current(); return true })
+  }, [onDismissPreview])
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight
   }, [partial, exchangeCount])
@@ -48,10 +59,17 @@ export function PhoneSideChat({ chat, ready }: { chat: ReturnType<typeof useSide
 
   return (
     <Dialog.Content ref={content} aria-describedby={undefined}
+      inert={Boolean(onDismissPreview)} aria-hidden={Boolean(onDismissPreview)}
       className="absolute inset-0 z-30 mx-auto flex min-h-0 min-w-0 max-w-lg flex-col overflow-hidden bg-background"
-      style={keyboardInset > 0 ? { bottom: keyboardInset } : undefined}
+      style={{ bottom: keyboardInset || undefined, visibility: onDismissPreview ? "hidden" : undefined }}
       onInteractOutside={(event) => event.preventDefault()}
-      onEscapeKeyDown={(event) => { if (event.isComposing || composing.current) event.preventDefault() }}>
+      onEscapeKeyDown={(event) => {
+        if (event.isComposing || composing.current) event.preventDefault()
+        else if (onDismissPreview) {
+          event.preventDefault()
+          onDismissPreview()
+        }
+      }}>
       <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
         <Dialog.Title className="min-w-0 truncate text-sm font-medium">{t("sideChat.title")}</Dialog.Title>
         <Dialog.Close asChild>
@@ -65,12 +83,16 @@ export function PhoneSideChat({ chat, ready }: { chat: ReturnType<typeof useSide
         {session.exchanges.map(({ question, answer }, index) => (
           <div key={index} className="space-y-2">
             <SideQuestion text={question} />
-            <p className="whitespace-pre-wrap wrap-anywhere">{answer}</p>
+            <SideAnswer text={answer} className="text-base wrap-anywhere" />
           </div>
         ))}
         {session.pending ? <div className="space-y-2" aria-live="off">
           <SideQuestion text={session.question.trim()} />
-          {partial ? <p className="whitespace-pre-wrap wrap-anywhere" data-testid="side-chat-partial">{partial}</p> : null}
+          {partial ? (
+            <div data-testid="side-chat-partial">
+              <SideAnswer text={partial} className="text-base wrap-anywhere" streaming />
+            </div>
+          ) : null}
         </div> : null}
       </div>
       <form className="min-w-0 shrink-0 space-y-2 border-t border-border p-3" onSubmit={(event) => {

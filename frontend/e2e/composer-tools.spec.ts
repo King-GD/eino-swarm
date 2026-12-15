@@ -1,11 +1,13 @@
 import { expect, test, type APIRequestContext } from "@playwright/test"
 
 import { freshConversation, reloadOpenConversation } from "./session"
+import { followSystemTheme } from "./theme"
 
 test("FOFA switches keep a white thumb in the tools menu and settings", async ({ page, request }, info) => {
   const { settings } = await (await request.get("/api/settings")).json()
   try {
     await expect(await request.put("/api/settings", { data: { ui: { palette: "fofa" } } })).toBeOK()
+    await followSystemTheme(page)
     await page.emulateMedia({ colorScheme: "dark" })
     await freshConversation(page)
     await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")

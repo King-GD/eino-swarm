@@ -9,6 +9,15 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
+func hasGoalActivity(t *testing.T, e *Engine, threadID, turnID string) bool {
+	t.Helper()
+	a, err := e.goalActivity(threadID, turnID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a.counted
+}
+
 func TestCountedGoalActivityIgnoresLifecycleTools(t *testing.T) {
 	e := newTestEngine(t)
 	th, err := e.CreateThread("", "", "")
@@ -27,7 +36,7 @@ func TestCountedGoalActivityIgnoresLifecycleTools(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if e.turnHasCountedGoalActivity(th.ID, "tn_1") {
+	if hasGoalActivity(t, e, th.ID, "tn_1") {
 		t.Fatal("complete_goal and block_goal must not count as progress")
 	}
 	if err := e.Store().AppendEvent(&store.Event{
@@ -35,10 +44,10 @@ func TestCountedGoalActivityIgnoresLifecycleTools(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !e.turnHasCountedGoalActivity(th.ID, "tn_1") {
+	if !hasGoalActivity(t, e, th.ID, "tn_1") {
 		t.Fatal("a live wait is progress, not an empty continuation")
 	}
-	if e.turnHasCountedGoalActivity(th.ID, "tn_other") {
+	if hasGoalActivity(t, e, th.ID, "tn_other") {
 		t.Fatal("activity on another turn must not leak")
 	}
 }
@@ -206,17 +215,21 @@ func TestGoalContinuesWhenTheManagerStopsCallingTools(t *testing.T) {
 
 func TestHoldGoalIdleIsIdempotentAndSkipsMissingThreads(t *testing.T) {
 	e := newTestEngine(t)
-	e.holdGoalIdle("th_missing")
+	e.runtimeFor("th_missing").continueGoal(store.TurnDone)
 	th, _ := e.CreateThread("", "", "")
-	e.holdGoalIdle(th.ID)
+	e.runtimeFor(th.ID).continueGoal(store.TurnDone)
 	if hasKind(t, e, th.ID, KindGoalIdle) {
 		t.Fatal("no standing objective to hold")
 	}
 	if err := e.SetThreadGoal(th.ID, "keep going"); err != nil {
 		t.Fatal(err)
 	}
-	e.holdGoalIdle(th.ID)
-	e.holdGoalIdle(th.ID)
+	turn := store.Turn{ThreadID: th.ID, GoalContinue: true, Status: store.TurnDone}
+	if err := e.store.CreateTurn(&turn); err != nil {
+		t.Fatal(err)
+	}
+	e.runtimeFor(th.ID).continueGoal(store.TurnDone)
+	e.runtimeFor(th.ID).continueGoal(store.TurnDone)
 	events, _ := e.Replay(th.ID, 0)
 	n := 0
 	for _, ev := range events {
@@ -246,10 +259,10 @@ func TestLastThreadTurnIsNilWhenEmpty(t *testing.T) {
 func TestTurnHasCountedGoalActivityRejectsAnEmptyTurn(t *testing.T) {
 	e := newTestEngine(t)
 	th, _ := e.CreateThread("", "", "")
-	if e.turnHasCountedGoalActivity(th.ID, "") {
+	if hasGoalActivity(t, e, th.ID, "") {
 		t.Fatal("an empty turn id is not activity")
 	}
-	if e.turnHasCountedGoalActivity(th.ID, "tn_missing") {
+	if hasGoalActivity(t, e, th.ID, "tn_missing") {
 		t.Fatal("a turn with no events is not activity")
 	}
 }

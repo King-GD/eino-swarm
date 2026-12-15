@@ -39,6 +39,9 @@
     --sidebar-accent: 240 5% 92%;
     --sidebar-border: 240 6% 89%;
 
+    --brand-badge-bg: 173.2 85.5% 48.6%;
+    --brand-badge-fg: 209.1 50.8% 12.7%;
+
     --running: 38 92% 50%;
     --done: 142 62% 38%;
     --failed: 0 72% 46%;

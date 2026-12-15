@@ -3,6 +3,7 @@ import { CapabilityNotice } from "./capability-notice"
 import { ComposerContextMeter, ComposerSlashMenu } from "./composer-widgets"
 import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
+import { afterBrandLaunch } from "@/lib/brand-launch"
 import { LoaderCircle, Paperclip, ShieldCheck, Square } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
@@ -40,7 +41,7 @@ import {
   isFileDrag,
   splitDroppedFiles,
 } from "@/lib/composer-drop"
-import { afterImeSettles, enterSendsMessage } from "@/lib/ime"
+import { afterImeSettles, enterSendsMessage, imeOwnsKey } from "@/lib/ime"
 import {
   clearSlashCommand,
   commandNeedsArgument,
@@ -128,6 +129,7 @@ export function Composer({
   goalVerification,
   goalCapped,
   goalIdle,
+  goalPauseReason,
   goalStartedAt,
   contextChars,
   contextBudget,
@@ -196,6 +198,7 @@ export function Composer({
   goalVerification?: GoalVerificationProgress | null
   goalCapped?: boolean
   goalIdle?: boolean
+  goalPauseReason?: string
   goalStartedAt?: string
   contextChars?: number
   contextBudget?: number
@@ -364,10 +367,13 @@ export function Composer({
 
   useEffect(() => {
     if (disabled) return
-    const el = areaRef.current
-    if (!el) return
-    el.focus()
-    el.setSelectionRange(el.value.length, el.value.length)
+    // The desktop launch cover keeps the page inert, so focus once it closes.
+    return afterBrandLaunch(() => {
+      const el = areaRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    })
   }, [focusSignal, disabled])
 
   useEffect(() => { setSlashRejected(undefined) }, [draftKey, text, pending.length, pasted.length, quoted.length])
@@ -608,6 +614,7 @@ export function Composer({
           className="relative z-10 mb-1.5 flex flex-col gap-1 empty:hidden"
         >
           <PlanBanner
+            key={`plan-${draftKey}`}
             mode={planMode}
             markdown={planMarkdown}
             running={running}
@@ -625,6 +632,7 @@ export function Composer({
             turnError={goalBlocked ? lastTurnError : undefined}
             capped={goalCapped}
             idle={goalIdle}
+            pauseReason={goalPauseReason}
             running={running}
             disabled={restoring}
             waiting={parkedWait}
@@ -815,6 +823,9 @@ export function Composer({
               })
             }}
             onKeyDown={(e) => {
+              // Keys the IME is using are not composer commands: an Esc that
+              // cancels candidates must not clear the draft.
+              if (imeOwnsKey(e.nativeEvent, composingRef.current)) return
               if (slashOpen) {
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault()
@@ -987,4 +998,3 @@ export function Composer({
     </div>
   )
 }
-

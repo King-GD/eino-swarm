@@ -36,6 +36,7 @@ type threadView struct {
 	GoalBlockReason string `json:"goal_block_reason,omitempty"`
 	GoalCapped      bool   `json:"goal_capped"`
 	GoalIdle        bool   `json:"goal_idle"`
+	GoalPauseReason string `json:"goal_pause_reason,omitempty"`
 	PlanMode        bool   `json:"plan_mode"`
 	PlanMarkdown    string `json:"plan_markdown,omitempty"`
 	GoalAutoTurns   int    `json:"goal_auto_turns,omitempty"`
@@ -79,6 +80,7 @@ func viewThread(th *store.Thread, running, awaitingAnswer, waiting bool) threadV
 		GoalBlockReason: th.GoalBlockReason,
 		GoalCapped:      th.GoalCapped,
 		GoalIdle:        th.GoalIdle,
+		GoalPauseReason: th.GoalPauseReason,
 		PlanMode:        th.PlanMode,
 		PlanMarkdown:    th.PlanMarkdown,
 		GoalAutoTurns:   th.GoalAutoTurns,
@@ -323,11 +325,12 @@ func (s *Server) deleteThread(c *gin.Context) {
 // ---------- turns ----------
 
 type turnRequest struct {
-	Text          string         `json:"text"`
-	Images        []rawImageJSON `json:"images"`
-	Files         []string       `json:"files"`
-	FromEventSeq  int64          `json:"from_event_seq"`
-	HistoryReport bool           `json:"history_report"`
+	Text           string         `json:"text"`
+	Images         []rawImageJSON `json:"images"`
+	Files          []string       `json:"files"`
+	RemoveImageIDs []string       `json:"remove_image_ids"`
+	FromEventSeq   int64          `json:"from_event_seq"`
+	HistoryReport  bool           `json:"history_report"`
 	// Model is the name the composer is showing. The engine remembers it only
 	// when the conversation has no model and no user-configured default.
 	Model string `json:"model"`
@@ -376,6 +379,7 @@ func (s *Server) startTurn(c *gin.Context) {
 	// Steer must not rewind: ordinary Enter while idle falls through to
 	// StartTurn without this field. Only this endpoint is "edit and resend".
 	in.FromEventSeq = req.FromEventSeq
+	in.RemoveImageIDs = req.RemoveImageIDs
 	if s.rejectSignedOut(c) {
 		return
 	}

@@ -27,6 +27,13 @@ const ev = (kind: SwarmEvent["kind"], text?: string): SwarmEvent => ({
 })
 
 describe("applyGoalThreadFlags", () => {
+  it("keeps the pause diagnostic until pursuit resumes", () => {
+    const next = applyGoalThreadFlags([thread()], "th_1", ev("goal_capped", '{"reason":"model_retry_exhausted"}'))
+    expect(next[0]?.goal_pause_reason).toBe("model_retry_exhausted")
+    for (const kind of ["goal", "goal_complete", "goal_resumed", "goal_blocked", "goal_continued"] as const) {
+      expect(applyGoalThreadFlags(next, "th_1", ev(kind))[0]?.goal_pause_reason).toBeUndefined()
+    }
+  })
   it("holds auto-continue after a no-progress continuation", () => {
     const next = applyGoalThreadFlags([thread()], "th_1", ev("goal_idle"))
     expect(next[0]?.goal_idle).toBe(true)

@@ -2,6 +2,10 @@ import { writeFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { openFiles, reloadOpenConversation } from "./session"
+import { expectTheme, restoreServerThemeAfterEach } from "./theme"
+
+// The both-themes case switches the saved theme through the app menu.
+restoreServerThemeAfterEach()
 
 async function openDiagram(page: Page) {
   const tree = (await openFiles(page)).getByTestId("file-tree")
@@ -122,6 +126,7 @@ test("renders distinct Mermaid diagrams in Markdown files with original source c
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(pageWidth)
   await wide.getByRole("button", { name: "Fit to window", exact: true }).click()
   await expect.poll(fitted).toBe(true)
+  await expectTheme(page, "light")
   writeFileSync(info.outputPath("mermaid-light.png"), await page.screenshot(), { mode: 0o600 })
   await page.keyboard.press("Escape")
   await page.getByRole("button", { name: "App menu" }).click()
