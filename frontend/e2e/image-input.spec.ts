@@ -118,13 +118,13 @@ test("drops files and generic binary photos without changing their vision bytes"
       b64: jpegB64,
     },
   ]
+  const box = page.locator("[data-composer-box]")
+  const before = await box.boundingBox()
   await dropFilesOnComposer(page, files, "dragenter")
-  await expect(page.getByTestId("composer-drop-overlay")).toBeVisible()
-  await expect(page.getByTestId("composer-drop-overlay")).toContainText(
-    "Drop files to attach",
-  )
+  expect(await box.boundingBox()).toEqual(before)
+  await expect(composer(page)).toBeInViewport()
+  await expect(box.getByRole("status").filter({ hasText: "Drop files to attach" })).toHaveCount(0)
   await dropFilesOnComposer(page, files, "drop")
-  await expect(page.getByTestId("composer-drop-overlay")).toBeHidden()
   await expect(page.getByTestId("composer-attachments")).toContainText("notes.txt")
   await expect(page.getByAltText("shot.png")).toBeVisible()
   await expect(page.getByAltText("photo.jpg")).toBeVisible()

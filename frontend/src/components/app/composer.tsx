@@ -11,7 +11,6 @@ import { useComposerDraft } from "@/lib/use-composer-draft"
 import { composerDraftSession, draftFile, type LocalDraftFile } from "@/lib/composer-draft"
 
 import { ComposerAttachments } from "@/components/app/composer-attachments"
-import { ComposerDropOverlay } from "@/components/app/composer-drop-overlay"
 import { ComposerQuotes } from "@/components/app/composer-quotes"
 import { ComposerTools } from "@/components/app/composer-tools"
 import { DeliveryMenu } from "@/components/app/delivery-menu"
@@ -279,8 +278,6 @@ export function Composer({
   const suggestionText = suggestion?.text ?? ""
   const visibleSuggestion = !stopping && text === "" ? suggestionText : ""
   const [uploading, setUploading] = useState(false)
-  const [armed, setArmed] = useState(false)
-  const [adding, setAdding] = useState(false)
   const [composerMenu, setComposerMenu] = useState<null | "model" | "tools" | "thinking">(null)
   const showComposerMenu = (which: "model" | "tools" | "thinking", next: boolean) => {
     setComposerMenu((current) => (next ? which : current === which ? null : current))
@@ -546,42 +543,22 @@ export function Composer({
     } finally { releaseSource?.(); submittingRef.current = false; setSubmitting(false); setUploading(false) }
   }
 
-  const onFileDragOver = (e: DragEvent<HTMLDivElement>) => {
+  const onFileDrag = (e: DragEvent<HTMLDivElement>) => {
     if (!isFileDrag(e.dataTransfer)) return
     // Without this the browser navigates to the dropped file.
     e.preventDefault()
     e.stopPropagation()
     if (e.dataTransfer) e.dataTransfer.dropEffect = disabled ? "none" : "copy"
-    if (!disabled) setArmed(true)
-  }
-
-  const onFileDragEnter = (e: DragEvent<HTMLDivElement>) => {
-    if (!isFileDrag(e.dataTransfer)) return
-    e.preventDefault()
-    e.stopPropagation()
-    if (!disabled) setArmed(true)
-  }
-
-  const onFileDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    const next = e.relatedTarget
-    if (next instanceof Node && e.currentTarget.contains(next)) return
-    setArmed(false)
   }
 
   const onFileDrop = (e: DragEvent<HTMLDivElement>) => {
     if (!isFileDrag(e.dataTransfer)) return
     e.preventDefault()
     e.stopPropagation()
-    setArmed(false)
     if (disabled) return
     const files = filesFromDataTransfer(e.dataTransfer)
     if (!files.length) return
-    setAdding(true)
-    try {
-      addAttachments(files)
-    } finally {
-      setAdding(false)
-    }
+    addAttachments(files)
   }
 
   return (
@@ -650,9 +627,8 @@ export function Composer({
         <div
           data-testid="composer-drop"
           className="relative"
-          onDragEnter={onFileDragEnter}
-          onDragOver={onFileDragOver}
-          onDragLeave={onFileDragLeave}
+          onDragEnter={onFileDrag}
+          onDragOver={onFileDrag}
           onDrop={onFileDrop}
         >
           <QueueTray
@@ -691,11 +667,9 @@ export function Composer({
             className={
               // A palette may swap the hairline for a gradient rim painted
               // under the padding box; the card fill stays on top of it.
-              "relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md data-[menu-open]:border-[var(--composer-border,hsl(var(--ring)))] data-[menu-open]:shadow-md" +
-              (armed || adding ? " min-h-36" : "")
+              "relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md data-[menu-open]:border-[var(--composer-border,hsl(var(--ring)))] data-[menu-open]:shadow-md"
             }
           >
-          {armed || adding ? <ComposerDropOverlay busy={adding} /> : null}
           {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread} /> : null}
           {slashRejected ? (
             <p role="alert" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-destructive">
