@@ -26,6 +26,19 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await writeFile(info.outputPath(name), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
 }
 
+test("search gives long titles room on desktop and keeps side margins on narrow screens", async ({ page }) => {
+  await page.goto("/")
+  await page.getByRole("button", { name: "Search conversations" }).click()
+  const dialog = page.getByRole("dialog").filter({ has: page.getByPlaceholder(placeholder) })
+  await expect.poll(async () => (await dialog.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(680)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(async () => {
+    const box = await dialog.boundingBox()
+    return box && box.x >= 12 && box.x + box.width <= 378 && box.width >= 340
+  }).toBe(true)
+  await expect(page.getByPlaceholder(placeholder)).toBeFocused()
+})
+
 test("the sidebar icon finds a saved title and opens its history", async ({ page, request }) => {
   const title = "Atlas field journal"
   const id = await namedThread(request, title)

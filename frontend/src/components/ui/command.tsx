@@ -29,7 +29,7 @@ function CommandDialog({
   Pick<React.ComponentProps<typeof Command>, "shouldFilter" | "filter">) {
   return (
     <Dialog {...props}>
-      <DialogContent className="overflow-hidden p-0 top-[22%] translate-y-0">
+      <DialogContent className="top-[22%] w-[calc(100%-2rem)] max-w-4xl translate-y-0 grid-cols-1 overflow-hidden p-0">
         <Command
           shouldFilter={shouldFilter}
           filter={filter}

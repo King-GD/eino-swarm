@@ -19,7 +19,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - 目标只剩等待子智能体时，可等结果或用户指令到达再请求模型。自动续跑连续两次操作和结果相同会提示换方法，第三次仍无变化就暂停。
 - 目标进入新阶段后，主智能体为当前会话安排的后续检查可沿用新的指令。检查时间和手动标题保持原样。
 
-- Desktop and Web move search beside the sidebar logo and keep appearance and language switches in Settings.
+- Desktop and Web move search beside the sidebar logo, widen the search dialog for longer titles and keep appearance and language switches in Settings.
 
 ### Fixed
 
