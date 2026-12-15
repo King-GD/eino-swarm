@@ -22,7 +22,7 @@ func TestProposedPlanPreservesTheLastCondition(t *testing.T) {
 	if err = e.SetPlanMode(th.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	proposer := ProposePlanTool(func(s string) (string, error) { return e.proposePlanJSON(th.ID, s) }).(tool.InvokableTool)
+	proposer := ProposePlanTool(e.runtimeFor(th.ID).planProposer("")).(tool.InvokableTool)
 	invoke := func(s string) bool {
 		t.Helper()
 		args, _ := json.Marshal(map[string]string{"markdown": s})
@@ -92,7 +92,7 @@ func TestPlanProposalInvalidatesAnEarlierEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := "# New proposal"
-	out, err := e.proposePlanJSON(th.ID, next)
+	out, err := e.runtimeFor(th.ID).planProposer(first)(next)
 	if err != nil || out != `{"ok":true}` {
 		t.Fatal(out, err)
 	}
@@ -104,5 +104,68 @@ func TestPlanProposalInvalidatesAnEarlierEdit(t *testing.T) {
 	}
 	if err := e.SavePlanMarkdownIfCurrent(th.ID, "edited", &next); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A failed publication cannot move the expected draft forward. A conflict
+// must not turn a blind retry into approval of somebody else's new content.
+func TestPlanProposerFollowsOnlyItsOwnPublishedDrafts(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetPlanMode(th.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	rt := e.runtimeFor(th.ID)
+	propose := rt.planProposer("")
+	check := func(text string, ok bool, code string) {
+		t.Helper()
+		out, err := propose(text)
+		var result struct {
+			OK    *bool  `json:"ok"`
+			Code  string `json:"code"`
+			Error string `json:"error"`
+		}
+		if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.OK == nil ||
+			*result.OK != ok || result.Code != code || (result.Error != "") == ok {
+			t.Fatalf("proposal %q: %q, %v", text, out, err)
+		}
+	}
+	p := e.threadPlanFile(th.ID)
+	if err := os.MkdirAll(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	check("unwritable", false, "")
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	check(" first\n", true, "")
+	db := e.store.DB()
+	if err := db.Exec("CREATE TRIGGER stop_plan_write BEFORE UPDATE OF plan_markdown ON threads BEGIN SELECT RAISE(ABORT, 'publish failed'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	check("unpublished", false, "")
+	if err := db.Exec("DROP TRIGGER stop_plan_write").Error; err != nil {
+		t.Fatal(err)
+	}
+	check("second", true, "")
+	if err := e.SavePlanMarkdown(th.ID, "new edit"); err != nil {
+		t.Fatal(err)
+	}
+	check("stale", false, "plan_changed")
+	check("stale", false, "plan_changed")
+	if data, err := os.ReadFile(p); err != nil || string(data) != "new edit" {
+		t.Fatalf("edit on disk %q, %v", data, err)
+	}
+	propose = rt.planProposer("new edit")
+	check("fresh", true, "")
+	if err := e.store.DeleteThread(th.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("orphan", false, "")
+	if data, err := os.ReadFile(p); err != nil || string(data) != "fresh" {
+		t.Fatalf("a late proposal changed the file %q, %v", data, err)
 	}
 }

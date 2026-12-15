@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test"
-import { freshConversation, reloadOpenConversation, waitForIdle } from "./session"
+import { composer, freshConversation, reloadOpenConversation, waitForIdle } from "./session"
 
 async function checkNoTurn(request: APIRequestContext, base: string) {
   const response = await request.get(base + "/turns")
@@ -161,4 +161,41 @@ test("an edit opened before a new draft was saved must not replace it", async ({
   expect((await accepted).ok()).toBe(true)
   expect(await current()).toBe(replacement + "\n\nNotify the reviewer.")
   await checkNoTurn(request, base)
+})
+
+test("a proposal made before a live edit cannot replace it after answering", async ({ page, request }) => {
+  await freshConversation(page)
+  const id = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  expect(id).toBeTruthy()
+  const base = `/api/threads/${id}`
+  await composer(page).fill("/plan compare the available records")
+  await composer(page).press("Enter")
+  const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
+  await expect(ask).toBeVisible({ timeout: 30_000 })
+  const restriction = "Wait for review before making any changes."
+  const revised = "# Scope\n\n" + restriction
+  await page.getByRole("button", { name: "Edit plan", exact: true }).click()
+  const editor = page.getByTestId("plan-edit")
+  await editor.fill(revised)
+  await editor.blur()
+  await expect(page.getByTestId("plan-text")).toContainText(restriction)
+  await ask.getByTestId("ask-option-safer").click()
+  await ask.getByTestId("ask-submit").click()
+  await expect(ask).toHaveCount(0)
+  await waitForIdle(page)
+  const { turns } = await (await request.get(base + "/turns")).json()
+  expect(turns).toHaveLength(1)
+  const { events } = await (await request.get(`/api/trace/${turns[0].id}`)).json() as {
+    events: { kind: string; text: string; tool_call_id?: string }[]
+  }
+  const call = events.find(e => e.kind === "tool_call" && e.text.startsWith("propose_plan("))
+  expect(call?.tool_call_id).toBeTruthy()
+  const receipt = events.find(e => e.kind === "tool_result" && e.tool_call_id === call?.tool_call_id)
+  expect((await (await request.get(base)).json()).thread.plan_markdown).toBe(revised)
+  expect(JSON.parse(receipt!.text)).toMatchObject({ ok: false, code: "plan_changed" })
+  expect(events.filter(e => e.kind === "plan_updated").map(e => e.text)).toEqual([revised])
+  await expect(page.getByTestId("plan-text")).toContainText(restriction)
+  await reloadOpenConversation(page)
+  await expect(page.getByTestId("plan-text")).toContainText(restriction)
+  await expect(page.getByTestId("plan-implement")).toBeVisible()
 })

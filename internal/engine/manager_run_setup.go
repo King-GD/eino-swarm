@@ -88,10 +88,7 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	}
 	if planning {
 		managerTools = dropPlanMutatingManagerTools(managerTools)
-		tid := rt.threadID
-		managerTools = append(managerTools, ProposePlanTool(func(markdown string) (string, error) {
-			return e.proposePlanJSON(tid, markdown)
-		}))
+		managerTools = append(managerTools, ProposePlanTool(rt.planProposer(th.PlanMarkdown)))
 	} else if pc != nil && pc.project != nil &&
 		th.ProjectID == pc.project.ID && turn.ProjectID == pc.project.ID &&
 		!turn.GoalContinue && !turn.ScheduleContinue && turn.ScheduleRunID == "" &&
