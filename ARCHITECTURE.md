@@ -3507,6 +3507,11 @@ restores document order for a complete match or an unambiguous selection
 with a visible Markdown heading. A fenced title cannot anchor an unseen
 section. Mixed, ambiguous or unheaded partial selections keep rank order.
 The coverage label refers to paragraphs of the knowledge file only.
+When a visible heading is followed by records from a section whose heading
+was skipped, spare space can identify the affected records by position
+starting at one. A shorter warning can flag an omission when the list
+would overflow. These notices never replace a source, an exclusion check
+or a lookup hint. Absence of a notice cannot establish completeness.
 
 The per-turn context uses remaining character space for a lookup hint and
 checks on applicability and independent decisions. A second view of a short,

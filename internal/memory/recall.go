@@ -137,5 +137,5 @@ func RelevantContext(query string, skills []SkillInfo, indexMax int, knowledge K
 	if len(knowledgeRecords) == 0 {
 		return ranked, heading + body
 	}
-	return ranked, scopedRecords(body, knowledgeRecords, knowledge.Text)
+	return ranked, scopedRecords(body, knowledgeRecords, knowledge.Text, budget)
 }

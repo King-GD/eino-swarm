@@ -2,6 +2,7 @@ package memory
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -97,40 +98,63 @@ func clauseView(related string, room int) string {
 	return view
 }
 
-// Scope needs a visible heading in the source. Keep rank order for
-// independent fragments, including examples inside a Markdown fence.
-func selectedHeading(text string, counts map[RecallRecord]int) bool {
-	titles := make(map[string]bool)
-	for item := range counts {
-		for line := range strings.SplitSeq(item.Text, "\n") {
-			if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "#") {
-				titles[trimmed] = true
-			}
-		}
-	}
-	if len(titles) == 0 {
-		return false
+// Use the same normalized paragraph boundaries as splitEntries. Offsets
+// distinguish a real heading from a quoted or fenced copy of the same text.
+func headingPositions(text string) map[int]bool {
+	if !strings.Contains(text, "#") {
+		return nil
 	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	checked := 0
+	var offsets []int
 	for h := range topicHeadings(text) {
-		if h.offset < checked || !titles[strings.TrimSpace(h.line)] {
-			continue
-		}
-		block, end := headingParagraph(text, h.offset)
-		checked = end
-		if counts[knowledgeParagraph(block)] > 0 {
-			return true
-		}
+		offsets = append(offsets, h.offset)
 	}
-	return false
+	headings := make(map[int]bool)
+	index, end := 0, 0
+	for block := range strings.SplitSeq(text, "\n\n") {
+		if len(offsets) == 0 {
+			break
+		}
+		end += len(block)
+		for len(offsets) > 0 && offsets[0] < end {
+			headings[index] = true
+			offsets = offsets[1:]
+		}
+		if strings.TrimSpace(block) != "" {
+			index++
+		}
+		end += 2
+	}
+	return headings
+}
+
+// Positions count the visible records from one. Never present just a
+// subset of the affected records as though the other positions were safe.
+func gapNotice(rows []int, room int) string {
+	numbers := make([]string, len(rows))
+	for i, n := range rows {
+		numbers[i] = strconv.Itoa(n)
+	}
+	list := strings.Join(numbers, ",")
+	long, short := " Section headings omitted for records "+list+".", " Missing headings."
+	if len(rows) == 1 {
+		long, short = " Section heading omitted for record "+list+".", " #"+list+" has no title."
+	}
+	if len(long) <= room {
+		return long
+	}
+	if len(short) <= room {
+		return short
+	}
+	return ""
 }
 
 // Ranking selects the paragraphs, but it can put a heading between
 // unrelated records. Restore source order only for an exact, unambiguous
 // subset. Keep mixed sources and ambiguous duplicates in ranked order.
-func scopedRecords(body string, document []RecallRecord, text string) string {
-	const partial = scopeStart + KnowledgeFile + " may be partial." + scopeEnd
+func scopedRecords(body string, document []RecallRecord, text string, budget int) string {
+	const partialStart = scopeStart + KnowledgeFile + " may be partial."
+	const partial = partialStart + scopeEnd
 	size := strings.Count(body, "\n")
 	if size > len(document) {
 		return partial + body
@@ -143,13 +167,24 @@ func scopedRecords(body string, document []RecallRecord, text string) string {
 		}
 		counts[item]++
 	}
-	if size < len(document) && !selectedHeading(text, counts) {
-		return partial + body
+	var headings map[int]bool
+	if size < len(document) {
+		headings = headingPositions(text)
+		if len(headings) == 0 {
+			return partial + body
+		}
 	}
+	var missing []int
+	sawHeading, headingOmitted := false, false
+	position := 0
 	var ordered strings.Builder
 	ordered.Grow(len(body))
-	for _, record := range document {
+	for i, record := range document {
 		n, selected := counts[record]
+		if headings[i] {
+			headingOmitted = sawHeading && !selected
+			sawHeading = sawHeading || selected
+		}
 		if !selected {
 			continue
 		}
@@ -157,6 +192,10 @@ func scopedRecords(body string, document []RecallRecord, text string) string {
 			return partial + body
 		}
 		counts[record]--
+		position++
+		if headingOmitted {
+			missing = append(missing, position)
+		}
 		ordered.WriteString(marshal(record))
 		ordered.WriteByte('\n')
 	}
@@ -166,5 +205,15 @@ func scopedRecords(body string, document []RecallRecord, text string) string {
 	if size == len(document) {
 		return fullScope + ordered.String()
 	}
-	return partial + ordered.String()
+	if !sawHeading {
+		return partial + body
+	}
+	result := partial + ordered.String()
+	if len(missing) == 0 {
+		return result
+	}
+	// Reserve all checks and lookup guidance that already fit. A section
+	// notice cannot replace a record or weaken its exclusion reminder.
+	room := budget - utf8.RuneCountInString(WithReferenceChecks(result, budget))
+	return partialStart + gapNotice(missing, room) + scopeEnd + ordered.String()
 }
