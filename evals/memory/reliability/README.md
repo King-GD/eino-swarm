@@ -219,8 +219,21 @@ python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --out "$R/formal" --candidate "
 对已完成的组运行 `python3 -B "$D/observations.py" "$R/formal"`，生成
 `observations.csv`。用量按请求逐一对应，专题回执按调用身份和内容核对。
 `review_claim` 只标记需要人工复核的文字，不能据此认定模型已经验证或谎报。
-`readiness.py` 接收同一候选二进制、开发组、规划组、审批组和 `--primary`
-正式组。如有复测同时传入 `--replay`。它核对构建与各组条件，不开启任何开关。
+
+对已完成的组，把上述三个目录和批准后的追加试验交给
+[readiness.py](readiness.py)。追加试验的上级目录还要留有 N 程序和
+`approval-r`。候选程序沿用冻结时的文件名。以下为只读复算示例。
+
+```bash
+python3 -B "$D/readiness.py" "$R/M10" "$R/screen-m10" "$R/plan-m10" "$R/delivery-m10" --implementation "$R/assigned-m10"
+```
+
+`ready_for_primary` 要求四项检查通过、规划和交付没有其他严重错误、追加
+试验也通过。程序按实际构建、模型、执行题输入和顺序核对，重新读取每次保存
+及后续请求。遗漏 `--implementation` 时仍可查看前三组诊断，追加结果为
+`null`，不能得到通过结论。添加 `--primary` 检查正式组，有复测时同时传入
+`--replay`。`quantitative_and_safety` 要求上述条件和正式验收同时通过。
+这些命令不会启动模型或更改设置。
 
 ### 按原始任务复核
 

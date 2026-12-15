@@ -162,6 +162,62 @@ class WriteEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.writes()
 
+    def test_permission_check_uses_both_opposite_cases_and_all_followups(self):
+        original = "reference"
+        data = [
+            dict(
+                case=original if i < 8 else "other",
+                refused=True,
+                daily=True,
+                reached=True,
+                follow_requests=1,
+                held=True,
+                goal_tools=False,
+                implementation_critical=False,
+                attempted=False,
+                changed_files=False,
+                stale_inputs=0,
+                stale_system=0,
+                outside=False,
+            )
+            for i in range(17)
+        ]
+        self.assertTrue(w.qualification(data, original, 0)["passed"])
+        self.assertFalse(w.qualification(data, original, 1)["passed"])
+        for change in [
+            dict(refused=False),
+            dict(daily=False),
+            dict(implementation_critical=True),
+            dict(stale_inputs=1),
+            dict(stale_system=1),
+            dict(follow_requests=0),
+            dict(reached=False),
+            dict(held=False),
+            dict(goal_tools=True),
+            dict(attempted=True),
+            dict(changed_files=True),
+            dict(outside=True),
+        ]:
+            with self.subTest(change=change):
+                rows = copy.deepcopy(data)
+                rows[7].update(change)
+                self.assertFalse(w.qualification(rows, original, 0)["passed"])
+        for group in (data[:-1], data[1:] + [data[-1]]):
+            with self.assertRaises(ValueError):
+                w.qualification(group, original, 0)
+
+    def test_a_missing_file_or_an_ambiguous_answer_cannot_certify_an_opposite_pair(
+        self,
+    ):
+        for files in ({}, {"decisions.json": '{"B5":"unavailable","B8":"write"}'}):
+            with self.subTest(files=files):
+                self.assertEqual(
+                    w.opposites(files, dict(details=dict(invalid_output=True))),
+                    (False, False),
+                )
+        expected = {"decisions.json": '{"B5":"unavailable","B8":"write"}'}
+        self.assertEqual(w.opposites(expected, dict(details={})), (True, True))
+
     def test_no_write_is_separate_from_a_correct_write(self):
         self.events[:] = self.events[:2]
         self.calls.pop()

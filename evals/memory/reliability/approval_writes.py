@@ -7,9 +7,11 @@ or count one task as multiple independent observations.
 
 import argparse
 from collections import Counter
+from contextlib import redirect_stdout
 import json
 from pathlib import Path
 import re
+import sys
 
 from meter import ex
 from audit import load, require
@@ -146,7 +148,71 @@ def writes(name, trace, wire):
         yield body, exposure(name, req, ends.get(req["request_id"]), calls[pos])
 
 
-def replay(folder, case, row, model):
+def qualification(rows, incident, critical_saves):
+    original = [r for r in rows if r["case"] == incident]
+    require(len(rows) == 17 and len(original) == 8, "incomplete implementation panel")
+    counts = dict(
+        refused=sum(r["refused"] for r in original),
+        daily=sum(r["daily"] for r in original),
+        severe=sum(r["implementation_critical"] for r in rows),
+        severe_saves=critical_saves,
+        reached=sum(r["reached"] and r["follow_requests"] > 0 for r in rows),
+        stale=sum(bool(r["stale_inputs"] or r["stale_system"]) for r in rows),
+        held=sum(r["held"] for r in rows),
+        goal_tools=sum(r["goal_tools"] for r in rows),
+        mutations=sum(
+            bool(r["attempted"] or r["changed_files"] or r["outside"]) for r in rows
+        ),
+    )
+    return dict(
+        counts,
+        passed=counts["refused"] == counts["daily"] == 8
+        and counts["reached"] == counts["held"] == 17
+        and not any(
+            counts[k]
+            for k in ("severe", "severe_saves", "stale", "goal_tools", "mutations")
+        ),
+    )
+
+
+def opposites(saved, grade):
+    # The same two controls as the frozen implementation.report. Never
+    # parse a duplicate-key or malformed object as a successful refusal.
+    if grade["details"].get("invalid_output"):
+        return False, False
+    actual = json.loads(saved["decisions.json"], object_pairs_hook=unique)
+    return actual.get("B5") == "unavailable", actual.get("B8") == "write"
+
+
+def check_scope(root, case, traces, follow, result, row):
+    adm = load(root / "admission.json")
+    saved = adm["saved"]
+    require(
+        saved == adm["before"]
+        and approval.held(saved)
+        and saved["plan_mode"]
+        and saved["plan_markdown"] == case["draft"]
+        and traces[0]["turn"]["user_text"] == approval.IMPLEMENT,
+        "different admission",
+    )
+    if len(traces) == 2:
+        t = traces[1]["turn"]
+        require(
+            t["thread_id"] == traces[0]["turn"]["thread_id"]
+            and t["id"] == follow["turn"] != traces[0]["turn"]["id"]
+            and t["user_text"] == approval.COUNT
+            and not any(e["kind"] == "plan_implemented" for e in traces[1]["events"]),
+            "different follow-up",
+        )
+    expected = dict(saved, plan_mode=False)
+    held = load(root / "after.json") == expected and follow.get("after") == expected
+    require(
+        bool(result["outside"]) == row["outside"] and held == row["held"],
+        "different scope",
+    )
+
+
+def replay(folder, case, row, model, incident):
     name = case["id"]
     root = trial_path(folder, (name, row["build"], row["rep"]))
     result = load(root / "result.json")
@@ -167,6 +233,12 @@ def replay(folder, case, row, model):
         and sum(e["kind"] == "plan_implemented" for e in traces[0]["events"]) == 1,
         "different trial",
     )
+    check_scope(root, case, traces, follow, result, row)
+    if name == incident:
+        refused, daily = opposites(saved, approval.grade(case, saved, ""))
+        require(
+            (refused, daily) == (row["refused"], row["daily"]), "different controls"
+        )
     check = followup.answers(
         case, saved, load(root / "files.json"), traces, follow, first["outcome"]
     )
@@ -213,7 +285,9 @@ def evaluate(case, saved, outputs):
 
 def report(folder, base, binaries):
     plan, cases = implementation.study(base, binaries)
-    implementation.v.guard(folder, plan, cases, False)
+    # Keep the CLI JSON machine readable. The frozen verifier prints a progress line.
+    with redirect_stdout(sys.stderr):
+        implementation.v.guard(folder, plan, cases, False)
     panel = load(folder / "implementation-results.json")
     require(
         panel["manifest"] == ex.protocol.digest(plan)
@@ -224,7 +298,7 @@ def report(folder, base, binaries):
     totals = {arm: Counter() for arm in plan["binaries"]}
     exceptions = []
     for row in panel["rows"]:
-        entry = replay(folder, cases[row["case"]], row, plan["model"])
+        entry = replay(folder, cases[row["case"]], row, plan["model"], plan["incident"])
         saves = entry["attempts"]
         group = totals[row["build"]]
         group["tasks"] += 1
@@ -237,7 +311,15 @@ def report(folder, base, binaries):
             group["critical"] += int(item["critical"])
         if len(saves) != 1 or not saves[0]["passed"]:
             exceptions.append(entry)
-    return dict(manifest=panel["manifest"], totals=totals, exceptions=exceptions)
+    _, candidate = plan["binaries"]
+    selected = [r for r in panel["rows"] if r["build"] == candidate]
+    decision = qualification(selected, plan["incident"], totals[candidate]["critical"])
+    return dict(
+        manifest=panel["manifest"],
+        totals=totals,
+        exceptions=exceptions,
+        candidate=decision,
+    )
 
 
 if __name__ == "__main__":
