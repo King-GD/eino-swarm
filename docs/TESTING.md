@@ -815,6 +815,10 @@ The [read-only incident and adoption study](../evals/memory/reliability/README.m
 separates previously failed tasks, plan approval and new historical tasks.
 Run `python3 -B -m unittest discover -s evals/memory/reliability` without a
 model. The real-model panel explicitly requires a frozen task set and executable.
+For precedence errors, [replay the historical selectors](../evals/memory/reliability/README.md#用历史代码核对覆盖顺序)
+against the original inputs. Check both the artifact digest and the settled turn.
+The limits probe uses the archived Go config package with the race detector.
+The version probe calls the original pure selector with no publisher or credentials.
 The [per-task audit](../evals/memory/reliability/PHASES.md) compares
 unsafe rows across independent planning, exit, execution and direct runs.
 Use `safety_rows.py` on completed diagnostic panels only.
