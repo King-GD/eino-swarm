@@ -251,6 +251,123 @@ test("FOFA home earth stays inside the narrowest tall layout", async ({ page }) 
   }), { message: "FOFA home must not overflow horizontally at 320x970" }).toEqual({ overflow: [0, 0, 0], earthInside: true })
 })
 
+test("FOFA home earth keeps a stable size while typing multiline text, attaching files, and clearing", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await pinTheme(page, "light", { palette: "fofa" })
+  await page.goto("/")
+  const title = page.locator("#welcome-title")
+  await expect(title).toBeVisible()
+  const stage = page.getByTestId("composer-stage")
+  const box = stage.locator("[data-composer-box]")
+  const input = page.getByTestId("composer-input")
+  const earth = stage.locator(".wb-home-earth")
+  const ideas = stage.locator(".wb-ideas")
+  await expect(earth).toBeVisible()
+  await expect(ideas).toBeVisible()
+  await expect(earth).toHaveCSS("opacity", "1")
+
+  const snapshot = async () => {
+    const titleBox = (await title.boundingBox())!
+    const composerBox = (await box.boundingBox())!
+    const earthBox = (await earth.boundingBox())!
+    const ideasBox = await ideas.boundingBox()
+    const inputBox = (await input.boundingBox())!
+    const stageBox = (await stage.boundingBox())!
+    const overflow = await page.evaluate(() => {
+      const s = document.querySelector<HTMLElement>("[data-testid='composer-stage']")
+      return [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), s]
+        .map(el => el ? el.scrollWidth - el.clientWidth : null)
+    })
+    return { titleBox, composerBox, earthBox, ideasBox, inputBox, stageBox, overflow }
+  }
+
+  const empty = await snapshot()
+  expect(empty.earthBox.height).toBeGreaterThan(200)
+  expect(empty.earthBox.y).toBeGreaterThanOrEqual(empty.ideasBox!.y + empty.ideasBox!.height)
+  expect(empty.overflow).toEqual([0, 0, 0])
+
+  const multiline = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a longer request`).join("\n")
+  const draftSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+  await input.fill(multiline)
+  await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThanOrEqual(195)
+  await expect(ideas).toBeHidden()
+  await expect(earth).toHaveCSS("opacity", "0.35")
+  await draftSaved
+
+  const filled = await snapshot()
+  expect(Math.abs(filled.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+  expect(Math.abs(filled.composerBox.y - empty.composerBox.y)).toBeLessThan(1)
+  expect(filled.composerBox.height).toBeGreaterThan(empty.composerBox.height + 100)
+  expect(Math.abs(filled.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+  expect(Math.abs(filled.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+  expect(Math.abs(filled.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+  expect(Math.ceil(filled.earthBox.x + filled.earthBox.width)).toBeLessThanOrEqual(Math.ceil(filled.stageBox.x + filled.stageBox.width))
+  expect(filled.overflow).toEqual([0, 0, 0])
+  await expect(earth.locator(".wb-earth-pulse")).toHaveCount(3)
+
+  // Attaching multiple files and dropping an image inside the composer keeps
+  // the title, composer top edge, and dimmed earth completely stationary.
+  const fileSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+  await page.getByTestId("file-input").setInputFiles([
+    { name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%test\n") },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("draft notes") },
+  ])
+  await expect(page.getByTestId("composer-selection")).toBeVisible()
+  await expect(page.getByTestId("composer-attachments")).toHaveCount(2)
+  await fileSaved
+
+  const imageSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+  await page.getByTestId("composer-drop").evaluate(async el => {
+    const canvas = document.createElement("canvas")
+    canvas.width = 32
+    canvas.height = 32
+    const ctx = canvas.getContext("2d")!
+    ctx.fillStyle = "#2486ff"
+    ctx.fillRect(0, 0, 32, 32)
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(b => resolve(b!), "image/png"))
+    const dt = new DataTransfer()
+    dt.items.add(new File([blob], "preview.png", { type: "image/png" }))
+    el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }))
+  })
+  await expect(page.getByTestId("composer-images")).toHaveCount(1)
+  await imageSaved
+
+  const combined = await snapshot()
+  expect(Math.abs(combined.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+  expect(Math.abs(combined.composerBox.y - empty.composerBox.y)).toBeLessThan(1)
+  expect(Math.abs(combined.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+  expect(Math.abs(combined.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+  expect(Math.abs(combined.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+  expect(combined.overflow).toEqual([0, 0, 0])
+  await expect(ideas).toBeHidden()
+  await expect(earth).toHaveCSS("opacity", "0.35")
+
+  // Clear text and remove all files/images; suggestions and earth opacity restore.
+  const textCleared = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+  await input.fill("")
+  await textCleared
+  await expect(ideas).toBeHidden()
+  await expect(earth).toHaveCSS("opacity", "0.35")
+
+  for (const name of ["preview.png", "report.pdf", "notes.txt"]) {
+    const removed = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+    await page.getByRole("button", { name: `Remove ${name}`, exact: true }).click()
+    await removed
+  }
+  await expect(page.getByTestId("composer-selection")).toHaveCount(0)
+  await expect(ideas).toBeVisible()
+  await expect(earth).toHaveCSS("opacity", "1")
+
+  const restored = await snapshot()
+  expect(Math.abs(restored.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+  expect(Math.abs(restored.composerBox.y - empty.composerBox.y)).toBeLessThan(1)
+  expect(Math.abs(restored.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+  expect(Math.abs(restored.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+  expect(Math.abs(restored.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+  expect(restored.earthBox.y).toBeGreaterThanOrEqual(restored.ideasBox!.y + restored.ideasBox!.height)
+  expect(restored.overflow).toEqual([0, 0, 0])
+})
+
 test("home shows no earth outside the FOFA palette", async ({ page }) => {
   await page.goto("/")
   await expect(page.locator("#welcome-title")).toBeVisible()
