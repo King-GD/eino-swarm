@@ -1088,6 +1088,10 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   relationship and the updated canvas, then undoes it. It delays a save across
   a real project restore and checks draft closure and server rejection against
   the restored data generation.
+  The narrow graph hover check reads a tooltip that appears between probes
+  before moving the pointer. The tooltip can cover the canvas corner. A new
+  hover enters from outside the panel and checks the full filename, clipping
+  and dismissal with the original five-second limit for visibility.
   Give a concurrent run its own port, data and output directories (the launcher
   removes the data directory), and keep the served `dist` stable for the run:
 
