@@ -8033,6 +8033,11 @@ deleting a conversation takes `PLAN.md` with it, and
 `/goal` auto-continue does not fire while planning. The mock asks first
 during planning (`explore → ask → propose`); default non-plan runs do
 not, unless a test calls `provider.SetMockAskUser`.
+`internal/server/plan_delayed_proposal_test.go` saves a human edit between
+the manager request and the response, including after successive proposals.
+Check both tool receipts, the HTTP draft, the file and the update history.
+`frontend/e2e/plan-approval.spec.ts` saves an edit on the live question card
+path and checks that the refused proposal cannot replace it after reload.
 `internal/tui/ask_test.go` is why a missing TTY fails `ask_user` instead of
 hanging, and why digits pick an option. `internal/tui/plan_test.go` is why
 planning drops write/exec and a paused `/goal` stays held after Implement.
