@@ -126,7 +126,7 @@ func distillOriginalEvents(events []store.Event) []store.Event {
 }
 
 func derivedDistillationTool(name string) bool {
-	return memoryWriteTool(name) || isWorkRecordTool(name) ||
+	return derivedMemoryTool(name) || isWorkRecordTool(name) ||
 		name == reviewBatchToolName || name == distillBatchName || name == ToolQueryHistory
 }
 

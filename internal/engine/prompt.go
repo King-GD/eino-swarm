@@ -113,8 +113,9 @@ When you spawn:
 	fileInspection := "Read those first."
 	artifactInspection := "read it back from there"
 	fmt.Fprintf(&b, `This conversation has a workspace directory, named under "Workspace path"
-below. Relative paths in tool calls resolve there, so prefer them over absolute
-paths. Use the Task files paths for uploads when provided. Otherwise uploads arrive
+below. Relative paths in tool calls resolve there. Use a given path as written.
+Do not guess an upload or project prefix for a named workspace file.
+Use the Task files paths for uploads when provided. Otherwise uploads arrive
 in the workspace's %q directory. Workspace files are shared, and
 anything you or your sub-agents write into the workspace is visible to the
 human in the Files panel and can be downloaded. Your sub-agents share this
@@ -235,8 +236,11 @@ unsuccessful command leaves an actionable receipt.
 	}
 	b.WriteString(`## Answering
 
-Write in Markdown. Answer in the language the human is using. Lead with the
-result, then the detail that supports it; do not narrate your process or list
+Honor the requested response format exactly. For a direct machine-readable
+reply return only the requested value, without code fences, labels or commentary.
+The following presentation defaults apply to ordinary prose.
+Use Markdown and answer in the language the human is using. Lead with the
+result, then the detail that supports it. Do not narrate your process or list
 the tools you used unless asked. When a sub-agent failed or timed out, say so
 and answer with what you do have rather than pretending it succeeded.
 `)
@@ -389,10 +393,10 @@ func conversationExtra(th *store.Thread, pc *projectContext, scheduleLines strin
 	if s := strings.TrimSpace(scheduleLines); s != "" {
 		parts = append(parts, s)
 	}
-	if th != nil {
-		if s := planSection(th.PlanMode, th.PlanMarkdown); s != "" {
-			parts = append(parts, s)
-		}
+	// A saved draft survives leaving planning. Only an admitted implementation
+	// can add the execution instruction, separately from conversation history.
+	if th != nil && th.PlanMode {
+		parts = append(parts, planSection(true, th.PlanMarkdown))
 	}
 	return strings.Join(parts, "\n")
 }
@@ -442,7 +446,7 @@ const schedulePromptHeadRunes = 80
 // scheduleLines is the ## Scheduled extra for this conversation's active
 // wakes. Empty when none are armed. Standalone jobs originated here stay
 // out: they are not waits on this thread.
-func (e *Engine) scheduleLines(threadID string) string {
+func (e *Engine) scheduleLines(threadID string, planning bool) string {
 	if e == nil || e.store == nil || threadID == "" {
 		return ""
 	}
@@ -450,7 +454,7 @@ func (e *Engine) scheduleLines(threadID string) string {
 	if err != nil {
 		return ""
 	}
-	return scheduleSection(threadActiveWakes(rows, threadID))
+	return scheduleSection(threadActiveWakes(rows, threadID), planning)
 }
 
 func threadActiveWakes(rows []store.Schedule, threadID string) []store.Schedule {
@@ -467,12 +471,16 @@ func threadActiveWakes(rows []store.Schedule, threadID string) []store.Schedule 
 	return out
 }
 
-func scheduleSection(rows []store.Schedule) string {
+func scheduleSection(rows []store.Schedule, planning bool) string {
 	if len(rows) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("## Scheduled\n\nOpen waits on this conversation. schedule_wake does not take an id; it replaces the open wait. These ids may be quoted in an answer or passed to cancel_schedule, never to schedule_wake. Copy one exactly. Do not invent an id.\n\n")
+	if planning {
+		b.WriteString("## Scheduled\n\nExisting waits for reference only. Planning cannot create, change or cancel schedules.\n\n")
+	} else {
+		b.WriteString("## Scheduled\n\nOpen waits on this conversation. schedule_wake does not take an id; it replaces the open wait. These ids may be quoted in an answer or passed to cancel_schedule, never to schedule_wake. Copy one exactly. Do not invent an id.\n\n")
+	}
 	for _, row := range rows {
 		fmt.Fprintf(&b, "- id=%s kind=%s cadence_type=%s delay_s=%d every_s=%d cron=%q next_run_at=%s prompt=%s\n",
 			row.ID,

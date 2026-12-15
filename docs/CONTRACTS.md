@@ -398,6 +398,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 - 重试回执与回放：PC 在原轮次尚未收到更新进度时才用重试回执更新运行态，后续人工挂起、终态和倒带后的替代轮次以已收到的事件为准。手机仍折叠乱序到达的历史事件正文，当前任务控件采纳归属当前轮次及当前执行尝试的进度。队列快照按独立代次和序号处理。证据：`models/stream/ClientTurnProgress.tla`、`frontend/e2e/transcript-error-retry.spec.ts`、`mobile/src/lib/session.test.ts`。
 
+- 普通失败重试与手机重试提示都检查原始请求来源和执行计划的批准事件。任一项表明本轮为计划实施时，HTTP 和 Pairlink 均拒绝普通重试，保留原失败状态。审批指令的文字本身不作为判据。未结束的执行回合在进程恢复时仍按自己的批准事件续接。验证见 `internal/engine/plan_implementation_retry_test.go`、`internal/server/retry_failed_turn_test.go`、`internal/remote/retry_failed_test.go`。
 - PC、Web 和配对手机失败重试：仅当当前对话的最新人类失败轮可继续时提供入口。点击「重试」通过 HTTP `POST /api/threads/:id/retry` 或 Pairlink `retry_failed` 重新打开同一 `turn_id`，从失败时已存储的用户消息和工具进度继续；不回退、不新建轮次、不写入可见的续接用户消息。`failure_continued`（及桌面乐观确认）替换该轮失败聊天段：隐藏错误卡，并去掉同一轮先前的生成中断提示与继续提示，避免多次重试堆叠痕迹；用户消息、回答和已完成工具进度保留；Trace 保留全部事件。历史 `retry_turn_id` 只读，不参与选择。编辑重发仍使用 `from_event_seq`。目标续办、定时检查和人工停止不可重试。设置打开、回合运行、引擎恢复或本次提交进行时禁用；重复点击合并。没有可继续的失败轮返回 `409 no_failed_turn`。关联 `F-120`。证据：`internal/engine/retry_failed.go`、`internal/engine/retry_failed_http_test.go`、`frontend/src/lib/transcript.ts`、`frontend/src/lib/transcript-failure-continued.test.ts`、`frontend/src/lib/use-retry-input.ts`、`frontend/src/store/app-failure-retry.test.ts`、`frontend/e2e/transcript-error-retry.spec.ts`、`internal/server/turn_retry_lineage_test.go`、`internal/remote/retry_failed_test.go`、`mobile/src/lib/transcript.ts`、`mobile/src/lib/transcript-retry-visibility.test.ts`、`mobile/e2e/failed-turn-retry.spec.ts`。变更类型：Fixed；来源：GitHub Issue #209。
 
 - PC 历史回放等价：尾页、更早分页、worker 日志与 SSE 以任意可达顺序到达，加上其他客户端的倒带，最终画面必须等于对服务器最终日志的全新打开。无 seq 的实时快照若同一 `message_id` 的已存储检查点已不短于它、或同一 `tool_call_id` 已有存储结果，则视为过期，不得复活已结束 worker 或重开已完成调用；实时先到的工具行在存储行到达后取得其 seq。倒带切点在已加载最早行之下时，切点之前的行仍可分页加载；worker 日志中晚于倒带存储的行不得把倒带范围延伸到替代 turn；已加载页连续区间内的 worker 日志行计入时间线。证据：`frontend/src/store/history-replay-property.test.ts`、`frontend/src/lib/transcript-late-broadcast.test.ts`、`frontend/src/store/thread-history.ts`、`frontend/src/lib/transcript-blocks.ts`、`frontend/src/lib/transcript-tool-block.ts`；变更类型：Fixed。
@@ -531,6 +532,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 - Worker 身份事实：保留各 turn 历史计数，最新事实行额外保存 `worker_state_through_seq` 与会话当前 `workers:[{agent_id,generation,status,collection}]`。完成与收取分离，同 ID 的新 generation 覆盖旧代状态；finished／stopped 不得写成仍运行，collected／discarded 不得写成结果待收取，pending／unknown 不得冒称已收取。事实块限额时整条省略身份并记录 `omitted_workers`，不能切碎 JSON，也不能以省略推断不存在。最多四个 turn 的计数及有界快照优先于旧摘要，失败 human-only review 保持原范围；提示词不承诺任意模型必然遵从。证据：`internal/engine/worker_lifecycle_identity_test.go`；关联 `F-410`、`F-420`；变更类型：Added。
 
+- 批准实施时按获批正文选取相关项目记录。新实施轮在同一事务内记录正文的私有 SHA-256 摘要，摘要不能代替实施事件。正文不符或事件缺失时，恢复不能提交模型请求。旧任务重建子智能体配置时不得引用后来换过的草稿。见 `internal/engine/plan_recall_test.go`、`internal/store/plan_turn_admission_test.go`。
+- 计划实施的自动指令只在对应实施轮及其恢复时有效。下一轮历史、决策和新摘要排除这条指令，保留真实引用、执行结果及原始记录。旧数据只有在首条用户消息与完整指令相同、同轮有明确实施事件且没有同文人类输入证据时才按自动指令过滤。见 `internal/engine/plan_history_test.go` 和 `internal/store/plan_input_test.go`。
 - 运行时输入来源：`messages.source` 与 ADK `Extra["zwai_message_source"]` 显式区分 human／runtime／schedule／plan。runtime 纠偏可在同轮执行与诊断中保留，不进入下一轮 replay、compact 摘要输入和 session briefing；真实人类即使完整引用纠偏原文也保留。未标记旧行仅按现有完整常量或有效 worker-ID 后缀判定候选，并优先核对同轮原始 human 事件／非自动 turn 输入，原始输入只绑定首个 user 行，不能替后续同文纠偏证明来源；不得按关键词、前缀相似或业务内容删除人话。此兼容只过滤读取，不删除历史事件或改写旧摘要。关联功能：`F-130`、`F-150`、`F-410`；证据：`internal/engine/runtime_cues.go`、`internal/store/message_source.go`、`internal/engine/ordinary_worker_completion_test.go`；变更类型：Added / Fixed。
 
 - 状态：active；类型：data；作用范围：store、search、engine 会话摘要与记忆复核；关联功能：`F-120`、`F-130`、`F-150`、`F-410`、`F-420`。
@@ -854,6 +857,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 变更规则：同步 README、API、FEATURES、TESTING 和 CHANGELOG，并回归安装锁、启动失败恢复和更新提示竞态；来源：用户 2026-10-12 桌面自动更新需求与当前可达更新链路、Issue #77 的同包跨引擎旧备份丢失反例。
 
 ## C-025 Memory review evidence and commit
+
+- 自动复盘及项目提炼在草稿操作处绑定事件身份。补充和例外保留原文，重复的完整行不追加。引用均早于现版最新来源时拒绝修改或删除，诊断为 `stale_evidence`。草稿提交时校验笔记身份、更新时间、来源和人工保护状态，允许期间的阅读和激活。专题查阅的结果不能用作图谱、复盘或提炼的新证据。实现见 `internal/memory/note_history.go`、`internal/engine/review_validation.go` 和 `internal/engine/project_topic.go`。验证见 `internal/engine/review_lineage_test.go`、`internal/engine/project_topic_test.go`。
 
 - `memory-move`：迁移前在 Store 锁内检查记忆根、技能目录、单项目录及两端文档。允许目标尚不存在；符号链接、类型不符及无法确认的路径不得作为可删源的独立副本。原子写入使用独占创建的新临时文件，不覆盖遗留 `.tmp`。模型检查完整正文、先存后删、部分删除回执和重试状态；不覆盖绕过 Store 锁的外部并发文件替换或断电持久化。
 - 状态：active；类型：lifecycle / consistency / data / compatibility；作用范围：自动复盘、notes 存储、skill 写入、复盘 Trace；关联功能：`F-420`、`F-160`；关联契约：`C-012`。

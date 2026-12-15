@@ -113,18 +113,7 @@ func TestDesktopPeerChildKeepsItsToolSurfaceOutOfTheManager(t *testing.T) {
 		}
 	}))
 	t.Cleanup(model.Close)
-	identity, err := crypto.Generate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture := peerGatewayFixture{
-		Origin: model.URL, Owner: "synthetic-owner",
-		Devices: map[string]peerFixtureDevice{"A": {
-			ID: "synthetic-device", Token: "synthetic-peer-token",
-			HostPub: crypto.PublicBase64(identity.Public()), Private: base64.RawURLEncoding.EncodeToString(identity.Private()),
-		}},
-	}
-	a := peerAcceptanceApp(t, fixture, "A", peerAppOptions{modelURL: model.URL})
+	a := localPeerModelApp(t, model.URL)
 	thread := seedLocalPeerConversation(t, a)
 	run := func(prompt string) *store.Turn {
 		t.Helper()
@@ -167,6 +156,22 @@ func TestDesktopPeerChildKeepsItsToolSurfaceOutOfTheManager(t *testing.T) {
 	if !answer {
 		t.Fatal("manager did not publish its own answer after collection")
 	}
+}
+
+func localPeerModelApp(t *testing.T, url string) *App {
+	t.Helper()
+	identity, err := crypto.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := peerGatewayFixture{
+		Origin: url, Owner: "synthetic-owner",
+		Devices: map[string]peerFixtureDevice{"A": {
+			ID: "synthetic-device", Token: "synthetic-peer-token",
+			HostPub: crypto.PublicBase64(identity.Public()), Private: base64.RawURLEncoding.EncodeToString(identity.Private()),
+		}},
+	}
+	return peerAcceptanceApp(t, fixture, "A", peerAppOptions{modelURL: url})
 }
 
 func TestDesktopPeerPhoneModelThroughGateway(t *testing.T) {
@@ -358,8 +363,8 @@ type peerContinuationModel struct {
 
 type peerModelTool struct {
 	Function struct {
-		Name       string
-		Parameters struct {
+		Name, Description string
+		Parameters        struct {
 			Properties map[string]json.RawMessage
 			Required   []string
 		}
@@ -436,7 +441,11 @@ func (r peerModelRequest) checkChildSurface(brief string) error {
 	}
 	for _, spec := range r.Tools {
 		switch spec.Function.Name {
-		case "desktop_peer", "read", "write", "edit":
+		case "desktop_peer":
+			if !strings.Contains(spec.Function.Description, "pull") || !bytes.Contains(spec.Function.Parameters.Properties["op"], []byte("pull")) {
+				return fmt.Errorf("the execution specialist lost the file import operation")
+			}
+		case "read", "write", "edit":
 		default:
 			return fmt.Errorf("unrelated tool %q was offered to the child model", spec.Function.Name)
 		}

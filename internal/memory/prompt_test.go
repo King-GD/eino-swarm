@@ -523,3 +523,27 @@ func TestMemoryBoundaryIsConsistentAcrossGenericPrompts(t *testing.T) {
 		}
 	}
 }
+
+// Read access survives planning. Keep private project instructions and
+// worker reporting separate from the shared notes and skill summaries.
+func TestPlanningMemoryKeepsEvidenceWithoutWriteRequests(t *testing.T) {
+	snap := Snapshot{Entries: []string{"note marker"}, Limit: 50}
+	skills := []SkillInfo{{Name: "visible", Description: "public summary"}, {Name: "hidden"}}
+	manager, worker := PlanningPromptSections("private policy", snap, skills, 1)
+	for _, text := range []string{manager, worker} {
+		for _, present := range []string{"read-only", "note marker", "public summary", ToolSkillView} {
+			if !strings.Contains(text, present) {
+				t.Errorf("missing %s", present)
+			}
+		}
+		for _, absent := range []string{"hidden", ToolSkillManage, "manager can store", NoteWritingGuidance, memoryBoundary, "Use the " + ToolMemory + " tool"} {
+			if strings.Contains(text, absent) {
+				t.Errorf("unexpected instruction %s", absent)
+			}
+		}
+	}
+	if !strings.Contains(manager, "private policy") || strings.Contains(worker, "private policy") ||
+		strings.Contains(manager, "Reporting back") || !strings.Contains(worker, "Reporting back") {
+		t.Fatal("role boundaries changed")
+	}
+}

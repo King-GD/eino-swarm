@@ -206,6 +206,14 @@ type Turn struct {
 	// WebExecution is the preference captured when this turn started, so a
 	// later conversation/config edit cannot change its restart behavior.
 	WebExecution string `gorm:"size:16" json:"web_execution,omitempty"`
+	// PlanModeAtStart is the admitted mode, including for graph-free turns.
+	// NULL denotes older rows. A later change to the conversation cannot
+	// authorize execution of a planning request.
+	PlanModeAtStart *bool `json:"-"`
+	// ImplementationDigest binds the approved draft without copying the
+	// plan into every turn, the transcript or public API responses.
+	// It cannot authorize execution in place of the implementation event.
+	ImplementationDigest string `gorm:"size:64" json:"-"`
 	// NuwaEnabled only identifies turns recorded by the removed collaboration
 	// mode so recovery can end them with a clear cause instead of running them
 	// as ordinary turns. Nothing sets it any more.

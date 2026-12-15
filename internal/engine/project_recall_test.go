@@ -18,7 +18,7 @@ func TestProjectKnowledgeUsesTheOriginalQueryAndDoesNotChangeDuringARealTurn(t *
 	const replacement = "Orbit changed during this turn."
 	engine, requests := newScheduleCompletionHTTPEngine(t, func(writer http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
 		system := request.Messages[0].Content
-		if !strings.Contains(system, fact) || !strings.Contains(system, "zulu-orbit") ||
+		if !strings.Contains(system, "may be partial") || !strings.Contains(system, "change of subject") || !strings.Contains(system, fact) || !strings.Contains(system, "zulu-orbit") ||
 			strings.Contains(system, replacement) || strings.Contains(system, "unrelated-content") || strings.Contains(system, "alpha-first") {
 			t.Error("model received stale, unrelated or mid-turn replacement knowledge")
 		}
@@ -47,12 +47,12 @@ func TestProjectKnowledgeUsesTheOriginalQueryAndDoesNotChangeDuringARealTurn(t *
 	}
 	revision = document.Rev
 	initial, err := engine.projectContextForQuery(thread, "Orbit")
-	if err != nil || strings.Contains(initial.sections, fact) || !strings.Contains(initial.sections, "alpha-first") {
+	if err != nil || strings.Contains(initial.sections, "change of subject") || strings.Contains(initial.sections, fact) || !strings.Contains(initial.sections, "alpha-first") {
 		t.Fatal("default settings changed")
 	}
 	engine.cfg.Memory.RelevantContext = true
 	enabled, err := engine.projectContextForQuery(thread, "Orbit")
-	if err != nil || !strings.Contains(enabled.workerText, fact) || !strings.Contains(enabled.workerText, "zulu-orbit") {
+	if err != nil || !strings.Contains(enabled.workerText, "change of subject") || !strings.Contains(enabled.workerText, fact) || !strings.Contains(enabled.workerText, "zulu-orbit") {
 		t.Fatal("worker snapshot did not receive matching context")
 	}
 	turn, err := engine.StartTurn(thread.ID, "Orbit")
@@ -137,5 +137,35 @@ func TestProjectRecallOnlyCarriesMergedCurrentEvidenceWithoutAttributes(t *testi
 	}
 	if len(engine.projectRecallRecords(project.ID)) != 0 {
 		t.Fatal("a corrupt merge returned a partial selection")
+	}
+}
+
+// The human names a section. Its limiting clause has no query terms and
+// must reach the actual manager before it makes any further tool calls.
+func TestNamedKnowledgeIncludesConditionsInTheFirstRequest(t *testing.T) {
+	const condition = "Only the current holder may proceed."
+	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, _ int, req scheduleCompletionRequest) {
+		if system := req.Messages[0].Content; !strings.Contains(system, condition) || strings.Contains(system, "unrelated-content") {
+			t.Error("incorrect named section in provider request")
+		}
+		writeContextFlowReply(w, req.Stream, map[string]any{"content": "Checked."}, "stop")
+	})
+	e.cfg.Memory.AutoReview = false
+	e.cfg.Memory.RelevantContext = true
+	p, thread := projectThread(t, e)
+	k, err := e.ProjectMemory(p.ID).Knowledge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.SaveProjectKnowledge(p.ID, k.Rev, "# Orbit Updates\n\n"+condition+"\n\n# Elsewhere\n\nunrelated-content")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(thread.ID, "Apply Orbit Updates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result := waitForTurn(t, e, turn.ID); result.Status != store.TurnDone || len(requests.snapshot()) != 1 {
+		t.Fatal("expected a single direct manager response")
 	}
 }

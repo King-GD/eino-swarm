@@ -22,6 +22,7 @@ type PlanState struct {
 	mu        sync.Mutex
 	on        bool
 	markdown  string
+	approved  string // one submitted /implement, consumed before model installation
 	path      string
 	cfg       *config.Config
 	toolset   *tools.Set
@@ -90,9 +91,37 @@ func (p *PlanState) SetOn(on bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.on = on
+	p.approved = ""
 	if on {
 		p.goalHold = true
 	}
+}
+
+// approve snapshots the exact draft for the next submitted turn. Leaving
+// planning through SetOn(false) never takes this path.
+func (p *PlanState) approve() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.on || p.markdown == "" {
+		return false
+	}
+	p.on = false
+	p.approved = p.markdown
+	return true
+}
+
+func (p *PlanState) takeApproval() string {
+	if p == nil {
+		return ""
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	md := p.approved
+	p.approved = ""
+	return md
 }
 
 func (p *PlanState) SetMarkdown(markdown string) error {
@@ -134,22 +163,44 @@ func (p *PlanState) ManagerTools() []tool.BaseTool {
 			}
 			return `{"ok":true}`, nil
 		}))
-	} else {
+	} else if !p.goalHold {
 		ts = append(ts, p.goalTools...)
 	}
 	ts = append(ts, engine.AskUserTool(p.waitAsk))
 	return ts
 }
 
+// WorkerSurface keeps the terminal's delegated workspace tools and search
+// instructions in the same mode as its manager. No plan or goal tools here.
+func (p *PlanState) WorkerSurface() ([]tool.BaseTool, string) {
+	set := p.toolset
+	if set == nil {
+		return nil, ""
+	}
+	if p.On() {
+		set = tools.ExploreOnly(set)
+	}
+	return set.Tools, engine.JoinPromptSections(engine.WorkerEnvironmentPrompt(set.WorkspaceDir), engine.ExecFileSearchPrompt(set.Names))
+}
+
 func (p *PlanState) Instruction() string {
+	return p.instruction("")
+}
+
+func (p *PlanState) instruction(approved string) string {
 	if p == nil {
 		return ""
 	}
 	p.mu.Lock()
 	on, md, extra, goal, set := p.on, p.markdown, p.extraBase, p.goalExtra, p.toolset
+	if p.goalHold {
+		goal = ""
+	}
 	p.mu.Unlock()
 	if on {
 		set = tools.ExploreOnly(set)
+	} else {
+		md = approved
 	}
 	joined := engine.JoinPromptSections(extra, goal, engine.PlanPrompt(on, md))
 	return engine.TerminalManagerPrompt(set, joined)

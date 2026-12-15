@@ -9,7 +9,6 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
-	"github.com/LubyRuffy/eino-swarm/internal/tools"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 )
@@ -162,6 +161,11 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	if err := rejectRemovedNuwa(turn); err != nil {
 		return err
 	}
+	// Check before rebuilding any workers. A later manager refusal alone
+	// could let a worker receive an execution tool set during restoration.
+	if err := e.checkTurnPlanMode(turn, th.PlanMode); err != nil {
+		return err
+	}
 	if turn.GraphReplayMode != "" {
 		return e.resumeGraphReplay(restoreCtx, turn, snapshot)
 	}
@@ -177,16 +181,18 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	if err != nil {
 		return err
 	}
-	pc, err := e.projectContextForQuery(th, turn.UserText)
+	planImplement := e.turnHasKind(turn.ID, KindPlanImplemented, snapshot)
+	query, err := activePlanQuery(th, turn, planImplement)
+	if err != nil {
+		return err
+	}
+	pc, err := e.projectContextForQuery(th, query)
 	if err != nil {
 		return err
 	}
 	toolset, err := e.conversationToolsForExecution(restoreCtx, th, e.turnWebExecution(th, turn))
 	if err != nil {
 		return err
-	}
-	if th.PlanMode {
-		toolset = tools.ExploreOnly(toolset)
 	}
 
 	providerID := strings.TrimSpace(turn.ProviderID)
@@ -214,7 +220,6 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	reg := e.newTurnRegistry(builder, toolset, pc, turn)
 	unread := e.unreadSteerMessages(turn, snapshot)
 	messages = dropSteerMessages(messages, unread)
-	planImplement := e.turnHasKind(turn.ID, KindPlanImplemented, snapshot)
 
 	rt := e.runtimeFor(turn.ThreadID)
 	rt.mu.Lock()

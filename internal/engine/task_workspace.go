@@ -339,11 +339,14 @@ func (e *Engine) taskWorkspaceInstruction(thread *store.Thread) string {
 	if err != nil {
 		return ""
 	}
-	text := fmt.Sprintf("## Task files\n\nUse the current workspace for intermediate files. User uploads named %s/... are relative to the task root; read them under %s. When delivering files, write them under %s and list their task-relative paths in the final response. Do not create a file for a text-only answer.\n",
-		config.TaskUploads, filepath.Join(root, config.TaskUploads), filepath.Join(root, config.TaskResults))
+	text := fmt.Sprintf("## Task files\n\nUse relative input paths as given in the current workspace. Only attachments named %s/... use the task upload directory at %s.\n",
+		config.TaskUploads, filepath.Join(root, config.TaskUploads))
+	if !thread.PlanMode {
+		text += fmt.Sprintf("Respect an explicit destination. Do not create a second copy. For a deliverable without a specified location, use %s and give the task-relative path unless the requested reply format excludes it. Keep intermediate work in the current workspace. Do not create a file for a text-only answer.\n", filepath.Join(root, config.TaskResults))
+	}
 	if thread.ProjectID != "" {
 		if project, err := e.store.GetProject(thread.ProjectID); err == nil {
-			text += fmt.Sprintf("The shared project directory is %s. Use that explicit path for work that needs the project files; do not put task drafts or deliverables there by default.\n", e.ProjectWorkdir(project))
+			text += fmt.Sprintf("The shared project directory is %s. Use it only for work that needs shared project files.\n", e.ProjectWorkdir(project))
 		}
 	}
 	return text

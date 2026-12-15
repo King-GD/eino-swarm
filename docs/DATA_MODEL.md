@@ -673,6 +673,7 @@ stored events or the inputs used by recovery.
 | `provider_id`, `model` | what actually ran, not what is configured now — settings change. An official-source turn stores the alias `account` here even when the conversation row still names an own provider |
 | `reasoning_effort` | the thinking level this turn ran with, so a trace shows what produced the answer |
 | `web_execution` | captured Web-tool preference at turn start; restoration and parked workers use it before later conversation/global settings. Old rows remain empty and use the current inherited policy |
+| `plan_mode_at_start` | internal nullable flag recording whether the admitted turn started in planning. Implement starts in execution mode. Used by failure retry and worker recovery. A NULL from an older version uses the first plan transition associated with the turn, then the current mode if no transition is recorded |
 | `nuwa_enabled` | legacy: set only by turns the removed Nuwa mode started. Nothing writes it now; recovery reads it to end such a turn with "the Nuwa mode was removed" instead of resuming it |
 | `work_ledger`, `work_ledger_read_only` | whether this turn had the graph tools (`swarm.graph` on when it started) and whether planning or disabled automatic recording limited them to reading, frozen for recovery. The columns keep the names they had when the same flags froze the removed work tools; the Go fields are `GraphTools` / `GraphReadOnly` and the JSON is `graph_tools` / `graph_read_only`. An interrupted turn with the flag recovers with the graph tools |
 | `graph_local_pending` | new writable turns start with this internal flag. A successful durable completion makes its paired local tool receipts eligible. The automatic pass clears the flag after processing, and a graph clear retires pending work for that task. Older rows default to false |
@@ -1168,7 +1169,20 @@ Memory panel still use the total `char_limit` only.
 `notes-activity.json` records note identity, provenance, timestamps and usage
 outside the Markdown. It associates records with content fingerprints and
 preserves the published and prepared revisions during a Markdown replacement.
-The archive keeps complete note text and its metadata in `notes-archive/`.
+A reviewed entry can have an optional `history.versions` list, newest first.
+Each of up to eight versions holds a SHA-256 content digest, optional review
+action and up to eight unique source locators (thread, turn, event sequence,
+row ID, kind and event time). More sources keep the latest eight and set
+`truncated`. Repeated references to an event within an edit count once.
+No old wording or quote is copied into this ledger. An unreferenced edit
+retires the prior references. Direct Markdown edits preserve only entries
+that can still be matched by content. Removing a note removes its active
+lineage. Existing entries require no backfill. The archive keeps complete
+note text and its private metadata in `notes-archive/`.
+Review compares the content revision, ordered note identities, generated
+flags, last edit timestamps and private histories again before publication.
+A concurrent edit followed by a revert can invalidate a draft even when
+the Markdown matches. Viewing or activating a note cannot invalidate it.
 The engine writes that private receipt before it removes an eligible note
 from the active file. Project and full backups include both paths.
 
