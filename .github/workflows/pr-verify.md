@@ -2,7 +2,7 @@
 
 Pull-request verification for this repository. It runs on pull requests whose
 target branch is `main` (opened, synchronize, reopened, ready_for_review, or
-edited), on an explicit `workflow_dispatch` with a pull request number, and on
+edited), on `workflow_dispatch` with or without a pull request number, and on
 every push to `main`. Drafts still verify on their own `pull_request` events
 and when marked ready for review, while the `push:main` dispatcher skips drafts
 to avoid runner contention when `main` moves. The token is read-only (`contents: read`); no candidate test job receives a
@@ -12,10 +12,13 @@ optionally receives `CI_DISPATCH_TOKEN` to trigger `sync-upstream.yml` on
 
 An `edited` event runs only when the base changed; an edit that leaves the base
 alone is skipped, uses its own unique concurrency group (so it cannot displace
-a queued or running real run), and does not cancel one. Real runs are grouped
-per pull request, and a newer candidate supersedes an older one. A push to
-`main` uses a separate serialized group so the dispatcher and cache warmers
-below cannot cancel themselves.
+a queued or running real run), and does not cancel one. Skipped scope and gate
+jobs on metadata-only edits have distinct names to preserve the real quality
+results on the same commit. PR rechecks dispatched on main include the PR
+number in both check names. PR events and manual rechecks use separate
+per-PR groups. Each main push and full manual run
+keeps its own quality checks. Only the dispatch job supersedes an older
+dispatcher when main moves again.
 
 Candidate test jobs inherit read-only cache access (`cache-mode: read` at the
 workflow level). A dispatcher run tests a pull-request merge while executing on
@@ -26,12 +29,12 @@ cache-warmer jobs (`warm-cache-linux` and `warm-cache-macos`), which check out
 `main` itself and execute no PR code, override `cache-mode: write` to populate
 the default-branch caches that PR runs restore.
 
-Every check is gated by the single read-only **Sync gate** job. It has no
+The original PR verification jobs depend on the read-only **Sync gate**. It has no
 checkout: it resolves the live pull request and the newest upstream-sync run
 over the public REST API, verifies the receipt, and then fetches
 `refs/pull/N/merge` into a bare scratch repository to verify the synthesized
-merge commit's parents. All verification jobs below use `needs: gate` and test
-that merge commit.
+merge commit's parents. The separate fork quality checks described below
+preserve the upstream event checks even during sync outages.
 
 ## The sync gate
 
@@ -81,10 +84,9 @@ request number, base/head/merge SHAs, and sync run to the summary and exposes
 
 ## Test target
 
-Both trigger paths test the synthesized merge commit, never a bare head or the
-dispatch's `github.sha`:
+Both PR verification paths test the synthesized merge commit:
 
-- Each test job checks out `refs/pull/${{ needs.gate.outputs.pr }}/merge` and
+- Each original verification job checks out `refs/pull/${{ needs.gate.outputs.pr }}/merge` and
   then asserts `git rev-parse HEAD` equals the gate's `merge_sha`. If the merge
   ref moved between the gate and the checkout, the job fails instead of testing
   a different SHA.
@@ -94,6 +96,37 @@ dispatch's `github.sha`:
   (`github.sha`) to still be the live merge. The manual path exists for
   re-checking an open pull request by number; the dispatch inputs are not a
   test target.
+
+## Fork quality checks
+
+The `scope`, `go`, `clients`, `models`, `tools` and `quality` jobs carry the
+checks from `.github/workflows/quality.yml`. They have read-only access and no
+deploy key or dispatch token. A successful **Fork quality gate** cannot certify
+sync or replace **Sync gate**.
+
+| Event | Quality target and selection |
+|---|---|
+| PR | Event merge SHA against its first parent, even if sync is unavailable |
+| Push to main | Pushed SHA against the pre-push SHA |
+| Manual with PR number | Verified merge SHA against its first parent, only after successful sync verification |
+| Manual without PR number | Full quality suite on the selected revision |
+
+The scope step verifies HEAD and passes its exact SHA to all four
+test jobs. Its Python adapter treats `pr-verify.yml` as workflow infrastructure
+and selects Go and tooling for `go-race.py`. It runs the upstream inventory
+audit before selecting checks. Running the upstream script directly without
+this adapter still reports the two fork files.
+
+If the upstream workflow digest changes, compare all six jobs with the new
+workflow, port any changes, then update the SHA-256 in the scope step. Verify
+both a PR run and a full manual run before relying on the updated checks.
+For initial cutover, verify **Fork quality scope** and **Fork quality gate**
+on the migration PR. Its standalone Quality audit will report the two fork
+files once the Python edits are removed. Check branch rules first. If the old
+gate is required, stage the workflow separately and migrate the required check
+before restoring the Python files. Otherwise keep the standalone workflow
+enabled until the replacement runs on the default branch. Disable only the
+fork's standalone Quality workflow. Re-enable it before rolling back.
 
 ## Push dispatcher and cache warmers
 
@@ -133,7 +166,8 @@ records its candidate in its summary. Its own execution is serialized in the
 
 | job | what it runs |
 |---|---|
-| Sync gate | The read-only preflight above. Every other check depends on it. |
+| Sync gate | Read-only preflight for the original PR jobs and PR redispatches. |
+| Fork quality gate | Requires a successful path audit and all checks selected by scope. |
 | Phone bundle | `cd mobile && npm ci`, `npm run build`, `npm test`. Asserts `frontend/node_modules` is absent before and after, so the phone bundle must pass with no PC install on the runner. |
 | PC/Web checks | `cd frontend && npm ci`, `npm run lint`, `make frontend`, `npm test`. The production bundle is built before the unit tests so a bundle failure reports on its own. |
 | PC/Web offline E2E (1/4–4/4) | Four Linux shards running every spec under `frontend/e2e/` except `e2e/conversation.spec.ts`: `npm ci`, `make frontend`, `CGO_ENABLED=0 GOFLAGS=-tags=server go build -o "$RUNNER_TEMP/zwai" ./cmd/zwai`, `npx playwright install --with-deps chromium`, Linux sans-serif + CJK fontconfig (`DejaVu Sans` + `Noto Sans CJK SC`), `npm run e2e -- --shard=N/4 <specs>`. |
@@ -259,6 +293,10 @@ upstream in any other path. Keep fork-only CI documentation in this file rather
 than editing upstream-owned `CHANGELOG.md` or `docs/TESTING.md`: a fork-only
 edit outside the allowlist would block the mirror, and adding it to the
 allowlist would diverge forever and eventually conflict.
+
+PR #46 moves the fork-specific rules from #45 into the workflow. Both Python
+files and the product changelog follow upstream. Sync can issue a new receipt
+only after the out-of-allowlist edits have left the fork's `main`.
 
 Deployment order matters for the first change:
 

@@ -379,14 +379,12 @@ def scope(paths: set[str], *, full: bool = False) -> dict[str, bool | str]:
     def matches(*patterns: str) -> bool:
         return any(fnmatchcase(path, pattern) for path in paths for pattern in patterns)
 
-    infra = matches(".github/workflows/quality.yml", ".github/workflows/pr-verify.yml",
-                    "tools/quality_scope.py", "tools/test_quality_scope.py", "Makefile")
-    race_runner = matches(".github/ci/go-race.py")
+    infra = matches(".github/workflows/quality.yml", "tools/quality_scope.py", "tools/test_quality_scope.py", "Makefile")
     release = full or matches("tools/release*.py", "tools/test_release*.py", "internal/release/*",
                               "tools/native_macos_case.py", "tools/test_native_macos_case.py")
     go_inputs = full or infra or matches("internal/*/testdata/*", "internal/desktop/*.icns", "internal/desktop/*.png")
     offline_inputs = full or infra or matches("evals/*", "tools/native_*.m", "tools/native_*.swift", "tools/native_*.go.txt")
-    go = full or infra or release or go_inputs or race_runner or matches("*.go", "go.mod", "go.sum", "Makefile")
+    go = full or infra or release or go_inputs or matches("*.go", "go.mod", "go.sum", "Makefile")
     pc = full or infra or matches("frontend/*", "internal/server/*", "internal/engine/*plan*.go",
                                   "internal/engine/start_turn*.go")
     phone = full or infra or matches("mobile/*", "frontend/src/*", "internal/remote/*",
@@ -408,8 +406,7 @@ def scope(paths: set[str], *, full: bool = False) -> dict[str, bool | str]:
         "pc": pc or bool(selected & {"history-admission", "history-receipt", "backup-download"}),
         "phone": phone,
         "startup": full or matches(*STARTUP_PATHS),
-        "tools": full or infra or offline_inputs or race_runner or matches(
-            "models/*.tla", "models/*.cfg", "tools/*.py", "docs/*", "*.md", ".gitignore"),
+        "tools": full or infra or offline_inputs or matches("models/*.tla", "models/*.cfg", "tools/*.py", "docs/*", "*.md", ".gitignore"),
         "release": release,
         "model_cases": " ".join(case.name for case in CASES if all_models or case.model in selected),
     }

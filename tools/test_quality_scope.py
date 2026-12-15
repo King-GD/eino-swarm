@@ -9,15 +9,6 @@ from quality_scope import PROTOCOL_PATHS, audit_paths, main, scope
 
 
 class QualityScopeTests(unittest.TestCase):
-    def test_pr_verification_selects_checks_without_exempting_other_ci_files(self):
-        workflow = scope({".github/workflows/pr-verify.yml"})
-        for job in ("go", "pc", "phone", "tools"):
-            self.assertTrue(workflow[job], job)
-        runner = scope({".github/ci/go-race.py"})
-        self.assertEqual({job for job, enabled in runner.items() if enabled}, {"go", "tools"})
-        for path in (".github/ci/unknown.py", ".github/workflows/unknown.yml"):
-            self.assertFalse(any(scope({path}).values()), path)
-
     def test_non_code_inputs_start_the_job_that_consumes_them(self):
         for path in ("internal/desktop/AppIcon.icns", "internal/desktop/appicon.png",
                      "internal/slash/testdata/submit-commands.json", "internal/engine/testdata/fuzz/example/seed"):

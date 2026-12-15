@@ -13,8 +13,8 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: Pull request number
-        required: true
+        description: Pull request number (leave blank for full quality checks)
+        required: false
         type: string
       base:
         description: Base SHA the dispatch was scheduled for
@@ -37,6 +37,7 @@ run-name: >-
   ${{ github.event_name == 'pull_request'
       && format('PR #{0} {1}', github.event.pull_request.number, github.sha)
       || (inputs.pr && format('PR #{0} {1}', inputs.pr, inputs.merge || 'live'))
+      || (github.event_name == 'workflow_dispatch' && 'Full quality checks')
       || 'PR verification' }}
 
 # Every test job is read-only and none of them receives a secret. Only the
@@ -55,12 +56,15 @@ cache-mode: read
 concurrency:
   group: >-
     ${{ github.event_name == 'push'
-        && 'pr-verify-dispatch'
+        && format('pr-verify-push-{0}', github.run_id)
+        || (github.event_name == 'workflow_dispatch'
+            && (inputs.pr && format('pr-verify-manual-{0}', inputs.pr)
+                || format('quality-full-{0}', github.run_id)))
         || ((github.event_name == 'pull_request'
              && github.event.action == 'edited'
              && github.event.changes.base == null)
             && format('pr-verify-irrelevant-{0}', github.run_id)
-            || format('pr-verify-pr-{0}', github.event.pull_request.number || inputs.pr)) }}
+            || format('pr-verify-pr-{0}', github.event.pull_request.number)) }}
   cancel-in-progress: >-
     ${{ !(github.event_name == 'pull_request'
           && github.event.action == 'edited'
@@ -77,6 +81,7 @@ jobs:
     name: Sync gate
     if: >-
       github.event_name != 'push'
+      && (github.event_name != 'workflow_dispatch' || inputs.pr != '')
       && !(github.event_name == 'pull_request'
            && github.event.action == 'edited'
            && github.event.changes.base == null)
@@ -460,6 +465,9 @@ jobs:
   # queued or running.
   dispatch:
     name: Revalidate open main PRs
+    concurrency:
+      group: pr-verify-dispatch
+      cancel-in-progress: true
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -1221,3 +1229,367 @@ jobs:
           cache: true
       - name: Documentation and tool checks
         run: make docs-check
+
+  scope:
+    name: >-
+      ${{ github.event_name == 'pull_request' && github.event.action == 'edited'
+          && github.event.changes.base == null && 'Metadata edit (no scope)'
+          || (github.event_name == 'workflow_dispatch' && inputs.pr && format('PR #{0} quality scope', inputs.pr))
+          || 'Fork quality scope' }}
+    needs: gate
+    if: >-
+      always() && !cancelled() && (github.event_name == 'push' ||
+      (github.event_name == 'pull_request' &&
+       (github.event.action != 'edited' || github.event.changes.base != null)) ||
+      (github.event_name == 'workflow_dispatch' && (!inputs.pr || needs.gate.result == 'success')))
+    runs-on: ubuntu-24.04
+    outputs:
+      candidate: ${{ steps.scope.outputs.candidate }}
+      full: ${{ github.event_name == 'workflow_dispatch' && !inputs.pr }}
+      go: ${{ steps.scope.outputs.go }}
+      go_inputs: ${{ steps.scope.outputs.go_inputs }}
+      offline_inputs: ${{ steps.scope.outputs.offline_inputs }}
+      pc: ${{ steps.scope.outputs.pc }}
+      phone: ${{ steps.scope.outputs.phone }}
+      startup: ${{ steps.scope.outputs.startup }}
+      tools: ${{ steps.scope.outputs.tools }}
+      release: ${{ steps.scope.outputs.release }}
+      model_cases: ${{ steps.scope.outputs.model_cases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.gate.outputs.merge_sha || github.sha }}
+          persist-credentials: false
+      - id: scope
+        name: Select checks for the merge candidate
+        shell: bash
+        env:
+          PR: ${{ inputs.pr }}
+          EXPECTED: ${{ needs.gate.outputs.merge_sha || github.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          echo "candidate=$EXPECTED" >> "$GITHUB_OUTPUT"
+          if ! echo "284869d65213d97d6fece110dafe8d665e2e97161976f53b3c862a984c100214  .github/workflows/quality.yml" | sha256sum -c -; then
+            echo "::error::Upstream Quality changed. Review the fork jobs before updating the digest."
+            exit 1
+          fi
+          case "$EVENT" in
+            workflow_dispatch)
+              if [[ -n "$PR" ]]; then set -- --base HEAD^1; else set -- --full; fi ;;
+            push) set -- --base "$PUSH_BASE" ;;
+            pull_request) set -- --base HEAD^1 ;;
+            *) exit 1 ;;
+          esac
+          PYTHONPATH=tools python3 -B - "$@" <<'PY' | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          import contextlib
+          import io
+          import sys
+          import quality_scope
+
+          upstream_scope = quality_scope.scope
+          workflow = ".github/workflows/pr-verify.yml"
+          driver = ".github/ci/go-race.py"
+
+          def fork_scope(paths, *, full=False):
+              if workflow in paths:
+                  paths = paths | {".github/workflows/quality.yml"}
+              checks = upstream_scope(paths, full=full)
+              if driver in paths:
+                  checks.update(go=True, tools=True)
+              return checks
+
+          if fork_scope({workflow}) != upstream_scope({".github/workflows/quality.yml"}):
+              raise SystemExit("PR verification must select the upstream workflow checks")
+          if not all(fork_scope({driver})[job] for job in ("go", "tools")):
+              raise SystemExit("Missing Go race driver checks")
+          for path in (".github/ci/unknown.py", ".github/workflows/unknown.yml"):
+              if fork_scope({path}) != upstream_scope({path}):
+                  raise SystemExit("Unexpected fork rule for " + path)
+
+          quality_scope.scope = fork_scope
+          arguments = sys.argv
+          sys.argv = [arguments[0], "--audit-paths"]
+          with contextlib.redirect_stdout(io.StringIO()):
+              quality_scope.main()
+          sys.argv = arguments
+          quality_scope.main()
+          PY
+
+  go:
+    needs: scope
+    if: always() && !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.go == 'true')
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.candidate }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
+      - name: Format and vet
+        run: make fmt-check vet
+      - name: Focused boundary regressions
+        if: needs.scope.outputs.full != 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-go"
+          tests='^(TestFailedContinuation|TestAutomaticGoalCharges|Test.*Goal.*(Resume|Admission)|Test.*Schedule.*(Admission|Bind)|TestRestoredVisibleFinalCandidate|Test.*(ManagedExec|PlanAdmission)|Test.*Followup.*(Recovery|Backup|Samples|Snapshot)|TestDeletingAConversationWhileEmbedding|TestEmbeddingCommit|TestOpeningALegacyDatabase|TestFileRootRefreshes|TestWorkspaceHTTPSearch|TestPairedThreadSearchFindsOldBody)'
+          main_flow='^(TestIdle(Exit|Winner|Sample|Transfer|Handoff)|TestInitialRestoreInvalidates|TestDelayedContinue|TestInvalidScopeWitnessDoesNotReplaceTheRealManagerCap|TestStaleDueSnapshot|TestSchedule(Tick|FireHonors|RearmCannotOverride)|Test.*OneShot|TestBackup.*(Finish|Final|Terminal))'
+          go test -race -cover -timeout 4m -run "$tests|$main_flow" \
+            ./cmd/zwai ./internal/engine ./internal/store ./internal/search ./internal/remote ./internal/server \
+            2>&1 | tee "$RUNNER_TEMP/quality-go/focused.log"
+      - name: Verify history, keyword repair and managed profiles
+        if: >-
+          needs.scope.outputs.full != 'true' &&
+          (contains(needs.scope.outputs.model_cases, 'history-admission-current') ||
+           contains(needs.scope.outputs.model_cases, 'history-receipt-current') ||
+           contains(needs.scope.outputs.model_cases, 'keyword-repair-current') ||
+           contains(needs.scope.outputs.model_cases, 'profile-admission-current'))
+        shell: bash
+        run: |
+          tests='^Test(History(Read|Admission|Request|Receipt|NeverReports)|BoundHistory|ActualHistoryRead|ExplicitHistoryReport|KeywordRepair|PortableBackupRecreates|BackupRefusesIncompleteKeyword|UnsafeProfileRefresh|ProfileChecksKeep|OfficialProfile)'
+          go test -race -count=1 -timeout 4m -run "$tests" \
+            ./internal/history ./internal/store ./internal/backup ./internal/engine ./internal/remote \
+            2>&1 | tee "$RUNNER_TEMP/quality-go/history-and-profile.log"
+      - name: Check embedded icons and regression fixtures
+        if: needs.scope.outputs.go_inputs == 'true' && needs.scope.outputs.full != 'true'
+        run: |
+          go test -race -timeout 3m ./internal/slash
+          go test -race -timeout 3m -run '^(TestDockIcon|TestFinderIcon|FuzzCronNextAfterIsTheFirstMatchingMinute)' ./internal/desktop ./internal/engine
+      - name: Check installer handoff
+        if: needs.scope.outputs.release == 'true' && needs.scope.outputs.full != 'true'
+        run: go test -race -cover -timeout 3m ./internal/release/...
+      - name: Full Go race suite
+        if: needs.scope.outputs.full == 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-go"
+          go test -json -race -cover -timeout 25m ./... | tee "$RUNNER_TEMP/quality-go/test.jsonl"
+      - name: Actual engine cold startup
+        if: needs.scope.outputs.startup == 'true'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-go"
+          go test ./cmd/zwai -run '^(TestIndexedEngineStartupScalesWithPendingConversations|TestIndexedStartupProbeMeasuresHistoryAndGraphMetadataSeparately)$' \
+            -timeout 4m -count=1 -v 2>&1 | tee "$RUNNER_TEMP/quality-go/startup.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: go-quality-evidence
+          path: ${{ runner.temp }}/quality-go
+
+  clients:
+    needs: scope
+    if: always() && !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.pc == 'true' || needs.scope.outputs.phone == 'true')
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.candidate }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            mobile/package-lock.json
+      - name: Install both clients from their lockfiles
+        run: |
+          npm ci --include=dev --prefix frontend
+          npm ci --include=dev --prefix mobile
+      - name: Compile and test desktop and Web
+        if: needs.scope.outputs.pc == 'true'
+        working-directory: frontend
+        run: |
+          npm run build
+          npm test -- --maxWorkers=2
+      - name: Check speech parser against bounded event partitions
+        if: contains(needs.scope.outputs.model_cases, 'dispatch-current')
+        run: node --experimental-transform-types frontend/scripts/check-speech-dispatch.mjs
+      - name: Compile and test phone
+        if: needs.scope.outputs.phone == 'true'
+        working-directory: mobile
+        env:
+          ZWAI_IOS_BOOTSTRAP_EVIDENCE: ${{ runner.temp }}/quality-browser/ios-bootstrap
+        run: |
+          npm run lint
+          npm test -- --maxWorkers=2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
+      - name: Install desktop browser
+        if: needs.scope.outputs.pc == 'true'
+        working-directory: frontend
+        run: npx playwright install chromium
+      - name: Install phone browsers
+        if: needs.scope.outputs.phone == 'true'
+        working-directory: mobile
+        run: npx playwright install chromium webkit
+      - name: Desktop and Web browser checks
+        if: needs.scope.outputs.pc == 'true'
+        working-directory: frontend
+        env:
+          FULL: ${{ needs.scope.outputs.full == 'true' }}
+          SPEECH: ${{ contains(needs.scope.outputs.model_cases, 'dispatch-current') }}
+          BACKUP: ${{ contains(needs.scope.outputs.model_cases, 'backup-download-current') }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-browser"
+          export ZWAI_E2E_DATA_DIR
+          ZWAI_E2E_DATA_DIR=$(mktemp -d "$RUNNER_TEMP/zwai-pc.XXXXXX")
+          specs=()
+          if [[ "$FULL" != true ]]; then
+            specs=(plan.spec.ts task-workspace.spec.ts)
+            if [[ "$SPEECH" == true ]]; then specs+=(speech-stream.spec.ts); fi
+            if [[ "$BACKUP" == true ]]; then specs+=(backup.spec.ts); fi
+          fi
+          npm run e2e -- "${specs[@]}" --retries=0 --output="$RUNNER_TEMP/quality-browser/pc" \
+            2>&1 | tee "$RUNNER_TEMP/quality-browser/pc.log"
+      - name: Desktop Retry and new pause
+        if: needs.scope.outputs.pc == 'true'
+        working-directory: frontend
+        env:
+          ZWAI_E2E_API_ERROR: '1'
+          ZWAI_E2E_PORT: '8800'
+        shell: bash
+        run: |
+          export ZWAI_E2E_DATA_DIR
+          ZWAI_E2E_DATA_DIR=$(mktemp -d "$RUNNER_TEMP/zwai-pc-retry.XXXXXX")
+          npm run e2e -- transcript-error-retry.spec.ts --grep 'a late Retry reply' --retries=0 \
+            --output="$RUNNER_TEMP/quality-browser/pc-retry" \
+            2>&1 | tee "$RUNNER_TEMP/quality-browser/pc-retry.log"
+      - name: Verify project history with the keyless provider
+        if: >-
+          needs.scope.outputs.pc == 'true' &&
+          (contains(needs.scope.outputs.model_cases, 'history-admission-current') ||
+           contains(needs.scope.outputs.model_cases, 'history-receipt-current'))
+        working-directory: frontend
+        env:
+          ZWAI_E2E_PROJECT_HISTORY: "1"
+        shell: bash
+        run: |
+          export ZWAI_E2E_DATA_DIR ZWAI_E2E_PORT
+          ZWAI_E2E_DATA_DIR=$(mktemp -d "$RUNNER_TEMP/zwai-history.XXXXXX")
+          ZWAI_E2E_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+          npm run e2e -- e2e/project-history.spec.ts --retries=0 --output="$RUNNER_TEMP/quality-browser/history" \
+            2>&1 | tee "$RUNNER_TEMP/quality-browser/history.log"
+      - name: Phone browser checks
+        if: needs.scope.outputs.phone == 'true'
+        working-directory: mobile
+        env:
+          FULL: ${{ needs.scope.outputs.full == 'true' }}
+          SPEECH: ${{ contains(needs.scope.outputs.model_cases, 'dispatch-current') }}
+          INBOX: ${{ contains(needs.scope.outputs.model_cases, 'inbox-current') }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-browser"
+          specs=()
+          if [[ "$FULL" != true ]]; then
+            specs=(conversation-open.spec.ts engine-startup.spec.ts failed-turn-retry.spec.ts composer-layout.spec.ts iteration-limit.spec.ts)
+            if [[ "$SPEECH" == true ]]; then specs+=(speech-stream.spec.ts); fi
+            if [[ "$INBOX" == true ]]; then specs+=(active-unread.spec.ts unread-completion.spec.ts); fi
+          fi
+          npm run e2e -- "${specs[@]}" --retries=0 --output="$RUNNER_TEMP/quality-browser/phone" \
+            2>&1 | tee "$RUNNER_TEMP/quality-browser/phone.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-quality-evidence
+          path: ${{ runner.temp }}/quality-browser
+
+  models:
+    needs: scope
+    if: always() && !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.model_cases != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.candidate }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check model states and known counterexamples
+        env:
+          MODEL_CASES: ${{ needs.scope.outputs.model_cases }}
+        shell: bash
+        run: |
+          read -r -a cases <<< "$MODEL_CASES"
+          python3 -B tools/model_check.py --fetch --out "$RUNNER_TEMP/quality-models" "${cases[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: model-quality-evidence
+          path: ${{ runner.temp }}/quality-models
+
+  tools:
+    needs: scope
+    if: always() && !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.tools == 'true' || needs.scope.outputs.release == 'true')
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scope.outputs.candidate }}
+          persist-credentials: false
+      - name: Check documentation and validation wiring
+        run: |
+          python3 -B tools/docs_check.py
+          PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable test_model_check.Config test_model_check.RunningCase
+      - name: Check offline evaluation fixtures and native adapters
+        if: needs.scope.outputs.offline_inputs == 'true' && needs.scope.outputs.full != 'true'
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_agent_eval*.py'
+          python3 -B -m unittest discover -s tools -p 'test_native*.py'
+      - name: Check publisher and native test harness
+        if: needs.scope.outputs.release == 'true' && needs.scope.outputs.full != 'true'
+        env:
+          PYTHONPATH: tools
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_release*.py'
+          python3 -B -m unittest test_native_macos_case.NativeCaseTests.test_detached_engine_is_removed_but_unrelated_process_survives
+      - name: Full tooling suite
+        if: needs.scope.outputs.full == 'true'
+        run: make docs-check
+
+  quality:
+    name: >-
+      ${{ github.event_name == 'pull_request' && github.event.action == 'edited'
+          && github.event.changes.base == null && 'Metadata edit (no gate)'
+          || (github.event_name == 'workflow_dispatch' && inputs.pr && format('PR #{0} quality gate', inputs.pr))
+          || 'Fork quality gate' }}
+    needs: [scope, go, clients, models, tools]
+    if: >-
+      always() && !(github.event_name == 'pull_request' && github.event.action == 'edited' &&
+      github.event.changes.base == null)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require selected checks to succeed
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          GO: ${{ needs.go.result }}
+          CLIENTS: ${{ needs.clients.result }}
+          MODELS: ${{ needs.models.result }}
+          TOOLS: ${{ needs.tools.result }}
+          EXPECT_GO: ${{ needs.scope.outputs.go == 'true' }}
+          EXPECT_CLIENTS: ${{ needs.scope.outputs.pc == 'true' || needs.scope.outputs.phone == 'true' }}
+          EXPECT_MODELS: ${{ needs.scope.outputs.model_cases != '' }}
+          EXPECT_TOOLS: ${{ needs.scope.outputs.tools == 'true' || needs.scope.outputs.release == 'true' }}
+        shell: bash
+        run: |
+          test "$SCOPE" = success
+          for outcome in "$EXPECT_GO:$GO" "$EXPECT_CLIENTS:$CLIENTS" "$EXPECT_MODELS:$MODELS" "$EXPECT_TOOLS:$TOOLS"; do
+            case "$outcome" in
+              true:success|false:success|false:skipped) ;;
+              *) printf 'Unexpected check outcome %s\n' "$outcome"; exit 1 ;;
+            esac
+          done
