@@ -123,3 +123,42 @@ test("an overlong plan must stay editable without publishing its prefix", async 
   expect((await (await request.get(base)).json()).thread.plan_markdown).toBe(shorter)
   await checkNoTurn(request, base)
 })
+
+test("an edit opened before a new draft was saved must not replace it", async ({ page, request }) => {
+  await freshConversation(page)
+  const id = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  expect(id).toBeTruthy()
+  const base = `/api/threads/${id}`
+  const first = "# Current\n\nPrepare the summary."
+  const replacement = "# Updated\n\nWait for new input."
+  const local = "# My edit\n\nCheck the summary."
+  expect((await request.patch(base, { data: { plan_mode: true, plan_markdown: first } })).ok()).toBe(true)
+  await reloadOpenConversation(page)
+  const edit = page.getByRole("button", { name: "Edit plan", exact: true })
+  await edit.click()
+  const editor = page.getByTestId("plan-edit")
+  await editor.fill(local)
+  const editSaved = () => page.waitForResponse(r => r.url().endsWith(base) && r.request().method() === "PATCH")
+  // The editor may or may not have seen the event. The original basis of
+  // the edit must still be the exact same draft in either order.
+  expect((await request.patch(base, { data: { plan_markdown: replacement } })).ok()).toBe(true)
+  const response = editSaved()
+  await editor.blur()
+  const rejected = await response
+  const current = async () => (await (await request.get(base)).json()).thread.plan_markdown
+  expect({ status: rejected.status(), stored: await current() }).toEqual({ status: 409, stored: replacement })
+  expect(rejected.request().postDataJSON()).toMatchObject({ expected_plan_markdown: first, plan_markdown: local })
+  await expect(page.getByText(/Your edit was not saved/).first()).toBeVisible()
+  await expect(editor).toHaveValue(local)
+  await expect(page.getByTestId("plan-implement")).toHaveCount(0)
+  await editor.press("Escape")
+  await expect(page.getByTestId("plan-text").getByRole("heading", { name: "Updated" })).toBeVisible()
+  await edit.click()
+  await expect(editor).toHaveValue(replacement)
+  await editor.fill(replacement + "\n\nNotify the reviewer.")
+  const accepted = editSaved()
+  await editor.blur()
+  expect((await accepted).ok()).toBe(true)
+  expect(await current()).toBe(replacement + "\n\nNotify the reviewer.")
+  await checkNoTurn(request, base)
+})

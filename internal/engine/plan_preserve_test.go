@@ -2,10 +2,12 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/components/tool"
 )
 
@@ -67,5 +69,40 @@ func TestProposedPlanPreservesTheLastCondition(t *testing.T) {
 	}
 	if updates != 1 {
 		t.Fatalf("got %d publications after one successful proposal", updates)
+	}
+}
+
+// A proposal can be published between opening the editor and blurring it.
+// Only a new edit from that version can replace it.
+func TestPlanProposalInvalidatesAnEarlierEdit(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := ""
+	if err := e.SavePlanMarkdownIfCurrent(th.ID, "draft", &empty); !errors.Is(err, store.ErrPlanChanged) {
+		t.Fatalf("outside planning %v", err)
+	}
+	if err := e.SetPlanMode(th.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	first := "# Draft"
+	if err := e.SavePlanMarkdownIfCurrent(th.ID, first, &empty); err != nil {
+		t.Fatal(err)
+	}
+	next := "# New proposal"
+	out, err := e.proposePlanJSON(th.ID, next)
+	if err != nil || out != `{"ok":true}` {
+		t.Fatal(out, err)
+	}
+	if err := e.SavePlanMarkdownIfCurrent(th.ID, "edited", &first); !errors.Is(err, store.ErrPlanChanged) {
+		t.Fatalf("old edit %v", err)
+	}
+	if data, err := os.ReadFile(e.threadPlanFile(th.ID)); err != nil || string(data) != next {
+		t.Fatalf("invalid edit reached file %v", err)
+	}
+	if err := e.SavePlanMarkdownIfCurrent(th.ID, "edited", &next); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,7 +1,9 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -179,6 +181,17 @@ func (s *Server) getThread(c *gin.Context) {
 	})
 }
 
+// An omitted comparison is the legacy unconditional edit. Explicit null,
+// duplicate fields and wrong types must never select that behavior.
+type planPatchText struct{ text *string }
+
+func (v *planPatchText) UnmarshalJSON(data []byte) error {
+	if v.text != nil || json.Unmarshal(data, &v.text) != nil || v.text == nil {
+		return errors.New("plan fields require one string each")
+	}
+	return nil
+}
+
 type patchThreadRequest struct {
 	Title           *string `json:"title"`
 	ProviderID      *string `json:"provider_id"`
@@ -192,11 +205,12 @@ type patchThreadRequest struct {
 	GoalEdit *bool `json:"goal_edit"`
 	// GoalResume starts the next turn for an open objective (blocked,
 	// capped, or idle). Complete or missing goals are rejected.
-	GoalResume   *bool   `json:"goal_resume"`
-	PlanMode     *bool   `json:"plan_mode"`
-	PlanMarkdown *string `json:"plan_markdown"`
-	Archived     *bool   `json:"archived"`
-	Pinned       *bool   `json:"pinned"`
+	GoalResume           *bool         `json:"goal_resume"`
+	PlanMode             *bool         `json:"plan_mode"`
+	PlanMarkdown         planPatchText `json:"plan_markdown"`
+	ExpectedPlanMarkdown planPatchText `json:"expected_plan_markdown"`
+	Archived             *bool         `json:"archived"`
+	Pinned               *bool         `json:"pinned"`
 	// ProjectID moves a conversation into a project or, when empty, out of
 	// every project. Its files stay where they are.
 	ProjectID *string `json:"project_id"`
@@ -208,9 +222,18 @@ func (s *Server) patchThread(c *gin.Context) {
 		return
 	}
 	var req patchThreadRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	dec := json.NewDecoder(c.Request.Body)
+	if err := dec.Decode(&req); err != nil {
 		badRequest(c, "could not read the request body: %v", err)
 		return
+	}
+	if req.ExpectedPlanMarkdown.text != nil {
+		// A failed condition cannot leave other fields partially changed.
+		edit := patchThreadRequest{PlanMarkdown: req.PlanMarkdown, ExpectedPlanMarkdown: req.ExpectedPlanMarkdown}
+		if req.PlanMarkdown.text == nil || req != edit || dec.Decode(new(any)) != io.EOF {
+			badRequest(c, "send a conditional plan edit separately")
+			return
+		}
 	}
 	if req.WebExecution != nil {
 		if _, err := config.ParseWebExecution(*req.WebExecution); err != nil {
@@ -284,8 +307,8 @@ func (s *Server) patchThread(c *gin.Context) {
 			return
 		}
 	}
-	if req.PlanMarkdown != nil {
-		if err := s.engine.SavePlanMarkdown(th.ID, *req.PlanMarkdown); err != nil {
+	if req.PlanMarkdown.text != nil {
+		if err := s.engine.SavePlanMarkdownIfCurrent(th.ID, *req.PlanMarkdown.text, req.ExpectedPlanMarkdown.text); err != nil {
 			s.fail(c, err)
 			return
 		}

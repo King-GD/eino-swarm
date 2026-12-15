@@ -166,12 +166,22 @@ func (e *Engine) SetPlanMode(id string, on bool) error {
 // SavePlanMarkdown stores a human edit of the plan. File is the on-disk copy;
 // the thread column is what GET returns.
 func (e *Engine) SavePlanMarkdown(id, markdown string) error {
+	return e.SavePlanMarkdownIfCurrent(id, markdown, nil)
+}
+
+// SavePlanMarkdownIfCurrent compares the edit's original draft under the
+// same lock as proposals, other editors and approval. An empty original
+// means the editor opened without a draft. Only legacy edits omit it.
+func (e *Engine) SavePlanMarkdownIfCurrent(id, markdown string, original *string) error {
 	rt := e.runtimeFor(id)
 	rt.planStateMu.Lock()
 	defer rt.planStateMu.Unlock()
 	th, err := e.store.GetThread(id)
 	if err != nil {
 		return err
+	}
+	if original != nil && (!th.PlanMode || th.PlanMarkdown != *original) {
+		return store.ErrPlanChanged
 	}
 	if !th.PlanMode {
 		return fmt.Errorf("engine: the conversation is not planning")

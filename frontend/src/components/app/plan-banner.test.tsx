@@ -40,7 +40,26 @@ describe("PlanBanner", () => {
     expect(box).toHaveValue("# Plan\n\nDo the work.")
     fireEvent.change(box, { target: { value: "# Plan\n\nRevised." } })
     await act(async () => { fireEvent.blur(box) })
-    expect(onEdit).toHaveBeenCalledWith("# Plan\n\nRevised.")
+    expect(onEdit).toHaveBeenCalledWith("# Plan\n\nRevised.", "# Plan\n\nDo the work.")
+  })
+
+  it.each([false, true])("tracks the opened plan across a live change, typing=%s", async (changed) => {
+    const onEdit = vi.fn().mockResolvedValue(false)
+    const original = "# Review\n\nFirst revision"
+    const { rerender } = render(<PlanBanner mode markdown={original} onEdit={onEdit} />)
+    fireEvent.click(screen.getByRole("button", { name: "Edit plan" }))
+    const box = screen.getByTestId("plan-edit")
+    if (changed) fireEvent.change(box, { target: { value: "# Edit" } })
+    rerender(<PlanBanner mode markdown="# Updated" onEdit={onEdit} />)
+    await act(async () => { fireEvent.blur(box) })
+    if (changed) {
+      expect(onEdit).toHaveBeenCalledWith("# Edit", original)
+      expect(box).toHaveValue("# Edit")
+      fireEvent.keyDown(box, { key: "Escape" })
+    } else {
+      expect(onEdit).not.toHaveBeenCalled()
+    }
+    expect(screen.getByRole("heading", { name: "Updated" })).toBeVisible()
   })
 
   it("keeps unsaved text available without an approval action until save or discard", async () => {

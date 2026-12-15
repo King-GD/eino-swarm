@@ -2838,7 +2838,7 @@ continues with the same page limits and event ordering.
 
 Body may contain `title`, `provider_id`, `model`, `reasoning_effort`, `archived`,
 `pinned`, `project_id`, `goal`, `goal_edit`, `goal_resume`, `plan_mode`,
-`plan_markdown`. An empty title is rejected; an unknown `provider_id` or
+`plan_markdown`, `expected_plan_markdown`. An empty title is rejected; an unknown `provider_id` or
 `project_id` is rejected. `model` is the name this conversation sends from the
 next turn. Empty follows a user-configured default (`models.account_model`, or
 the provider's own `model`). It does not follow a later change in account
@@ -2881,6 +2881,20 @@ Both HTTP paths return `400` with `code=plan_too_long` and the numeric
 `limit`. The Web editor retains the rejected edit for correction. The
 standalone terminal plan tool only makes a draft available for approval
 after a successful save and while planning is active.
+
+For a conditional edit, send just `plan_markdown` and `expected_plan_markdown`
+in the same PATCH request. Both must be single JSON strings. The latter is
+the exact saved text when the editor opened, including whitespace, or the
+empty string for a new draft. A different draft or closed planning session
+returns `409 plan_changed` before any file, thread or event update. Other
+thread changes must be submitted separately. Omitting the expectation
+preserves unconditional edits for older clients.
+
+The Web editor captures that original text when opened. Blurring an
+untouched draft does not send a save, even after a live update. On a conflict
+the editor keeps the local changes and requests the new saved version.
+Copy any text to retain, press Esc to discard the local edit, then start
+a new edit from the saved version. There is no automatic overwrite.
 
 ### `POST /api/threads/:id/compact` → `200`
 

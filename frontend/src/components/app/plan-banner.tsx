@@ -20,7 +20,7 @@ export function PlanBanner({
   markdown?: string
   running?: boolean
   onImplement?: () => void
-  onEdit?: (text: string) => Promise<boolean>
+  onEdit?: (text: string, original: string) => Promise<boolean>
   onLeave?: () => void
 }) {
   const t = useT()
@@ -30,6 +30,7 @@ export function PlanBanner({
   const [draft, setDraft] = useState(markdown ?? "")
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const open = useRef(false)
+  const original = useRef("")
 
   useEffect(() => {
     if (!editing) setDraft(markdown ?? "")
@@ -45,9 +46,11 @@ export function PlanBanner({
     if (!open.current) return
     open.current = false
     const next = draft.trim()
-    if (next && next !== (markdown ?? "").trim() && onEdit) {
+    // Live plan updates may have arrived while typing. Even an untouched
+    // editor would write the old version back if compared to the live prop.
+    if (next && next !== original.current.trim() && onEdit) {
       setSaving(true)
-      const saved = await onEdit(next)
+      const saved = await onEdit(next, original.current)
       setSaving(false)
       if (!saved) {
         open.current = true
@@ -99,7 +102,8 @@ export function PlanBanner({
               <Button type="button" variant="ghost" size="icon-sm" aria-label={t("plan.edit")} title={t("plan.edit")}
                 onClick={() => {
                   open.current = true
-                  setDraft(markdown ?? "")
+                  original.current = markdown ?? ""
+                  setDraft(original.current)
                   setEditing(true)
                   setExpanded(true)
                 }}>

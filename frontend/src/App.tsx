@@ -979,7 +979,7 @@ function AppComposer({
       planMarkdown={thread?.plan_markdown}
       awaitingAnswer={awaitingAnswer}
       onSetPlan={(text, id) => setPlan(text, id)}
-      onSavePlan={thread ? (text) => savePlan(text, thread.id) : undefined}
+      onSavePlan={thread ? (text, original) => savePlan(text, thread.id, original) : undefined}
       onImplementPlan={thread ? () => void implementPlan(thread) : undefined}
       onLeavePlan={() => void leavePlan()}
     />
