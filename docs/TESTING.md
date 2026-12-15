@@ -2397,7 +2397,10 @@ retain its pending ask. Bare plan and busy
 metadata operations keep their existing behavior.
 `frontend/e2e/command-admission.spec.ts` controls actual durable draft and HTTP
 admission across idle-to-ask/busy transitions, preserves the original question
-and turn, and checks that a rejected plan survives reload. Late send ACK tests in
+and turn, and checks that a rejected plan survives reload. For a goal sent
+after switching conversations, verify both target reads and require
+`planning_only` on the steer if the target entered planning between reads.
+Late send ACK tests in
 `frontend/src/store/app-send.test.ts` use only the target conversation's event
 sequence across navigation and live/history terminal delivery.
 `frontend/e2e/plan.spec.ts`

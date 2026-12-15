@@ -163,8 +163,14 @@ test("a captured goal target entering a question keeps that question and leaves 
     await expect.poll(async () => (await (await request.get(draftPath(id))).json()).draft.text).toBe("")
     const after = await expectOriginalQuestion(request, id, original!)
     expect(after.snapshot.thread.goal).toBe(objective)
-    expect(metadata.length).toBeGreaterThan(0)
-    expect(observed).toEqual([{ path: `${threadPath(id)}/steer`, body: { text: command, model: "mock" } }])
+    // The goal decision saw an idle target, but delivery re-read that target
+    // after it entered planning. The visible conversation is still idle.
+    expect(metadata[0]).toMatchObject({ thread: { plan_mode: false }, status: { running: false } })
+    expect(metadata.at(-1)).toMatchObject({
+      thread: { plan_mode: true },
+      status: { running: true, awaiting_answer: true, turn_id: original!.turn.id },
+    })
+    expect(observed).toEqual([{ path: `${threadPath(id)}/steer`, body: { text: command, model: "mock", planning_only: true } }])
     const other = await (await request.get(threadPath(selected))).json()
     expect(other.status.running).toBe(false)
     await expect(selectedThread(page)).toHaveAttribute("data-id", selected)
