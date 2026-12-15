@@ -69,6 +69,12 @@ direction. In LOCAL mode, open **Models → Speech** to set the default, Chinese
 and English voice IDs for a personal phone model. In the account's **Speech**
 settings, a Gateway model with editable voices shows the same three choices
 from its authorized voice list. Private PC credentials never enter the phone.
+
+Each editable Gateway voice shows its name and voice type when provided.
+Open **User center → Speech → Read aloud** to preview the default, Chinese
+or English choice. The default uses the interface language for its sample
+and bypasses language-specific preferences. Preview uses the phone's own
+authorized speech call. Tap Stop or close the section to end it.
 When Gateway permissions cannot be verified, **User center → Retry** checks
 them again and keeps saved personal choices. Ordinary PC metadata polling and
 PC disconnection do not interrupt unchanged phone-owned Gateway speech.

@@ -139,3 +139,28 @@ func TestLocalizedVoicesUseOnlyTheDeclaredVoiceParameter(t *testing.T) {
 		t.Fatal("localized value bypassed the voice declaration")
 	}
 }
+
+// Bad display metadata must not disable a valid voice or authorize another ID.
+func TestVoiceLabelsReachSettingsWithoutChangingSynthesis(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{`{"a":{"name":"Evening","gender":"male","private":"ignore"},"b":{"gender":"female"},"missing":{"name":"Hidden"}}`, `"profiles":{"a":{"name":"Evening","gender":"male"},"b":{"gender":"female"}}`},
+		{`{"a":{"name":"Good"},"b":{"name":42}}`, `"profiles":{"a":{"name":"Good"}}`},
+		{`{"a":{"name":"Bad\nline"},"b":{"gender":"unsupported"}}`, ""},
+		{`{"a":{"name":" spaced"},"b":{}}`, ""},
+		{`{"a":{"name":"` + strings.Repeat("字", 49) + `"},"b":{"name":"secret\u202e"}}`, ""},
+		{`{"a":{"gender":"neutral"}}`, `"profiles":{"a":{"gender":"neutral"}}`},
+		{`123`, ""},
+	} {
+		raw := strings.Replace(declaration, `"values":["a","b"]`, `"values":["a","b"],"profiles":`+tc.raw, 1)
+		raw = strings.Replace(raw, `"values":["pcm"]`, `"values":["pcm"],"profiles":{"pcm":{"gender":"neutral"}}`, 1)
+		d := Parse([]byte(raw), "speech")
+		got, err := json.Marshal(d)
+		if err != nil || !strings.Contains(string(got), tc.want) || strings.Count(string(got), `"profiles"`) != strings.Count(tc.want, `"profiles"`) {
+			t.Fatalf("profiles %s: %s", tc.raw, got)
+		}
+		request, _, err := ResolveForSpeechLanguage(d, Overrides{VoiceZH: pointer("b")}, "zh")
+		if err != nil || !reflect.DeepEqual(request, map[string]any{"voice": "b"}) {
+			t.Fatalf("unexpected request %v %v", request, err)
+		}
+	}
+}

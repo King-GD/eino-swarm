@@ -109,6 +109,13 @@ retain only explicit preferences from the PC; the phone's own declaration author
 These are protocol/UI fixture checks, not proof that the online gateway deployed the
 new declaration or that a physical device played audio.
 
+`TestVoiceLabelsReachSettingsWithoutChangingSynthesis` and the phone
+descriptor tests verify that optional display labels do not grant voices or
+change wire IDs. `frontend/e2e/gateway-speech-settings.spec.ts` exercises
+immediate preview, Stop, saved IDs and language hints. The phone case in
+`mobile/e2e/selection-actions.spec.ts` checks all three preview requests,
+including an omitted default, before replaying selections after reload.
+
 The localized-voice regression in `frontend/e2e/speech.spec.ts` saves both
 voices in model settings, selects text and plays the fixture's WAV response.
 The fixture checks the received voice for Chinese, English and default fallback,

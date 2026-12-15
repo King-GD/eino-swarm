@@ -97,6 +97,14 @@ override and omitted fields preserve the saved value. For a Gateway model,
 language voices live in `speech.gateway_parameters` under the existing model
 scope. The upstream request receives the resolved `voice` field when applicable.
 
+A version 1 speech catalog may provide `parameters.voice.profiles` keyed by
+allowed voice ID. Each entry can supply a single-line `name` of up to 48
+Unicode characters and/or a `gender` (`male`, `female`, `neutral`). These
+optional display hints are scoped to this catalog. Unknown IDs and malformed
+profiles are ignored. They do not grant a voice, enter saved preferences or
+reach the upstream request. The PC preview uses the existing speech endpoint
+with `language` omitted for the default row, `zh` for Chinese or `en` for English.
+
 PC metadata and phone `speech_config`/catalog replies may report per-direction `user_disabled` to keep a paired phone from falling back to direct Gateway voice after a PC opt-out. They publish only a safe voice
 snapshot: `execution` (`gateway`/`pc_local`), verified `gateway_origin` when
 applicable, effective input/output `enabled`, `ready`, reason, model/label, parameters and

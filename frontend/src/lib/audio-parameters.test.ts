@@ -43,3 +43,14 @@ it("maps only the matching saved voice to the authorized wire parameter", () => 
   expect(audioOverridesWithoutControl(descriptor.parameters, overrides)).toEqual({})
   expect(safeAudioOverrides({ ...overrides, voice_en: "字".repeat(86) })).toEqual({ voice: "calm", voice_zh: "bright" })
 })
+
+it("keeps only valid public profiles on the authorized voice choices", () => {
+  const voice = { ...raw.parameters.voice, profiles: {
+    calm: { name: "Evening", gender: "male", secret: "omit" },
+    bright: { name: "Bad\nline" }, unknown: { gender: "female" },
+  } }
+  const d = parseAudioDescriptor({ ...raw, parameters: { voice } }, "speech")
+  expect(d.parameters?.voice?.profiles).toEqual({ calm: { name: "Evening", gender: "male" } })
+  expect(resolveAudioParameters(d, { voice_zh: "calm" }, "zh").request).toEqual({ voice: "calm" })
+  expect(() => resolveAudioParameters(d, { voice_en: "unknown" }, "en")).toThrow()
+})
