@@ -91,7 +91,7 @@ describe("send", () => {
     const start = vi.spyOn(api, "startTurn")
     try {
       expect(await useApp.getState().send("Review original records", undefined, { threadId: "th_old", historyReport: true })).toBe(true)
-      expect(start.mock.calls).toEqual([["th_old", "Review original records", undefined, undefined, undefined, true, model]])
+      expect(start.mock.calls).toEqual([["th_old", "Review original records", undefined, undefined, undefined, true, model, undefined, undefined]])
       expect(fake.answers).toEqual([])
       expect(fake.enqueued).toEqual([])
       expect(fake.steers).toEqual([])

@@ -1,5 +1,17 @@
 # Testing
 
+For planning input, run the tests in `internal/server/plan_input_http_test.go`
+and `internal/engine/plan_input_test.go` with the race detector. Change mode
+at the first JSON read and inspect actual manager HTTP tools. Exercise
+insertion, interruption, an existing queue row and an awaiting question,
+including an explicit planning restriction when the server is already in
+execution mode. The refused request must leave those targets untouched.
+In `frontend/e2e/plan-followup.spec.ts` leave planning both after the
+browser submits text and while its upload is pending. Check the outgoing
+body, 409, unchanged turn count, editable draft and retry. Reopen the
+conversation to verify attachment retention. Exercise an unknown response
+and a late refusal against a newer send in the composer draft tests.
+
 For planning and queue changes, run the Go tests matching
 `PlanningFollowup|WaitingRequestsPreserve|QueuedTurn|Followup|Steer`
 with the race detector in `internal/store`, `internal/engine`, `internal/server`

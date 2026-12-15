@@ -139,6 +139,11 @@ func (e *Engine) deliverSteer(threadID, expectedTurn, followupID string, in User
 	if rt.ask != nil {
 		return DeliveryReceipt{}, ErrAskMismatch
 	}
+	if in.RequirePlanning {
+		if err := rt.requirePlanning(); err != nil {
+			return DeliveryReceipt{}, err
+		}
+	}
 	var queued *store.Followup
 	if followupID != "" {
 		var err error

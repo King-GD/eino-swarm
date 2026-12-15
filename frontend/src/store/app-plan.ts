@@ -189,7 +189,8 @@ export function planAskActions(
       if (submission) trackAskSubmission(id, submission)
       if (ownsView()) set({ error: undefined })
       try {
-        const { answered } = await api.answerTurn(id, { call_id: callId, answers, ...(turnId ? { expected_turn_id: turnId } : {}) })
+        const planning = get().threads.find((row) => row.id === id)?.plan_mode
+        const { answered } = await api.answerTurn(id, { call_id: callId, answers, ...(turnId ? { expected_turn_id: turnId } : {}), ...(planning ? { planning_only: true } : {}) })
         const accepted = answered && get().meta?.data_generation === meta?.data_generation
         if (!submission || !finishAskSubmission(id, submission, accepted) || !accepted) return
         set((s) => {

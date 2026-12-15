@@ -391,6 +391,12 @@ is unknown. Automatic delivery pauses at the first such entry. Return
 to planning and select **Steer** to use it with read-only tools. To send
 a new execution request, remove the entry and submit the new request.
 Approving a plan only approves its reviewed content.
+The computer remembers planning when you press Send, including during
+attachment uploads. If planning ends before the message arrives, a
+refusal leaves the draft editable. Return to planning to send it.
+If the connection fails and the outcome is unknown, check the conversation
+before continuing to edit. A file uploaded before refusal can already be
+in the workspace even when no turn started.
 If a planning answer finishes before the manager reads your inserted
 message, it gets the next planning turn ahead of other queued requests.
 If you already left planning, it waits in the queue instead.

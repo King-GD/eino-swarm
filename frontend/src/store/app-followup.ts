@@ -1,6 +1,6 @@
 import { ApiError, api } from "@/lib/api"
 import { resolveLocale, t, type LocalePref } from "@/lib/i18n"
-import type { Followup } from "@/lib/types"
+import type { Followup, Thread } from "@/lib/types"
 import type { InsertMode } from "@/lib/delivery-mode"
 import { bumpFollowups, isFollowupGeneration } from "./followup-sync"
 
@@ -8,6 +8,7 @@ type FollowupHost = {
   activeId?: string
   locale: LocalePref
   followups: Followup[]
+  threads: Thread[]
   error?: string
 }
 
@@ -59,8 +60,8 @@ export function followupActions(
       injecting.add(key)
       const previousError = get().error
       try {
-        if (mode) await api.steerFollowup(id, fid, mode, expectedTurnId)
-        else await api.steerFollowup(id, fid)
+        const planning = get().threads.find((row) => row.id === id)?.plan_mode || undefined
+        await api.steerFollowup(id, fid, mode, expectedTurnId, planning)
         if (get().activeId !== id) return
         bumpFollowups()
         set((s) => ({
@@ -123,7 +124,8 @@ export function followupActions(
       const id = get().activeId
       if (!id) return
       try {
-        const item = await api.requeueFollowup(id, fid, text)
+        const planning = get().threads.find((row) => row.id === id)?.plan_mode || undefined
+        const item = await api.requeueFollowup(id, fid, text, planning)
         if (get().activeId !== id) return
         bumpFollowups()
         set((s) => ({ followups: [...s.followups.filter((f) => f.id !== fid), item] }))

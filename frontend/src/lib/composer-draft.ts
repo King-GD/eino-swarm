@@ -310,6 +310,16 @@ export class ComposerDraftSession {
     })
   }
   async markUncertain() { return this.using(async () => { this.update({ state: "uncertain" }); await this.flush() }) }
+  // A definite pre-admission refusal can reopen only its own in-flight
+  // draft. A late response cannot acknowledge or unlock a later send.
+  async rejectSend(sent: DraftSend) {
+    return this.using(async () => {
+      const { draft } = this.snapshot
+      if (draft.state !== "sending" || draft.revision !== sent.revision || sent.generation !== this.generation) return
+      this.update({ state: "editing" })
+      await this.flush()
+    })
+  }
   async resumeEditing() { return this.using(async () => { this.update({ state: "editing" }); await this.flush() }) }
   async importQueuedDraft(raw: string, remove: () => Promise<boolean>) {
     return this.using(async () => {

@@ -161,6 +161,15 @@ that revision with its steer receipt. A failed write leaves the row available.
 An automatic drain belongs to the completed turn and cannot consume the queue
 after a different turn took ownership, even if that successor was stopped.
 An explicit queue request crossing a new question stays queued for later.
+The PC composer captures planning when Send is pressed, before saving
+the draft and uploading files. An explicit planning refusal can reopen
+that exact pending draft for editing. A different revision, another
+send or a missing acknowledgement cannot use that refusal.
+The HTTP handler samples planning before it reads a composer request.
+That restriction and an explicit `planning_only` travel together through
+command dispatch, the second thread read and idle fallback. Check the
+mode against the active turn during live delivery. A queued row and the
+click that tries to send it can independently restrict delivery.
 Queue delivery also carries the planning restriction from the original
 request through an idle fallback. The PC persists it on each waiting row
 and rechecks the claimed revision for automatic delivery, manual start and
@@ -3498,6 +3507,11 @@ restores document order for a complete match or an unambiguous selection
 with a visible Markdown heading. A fenced title cannot anchor an unseen
 section. Mixed, ambiguous or unheaded partial selections keep rank order.
 The coverage label refers to paragraphs of the knowledge file only.
+When a visible heading is followed by records from a section whose heading
+was skipped, spare space can identify the affected records by position
+starting at one. A shorter warning can flag an omission when the list
+would overflow. These notices never replace a source, an exclusion check
+or a lookup hint. Absence of a notice cannot establish completeness.
 
 The per-turn context uses remaining character space for a lookup hint and
 checks on applicability and independent decisions. A second view of a short,

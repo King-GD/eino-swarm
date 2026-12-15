@@ -306,9 +306,11 @@ func (e *Engine) SteerInput(threadID string, in UserInput) error {
 }
 
 func (e *Engine) steerInput(threadID string, in UserInput, interpretSlash bool) error {
-	if _, err := e.store.GetThread(threadID); err != nil {
+	th, err := e.store.GetThread(threadID)
+	if err != nil {
 		return err
 	}
+	in.RequirePlanning = in.RequirePlanning || th.PlanMode
 	e.mu.Lock()
 	rt := e.runtimes[threadID]
 	e.mu.Unlock()
@@ -317,7 +319,13 @@ func (e *Engine) steerInput(threadID string, in UserInput, interpretSlash bool) 
 	}
 	rt.mu.Lock()
 	reg, running, turnID, generating := rt.reg, rt.running, rt.turnID, rt.imageOnly
+	if running && in.RequirePlanning {
+		err = rt.requirePlanning()
+	}
 	rt.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	if !running || reg == nil {
 		return ErrIdle
 	}

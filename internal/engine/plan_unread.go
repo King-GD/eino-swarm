@@ -39,7 +39,7 @@ func (rt *runtime) queuePlanningSteer(origin, text string, images []ImageInput) 
 		e.discardInputImageRefs(rt.threadID, refs)
 		return err
 	}
-	_, err = e.startQueuedTurn(row, true, origin)
+	_, err = e.startQueuedTurn(queuedTurnInput{item: row, oldest: true, predecessor: origin}, false)
 	if errors.Is(err, store.ErrFollowupPlanning) || errors.Is(err, store.ErrPlanChanged) || errors.Is(err, store.ErrFollowupChanged) || errors.Is(err, ErrBusy) {
 		return nil
 	}

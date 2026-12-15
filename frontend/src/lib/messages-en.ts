@@ -259,6 +259,7 @@ export const en = {
   "plan.edit": "Edit plan",
   "plan.implement": "Implement plan",
   "plan.changed": "The draft changed. Review the current plan before starting.",
+  "plan.sendChanged": "Planning ended before this message arrived. Return to planning to send it.",
   "plan.editChanged": "The plan changed. Your edit was not saved. Copy the text you need, then press Esc to view the saved plan.",
   "plan.tooLong": "Shorten the plan to {limit} characters or fewer before saving or starting.",
   "plan.refreshFailed": "The draft changed and could not be refreshed. Reopen the conversation to review it.",

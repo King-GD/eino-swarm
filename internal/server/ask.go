@@ -11,6 +11,7 @@ import (
 )
 
 type answerRequest struct {
+	PlanningOnly   bool              `json:"planning_only"`
 	ExpectedTurnID string            `json:"expected_turn_id"`
 	CallID         string            `json:"call_id"`
 	Text           string            `json:"text"`
@@ -31,7 +32,8 @@ func (s *Server) answerTurn(c *gin.Context) {
 		req.Answers = nil
 	}
 	err := s.engine.AnswerTurnInput(th.ID, engine.AskInput{
-		ExpectedTurnID: req.ExpectedTurnID, CallID: req.CallID, Answers: req.Answers, Text: req.Text,
+		RequirePlanning: th.PlanMode || req.PlanningOnly,
+		ExpectedTurnID:  req.ExpectedTurnID, CallID: req.CallID, Answers: req.Answers, Text: req.Text,
 	})
 	if err != nil {
 		s.fail(c, err)
