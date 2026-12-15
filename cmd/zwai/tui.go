@@ -78,7 +78,7 @@ func tuiLaunch(args []string) (tuiLaunchOpts, error) {
 	text := explicit
 	goalText := strings.TrimSpace(*goal)
 	planText := strings.TrimSpace(*plan)
-	if text == "" && planText != "" && goalText == "" {
+	if text == "" && planText != "" {
 		text = "/plan " + planText
 	}
 	effort, err := tuiReasoningFlag(*reasoning)
@@ -120,15 +120,15 @@ func assembleTUI(ctx context.Context, args []string) (*tuiSetup, error) {
 	})); err != nil {
 		return nil, err
 	}
-	// --goal with no --task is still work: the objective is the first user
-	// message. Asking for both just to start was a footgun.
+	// An explicit task wins. Planning pauses the standing objective, so its
+	// request must precede the objective when both flags are present.
 	explicit := strings.TrimSpace(*task + " " + strings.Join(fs.Args(), " "))
 	text := explicit
 	if text == "" {
-		text = strings.TrimSpace(*goal)
+		text = strings.TrimSpace(*plan)
 	}
 	if text == "" {
-		text = strings.TrimSpace(*plan)
+		text = strings.TrimSpace(*goal)
 	}
 
 	release, err := holdStandaloneEngineAdmission(*dataDir)
@@ -194,8 +194,6 @@ func assembleTUI(ctx context.Context, args []string) (*tuiSetup, error) {
 	reg.AgentTimeout = cfg.Swarm.AgentTimeout()
 	reg.MaxTurns = cfg.Swarm.MaxTurns
 	reg.ManagerMaxIterations = cfg.Swarm.ManagerIterations()
-	reg.SubAgentTools = toolset.Tools
-	reg.WorkerPreamble = engine.JoinPromptSections(engine.WorkerEnvironmentPrompt(toolset.WorkspaceDir), engine.ExecFileSearchPrompt(toolset.Names))
 
 	host := tui.NewAskHost(stdinIsTTY())
 	planState := tui.NewPlanState(cfg, toolset, engine.PersonalityPrompt(cfg.Personality.Instructions), host.Wait)
@@ -210,7 +208,9 @@ func assembleTUI(ctx context.Context, args []string) (*tuiSetup, error) {
 			if err != nil {
 				return err
 			}
-			reg.ModelBuilder = b
+			workers := reg.WorkerConfiguration()
+			workers.ModelBuilder = b
+			reg.ConfigureWorkers(workers)
 			return nil
 		},
 	}
@@ -251,6 +251,7 @@ func assembleTUI(ctx context.Context, args []string) (*tuiSetup, error) {
 	if strings.TrimSpace(*plan) != "" {
 		planState.SetOn(true)
 	}
+	reg.SubAgentTools, reg.WorkerPreamble = planState.WorkerSurface()
 	session.ManagerTools = planState.ManagerTools()
 	session.Instruction = planState.Instruction()
 

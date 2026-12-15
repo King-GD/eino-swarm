@@ -11,7 +11,9 @@ func (e *Engine) wireTaskPanelRegistry(reg *swarm.Registry, set *tools.Set, turn
 	if reg == nil || set == nil || turn == nil {
 		return
 	}
-	readOnly := false
+	// A transient failure to load the conversation cannot authorize a
+	// worker to bind a panel, execute its source or publish changes.
+	readOnly := true
 	if preparedPlanMode != nil {
 		readOnly = *preparedPlanMode
 	} else if thread, err := e.store.GetThread(turn.ThreadID); err == nil {

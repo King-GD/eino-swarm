@@ -99,7 +99,7 @@ export async function sendPhoneQueue(
     const view = deps.view()
     if (deps.link() !== target || view.threadId !== threadId) return
     if (!r.ok) {
-      deps.setError(remoteError(r.error || r.code || ""))
+      deps.setError(deliveryError(r))
       return
     }
     const next = followupsFromReply(view, before, r, followupId)
@@ -191,6 +191,7 @@ function followupsFromReply(
 }
 
 function deliveryError(response: RemoteResponse) {
+  if (response.code === "followup_planning_required") return t("delivery.planningRequired")
   if (response.code === "delivery_turn_changed") return t("delivery.turnChanged")
   if (response.code === "unknown_op") return t("delivery.updatePC")
   return remoteError(response.error || response.code || "")

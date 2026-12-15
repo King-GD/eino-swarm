@@ -25,6 +25,8 @@ export async function startMemoryReviewFixture(port = 0) {
   const calls: { review: boolean; attempt: number; authorization: boolean }[] = []
   let mode: "reject" | "repair" | "compact" = "reject"
   const repairReceipts: ReviewIssue[][] = []
+  const topicResults: string[] = []
+  let topicQuery = ""
   let callID = 0
   let held: Promise<void> | undefined
   let release: (() => void) | undefined
@@ -32,8 +34,8 @@ export async function startMemoryReviewFixture(port = 0) {
     response.writeHead(200, { "Content-Type": "application/json" })
     response.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] }))
   }
-  const reply = (response: ServerResponse, content: string, args?: object) => {
-    const delta = args ? { role: "assistant", tool_calls: [{ index: 0, id: `review-fixture-${++callID}`, type: "function", function: { name: "apply_memory_review", arguments: JSON.stringify(args) } }] } : { role: "assistant", content }
+  const reply = (response: ServerResponse, content: string, args?: object, name = "apply_memory_review") => {
+    const delta = args ? { role: "assistant", tool_calls: [{ index: 0, id: `review-fixture-${++callID}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] } : { role: "assistant", content }
     response.writeHead(200, { "Content-Type": "text/event-stream" })
     response.end(`data: ${JSON.stringify({ id: "review-fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: "review-fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: args ? "tool_calls" : "stop" }] })}\n\ndata: [DONE]\n\n`)
   }
@@ -55,6 +57,14 @@ export async function startMemoryReviewFixture(port = 0) {
         const attempt = input.messages.filter((message) => message.role === "assistant" && message.tool_calls?.some((call) => call.function.name === "apply_memory_review")).length + 1
         calls.push({ review, attempt, authorization: Boolean(incoming.headers.authorization) })
         if (!review) {
+          if (topicQuery && input.stream && input.tools?.some((tool) => tool.function.name === "read_project_topic")) {
+            const receipt = input.messages.find((message) => message.role === "tool")
+            if (!receipt) {
+              reply(response, "", { query: topicQuery }, "read_project_topic")
+              return
+            }
+            topicResults.push(receipt.content ?? "")
+          }
           if (input.stream) reply(response, managerAnswer)
           else replyCompletion(response, managerAnswer)
           return
@@ -114,6 +124,8 @@ export async function startMemoryReviewFixture(port = 0) {
   if (!address || typeof address === "string") throw new Error("Memory fixture did not listen")
   return {
     url: `http://127.0.0.1:${address.port}`, errors, calls, repairReceipts,
+    topicResults,
+    lookup: (query: string) => { topicQuery = query },
     setMode: (next: "reject" | "repair" | "compact") => { mode = next },
     pauseReview: () => { held = new Promise<void>((resolve) => { release = resolve }) },
     resumeReview: () => { release?.(); held = undefined; release = undefined },

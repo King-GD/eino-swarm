@@ -20,15 +20,17 @@ export function PlanBanner({
   markdown?: string
   running?: boolean
   onImplement?: () => void
-  onEdit?: (text: string) => void
+  onEdit?: (text: string, original: string) => Promise<boolean>
   onLeave?: () => void
 }) {
   const t = useT()
   const [expanded, setExpanded] = useState(true)
   const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [draft, setDraft] = useState(markdown ?? "")
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const open = useRef(false)
+  const original = useRef("")
 
   useEffect(() => {
     if (!editing) setDraft(markdown ?? "")
@@ -40,12 +42,22 @@ export function PlanBanner({
 
   if (!mode) return null
 
-  const save = () => {
+  const save = async () => {
     if (!open.current) return
     open.current = false
     const next = draft.trim()
+    // Live plan updates may have arrived while typing. Even an untouched
+    // editor would write the old version back if compared to the live prop.
+    if (next && next !== original.current.trim() && onEdit) {
+      setSaving(true)
+      const saved = await onEdit(next, original.current)
+      setSaving(false)
+      if (!saved) {
+        open.current = true
+        return
+      }
+    }
     setEditing(false)
-    if (next && next !== (markdown ?? "").trim()) onEdit?.(next)
   }
 
   const hasPlan = Boolean(markdown?.trim())
@@ -69,6 +81,7 @@ export function PlanBanner({
             data-edit-draft="true"
             aria-label={t("plan.edit")}
             value={draft}
+            disabled={saving}
             rows={6}
             className="min-h-20 flex-1"
             onChange={(e) => setDraft(e.target.value)}
@@ -89,7 +102,8 @@ export function PlanBanner({
               <Button type="button" variant="ghost" size="icon-sm" aria-label={t("plan.edit")} title={t("plan.edit")}
                 onClick={() => {
                   open.current = true
-                  setDraft(markdown ?? "")
+                  original.current = markdown ?? ""
+                  setDraft(original.current)
                   setEditing(true)
                   setExpanded(true)
                 }}>
@@ -98,7 +112,7 @@ export function PlanBanner({
             ) : null}
           </div>
         )}
-        {hasPlan && !running ? (
+        {hasPlan && !running && !editing ? (
           <Button
             type="button"
             variant="ghost"

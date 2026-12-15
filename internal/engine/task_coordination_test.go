@@ -16,7 +16,7 @@ import (
 
 func taskTool(t *testing.T, e *Engine, id, name, args string) map[string]any {
 	t.Helper()
-	for _, base := range e.runtimeFor(id).managerTaskTools(&store.Turn{ID: "sender-turn"}) {
+	for _, base := range e.runtimeFor(id).managerTaskTools(&store.Turn{ID: "sender-turn"}, false) {
 		info, err := base.Info(context.Background())
 		if err != nil {
 			t.Fatal(err)
@@ -62,7 +62,7 @@ func TestTaskMessagesSurviveIdleClosedRegistryAndDoNotBecomeHumanTurns(t *testin
 	if got, _ := keepHumanSteers(pending); len(got) != 0 {
 		t.Fatalf("peer notice became a human turn: %+v", got)
 	}
-	rt.runLateSteerMessages(store.TurnDone, pending)
+	rt.runLateSteerMessages(store.TurnDone, pending, "")
 	turns, _ := e.Store().ListTurns(b.ID)
 	if len(turns) != 0 {
 		t.Fatal("peer message auto-started an idle conversation")
@@ -155,7 +155,7 @@ func TestTaskMessageRejectsInvalidOrArchivedTargets(t *testing.T) {
 			t.Fatalf("invalid cursor=%v", result)
 		}
 	}
-	for _, base := range e.runtimeFor(b.ID).managerTaskTools(&store.Turn{}) {
+	for _, base := range e.runtimeFor(b.ID).managerTaskTools(&store.Turn{}, false) {
 		info, _ := base.Info(context.Background())
 		for _, leak := range []string{"notes.md", "aigateway", "eino-swarm", "不同的文件"} {
 			if strings.Contains(info.Desc, leak) {

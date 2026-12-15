@@ -40,7 +40,7 @@ func (f *LinuxFeed) Check(ctx context.Context, fresh bool) Result {
 		return Result{Status: "unsupported", Current: f.Current}
 	}
 	if current == "" {
-		return Result{Status: "error", Current: f.Current, Message: "this build has no release version"}
+		return Result{Status: "unsupported", Reason: "development", Current: f.Current, Message: "development build"}
 	}
 	now := time.Now
 	if f.now != nil {

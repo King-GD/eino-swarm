@@ -49,6 +49,10 @@ func decisionInput(e *Engine, threadID string) string {
 	if err != nil {
 		return ""
 	}
+	msgs, err = e.withoutRuntimeRows(msgs)
+	if err != nil {
+		return ""
+	}
 	var parts []string
 	for _, msg := range msgs {
 		if msg.Role != string(schema.User) && msg.Role != string(schema.Assistant) {

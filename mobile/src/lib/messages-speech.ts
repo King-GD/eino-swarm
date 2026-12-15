@@ -1,5 +1,6 @@
 export const speechEn = {
   "speech.title": "Speech",
+  "speech.previewHint": "Choose and preview separate voices for Chinese and English.",
   "speech.phone": "This phone uses its own model service",
   "speech.phoneSettingsHint": "Configure voice models in Models on this phone.",
   "speech.enabled": "Enabled",
@@ -57,6 +58,7 @@ export const speechEn = {
 
 export const speechZh: Record<keyof typeof speechEn, string> = {
   "speech.title": "语音",
+  "speech.previewHint": "可分别选择并试听中文和英文音色。",
   "speech.phone": "由此手机调用自行配置的模型服务",
   "speech.phoneSettingsHint": "请在此手机的模型设置中配置语音模型。",
   "speech.enabled": "启用",

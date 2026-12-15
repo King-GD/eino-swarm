@@ -89,9 +89,9 @@ func reviewEventLine(ev store.Event) (role, text string, ok bool) {
 	}
 }
 
-func memoryWriteTool(name string) bool {
+func derivedMemoryTool(name string) bool {
 	switch strings.TrimSpace(name) {
-	case memory.ToolMemory, memory.ToolSkillManage:
+	case memory.ToolMemory, memory.ToolSkillManage, memory.ToolProjectTopic:
 		return true
 	default:
 		return false

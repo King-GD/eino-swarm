@@ -284,7 +284,7 @@ func compactInput(previous string, older []store.Message) string {
 }
 
 func compactStoreLine(m store.Message) string {
-	if m.Source == store.MessageSourceRuntime {
+	if turnLocalInput(schema.RoleType(m.Role), m.Source) {
 		return ""
 	}
 	var role string

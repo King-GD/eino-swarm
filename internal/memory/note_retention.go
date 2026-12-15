@@ -11,8 +11,9 @@ import (
 const NoteArchiveDir = "notes-archive"
 
 type archivedNote struct {
-	ArchivedAt time.Time  `json:"archived_at"`
-	Note       NoteRecord `json:"note"`
+	History    *noteHistory `json:"history,omitempty"`
+	ArchivedAt time.Time    `json:"archived_at"`
+	Note       NoteRecord   `json:"note"`
 }
 
 // ArchiveStaleNotes moves low-use inactive generated notes out of the active
@@ -46,7 +47,7 @@ func (s *Store) ArchiveStaleNotes(now time.Time, staleDays int, maxUses int64) (
 		// A failed Markdown publication can be retried against the same
 		// note. Its backup is overwritten once, without duplicating it.
 		path := filepath.Join(s.dir, NoteArchiveDir, noteFingerprint(note.ID)+".json")
-		if err := writeNoteJSON(path, archivedNote{ArchivedAt: now.UTC(), Note: note}); err != nil {
+		if err := writeNoteJSON(path, archivedNote{ArchivedAt: now.UTC(), Note: note, History: note.history}); err != nil {
 			return 0, err
 		}
 		archived++

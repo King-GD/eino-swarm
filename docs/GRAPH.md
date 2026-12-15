@@ -253,6 +253,10 @@ count. It can still read the graph, use its other tools and publish its answer.
 A distinct eligible tool result with a durable receipt can reopen paused
 graph writes.
 
+Project topic lookups restate existing records. The host marks both the
+call and result as derived, so `read_project_topic` cannot supply a new
+graph citation. Its original event pointers remain available for inspection.
+
 The model receives a `Graph source ref` header on recent text results it can
 cite, or a `__zwai_graph_source_ref` field in a JSON object. For up to four
 recent tool results the model also receives bounded, verified passages already

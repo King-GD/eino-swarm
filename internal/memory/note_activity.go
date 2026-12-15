@@ -21,6 +21,8 @@ var noteIDPattern = regexp.MustCompile(`^(note-[A-Z2-7]{26,}|legacy-[0-9a-f]{64}
 // NoteRecord describes one entry without putting usage metadata in Markdown,
 // the model prompt, or the note editor's content revision.
 type NoteRecord struct {
+	history         *noteHistory
+	pending         *NoteVersion
 	ID              string    `json:"id"`
 	Text            string    `json:"text,omitempty"`
 	CreatedAt       time.Time `json:"created_at,omitzero"`
@@ -33,7 +35,8 @@ type NoteRecord struct {
 }
 
 type storedNote struct {
-	Fingerprint string `json:"fingerprint"`
+	History     *noteHistory `json:"history,omitempty"`
+	Fingerprint string       `json:"fingerprint"`
 	NoteRecord
 }
 
@@ -141,11 +144,14 @@ func commitNoteRecords(next *Snapshot, current Snapshot, now time.Time) {
 			// dates from disk while committing its content and protection.
 			existing.Generated = existing.Generated && proposed.Generated
 			if existing.Text != proposed.Text {
+				existing.history = publishedHistory(existing, proposed)
 				existing.Text = proposed.Text
 				existing.UpdatedAt = latestNoteTime(now, existing.UpdatedAt)
 			}
 			next.Records[i] = existing
 		} else {
+			next.Records[i].history = publishedHistory(NoteRecord{}, proposed)
+			next.Records[i].pending = nil
 			next.Records[i].CreatedAt = now
 			next.Records[i].UpdatedAt = now
 		}
@@ -164,7 +170,7 @@ func noteStateFor(snap Snapshot) noteState {
 	for i, record := range snap.Records {
 		fingerprint := noteFingerprint(record.Text)
 		record.Text = ""
-		state.Records[i] = storedNote{Fingerprint: fingerprint, NoteRecord: record}
+		state.Records[i] = storedNote{Fingerprint: fingerprint, NoteRecord: record, History: record.history}
 	}
 	return state
 }
@@ -182,6 +188,7 @@ func (s *Store) readNoteRecords(snap Snapshot) ([]NoteRecord, error) {
 func matchNoteState(entries []string, state noteState, digest string) []NoteRecord {
 	byText := make(map[string][]NoteRecord, len(state.Records))
 	for _, stored := range state.Records {
+		stored.history = stored.History
 		byText[stored.Fingerprint] = append(byText[stored.Fingerprint], stored.NoteRecord)
 	}
 	seen := make(map[string]int, len(entries))
@@ -239,7 +246,7 @@ func validNoteState(state noteState) bool {
 	}
 	seen := make(map[string]struct{}, len(state.Records))
 	for _, note := range state.Records {
-		if _, duplicate := seen[note.ID]; duplicate || !noteIDPattern.MatchString(note.ID) || !validNoteFingerprint(note.Fingerprint) || note.Activations < 0 || note.Views < 0 {
+		if _, duplicate := seen[note.ID]; duplicate || !noteIDPattern.MatchString(note.ID) || !validNoteFingerprint(note.Fingerprint) || !note.History.valid(note.Fingerprint) || note.Activations < 0 || note.Views < 0 {
 			return false
 		}
 		seen[note.ID] = struct{}{}

@@ -373,6 +373,7 @@ export interface DesktopUpdateOffer {
 
 export interface DesktopUpdate {
   status: "current" | "available" | "unsupported" | "error"
+  reason?: string
   current?: string
   message?: string
   offer?: DesktopUpdateOffer
@@ -702,6 +703,7 @@ export const api = {
       goal_resume?: boolean
       plan_mode?: boolean
       plan_markdown?: string
+      expected_plan_markdown?: string
       pinned?: boolean
     },
   ) =>
@@ -820,9 +822,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  implementPlan: (id: string) =>
+  implementPlan: (id: string, reviewed: string) =>
     request<{ turn: Turn }>(`/api/threads/${id}/plan/implement`, {
       method: "POST",
+      body: JSON.stringify({ expected_plan_markdown: reviewed }),
     }),
   /** Re-reads the last finished turn and curates the project's memory again.
    *  Accepted, not done: the result arrives on the event stream. */

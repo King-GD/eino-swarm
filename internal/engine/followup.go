@@ -14,18 +14,20 @@ import (
 // It is not steering: the manager will not see this text until a later turn.
 // Nothing running is idle, not a silent queue that never flushes.
 func (e *Engine) EnqueueFollowup(threadID, text string) (*store.Followup, error) {
-	return e.enqueueFollowupInput(threadID, UserInput{Text: text})
+	return e.enqueueFollowupInput(threadID, &UserInput{Text: text})
 }
 
-func (e *Engine) enqueueFollowupInput(threadID string, in UserInput) (*store.Followup, error) {
+func (e *Engine) enqueueFollowupInput(threadID string, in *UserInput) (*store.Followup, error) {
 	text := strings.TrimSpace(in.Text)
 	if IsImageCommand(text) {
 		return nil, ErrBusy
 	}
-	if _, err := e.store.GetThread(threadID); err != nil {
+	th, err := e.store.GetThread(threadID)
+	if err != nil {
 		return nil, err
 	}
-	if _, _, err := e.hydrateUserInput(threadID, in, "engine: an empty follow-up has nothing to wait for"); err != nil {
+	in.planningOnly = in.planningOnly || th.PlanMode
+	if _, _, err := e.hydrateUserInput(threadID, *in, "engine: an empty follow-up has nothing to wait for"); err != nil {
 		return nil, err
 	}
 	rt := e.deliveryRuntime(threadID)
@@ -41,7 +43,7 @@ func (e *Engine) enqueueFollowupInput(threadID string, in UserInput) (*store.Fol
 	if err != nil {
 		return nil, err
 	}
-	item, err := e.store.EnqueueFollowupInput(threadID, text, in.Files, refs)
+	item, err := e.store.EnqueueFollowupInput(threadID, text, in.Files, refs, in.planningOnly)
 	if err != nil {
 		e.discardInputImageRefs(threadID, refs)
 	}
@@ -112,9 +114,6 @@ func (e *Engine) RequeueFollowup(threadID, id, text string) (*store.Followup, er
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, fmt.Errorf("engine: an empty follow-up has nothing to wait for")
-	}
-	if _, err := e.store.GetThread(threadID); err != nil {
-		return nil, err
 	}
 	return e.store.RequeueFollowup(threadID, id, text)
 }
@@ -215,7 +214,7 @@ func (rt *runtime) flushFollowup(status, predecessor string) bool {
 		}
 		time.Sleep(time.Duration(20*(attempt+1)) * time.Millisecond)
 	}
-	if !errors.Is(startErr, ErrBusy) {
+	if !errors.Is(startErr, ErrBusy) && !errors.Is(startErr, store.ErrFollowupPlanning) {
 		rt.engine.log.Warn("could not start the next follow-up",
 			"thread", rt.threadID, "err", startErr)
 	}

@@ -3,13 +3,10 @@ package engine
 import (
 	"encoding/json"
 
+	"github.com/LubyRuffy/eino-swarm/internal/memory"
 	"github.com/cloudwego/eino/schema"
 )
 
-// Graph tool traffic is a stored copy of the graph, not conversation content.
-// Compaction, memory review and distillation skip it by this marker. The old
-// tool names stay recognised so conversations saved before the graph keep
-// their payload boundary.
 // graphWriteCommitted identifies a fresh commit in the update_graph receipt.
 // A replay returns success while leaving the graph revision unchanged.
 func graphWriteCommitted(text string) bool {
@@ -20,9 +17,12 @@ func graphWriteCommitted(text string) bool {
 	return json.Unmarshal([]byte(text), &head) == nil && head.OK && !head.Replayed
 }
 
+// Graph results and project topics restate existing records. Their receipts
+// must stay out of compaction, review and the eligible graph sources, even
+// after replay. Keep the original work tool names for older conversations.
 func isWorkRecordTool(name string) bool {
 	switch name {
-	case ToolUpdateGraph, ToolReadGraph, "read_work", "record_work":
+	case ToolUpdateGraph, ToolReadGraph, memory.ToolProjectTopic, "read_work", "record_work":
 		return true
 	}
 	return false

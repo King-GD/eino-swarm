@@ -165,3 +165,14 @@ test("phone replay clears a successfully retried answer check", async ({ page })
     if (phase === "initial") await page.reload()
   }
 })
+
+test("phone keeps the waiting row and explains a planning conflict", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0&queue=1&planningQueue=1")
+  const queue = page.getByTestId("followup-queue")
+  await expect(queue).toContainText("second waiting message")
+  await queue.getByRole("button", { name: "second waiting message 的发送选项" }).click()
+  await page.getByRole("menuitem", { name: "中断并插入", exact: true }).click()
+  await expect(page.getByText(/在电脑上回到规划模式/).first()).toBeVisible()
+  await expect(queue).toContainText("second waiting message")
+  await expect(page.getByTestId("transcript")).not.toContainText("second waiting message")
+})

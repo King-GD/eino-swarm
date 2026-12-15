@@ -62,7 +62,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-148 Voice input and spoken answers
 
-- Read aloud settings offer a default voice and separate Chinese and English voices when the model supports voice selection. Playback uses one detected language across all segments of a selection. Unset language choices use the default voice. The same choices apply to answer playback and settings previews.
+- Read aloud settings offer a default voice and separate Chinese and English voices when the model supports voice selection. Playback uses one detected language across all segments of a selection. Unset language choices use the default voice. The same choices apply to answer playback and settings previews. Editable Gateway rows show any declared voice name and type. Preview and Stop work independently of the custom text field.
 
 - PC/Web 和配对手机的会话朗读与听写跟随所选主模型的来源，解析该来源公布的语音模型和参数。第三方预置仍通过其付费确认，网关直供遵守网关限额。`frontend/e2e/auxiliary-model-source.spec.ts` 验证同一会话切换两种来源。
 
@@ -152,6 +152,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 目的：让多任务完成后的结果持续可见，直到使用者实际查看；使用者：PC 与配对手机用户；入口：桌面任务前的静态状态灯、收起项目标题右侧的汇总状态、手机顶部完成未读列表；输入：主任务完成事件与已观察的 `completed_seq`；输出：独立于运行呼吸灯的完成提示，查看后在同一 PC 的客户端同步清除；前置条件：同一 host 的未归档对话；失败表现：读取回执失败保留提示并显示错误；关联契约：`C-023`、`C-003`、`C-006`、`C-007`；实现证据：`internal/store/completion.go`, `internal/server/completion.go`, `internal/remote/rpc.go`, `frontend/src/components/app/completion-reader.tsx`, `mobile/src/lib/completion-read.ts`, `mobile/src/lib/inbox-refresh.ts`；验证：`internal/store/completion_test.go`, `frontend/e2e/unread-completion.spec.ts`, `mobile/e2e/unread-completion.spec.ts`, `mobile/src/lib/inbox-refresh.test.tsx`。
 
 ### F-130 Agent runs, tools, and live control
+
+- 规划中排队的消息及规划中保存的修改只允许在规划模式发送。退出或实施其他计划后保留原队列，回到规划可继续。旧版未保存模式的行同样保留。关联 `C-002`。回归见 `frontend/e2e/plan-followup.spec.ts`、`mobile/e2e/api-error.spec.ts` 和 `internal/engine/plan_followup_test.go`。
 
 - 桌面／Web 点击停止立即显示「正在停止…」。如果停止回执先于界面收到终态，重新订阅会话事件以同步状态，同时保留草稿。关联 `C-002`。证据：`frontend/e2e/stop-response.spec.ts`。
 
@@ -327,6 +329,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 桌面选择或拖入的文件会在当时读入内存，再保存草稿并上传到工作区。WebKit 放进 multipart 头的原始控制字符不再让整份草稿无法保存；文件内容仍按原字节保存。读不出来时提示重新选择，其余草稿保留。
 
 ### F-146 Next-step composer suggestions
+
+- 回答结尾给出多个下一步选项时，建议按原顺序优先展示这些选项，剩余位置再补充相关建议。长回答保留结尾供建议模型参考。见 `internal/engine/composer_prediction_choices.go` 和 `internal/engine/composer_prediction_choices_test.go`。
 
 - PC「设置 → 模型 → 可选 AI 功能」提供自动命名和下一步建议的行内开关。自动命名默认开启，网关会话使用本轮来源的标题模型，个人 LOCAL 会话使用默认对话模型。下一步建议在新安装时默认关闭，启用后可在开关下选择独立模型。验收：`frontend/e2e/settings-speech.spec.ts`、`frontend/e2e/settings.spec.ts`、`internal/engine/title_test.go`、`internal/engine/composer_prediction_test.go`。
 
@@ -718,6 +722,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 目的：持久保存对话、事件与检索索引；使用者：PC 用户；入口：对话列表和搜索；输入：事件与查询；输出：可恢复历史和结果；前置条件：数据目录可写；失败表现：存储或索引错误；关联契约：`C-003`, `C-008`；实现证据：`internal/store`, `internal/search`, `docs/DATA_MODEL.md`。
 
 ### F-420 Configuration and project memory
+
+- 开启相关项目上下文后，主智能体与子智能体可按需读取专题、通过完整旧笔记定位当前版本，并核对最近两次编辑的来源。复盘区分新增、补充、例外和替换。关联契约 `C-025`。实现见 `internal/memory/topic.go`、`internal/engine/project_topic.go`，验证见 `internal/memory/topic_test.go`、`internal/engine/project_topic_test.go`。
 
 - 本机 Skill 质量评估可通过只读审计复核复盘节奏、历史使用口径和当前索引覆盖，通过静态体检定位一份 Skill 的适用条件、步骤、验证、失败分支和重叠线索。配对评测分别验证任务产物、Skill 发现和误触发。成功的任务读取在原 tool result 记录目录、名称和实际返回的内容修订，维护读取不计入任务用量。入口、证据与验收口径见[质量评测](../evals/skills/README.md)，关联 `C-025`。
 

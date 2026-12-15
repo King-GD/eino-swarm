@@ -581,6 +581,7 @@ func (rt *runtime) resolveOrphanedAsk(ctx context.Context, turn *store.Turn, mes
 	if err != nil {
 		return messages, err
 	}
+	events = currentAttemptEvents(events)
 	if err := restartAskRecoveryError(events); err != nil {
 		return messages, err
 	}

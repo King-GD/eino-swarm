@@ -69,6 +69,14 @@ direction. In LOCAL mode, open **Models → Speech** to set the default, Chinese
 and English voice IDs for a personal phone model. In the account's **Speech**
 settings, a Gateway model with editable voices shows the same three choices
 from its authorized voice list. Private PC credentials never enter the phone.
+
+Each editable Gateway voice shows its name and voice type when provided.
+In Account or LOCAL mode, open **User center → Speech → Read aloud** to
+preview the default, Chinese or English choice. The Account dialog only
+shows authorized Gateway read-aloud preferences. The sign-in and PC waiting
+screens stay free of voice controls. The default uses the interface language for its sample
+and bypasses language-specific preferences. Preview uses the phone's own
+authorized speech call. Tap Stop or close the section to end it.
 When Gateway permissions cannot be verified, **User center → Retry** checks
 them again and keeps saved personal choices. Ordinary PC metadata polling and
 PC disconnection do not interrupt unchanged phone-owned Gateway speech.
@@ -695,6 +703,15 @@ queued while that turn runs. A later completion or failure continues the FIFO, w
 a second Stop leaves the remaining rows waiting. This queue runs on the paired PC;
 completion/error recovery requires the updated PC engine, not a new phone app.
 A failed scheduled check keeps its failed result and future wake.
+If the PC says a queued message requires planning, it keeps the message
+and does not interrupt active work. Switch back to planning on the PC
+before inserting it. This applies to messages queued or revised during
+planning and to older queue entries whose original mode is unknown.
+Automatic delivery pauses at such a row. To request execution separately,
+remove that row and send a new message.
+An insertion the manager did not read before finishing a planning answer
+also stays in this queue if planning ended in the meantime.
+
 Select text in the PC conversation and tap **Add to chat** near the selection,
 below the system Copy/Select menu when there is room, to attach it to
 the next message. The quote appears above the box and can be read, edited, or removed before
@@ -713,6 +730,11 @@ In progress stays listed under its project too. **New chat** is its own
 screen: which PC, which project, then that same box. Android's system back
 leaves the screen
 before it leaves a conversation.
+
+A project topic lookup may use the complete wording of a superseded note.
+The paired PC skips this lookup when selecting an inbox preview. The phone
+also hides its arguments from row previews, the live status and tool cards.
+Expand a finished lookup to inspect the returned result.
 
 Inbox rows are cards, not a settings list. State is a badge — Running /
 Waiting / Waiting for an answer — and an idle row carries its age

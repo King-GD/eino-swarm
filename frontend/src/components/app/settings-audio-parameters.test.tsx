@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 import type { AudioParameterView } from "@/lib/audio-parameters"
 import { GatewayAudioSettings } from "./settings-audio-parameters"
@@ -113,4 +113,39 @@ it("hides gateway-fixed parameters and limits while permitting recovery from a s
   expect(screen.queryByText("Speed")).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "Follow gateway" }))
   expect(onChange).toHaveBeenCalledWith({})
+})
+
+it("labels voices and inherited choices without saving labels or inventing choices", () => {
+  const onChange = vi.fn()
+  const parameters = { voice: { ...view.parameters!.voice!, profiles: {
+    calm: { name: "Evening", gender: "male" as const }, bright: { gender: "female" as const },
+    unavailable: { name: "Hidden" },
+  } } }
+  render(<GatewayAudioSettings view={{ ...view, parameters }} role="speech" value={{}} labels={{ ...labels, male: "Male", female: "Female" }} query="" onChange={onChange} />)
+  expect(screen.getByRole("combobox", { name: "Chinese voice" })).toHaveTextContent("Use default voice (Evening · Male · calm)")
+  fireEvent.click(screen.getByRole("combobox", { name: "English voice" }))
+  expect(screen.queryByText("Hidden")).toBeNull()
+  fireEvent.click(screen.getByRole("option", { name: "bright · Female" }))
+  expect(onChange).toHaveBeenCalledWith({ voice_en: "bright" })
+})
+
+it("keeps a pending preview through save normalization and cancels it if a voice changes", async () => {
+  vi.stubGlobal("AudioContext", class { async resume() {} async close() {} })
+  const synthesize = vi.fn((_text: string, signal: AbortSignal) => new Promise<Blob>((_, reject) =>
+    signal.addEventListener("abort", () => reject(signal.reason))))
+  const preview = { locale: "en" as const, ready: true, chunkChars: 100, synthesize, message: () => "failed" }
+  const props = { view, role: "speech" as const, query: "", labels, onChange: vi.fn(), preview }
+  const { rerender, unmount } = render(<GatewayAudioSettings {...props} value={{ voice_zh: "calm", voice: "bright" }} />)
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Preview Chinese voice" }))
+    await waitFor(() => expect(synthesize).toHaveBeenCalledTimes(1))
+    const signal = synthesize.mock.calls[0][1]
+    rerender(<GatewayAudioSettings {...props} value={{ voice: "bright", voice_zh: "calm" }} />)
+    expect(signal.aborted).toBe(false)
+    rerender(<GatewayAudioSettings {...props} value={{ voice: "bright", voice_zh: "bright" }} />)
+    expect(signal.aborted).toBe(true)
+  } finally {
+    unmount()
+    vi.unstubAllGlobals()
+  }
 })

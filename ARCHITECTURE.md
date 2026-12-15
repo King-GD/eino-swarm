@@ -161,6 +161,15 @@ that revision with its steer receipt. A failed write leaves the row available.
 An automatic drain belongs to the completed turn and cannot consume the queue
 after a different turn took ownership, even if that successor was stopped.
 An explicit queue request crossing a new question stays queued for later.
+Queue delivery also carries the planning restriction from the original
+request through an idle fallback. The PC persists it on each waiting row
+and rechecks the claimed revision for automatic delivery, manual start and
+live insertion. A restricted FIFO head waits outside planning.
+Before releasing a planning turn, capture the origin of any unread human
+steering. If a successful turn would start that steering as a new turn,
+first store it at the front of the same restricted queue. Claim it using
+the original predecessor and the current mode. A mode change or a competing
+turn leaves it waiting.
 PC queue actions coalesce pending clicks per
 conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log
@@ -514,8 +523,34 @@ event, ordinary history or compaction input.
 
 `report_admission.go` commits the requested scheduling action and saves its
 private findings plus original tool-call receipt before returning
-`report_pending:true`. Verification then runs outside the global goal/wake
-lock. Each report is an independent publication candidate: confirmed schedule
+`report_pending:true`. Verification runs outside the global goal/wake lock
+once the manager yields. Repeating an active interval already armed by this
+turn preserves its deadline. A different interval, cancellation and the
+first rearm of a consumed one-shot still follow the schedule mutation path.
+
+`schedule_report_loop.go` tracks successful report-only tool batches in the
+manager answer buffer. Under the goal/wake lock, an exact match on trimmed
+ordinary findings with no new action can acknowledge an existing pending
+report. A new call ID gets a `duplicate_of` receipt and keeps its own tool
+events. A restart can seed the first batch from owned pending receipts
+only at the uninterrupted end of the resumed manager input.
+The buffer counts successes only after private persistence or receipt reuse.
+After a repeated submission or four consecutive successes it lets the
+entire batch finish, then yields before the next manager request. Registry
+history has already captured the tool results and delivered any new steer.
+A steer, another tool or a failed batch allows the manager to continue.
+Structured history reports retain their separate source checks.
+
+`schedule_report_backlog.go` also handles pending work from earlier
+versions. A pair of otherwise matching candidates triggers one ordered
+read of the turn. Grouping requires consecutive complete manager calls
+with identical arguments, matching successful receipts, equal findings
+and the same committed rearm identities. New work, conflicting evidence
+and a follower with prior attempts delimit groups. Verification uses
+the first row's retry budget. A successful group admits one public event
+and all original decisions in the existing transaction.
+
+Each distinct report is an independent publication candidate. Confirmed schedule
 mismatches reject that report while the remaining reports are still checked.
 Verified findings publish even when another report or the later final answer
 contains an unsupported concrete schedule claim. Findings containing such a
@@ -1028,7 +1063,10 @@ fresh transfer ID. Each read verifies its blocks and checks that the transfer
 is still live. Release and service restart invalidate the ID. The acting
 engine verifies its size and SHA-256 before attaching the original bytes to the
 current local conversation. The sub-agent uses the permitted local work
-tools to produce results on the acting computer. Planning remains read-only.
+tools to produce results on the acting computer. In planning, the specialist
+sees only source discovery, history and file listing operations. Its model
+schema omits `pull` and the dispatcher independently denies it before opening
+a source session.
 
 ## Phone remote (pairlink)
 
@@ -1498,8 +1536,13 @@ still run. Paging stays at the
 default of 10.
 
 Local commands use the captured workspace as cwd with the application's normal
-access. Plan mode's read-only toolset excludes MCP before construction. A
-connection/discovery failure returns an MCP tool error while built-in tools remain
+access. Plan mode's read-only toolset excludes MCP before construction.
+Within the workspace catalog only file reads, web search and web fetch
+are eligible. `MutatingCatalogNames` includes every other entry by default,
+including screenshots because capture creates a directory and an image.
+The same decision applies at dispatch for retained workers.
+
+A connection/discovery failure returns an MCP tool error while built-in tools remain
 usable. Connection/discovery and actual calls each have their configured timeout;
 waiting for an in-progress connection is cancellable. Calls and JSON results use
 the existing tool transcript, result limit and Trace, preserving error identity
@@ -1912,7 +1955,75 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    `$ZWAI_HOME/plans/<thread>/PLAN.md` and emits `plan_updated`. Implement
    clears the flag, remounts those tools, and starts an execute turn with a
    generic cue (it does not resume a paused `/goal`).
-   The manager also gets `schedule_wake`, `schedule_task`, `cancel_schedule`,
+   The manager's proposal tool starts with the draft used to prepare its
+   prompt. It advances that snapshot only on its own successful publications.
+   The comparison and publication share the editor lock. A different saved
+   draft returns a `plan_changed` tool result without a file write or event.
+   The banner binds the click to the displayed thread and the exact Markdown
+   it rendered. It hides Implement during editing, including the asynchronous
+   save. A rejected save keeps the edit open. HTTP compares the reviewed
+   bytes before preparation, then the existing claim transaction checks the
+   same snapshot again. A conflict can refresh the draft but never retries
+   implementation. Legacy clients without a snapshot select the saved draft.
+   Implementation reads the published thread draft exclusively. A failed
+   save can leave a different on-disk copy that the editor cannot display.
+   The conversation prompt includes the draft only during planning.
+   `prepareManagerRun` separately attaches execution instructions for the
+   admitted implementation, including a resumed turn identified by its
+   durable `plan_implemented` event. A stored body, an input label and the
+   words of the generic cue cannot authorize execution on their own.
+   On explicit implementation, match project references against the
+   submitted plan while retaining the generic execution cue as the visible
+   turn input. Admission stores a private SHA-256 digest of the approved
+   body on the turn in the same transaction as the initial event. Startup
+   recovery and manager setup check that binding. A changed body or absent
+   approval event cannot resume a bound implementation. Tagged and parked
+   workers use a matching body only for retrieval and skip a later draft.
+   An unbound historical worker retains its original input for retrieval.
+   Failure retry and the phone's eligibility hint exclude a turn with an
+   implementation binding, an implementation event or a nonhuman input
+   source. An unmarked historical turn retains
+   the prior input fallback. Startup recovery of an admitted, unfinished
+   implementation still restores its own approval.
+   The implementation cue is a turn-local user message. Omit it from
+   later conversation input, decision context and new summaries. An
+   untagged copy must match the exact cue, the first user row and its
+   own implementation event, with no corresponding human message.
+   Preserve actual human quotations and the durable record.
+   Paused objectives expose no completion, blocking or reopening tools.
+
+   The default terminal client uses this engine. The standalone terminal
+   session consumes the explicitly submitted draft before attempting model
+   installation. It configures manager and worker tools for the current mode
+   on each run and omits held objectives. It keeps the draft after leaving
+   planning or an installation failure.
+   Planning keeps discovery, peer inbox reads and the current wait list.
+   It omits peer sends, mutable scheduling tools and their instructions.
+   If the conversation mode cannot be read at manager setup the run fails
+   before any manager request.
+   `conversationToolsForExecution` filters workspace tools before returning
+   them to any caller. A worker restored by its original turn tag uses that
+   same filter even when its registry rebuilds separately. A failed lookup
+   of the worker's mode limits task panels to `read_panel_state`.
+   `turns.plan_mode_at_start` records the effective mode of an admitted
+   request. Retry compares it with the conversation before assembling tools
+   and rechecks the live mode under the runtime lock before reopening.
+   Crash recovery checks before constructing workers. A separate check
+   before the manager runs rejects a changed mode on a marked turn.
+   A restored worker uses the more restrictive of the two modes, including
+   when a later check resolves a worker by its original turn tag.
+   An older database can have a NULL marker. Use the first recorded plan
+   transition associated with that turn, falling back to the current mode
+   only when no such signal remains. A history read error stops recovery.
+   Graph recording used to be switchable independently of planning, so an
+   old graph read-only flag cannot identify the workspace mode.
+   For existing worker generations, `liveToolOffer` reads the current
+   thread's planning flag once per model request and again at dispatch of
+   workspace mutations, MCP calls and panel writes. A missing mode withholds
+   those operations. This check applies to both invocation APIs. It neither
+   cancels a call already admitted nor changes the worker's lifetime.
+
+   Outside planning the manager also gets `schedule_wake`, `schedule_task`, `cancel_schedule`,
    and `report_schedule` next to `ask_user`. `schedule_wake` does not take an
    id. It arms or replaces the open wait on this conversation; the host
    assigns the id. An optional id on that tool is a name the model invents
@@ -2701,7 +2812,12 @@ the turn, and tool results report the live write outcome. Regression coverage:
 10. **Next step** (`swarm.composer_predictions`, off on fresh installs): after a
    visible idle completion with non-empty final text, a goroutine asks the scoped
    suggestion model, the Gateway default conversation model, or the LOCAL
-   conversation model for up to three next human messages. It records one
+   conversation model for up to three next human messages. The 6,000-character
+   context reserves the latest request excerpt and the end of the final
+   answer, including line breaks, before older exchanges. The model is asked
+   to cover the offered choices first. On a nonempty prediction the engine
+   puts explicit choices from a closing next-step list or labelled alternative
+   question first, then fills spare slots from the model. It records one
    `composer_prediction` event (a JSON array of 1–3 strings; legacy rows hold
    plain text) and a `composer-prediction` call on that turn. PC renders up to
    three clickable chips under the latest idle answer (with a loading skeleton
@@ -3042,6 +3158,14 @@ user message and completed tool results, drops a trailing tool call that
 never received a result, and does not rewind later history. The stream
 records `failure_continued`. Editing a bubble still uses `from_event_seq`.
 Historical `retry_turn_id` is read-only lineage and is not followed.
+
+Reopening a failed turn and appending its manager `failure_continued` event
+share a transaction. The engine publishes the committed event before starting
+the manager. Handoff and startup use the latest such event on this turn to
+separate attempts. A prior failure cannot settle the retry. A later manager
+terminal event still settles it even if the process exited before updating the
+turn row. Explicit Stop remains authoritative.
+
 `⌘F` finds in the open conversation rather than in the window chrome
 (`frontend/src/lib/find.ts`, `frontend/src/lib/find-dom.ts`): a floating bar
 over the transcript, CSS Custom Highlights on the live text nodes, and the
@@ -3333,8 +3457,15 @@ $ZWAI_HOME (default ~/.zwai-swarm)
                             origin_project `library` is the shared library, not a project row)
 ```
 
-The task file root contains `work/`, `results/` and `uploads/`. Relative
-tool paths resolve in `work/`, while the Files panel can browse the task root
+The task file root contains `work/`, `results/` and `uploads/`.
+`taskWorkspaceInstruction` gives managers and workers the upload location
+even after `ExploreOnly` filters the tools. Delivery guidance is omitted in
+planning. The default results directory applies to a deliverable without
+an explicit destination. Presentation instructions defer to an explicit
+response format. These are model instructions and do not rewrite tool
+arguments, file contents or final answers.
+
+Relative tool paths resolve in `work/`. The Files panel can browse the task root
 or the shared project root. Legacy tasks keep their previous layout.
 `GET /api/threads/:id/files` lists one directory's complete direct
 children, or every listed match when `q` is set. The panel loads the next
@@ -3366,6 +3497,11 @@ conversations, even when those roots are physically under the deleted project.
 
 ## Project distillation
 
+During planning `projectContextForQuery` constructs only the read tools
+and selects `PlanningPromptSections`. Both roles keep the notes and skill
+index. Only the manager sees the project's instructions. A separate
+post-turn review remains subject to its normal configuration.
+
 The optional retrieval path runs separately from distillation. When a project
 turn builds its context, `internal/memory` selects complete paragraphs from
 the human-edited knowledge file and ranks the tail of the skill index.
@@ -3374,6 +3510,53 @@ resolvable sources in the recent explicit merges. A 250 ms database deadline
 bounds the optional graph lookup. A failed lookup omits that input. The
 manager and worker prompt builders share the selection, which requires no
 extra model call. Reconstruction uses the stored turn request.
+
+On overflow, project recall preserves the first fitting match and breaks
+remaining score ties by serialized character cost. Selection and presentation
+are separate. The renderer checks the selected records against normalized
+paragraphs in the original document, including repeated occurrences. It
+restores document order for a complete match or an unambiguous selection
+with a visible Markdown heading. A fenced title cannot anchor an unseen
+section. Mixed, ambiguous or unheaded partial selections keep rank order.
+The coverage label refers to paragraphs of the knowledge file only.
+
+The per-turn context uses remaining character space for a lookup hint and
+checks on applicability and independent decisions. A second view of a short,
+complete reference can fit there too. Concatenating the pieces of each group
+reproduces its paragraph with every delimiter. The split has no authority
+and establishes no semantic boundary. No view replaces or truncates a hit.
+
+The same opt-in switch offers a read-only `read_project_topic` tool to manager and workers. Each
+lookup reads current project knowledge, notes and skill descriptions.
+Heading pages include nested sections. The cursor binds the exact query
+and source revisions. A complete previous note digest can locate the live
+entry. The tool can resolve up to three event pointers for each of the two
+latest edits per note, with a 250 ms identity lookup deadline per note and
+at most four notes per page. Project membership, turn, row, kind and event
+time must still match. Event references identify the historical source.
+A steer can have later revisions, so inspect its effective text separately.
+The existing work record marker excludes topic receipts from compaction,
+graph citations, review and distillation. The agent receives the original
+topic response without additional graph source refs. The index signals
+`no_headings` for a nonblank document without recognized headings. A query
+marks `whole_knowledge` only when a single item in that page matches the
+entire file at offset zero. A terminal page alone proves neither condition.
+
+`referenceOrder` inspects the complete tool batch before parallel dispatch.
+A batch containing `read_project_topic` runs the lookup but refuses concurrent
+`write`, `edit`, `propose_plan`, `memory` and `skill_manage` calls with
+`project_evidence_pending`. A later model decision can submit changes under
+the usual permissions. Each manager and each worker has its own state. This
+ordering check covers those tools only. It cannot interpret the lookup,
+validate the conclusion, or control commands and external effects.
+
+Review validation binds original event identities at each successful draft
+operation, independently of the presentation order of net changes. The
+existing prepared ledger publishes the history with the Markdown. A
+strictly older set of sources cannot change or remove a tracked note. This
+comparison uses event time, excluding review queue delay. It cannot decide
+whether a newer source actually contradicts a rule. Explicit supplements
+and exceptions preserve the original entry under the same capacity limits.
 
 Manual Distill shares the Memory reviewer and per-project review queue. A
 host-owned read snapshot maps reviewer handles to original history records.
