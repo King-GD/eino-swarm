@@ -391,6 +391,9 @@ is unknown. Automatic delivery pauses at the first such entry. Return
 to planning and select **Steer** to use it with read-only tools. To send
 a new execution request, remove the entry and submit the new request.
 Approving a plan only approves its reviewed content.
+If a planning answer finishes before the manager reads your inserted
+message, it gets the next planning turn ahead of other queued requests.
+If you already left planning, it waits in the queue instead.
 
 Unread steering sits under the working line. **Interrupt** aborts the current
 manager tool so those nudges land now; workers stay up. The pencil pulls one

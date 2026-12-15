@@ -9,6 +9,11 @@ tool list. A worker role may have narrower permissions. Run
 row, refusal and retry. `mobile/e2e/api-error.spec.ts` checks the refusal message
 in Chromium and WebKit against the test host. The relay test covers the
 actual PC decision and durable delivery.
+For an unread insertion, `TestUnreadPlanningSteerCannotBecomeAnExecutionRequest`
+holds finalization after the manager's answer, delivers the message, then
+leaves planning after the terminal event. It inspects the next manager's
+HTTP tool list. `TestUnreadPlanningSteerDoesNotLoseAnImageOrClaimTheOriginal`
+decodes the saved image and checks its bytes before and after queue removal.
 
 Phone history and navigation are covered by `mobile/e2e/conversation-open.spec.ts`
 in Chromium and iPhone WebKit. The compact fixture exercises three turns,

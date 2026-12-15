@@ -709,6 +709,8 @@ before inserting it. This applies to messages queued or revised during
 planning and to older queue entries whose original mode is unknown.
 Automatic delivery pauses at such a row. To request execution separately,
 remove that row and send a new message.
+An insertion the manager did not read before finishing a planning answer
+also stays in this queue if planning ended in the meantime.
 
 Select text in the PC conversation and tap **Add to chat** near the selection,
 below the system Copy/Select menu when there is room, to attach it to

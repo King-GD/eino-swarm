@@ -165,6 +165,11 @@ Queue delivery also carries the planning restriction from the original
 request through an idle fallback. The PC persists it on each waiting row
 and rechecks the claimed revision for automatic delivery, manual start and
 live insertion. A restricted FIFO head waits outside planning.
+Before releasing a planning turn, capture the origin of any unread human
+steering. If a successful turn would start that steering as a new turn,
+first store it at the front of the same restricted queue. Claim it using
+the original predecessor and the current mode. A mode change or a competing
+turn leaves it waiting.
 PC queue actions coalesce pending clicks per
 conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log
