@@ -1,5 +1,12 @@
 # Testing
 
+For phone retries run `mobile/e2e/planning-input.spec.ts` with both browser
+projects. Deliver a cancellation before the refusal. Check Enter, editing,
+an attachment, a roster round trip and explicit discard. The phone tests
+`composer-planning.test.tsx` and `phone-planning.test.ts` check the actual
+operation for a message and a free-text answer, with Watch ahead of the
+display, late link failure, return to planning and the next ordinary send.
+
 In `frontend/e2e/planning-unread.spec.ts`, wait for the first model request
 before inserting a steer. Input posted earlier may already have been read.
 While the manager waits for an answer, edit the unread bubble, stop the turn

@@ -8,6 +8,7 @@ import { t } from "./i18n"
 import type { PhoneView } from "./session"
 import { markRunning, withFollowupSnapshot } from "./session"
 import { sendComposed } from "./turn-send"
+import { draftFailure } from "./planning-draft"
 import { pcWebSelection } from "./pc-web-execution"
 import { gatewayImageCode } from "./paired-image-generation"
 import { imageGenerationLabel } from "./image-generation-labels"
@@ -69,12 +70,12 @@ export async function answerPhoneQuestion(
   answer: Pick<RemoteRequest, "text" | "call_id" | "answers" | "expected_turn_id">,
 ) {
   const target = deps.link()
+  const planning = requiresPlanning(deps, deps.view(), threadId)
   if (!target?.alive()) {
     const message = linkError(new LinkFault("offline", "network"))
     if (answer.answers === undefined) deps.setError(message)
-    throw new Error(message)
+    throw draftFailure(new Error(message), planning)
   }
-  const planning = requiresPlanning(deps, deps.view(), threadId)
   deps.setPending(true)
   let response
   try {
@@ -82,14 +83,14 @@ export async function answerPhoneQuestion(
   } catch (error) {
     const message = linkError(error)
     if (answer.answers === undefined) deps.setError(message)
-    throw new Error(message)
+    throw draftFailure(new Error(message), planning)
   } finally {
     deps.setPending(false)
   }
   if (!response.ok) {
     const message = deliveryError(response)
     if (answer.answers === undefined) deps.setError(message)
-    throw new Error(message)
+    throw draftFailure(new Error(message), planning || response.code === "plan_changed")
   }
 }
 
@@ -152,12 +153,12 @@ export async function sendPhoneTurn(
   insertion?: { mode: InsertMode; turnId: string },
 ) {
   const target = deps.link()
-  if (!target?.alive()) {
-    deps.setError(linkError(new LinkFault("offline", "network")))
-    throw new Error("offline")
-  }
   const before = deps.view()
   const planning = requiresPlanning(deps, before, threadId)
+  if (!target?.alive()) {
+    deps.setError(linkError(new LinkFault("offline", "network")))
+    throw draftFailure(new Error("offline"), planning)
+  }
   deps.setPending(true)
   try {
     const request = { ...inputOp(op, planning), thread_id: threadId, text, ...await pcWebSelection(target), ...(op === OpDeliver ? {
@@ -173,16 +174,15 @@ export async function sendPhoneTurn(
     if (!r.ok) {
       const imageCode = gatewayImageCode(r.code)
       deps.setError(reasoningRefusal(r, deps.refreshModels) ?? (imageCode ? imageGenerationLabel(imageCode) : deliveryError(r)))
-      throw new Error("refused")
+      throw draftFailure(new Error("refused"), planning || r.code === "plan_changed")
     }
     const view = deps.view()
     if (deps.link() !== target || view.threadId !== threadId) return
     const next = (op === OpSend || r.delivery?.turn_id && !r.delivery.steer_seq) && view.lastSeq === before.lastSeq ? markRunning(view) : view
     deps.commit(followupsFromReply(next, before.followups, r))
   } catch (e) {
-    if (e instanceof Error && (e.message === "refused" || e.message === "offline")) throw e
-    deps.fail(e)
-    throw e
+    if (!(e instanceof Error && (e.message === "refused" || e.message === "offline"))) deps.fail(e)
+    throw draftFailure(e, planning)
   } finally {
     deps.setPending(false)
   }

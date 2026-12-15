@@ -703,6 +703,14 @@ queued while that turn runs. A later completion or failure continues the FIFO, w
 a second Stop leaves the remaining rows waiting. This queue runs on the paired PC;
 completion/error recovery requires the updated PC engine, not a new phone app.
 A failed scheduled check keeps its failed result and future wake.
+If a phone message or free-text answer submitted in planning is refused,
+its text, quotes and attachments still require planning. You can edit the
+draft and open the conversation's Agents or Files page. Return to planning
+on the PC before resending, or choose **Discard draft** to clear it and
+start a different request. The draft lives in this open conversation only.
+Check the conversation before retrying after a connection loss. A file
+may already have reached the PC even if no turn started.
+
 If the PC says a queued message requires planning, it keeps the message
 and does not interrupt active work. Switch back to planning on the PC
 before inserting it. This applies to messages queued or revised during

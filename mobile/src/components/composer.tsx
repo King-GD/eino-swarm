@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactNode } from "react"
 import { ArrowUp, Brain, Cpu, Loader2, LockKeyhole, Plus, Square, X } from "lucide-react"
 import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
 
@@ -6,6 +6,7 @@ import { installAndroidBack } from "@/lib/android-back"
 import { cn } from "@/lib/cn"
 import { applySlashPick, type PhoneSlashCommand } from "@/lib/composer-commands"
 import { t } from "@/lib/i18n"
+import { createPhoneDraft, PlanningDraftError } from "@/lib/planning-draft"
 import { normalizeReasoning, reasoningAllowed, reasoningEfforts } from "@/lib/openai-wire"
 import { formatQuotedMessage } from "@/lib/quote"
 import type { ComposerPrediction } from "../../../frontend/src/lib/composer-prediction"
@@ -53,6 +54,8 @@ export function Composer({
   sendLabel,
   disabled,
   pending,
+  planning = false,
+  threadDraft,
   hint,
   above,
   quotes = [],
@@ -80,6 +83,8 @@ export function Composer({
   sendLabel: string
   disabled?: boolean
   pending?: boolean
+  planning?: boolean
+  threadDraft?: ReturnType<typeof createPhoneDraft>
   hint?: string
   above?: ReactNode
   quotes?: string[]
@@ -102,7 +107,10 @@ export function Composer({
   slashCommands?: readonly PhoneSlashCommand[]
 }) {
   const [dismissedPrediction, setDismissedPrediction] = useState<string>()
-  const [text, setText] = useState("")
+  const [localDraft] = useState(createPhoneDraft)
+  const { subscribe, snapshot, update, setText, setAttached } = threadDraft ?? localDraft
+  const { text, attached, planningOnly } = useSyncExternalStore(subscribe, snapshot, snapshot)
+  const blockedDraft = planningOnly && !planning
   const textRef = useRef(text)
   textRef.current = text
   const speechAnchor = useRef({ text: "", caret: 0 })
@@ -112,7 +120,6 @@ export function Composer({
   const [commandRejected, setCommandRejected] = useState<"text" | "prompt">()
   const [addOpen, setAddOpen] = useState(false)
   const [slashIndex, setSlashIndex] = useState(0)
-  const [attached, setAttached] = useState<File[]>([])
   const [pick, setPick] = useState(() => chosen(models, providerId, model))
   const explicitPick = useRef(false)
   const [level, setLevel] = useState(reasoning)
@@ -132,7 +139,7 @@ export function Composer({
   const images = attached.filter((file) => isVisionFile(file))
   const files = attached.filter((file) => !isVisionFile(file))
   const hasDraft = text.trim().length > 0 || attached.length > 0 || quotes.some((quote) => quote.trim().length > 0)
-  const suggestion = emptyPredictionDraft(text, quotes.length, attached.length) && !disabled && !pending && prediction?.turnId !== dismissedPrediction ? prediction : undefined
+  const suggestion = !blockedDraft && emptyPredictionDraft(text, quotes.length, attached.length) && !disabled && !pending && prediction?.turnId !== dismissedPrediction ? prediction : undefined
   const insertSuggestion = () => { if (suggestion) { setText(suggestion.text); box.current?.focus() } }
   const command = parseSlashSubmit(text)
   const imageCommand = command?.id === "image"
@@ -177,7 +184,7 @@ export function Composer({
   const slashOpen = slashItems.length > 0 && !command?.arg
   const awaitingCommand = catalog.some((item) => item.id === slashAwaitingArg(text))
   const commandDraft = slashOpen || awaitingCommand
-  const ready = hasDraft && !disabled && !pending && !speechBusy && !commandDraft && !blockEffort
+  const ready = hasDraft && !blockedDraft && !disabled && !pending && !speechBusy && !commandDraft && !blockEffort
 
   // The conversation's selection arrives after catalog. A local edit is not
   // overwritten until those props themselves change.
@@ -301,7 +308,14 @@ export function Composer({
     setText(next.text)
   }
 
+  const discardDraft = () => {
+    update({ text: "", attached: [], planningOnly: false })
+    onQuotesChange?.([])
+    setCommandRejected(undefined)
+  }
+
   const fire = async (send: Send) => {
+    if (blockedDraft) return
     if (slashOpen) {
       const command = slashItems[Math.min(slashIndex, slashItems.length - 1)]
       if (command) pickCommand(command)
@@ -320,14 +334,15 @@ export function Composer({
     const shot = attached
     const selected = quotes
     const more = extra()
-    setText("")
-    setAttached([])
+    update({ text: "", attached: [] })
     onQuotesChange?.([])
     try {
       await (more ? send(payload, more) : send(payload))
-    } catch {
-      setText(text)
-      setAttached(shot)
+      if (planningOnly) update({ planningOnly: false })
+    } catch (error) {
+      // Retain the mode at submission even if the PC has since left
+      // planning or dismissed an ask. Editing text does not release it.
+      update({ text, attached: shot, planningOnly: planningOnly || planning || error instanceof PlanningDraftError })
       onQuotesChange?.(selected)
     }
   }
@@ -376,6 +391,13 @@ export function Composer({
       }}
     >
       {above}
+      {blockedDraft ? (
+        <div role="status" className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1">{t("delivery.planningDraft")}</span>
+          <button type="button" className="min-h-10 shrink-0 px-2 text-destructive disabled:opacity-40"
+            disabled={disabled || pending || speechBusy} onClick={discardDraft}>{t("delivery.discardDraft")}</button>
+        </div>
+      ) : null}
       {suggestion ? <div className="mb-1 flex min-w-0 items-start gap-1" data-testid="composer-prediction">
         <button type="button" className="line-clamp-2 min-w-0 flex-1 wrap-break-word rounded-lg px-2 py-1 text-left text-sm text-muted-foreground active:bg-accent" aria-label={`${t("prediction.insert")}: ${suggestion.text}`} onClick={insertSuggestion}>{suggestion.text}</button>
         <button type="button" className="flex size-9 shrink-0 items-center justify-center text-muted-foreground" aria-label={t("prediction.dismiss")} onClick={() => setDismissedPrediction(suggestion.turnId)}><X className="size-4" /></button>

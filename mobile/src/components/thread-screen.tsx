@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button"
 import { agentRosterText } from "@/lib/agent-label"
 import { installAndroidBack } from "@/lib/android-back"
 import { scrollBehavior } from "@/lib/motion"
+import { createPhoneDraft } from "@/lib/planning-draft"
 import { pairedSlashCommands } from "@/lib/composer-commands"
 import { t } from "@/lib/i18n"
 import { continuePauseTarget, pendingIterationLimit, type ContinuePauseDecision } from "@/lib/iteration-limit"
@@ -185,6 +186,7 @@ export function ThreadScreen({
   const [quoteActionPosition, setQuoteActionPosition] = useState<{ top: number; left: number } | null>(null)
   const [quoteActionDocked, setQuoteActionDocked] = useState(false)
   const [quotes, setQuotes] = useState<string[]>([])
+  const [threadDraft] = useState(createPhoneDraft)
   const stick = useRef(true)
   const pinHeight = useRef<number | null>(null)
   const [historyJump, setHistoryJump] = useState<{ thread: string; turnId?: string; seq?: number }>()
@@ -666,6 +668,8 @@ export function ThreadScreen({
         />
       ) : null}
       {agentPage === "chat" ? <Composer
+        threadDraft={threadDraft}
+        planning={detail.plan_on}
         above={fileLink || agents.length > 0 ? (
           <div data-testid="thread-composer-links" className="mb-1.5 flex min-w-0 flex-wrap justify-center gap-2">
             {agents.length > 0 ? (

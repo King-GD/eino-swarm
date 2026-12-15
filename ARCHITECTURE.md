@@ -193,6 +193,12 @@ operations, and carries the first observed restriction through attachment
 staging, model selection and engine admission. In-flight LAN writes use
 the original receipt ID even when the relay takes over. An older phone can
 only be protected from the first mode observation on the PC.
+The paired conversation owns the phone's in-memory draft across agent
+and file pages. A failed send or free-text answer carries the displayed
+mode, the mode observed before staging, or a PC planning refusal back to
+the composer. Reopening the input and editing cannot release a retained
+planning restriction. A successful planning submission or discarding the
+draft clears it. There is no phone draft persistence across restarts.
 Queue delivery also carries the planning restriction from the original
 request through an idle fallback. The PC persists it on each waiting row
 and rechecks the claimed revision for automatic delivery, manual start and

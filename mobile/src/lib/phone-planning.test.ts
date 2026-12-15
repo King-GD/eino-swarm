@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
 import { t } from "./i18n"
+import { PlanningDraftError } from "./planning-draft"
 import type { RemoteLink } from "./link"
 import { answerPhoneQuestion, deliverPhoneFollowup, sendPhoneQueue, sendPhoneTurn } from "./phone-turn"
 import { OpAnswer, OpDeliver, OpFollowupDrop, OpFollowupSteer, OpMeta, OpPut, OpSend, OpSteer, type RemoteRequest, type RemoteResponse } from "./rpc"
@@ -92,4 +93,31 @@ it("uses the mode on the displayed conversation if Watch advanced just before th
   expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({ op: "planning_input", planning_action: OpSend }))
   await expect(sendPhoneTurn(displayed, OpSend, "other", "Inspect")).rejects.toThrow("refused")
   expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({ op: OpSend, thread_id: "other" }))
+})
+
+it("returns the PC planning refusal to an older screen without restricting an ordinary refusal", async () => {
+  for (const code of ["plan_changed", "invalid_input"]) {
+    const { deps, exit } = fixture(code)
+    exit()
+    for (const submit of [
+      () => sendPhoneTurn(deps, OpDeliver, "t", "Review"),
+      () => answerPhoneQuestion(deps, "t", { text: "Review", call_id: "other" }),
+    ]) {
+      if (code === "plan_changed") await expect(submit()).rejects.toBeInstanceOf(PlanningDraftError)
+      else await expect(submit()).rejects.not.toBeInstanceOf(PlanningDraftError)
+    }
+  }
+})
+
+it("retains planning on a disconnected link or a disconnected request", async () => {
+  for (const offline of [true, false]) {
+    const { deps, link, rpc } = fixture()
+    const cause = new Error("unreachable")
+    rpc.mockRejectedValue(cause)
+    const network = { ...deps, link: () => offline ? null : link }
+    await expect(sendPhoneTurn(network, OpDeliver, "t", "Check")).rejects.toBeInstanceOf(PlanningDraftError)
+    await expect(answerPhoneQuestion(network, "t", { text: "Check" })).rejects.toBeInstanceOf(PlanningDraftError)
+    if (offline) expect(deps.fail).not.toHaveBeenCalled()
+    else expect(deps.fail).toHaveBeenCalledWith(cause)
+  }
 })
