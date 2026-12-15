@@ -446,8 +446,6 @@ export const en = {
   "transcript.workFailures": "Includes failed calls",
   "transcript.cloudProgress": "Cloud agent progress",
   "transcript.cloudStepDetails": "Step details",
-  "transcript.cloudCallDone": "1 call completed",
-  "transcript.cloudCallsDone": "{n} calls completed",
   "transcript.cloudWaiting": "Waiting for cloud response",
   "transcript.continue": "Continue",
   "transcript.stop": "Stop",

@@ -443,8 +443,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.workFailures": "有调用失败",
   "transcript.cloudProgress": "云端任务进度",
   "transcript.cloudStepDetails": "步骤详情",
-  "transcript.cloudCallDone": "已完成 1 次工具调用",
-  "transcript.cloudCallsDone": "已完成 {n} 次工具调用",
   "transcript.cloudWaiting": "正在等待云端响应",
   "transcript.continue": "继续",
   "transcript.stop": "停止",

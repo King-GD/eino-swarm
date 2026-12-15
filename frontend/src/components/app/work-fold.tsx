@@ -255,14 +255,14 @@ export function WorkFold({
         setLocalOpen(open)
       }}
       failed={stats.failed}
-      summaryClassName={stats.failed && frame && !frame.failed ? "text-muted-foreground hover:text-foreground" : undefined}
+      summaryClassName={stats.failed && !(frame && frame.failed) ? "text-muted-foreground hover:text-foreground" : undefined}
       className={inline ? undefined : cn("wb-thread-work", frame && "wb-live-work")}
       testId="work-fold"
       summary={inline ? null :
         <>
-          {!frame && !stats.failed && <Wrench aria-hidden className="size-3.5 shrink-0" />}
+          {!frame && <Wrench aria-hidden className="size-3.5 shrink-0" />}
           {frame ? <><LiveTicker frame={frame} />{activitySuffix}</> :
-            <span className={cn("min-w-0 truncate", chromeTypeClass)}>{note ? stepLabel(stats, t) : foldLabel(stats, t)}</span>}
+            <span className={cn("min-w-0 truncate", chromeTypeClass)}>{foldLabel(note ? { ...stats, thoughts: 0 } : stats, t)}</span>}
           {stats.failed && <>
             <CircleAlert aria-hidden className="size-3.5 shrink-0 text-destructive" />
             <span className="sr-only">{t("transcript.workFailures")}</span>
@@ -336,11 +336,6 @@ function LiveTicker({ frame }: { frame: WorkTickerFrame }) {
   return <SwapLine itemKey={waiting ? "waiting" : frame.id}
     text={waiting ? t("transcript.cloudWaiting") : formatWorkTicker(frame, t)}
     active={waiting || !frame.failed} />
-}
-
-function stepLabel(stats: WorkFoldStats, t: Translate): string {
-  if (stats.failed || stats.live) return foldLabel({ ...stats, thoughts: 0 }, t)
-  return t(stats.tools === 1 ? "transcript.cloudCallDone" : "transcript.cloudCallsDone", { n: stats.tools })
 }
 
 function foldLabel(stats: WorkFoldStats, t: Translate): string {

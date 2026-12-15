@@ -295,6 +295,26 @@ describe("WorkFold live ticker", () => {
     expect(screen.queryByTestId("swap-line")).toBeNull()
     expect(screen.getByTestId("work-fold").querySelector(".animate-spin")).toBeNull()
   })
+
+  it("keeps the same tool count label, wrench icon, and muted text on failed batches", () => {
+    const failedTool = block({
+      id: "failed-tool",
+      kind: "tool",
+      tool: { callId: "f1", name: "read", args: "{}", pending: false, failed: true },
+    })
+    const okTool = block({
+      id: "ok-tool",
+      kind: "tool",
+      tool: { callId: "o1", name: "read", args: "{}", pending: false },
+    })
+    render(<WorkFold renderBlock={paint} blocks={[failedTool, okTool]} />)
+    const fold = screen.getByTestId("work-fold")
+    expect(fold).toHaveTextContent("2 tools")
+    expect(fold).toHaveAttribute("aria-invalid", "true")
+    expect(fold).toHaveClass("text-muted-foreground")
+    expect(fold.querySelector("svg.lucide-wrench")).not.toBeNull()
+    expect(fold.querySelector("svg.lucide-circle-alert")).not.toBeNull()
+  })
 })
 
 describe("TurnBlockList live ticker", () => {
