@@ -21,6 +21,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and Web keep pending images and workspace files together inside the composer, in selection order.
+
 - 阶段完成、子智能体结果尚未收取、验收回执缺失或最后一次本地检查失败时，目标不会提前结束。
 - 模型服务短暂故障不再被计为空转。连续三轮恢复失败会单独提示原因。恢复时重复执行近期相同写操作前需要先核实结果。
 
