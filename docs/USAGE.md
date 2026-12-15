@@ -1326,8 +1326,12 @@ the read limit. The panel shows those counts separately. Choose
 eligible long records in segments. This can require more model requests.
 The panel tracks the current record's segment progress and counts the
 record as processed when its last segment commits. Resuming keeps the saved
-reading mode and segment position. Unavailable or ineligible sources can
-still be skipped.
+reading mode and segment position. A failed or unfinished tool result
+is skipped as a whole, even if the failure appears outside the segment
+being read. This check also applies when you resume. A malformed tool
+response that looks like a JSON object and exceeds 64 KiB may be skipped
+when its status cannot be checked. Successful observations from the same
+conversation remain eligible.
 If a citation remains invalid or a temporary model failure ends a batch
 before a write is attempted, the reviewer retries that batch once. For a
 failure that needs a settings change, follow the message in the panel,

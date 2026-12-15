@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -59,14 +60,13 @@ func refusalField(key string, value json.RawMessage) bool {
 	return false
 }
 
+var unfinishedToolStatuses = []string{
+	"error", "failed", "denied", "rejected", "refused", "cancelled", "canceled", "pending", "running", "unknown", "timed_out", "stalled", "cleanup_failed",
+	"in_progress", "partial", "incomplete", "started", "queued", "blocked", "aborted", "timeout",
+}
+
 func unfinishedToolStatus(status string) bool {
 	status = strings.ToLower(strings.TrimSpace(status))
 	status = strings.ReplaceAll(strings.ReplaceAll(status, "-", "_"), " ", "_")
-	switch status {
-	case "error", "failed", "denied", "rejected", "refused", "cancelled", "canceled", "pending", "running", "unknown", "timed_out", "stalled", "cleanup_failed",
-		"in_progress", "partial", "incomplete", "started", "queued", "blocked", "aborted", "timeout":
-		return true
-	default:
-		return false
-	}
+	return slices.Contains(unfinishedToolStatuses, status)
 }

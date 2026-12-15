@@ -1666,6 +1666,12 @@ pauses inside a record, resumes after reopening the store and checks that a
 quote from the tail can update notes and Skills with the original source
 identity. The excerpt regression distinguishes excerpts, oversized skips and
 other ineligible records.
+`TestDistillationCannotTurnARefusedOperationIntoEvidenceOnResume` compares
+first and resumed byte windows with the ordinary tool result checks. It
+covers a negative field outside the window and nested fields in successful
+data. `TestDistillationFullTextRejectsFailedEvidenceButKeepsAnIndependentObservation`
+forces an invalid citation at the model HTTP boundary, then checks the actual
+notes after the reviewer corrects its source.
 The pause and restart regression saves both destinations, interrupts the next
 batch, reopens the same SQLite store, and checks that resuming neither repeats
 the committed batch nor admits history added after the snapshot. The pause

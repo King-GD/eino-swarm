@@ -3612,6 +3612,15 @@ bytes. A separate successful result may supply evidence for the repair.
 Graph citations can still document the attempt but cannot use that
 receipt to mark work complete.
 
+Full-text distillation rechecks the whole tool result on every byte window,
+including the first window after a saved checkpoint. SQLite checks all
+top-level JSON fields before the caller can cite any segment. The SQL uses
+the same unfinished status list as review. Plain results need only the
+trimmed prefix for this check. For malformed JSON objects, a bounded read
+of up to 64 KiB lets the ordinary decoder catch a refusal before truncation.
+If a possible object exceeds that fallback limit and cannot be parsed, skip
+the record. Returned evidence always uses the original bytes and offset.
+
 Review validation binds original event identities at each successful draft
 operation, independently of the presentation order of net changes. The
 existing prepared ledger publishes the history with the Markdown. A
