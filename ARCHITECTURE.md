@@ -203,6 +203,9 @@ Queue delivery also carries the planning restriction from the original
 request through an idle fallback. The PC persists it on each waiting row
 and rechecks the claimed revision for automatic delivery, manual start and
 live insertion. A restricted FIFO head waits outside planning.
+Web queue receipts describe the stored planning restriction. A matching
+message may only remove an ordinary text copy at the observed revision.
+The delivery transaction remains responsible for enforcing the restriction.
 Before releasing a planning turn, capture the origin of any unread human
 steering. If a successful turn would start that steering as a new turn,
 first store it at the front of the same restricted queue. Claim it using

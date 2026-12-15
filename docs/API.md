@@ -3306,10 +3306,15 @@ steer.
 
 ```json
 {"followups": [{"id": "fu_ab12…", "thread_id": "th_ab12…", "seq": 1,
-                "text": "…", "created_at": "2026-09-16T12:00:00.000+08:00"}]}
+                "text": "…", "planning_only": false, "created_at": "2026-09-16T12:00:00.000+08:00"}]}
 ```
 
-Oldest first. Empty is `[]`, not `null`.
+Oldest first. An empty list is `[]`. The Web queue list, enqueue, edit
+and queued `deliver` replies include `planning_only` on each row. It reflects
+the committed restriction even when the request omitted it or sent false.
+Treat a missing field from an older server as unknown. A client cleaning up
+a duplicate may only remove a plain text row with an explicit false value.
+Pass the displayed `expected_seq` to DELETE, including a zero revision.
 
 ### `POST /api/threads/:id/deliver` → `202`
 

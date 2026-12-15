@@ -682,17 +682,13 @@ export const useApp = create<AppState>((set, get, store) => ({
           if (!(e instanceof ApiError && e.code === "idle")) throw e
         }
       }
-      if (!planning && !command && opts?.steer && id === get().activeId) {
-        const kept = dropMatchingFollowups(get().followups, text)
-        if (kept.length !== get().followups.length) {
-          const dropped = get().followups.filter((f) => !kept.includes(f))
-          bumpFollowups()
-          set({ followups: kept })
-          await Promise.all(
-            dropped.map((f) => api.deleteFollowup(id, f.id).catch(() => undefined)),
-          )
-        }
-      }
+      // Snapshot the displayed revisions before sending. A refusal cannot
+      // consume them, and later edits must survive even a successful steer.
+      const waiting = !planning && !command && !opts?.historyReport &&
+        opts?.steer && !images?.length && !opts.files?.length && id === get().activeId
+        ? get().followups : []
+      const kept = dropMatchingFollowups(waiting, text)
+      const copies = kept.length === waiting.length ? [] : waiting.filter((f) => !kept.includes(f))
       // Event sequences belong to one conversation, including after navigation.
       const sentSeq = get().activeId === id ? get().transcript.lastSeq : 0
       // Plan entry must reject a newly busy target, while goals may update its live turn.
@@ -722,6 +718,10 @@ export const useApp = create<AppState>((set, get, store) => ({
           threads: setThreadRunning(s.threads, id, true),
         }
       })
+      if (copies.length) {
+        bumpFollowups()
+        await Promise.all(copies.map((f) => api.deleteFollowup(id, f.id, f.seq).catch(() => undefined)))
+      }
       void get().refreshFollowups()
       void get().refreshThreads()
       return true

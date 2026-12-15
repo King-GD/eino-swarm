@@ -908,8 +908,9 @@ The internal `execution_allowed` bit records whether a request may be
 delivered outside planning. It starts true only when both the original
 queue request and storage observe normal mode. An edit clears it if either
 the initial read or the update observes planning. It defaults to false
-for pre-upgrade rows. The bit is absent from the
-wire format. Both delivery transactions check the row returned by DELETE
+for pre-upgrade rows. The storage field stays internal. Web queue replies
+expose its inverse as `planning_only` so duplicate cleanup can preserve
+restricted requests. Both delivery transactions check the row returned by DELETE
 and roll back if a restricted row would leave planning. A newer plan's
 approval does not include earlier queued requests.
 Unread planning input carried to a new turn is stored with

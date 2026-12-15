@@ -13,7 +13,10 @@ While the manager waits for an answer, edit the unread bubble, stop the turn
 and leave planning. Sending stays blocked until planning is restored.
 Use `frontend/e2e/conversation.spec.ts` for ordinary steering and queue edits.
 
-In `frontend/e2e/planning-queue-edit.spec.ts`, move a stopped planning
+In `frontend/e2e/planning-queue-edit.spec.ts`, send an independent message
+with the same text as a protected row. Check that no DELETE was issued.
+Change the ordinary copy from a second client as cleanup starts and expect
+a revision conflict with both rows preserved. Also move a stopped planning
 request into the composer after exiting planning. Check the restored
 draft, refusal outside planning and one send after reentry. Edit a waiting
 row before PUT and again in a separate scenario before DELETE. Confirm

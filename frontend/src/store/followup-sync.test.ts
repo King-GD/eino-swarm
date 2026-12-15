@@ -10,7 +10,7 @@ import {
 describe("dropMatchingFollowups", () => {
   it("removes waiting rows whose text is the live turn", () => {
     const rows = [
-      { id: "fu_1", thread_id: "th", seq: 1, text: "same words", created_at: "" },
+      { id: "fu_1", thread_id: "th", seq: 1, text: "same words", created_at: "", planning_only: false },
       { id: "fu_2", thread_id: "th", seq: 2, text: "later", created_at: "" },
     ]
     expect(dropMatchingFollowups(rows, "same words").map((f) => f.id)).toEqual([

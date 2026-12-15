@@ -16,7 +16,12 @@ export function isFollowupGeneration(token: number): boolean {
 export function dropMatchingFollowups(items: Followup[], text: string): Followup[] {
   const want = text.trim()
   if (!want) return items
-  return items.filter((f) => f.text.trim() !== want)
+  // Identical text does not make a restricted message or an attachment
+  // a copy of a regular text request. Older servers omit the scope.
+  return items.filter((f) =>
+    f.planning_only !== false || !Number.isSafeInteger(f.seq) ||
+    f.files?.length || f.images?.length || f.text.trim() !== want,
+  )
 }
 
 /** The user bubble of the in-flight turn. A leftover Enter after that

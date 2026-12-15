@@ -382,8 +382,11 @@ also starts the next queued message and keeps the failed result. Stop,
 cancellation, and an engine restart keep the queue waiting. Paired phones use
 the PC queue. Click a waiting row to pull it into the composer; Enter queues
 that draft at the back. **Steer** on that row, or ⌘Enter, injects into the
-current turn at the next model boundary. It does not kill an in-flight tool,
-and it drops a queued copy of the same text. After Stop, Steer on a leftover
+current turn at the next model boundary. It does not kill an in-flight tool.
+The Web client can remove a waiting copy when an ordinary message with the
+same text starts a turn. Messages restricted to planning, messages with
+attachments and entries of unknown scope stay in the queue. A concurrent
+edit keeps the newer version. After Stop, Steer on a leftover
 row starts that text as the next turn. Repeated Steer clicks while that
 request is pending send it once. If the row has already left the queue, the
 app refreshes it and does not send the old text again.

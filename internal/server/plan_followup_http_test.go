@@ -122,3 +122,46 @@ func planningQueueModel(t *testing.T) (*harness, <-chan []string, func()) {
 	t.Cleanup(release)
 	return h, names, release
 }
+
+// A client seeing a new user message may remove an ordinary queued
+// duplicate. Every route that supplies a row must distinguish a retained
+// planning request, including when it has since been edited outside planning.
+func TestFollowupReceiptsPreservePlanningAcrossIdenticalMessages(t *testing.T) {
+	h, input, release := planningQueueModel(t)
+	defer release()
+	id := h.newThread()
+	base := "/api/threads/" + id
+	path := base + "/followups"
+	check := func(item map[string]any, want bool) {
+		t.Helper()
+		if item["planning_only"] != want || item["id"] == "" || item["execution_allowed"] != nil {
+			t.Errorf("planning=%v, receipt %+v", want, item)
+		}
+	}
+	text := "Compare the latest updates"
+	var retained string
+	for _, planning := range []bool{true, false} {
+		h.json(http.MethodPatch, base, map[string]any{"plan_mode": planning}, http.StatusOK)
+		h.json(http.MethodPost, base+"/turns", map[string]any{"text": "Check the inventory"}, http.StatusAccepted)
+		waitPlanWorkerTools(t, input)
+		form := map[string]any{"text": text, "planning_only": false}
+		item := h.json(http.MethodPost, path, form, http.StatusAccepted)["followup"].(map[string]any)
+		check(item, planning)
+		if planning {
+			retained = item["id"].(string)
+		}
+		check(h.json(http.MethodPost, base+"/deliver", map[string]any{"mode": "queue", "text": text}, http.StatusAccepted)["followup"].(map[string]any), planning)
+		h.json(http.MethodPost, base+"/interrupt", nil, http.StatusAccepted)
+		if h.waitTurnDone(id).Status != store.TurnCancelled {
+			t.Fatal("manager did not stop")
+		}
+	}
+	check(h.json(http.MethodPatch, path+"/"+retained, map[string]any{"text": text}, http.StatusOK)["followup"].(map[string]any), true)
+	items := h.json(http.MethodGet, path, nil, http.StatusOK)["followups"].([]any)
+	if len(items) != 4 {
+		t.Fatalf("queue length %d", len(items))
+	}
+	for i, want := range []bool{true, false, false, true} {
+		check(items[i].(map[string]any), want)
+	}
+}

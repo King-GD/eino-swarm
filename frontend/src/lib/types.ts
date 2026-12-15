@@ -301,6 +301,8 @@ export interface Thread {
 /** A message typed while a turn was already running. It waits for that turn
  *  to finish; Steer pulls it into the current turn instead. */
 export interface Followup {
+  /** Missing on older servers. Unknown rows are never automatic duplicates. */
+  planning_only?: boolean
   id: string
   thread_id: string
   seq: number

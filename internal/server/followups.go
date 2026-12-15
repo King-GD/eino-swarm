@@ -41,7 +41,25 @@ func (s *Server) deliverComposer(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	if receipt.Followup != nil {
+		c.JSON(http.StatusAccepted, struct {
+			engine.DeliveryReceipt
+			Followup queueItem `json:"followup"`
+		}{receipt, presentFollowup(receipt.Followup)})
+		return
+	}
 	c.JSON(http.StatusAccepted, receipt)
+}
+
+// PlanningOnly describes the stored request. A client cannot clear it
+// by sending false. Unknown older entries also require planning.
+type queueItem struct {
+	*store.Followup
+	PlanningOnly bool `json:"planning_only"`
+}
+
+func presentFollowup(item *store.Followup) queueItem {
+	return queueItem{Followup: item, PlanningOnly: !item.ExecutionAllowed}
 }
 
 type followupRequest struct {
@@ -59,10 +77,11 @@ func (s *Server) listFollowups(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	if list == nil {
-		list = []store.Followup{}
+	items := make([]queueItem, len(list))
+	for i := range list {
+		items[i] = presentFollowup(&list[i])
 	}
-	c.JSON(http.StatusOK, gin.H{"followups": list})
+	c.JSON(http.StatusOK, gin.H{"followups": items})
 }
 
 func (s *Server) enqueueFollowup(c *gin.Context) {
@@ -83,7 +102,7 @@ func (s *Server) enqueueFollowup(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusAccepted, gin.H{"followup": f})
+	c.JSON(http.StatusAccepted, gin.H{"followup": presentFollowup(f)})
 }
 
 func (s *Server) deleteFollowup(c *gin.Context) {
@@ -131,7 +150,7 @@ func (s *Server) requeueFollowup(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"followup": f})
+	c.JSON(http.StatusOK, gin.H{"followup": presentFollowup(f)})
 }
 
 func (s *Server) steerFollowup(c *gin.Context) {

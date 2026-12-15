@@ -22,6 +22,7 @@ const fake = vi.hoisted(() => ({
   followupReads: [] as string[],
   followupsWait: undefined as Promise<void> | undefined,
   deleteStatus: undefined as number | undefined,
+  deletions: [] as Array<[string, number | undefined]>,
   onEvent: undefined as ((ev: Record<string, unknown>) => void) | undefined,
 }))
 
@@ -30,6 +31,7 @@ vi.mock("@/lib/api", () => {
     id,
     title: "New conversation",
     title_auto: true,
+    plan_mode: false,
     provider_id: "default",
     archived: false,
     created_at: new Date().toISOString(),
@@ -82,7 +84,9 @@ vi.mock("@/lib/api", () => {
         fake.queuedItems.push(item)
         return item
       },
-      deleteFollowup: async (_id: string, fid: string) => {
+      deleteFollowup: async (_id: string, fid: string, seq?: number) => {
+        fake.deletions.push([fid, seq])
+        if (seq !== undefined && fake.queuedItems.some((f) => f.id === fid && f.seq !== seq)) throw new ApiError("changed", 409)
         if (fake.deleteStatus) throw new ApiError("still queued", fake.deleteStatus)
         fake.queuedItems = fake.queuedItems.filter((f) => f.id !== fid)
       },
@@ -132,6 +136,7 @@ beforeEach(() => {
   fake.followupReads.length = 0
   fake.followupsWait = undefined
   fake.deleteStatus = undefined
+  fake.deletions.length = 0
   fake.onEvent = undefined
   useApp.setState({
     threads: [],
@@ -375,6 +380,7 @@ describe("follow-up tray", () => {
 
   it("drops a queued copy when the same text is injected", async () => {
     const item = {
+      planning_only: false,
       id: "fu_1",
       thread_id: "th_old",
       seq: 1,
@@ -465,6 +471,7 @@ describe("follow-up tray", () => {
     await useApp.getState().boot()
     await useApp.getState().openThread("th_old")
     const item = {
+      planning_only: false,
       id: "fu_1",
       thread_id: "th_old",
       seq: 1,
@@ -490,5 +497,59 @@ describe("follow-up tray", () => {
     await Promise.resolve()
     expect(fake.queuedItems).toEqual([])
     expect(useApp.getState().followups).toEqual([])
+    expect(fake.deletions).toEqual([["fu_1", 1]])
   })
+})
+
+describe("a new message is not authority to drop a different request", () => {
+  const original = { id: "row", thread_id: "th_old", seq: 0, text: "Inspect both", created_at: "" }
+  const plain = { ...original, planning_only: false }
+
+  it("retains restricted, unknown and attached rows even when the text is identical", async () => {
+    const rows = [
+      { ...original, planning_only: true }, { ...original, id: "unknown" },
+      { ...plain, id: "attachment", files: ["data.tsv"] }, { ...plain, id: "picture", images: [{}] },
+    ]
+    fake.queuedItems = rows
+    useApp.setState({ activeId: original.thread_id, status: { running: true }, followups: rows })
+    await useApp.getState().send(original.text, undefined, { steer: true })
+    expect(fake.deletions).toEqual([])
+    expect(fake.queuedItems).toEqual(rows)
+  })
+
+  it("leaves the original row alone if the steer itself fails", async () => {
+    fake.queuedItems = [plain]
+    useApp.setState({ activeId: original.thread_id, status: { running: true }, followups: [plain] })
+    let fail!: (e: Error) => void
+    fake.steerWait = new Promise<void>((_, reject) => { fail = reject })
+    const sending = useApp.getState().send(original.text, undefined, { steer: true })
+    fail(new Error("connection lost"))
+    expect(await sending).toBe(false)
+    expect(fake.deletions).toEqual([])
+    expect(fake.queuedItems).toEqual([plain])
+  })
+
+  it("limits cleanup to the revision seen before the send, including revision zero", async () => {
+    const next = { ...plain, seq: 8, planning_only: true, text: "Different request" }
+    fake.queuedItems = [next]
+    useApp.setState({ activeId: original.thread_id, status: { running: true }, followups: [plain] })
+    await useApp.getState().send(original.text, undefined, { steer: true })
+    expect(fake.deletions).toEqual([[plain.id, 0]])
+    expect(fake.queuedItems).toEqual([next])
+    await vi.waitFor(() => expect(useApp.getState().followups).toEqual([next]))
+  })
+})
+
+it("does not match a text-only queue item to an image or to a planning turn", async () => {
+  await useApp.getState().boot()
+  await useApp.getState().openThread("th_old")
+  const item = { id: "row", thread_id: "th_old", seq: 2, text: "Check inputs", created_at: "", planning_only: false }
+  fake.queuedItems = [item]
+  useApp.setState({ followups: [item] })
+  const message = { kind: "user_message", thread_id: "th_old", agent_id: "manager", text: item.text, created_at: new Date().toISOString() }
+  fake.onEvent?.({ ...message, seq: 21, turn_id: "image", images: [{ id: "file" }] })
+  useApp.setState(s => ({ threads: s.threads.map(row => ({ ...row, plan_mode: true })) }))
+  fake.onEvent?.({ ...message, seq: 22, turn_id: "planning" })
+  expect(fake.deletions).toEqual([])
+  expect(useApp.getState().followups).toEqual([item])
 })
