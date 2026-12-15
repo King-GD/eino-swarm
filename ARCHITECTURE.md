@@ -3199,8 +3199,8 @@ compact character budget so the control is not a dead empty circle. The Trace
 tab repeats the same snapshot under the turn summary.
 Dropping files onto the composer (`frontend/src/lib/composer-drop.ts`) is the
 same split as paste vs paperclip: images become vision thumbs, other files
-become workspace attachments. A dashed overlay arms while the drag is over the
-box; folders are skipped. On send, those workspace files are named on the user
+become workspace attachments. Dragging leaves the composer unchanged until
+drop. Folders are skipped. On send, those workspace files are named on the user
 message (`files: ["uploads/…"]` on `POST /turns`) so the model reads this
 request's uploads first instead of scavenging leftovers already in `uploads/`.
 Tool rows are not a JSON dump: `frontend/src/lib/tool-view.ts` picks the primary

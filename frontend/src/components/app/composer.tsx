@@ -8,12 +8,10 @@ import { LoaderCircle, Paperclip, ShieldCheck, Square } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
 import { useComposerDraft } from "@/lib/use-composer-draft"
-import { composerDraftSession } from "@/lib/composer-draft"
+import { composerDraftSession, draftFile, type LocalDraftFile } from "@/lib/composer-draft"
 import { composerDelivery, filesForSend } from "@/lib/composer-delivery"
 
 import { ComposerAttachments } from "@/components/app/composer-attachments"
-import { ComposerDropOverlay } from "@/components/app/composer-drop-overlay"
-import { ComposerImages } from "@/components/app/composer-images"
 import { ComposerQuotes } from "@/components/app/composer-quotes"
 import { ComposerTools } from "@/components/app/composer-tools"
 import { DeliveryMenu } from "@/components/app/delivery-menu"
@@ -40,7 +38,6 @@ import { clearComposerPad, resizeComposerArea, syncComposerPad } from "@/lib/com
 import {
   filesFromDataTransfer,
   isFileDrag,
-  splitDroppedFiles,
 } from "@/lib/composer-drop"
 import { afterImeSettles, enterSendsMessage, imeOwnsKey } from "@/lib/ime"
 import {
@@ -57,8 +54,9 @@ import {
   type SlashCommand,
 } from "@/lib/slash"
 import {
-  addPasteImages,
-  dropPasteImage,
+  isPasteImage,
+  MAX_PASTE_IMAGES,
+  MAX_PASTE_IMAGE_BYTES,
   filesFromClipboard,
   plainTextFromClipboard,
   recoverDroppedPaste,
@@ -230,21 +228,37 @@ export function Composer({
   const dismissedPredictionTurn = useDismissedPredictionTurn()
   const durable = useComposerDraft(draftKey)
   const [localText, setLocalText] = useState("")
-  const [localPending, setLocalPending] = useState<File[]>([])
-  const [localPasted, setLocalPasted] = useState<PasteImage[]>([])
+  const [localFiles, setLocalFiles] = useState<LocalDraftFile[]>([])
   const text = durable.snapshot?.draft.text ?? localText
-  const pending = durable.snapshot?.draft.files.filter((file) => file.kind === "file").map((file) => file.file) ?? localPending
-  const pasted = durable.snapshot?.draft.files.filter((file) => file.kind === "image").map((file) => ({
+  const attachments = durable.snapshot?.draft.files ?? localFiles
+  const pending = attachments.filter((file) => file.kind === "file").map((file) => file.file)
+  const pasted = attachments.filter((file) => file.kind === "image").map((file) => ({
     id: file.id, name: file.name, mime: file.mime, file: file.file, previewUrl: file.previewUrl || "",
-  })) ?? localPasted
+  }))
   const setText = (next: SetStateAction<string>) => durable.session
     ? durable.session.update({ text: typeof next === "function" ? next(text) : next }) : setLocalText(next)
-  const setPending = (next: SetStateAction<File[]>) => durable.session
-    ? durable.session.replaceFiles(typeof next === "function" ? next(pending) : next, "file") : setLocalPending(next)
-  const setPasted = (next: SetStateAction<PasteImage[]>) => {
-    if (!durable.session) { setLocalPasted(next); return }
-    const images = typeof next === "function" ? next(pasted) : next
-    durable.session.replaceFiles(images.map((image) => image.file), "image", images)
+  const addAttachments = (files: File[], workspaceOnly = false) => {
+    if (durable.session) {
+      if (workspaceOnly) durable.session.addFiles(files, "file")
+      else durable.session.addSelection(files)
+      return
+    }
+    let remaining = MAX_PASTE_IMAGES - pasted.length
+    const incoming = files.flatMap(file => {
+      if (workspaceOnly || !isPasteImage(file)) return [draftFile(file, "file")]
+      if (file.size > MAX_PASTE_IMAGE_BYTES || remaining <= 0) return []
+      remaining--
+      return [draftFile(file, "image")]
+    })
+    setLocalFiles(previous => [...previous, ...incoming])
+  }
+  const removeAttachments = (id?: string) => {
+    const files = id ? attachments.filter(item => item.id !== id) : []
+    if (durable.session) durable.session.update({ files })
+    else {
+      revokePasteImages(pasted.filter(image => !id || image.id === id))
+      setLocalFiles(files)
+    }
   }
   const [submitting, setSubmitting] = useState(false)
   const [slashRejected, setSlashRejected] = useState<"attachments" | "side">()
@@ -265,8 +279,6 @@ export function Composer({
   const suggestionText = suggestion?.text ?? ""
   const visibleSuggestion = !stopping && text === "" ? suggestionText : ""
   const [uploading, setUploading] = useState(false)
-  const [armed, setArmed] = useState(false)
-  const [adding, setAdding] = useState(false)
   const [composerMenu, setComposerMenu] = useState<null | "model" | "tools" | "thinking">(null)
   const showComposerMenu = (which: "model" | "tools" | "thinking", next: boolean) => {
     setComposerMenu((current) => (next ? which : current === which ? null : current))
@@ -328,11 +340,7 @@ export function Composer({
     setText(prefill ?? "")
     // A pulled-in queue edit has to submit as a follow-up. Images and files
     // cannot wait in that queue; leaving them attached would inject this turn.
-    setPending([])
-    setPasted((prev) => {
-      revokePasteImages(prev)
-      return []
-    })
+    removeAttachments()
   }, [prefillToken, prefill])
 
   // Grow with the text, but stop before the composer eats the conversation.
@@ -526,7 +534,7 @@ export function Composer({
       if (accepted === false) throw new Error("The send was not acknowledged. The draft was kept.")
       echoRef.current = payload.trim()
       if (session && receipt) await session.completeSend(receipt)
-      else { setText(""); changeQuotes([]); revokePasteImages(pasted); setPasted([]); setPending([]) }
+      else { setText(""); changeQuotes([]); removeAttachments() }
       if (sourceSession && sourceReceipt) await sourceSession.completeSend(sourceReceipt)
     } catch {
       await delivery.failed(session, receipt)
@@ -534,50 +542,22 @@ export function Composer({
     } finally { releaseSource?.(); submittingRef.current = false; setSubmitting(false); setUploading(false) }
   }
 
-  const onFileDragOver = (e: DragEvent<HTMLDivElement>) => {
+  const onFileDrag = (e: DragEvent<HTMLDivElement>) => {
     if (!isFileDrag(e.dataTransfer)) return
     // Without this the browser navigates to the dropped file.
     e.preventDefault()
     e.stopPropagation()
     if (e.dataTransfer) e.dataTransfer.dropEffect = disabled ? "none" : "copy"
-    if (!disabled) setArmed(true)
-  }
-
-  const onFileDragEnter = (e: DragEvent<HTMLDivElement>) => {
-    if (!isFileDrag(e.dataTransfer)) return
-    e.preventDefault()
-    e.stopPropagation()
-    if (!disabled) setArmed(true)
-  }
-
-  const onFileDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    const next = e.relatedTarget
-    if (next instanceof Node && e.currentTarget.contains(next)) return
-    setArmed(false)
   }
 
   const onFileDrop = (e: DragEvent<HTMLDivElement>) => {
     if (!isFileDrag(e.dataTransfer)) return
     e.preventDefault()
     e.stopPropagation()
-    setArmed(false)
     if (disabled) return
-    const { images, attachments } = splitDroppedFiles(
-      filesFromDataTransfer(e.dataTransfer),
-    )
-    if (images.length === 0 && attachments.length === 0) return
-    if (durable.session) { durable.session.addSelection([...images, ...attachments]); return }
-    setAdding(true)
-    try {
-      if (images.length > 0) {
-        setPasted((prev) => addPasteImages(prev, images).next)
-      }
-      if (attachments.length > 0) {
-        setPending((prev) => [...prev, ...attachments])
-      }
-    } finally {
-      setAdding(false)
-    }
+    const files = filesFromDataTransfer(e.dataTransfer)
+    if (!files.length) return
+    addAttachments(files)
   }
 
   return (
@@ -646,17 +626,10 @@ export function Composer({
         <div
           data-testid="composer-drop"
           className="relative"
-          onDragEnter={onFileDragEnter}
-          onDragOver={onFileDragOver}
-          onDragLeave={onFileDragLeave}
+          onDragEnter={onFileDrag}
+          onDragOver={onFileDrag}
           onDrop={onFileDrop}
         >
-          <ComposerAttachments
-            files={pending}
-            uploading={uploading}
-            onRemove={(i) => setPending((prev) => prev.filter((_, j) => j !== i))}
-          />
-
           <QueueTray
             items={followups ?? []}
             turnId={activeTurnId}
@@ -693,11 +666,9 @@ export function Composer({
             className={
               // A palette may swap the hairline for a gradient rim painted
               // under the padding box; the card fill stays on top of it.
-              "relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md data-[menu-open]:border-[var(--composer-border,hsl(var(--ring)))] data-[menu-open]:shadow-md" +
-              (armed || adding ? " min-h-36" : "")
+              "relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md data-[menu-open]:border-[var(--composer-border,hsl(var(--ring)))] data-[menu-open]:shadow-md"
             }
           >
-          {armed || adding ? <ComposerDropOverlay busy={adding} /> : null}
           {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread} /> : null}
           {slashRejected ? (
             <p role="alert" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-destructive">
@@ -711,10 +682,7 @@ export function Composer({
           ) : null}
           <ComposerQuotes quotes={quoted} onChange={changeQuotes} />
           <CapabilityNotice />
-          <ComposerImages
-            images={pasted}
-            onRemove={(id) => setPasted((prev) => dropPasteImage(prev, id))}
-          />
+          <ComposerAttachments files={attachments} uploading={uploading} disabled={disabled} onRemove={removeAttachments} />
           {awaitingArg ? (
             <p
               data-testid="composer-command-hint"
@@ -783,8 +751,7 @@ export function Composer({
               const files = filesFromClipboard(e.clipboardData)
               if (files.length > 0) {
                 e.preventDefault()
-                if (durable.session) durable.session.addSelection(files)
-                else setPasted((prev) => addPasteImages(prev, files).next)
+                addAttachments(files)
                 return
               }
               const incoming = plainTextFromClipboard(e.clipboardData)
@@ -891,7 +858,7 @@ export function Composer({
               data-testid="file-input"
               onChange={(e) => {
                 const files = Array.from(e.target.files ?? [])
-                if (files.length > 0) setPending((prev) => [...prev, ...files])
+                if (!disabled && files.length > 0) addAttachments(files, true)
                 e.target.value = ""
               }}
             />
