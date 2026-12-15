@@ -3,6 +3,13 @@ import { describe, expect, it } from "vitest"
 import { inboxPreview, scheduleToolNotice } from "./inbox-preview"
 
 describe("inboxPreview", () => {
+  it("keeps previous note lookups and cursors out of inbox rows", () => {
+    expect(inboxPreview(`read_project_topic({"query":"retired text"})`)).toBe("")
+    expect(inboxPreview(`read_project_topic({"cursor":"private continuation"})`)).toBe("")
+    expect(inboxPreview(`read_project_topic({"query":"incomplete`)).toBe("")
+    expect(inboxPreview(`web_search({"query":"regular search"})`)).toBe("regular search")
+  })
+
   it("pulls findings and drops schedule / memory jargon", () => {
     expect(
       inboxPreview(`schedule_wake({"every_s":900,"id":"sch_x","prompt":"Continue the wait."})`),

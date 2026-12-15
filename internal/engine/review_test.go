@@ -105,6 +105,10 @@ func TestReviewRunsAfterADoneTurnAndIsTraceable(t *testing.T) {
 	if err != nil || len(snap.Entries) != 1 {
 		t.Fatalf("memory=%+v err=%v", snap, err)
 	}
+	versions := snap.Records[0].Versions()
+	if len(versions) != 1 || len(versions[0].Sources) == 0 || versions[0].Sources[0].ThreadID != th.ID || versions[0].Sources[0].TurnID != turn.ID {
+		t.Fatal("automatic review lost the originating turn")
+	}
 	if !strings.Contains(snap.Entries[0], "a request for the swarm") {
 		t.Fatalf("the note must come from the conversation: %q", snap.Entries[0])
 	}

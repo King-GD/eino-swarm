@@ -67,6 +67,12 @@ with the original mtime, two-block reads, foreign devices, concurrent release,
 restart, expiry, capacity and replaced managed directories. Browser checks
 alone do not exercise a two-device transfer.
 
+`TestPlanningPeerCanListFilesWithoutBeingToldToImportThem` uses a local HTTP
+model to verify the planning specialist's actual schema, force a denied
+import and check that the conversation has no new attachment. The execution
+case in `TestDesktopPeerChildKeepsItsToolSurfaceOutOfTheManager` checks that
+file import remains visible outside planning.
+
 `TestDesktopPeerThroughGateway` takes a private fixture path in
 `ZWAI_TEST_PEER_GATEWAY_FILE`. `TestDesktopPeerPhoneModelThroughGateway` uses
 `ZWAI_TEST_PEER_MOBILE_GATEWAY_FILE` with an additional approved mobile identity.
@@ -679,6 +685,63 @@ records are retained separately in `native-smoke-revision3-readygate01` and do
 not change the earlier failed baseline or accept a future public installer.
 
 ## Memory retrieval and automatic graph recording
+
+The [historical task study](../evals/memory/acceptance/README.md) checks
+paired, isolated engine runs against executable probes and artifact keys.
+The real-provider comparison is opt-in. Check its scorers offline on macOS
+with a full Git history and a Node version that supports type stripping and
+the permission model.
+
+```bash
+python3 -B -m unittest discover -s evals/memory/acceptance -p 'test_*.py'
+```
+
+The [read-only incident and adoption study](../evals/memory/reliability/README.md)
+separates previously failed tasks, plan approval and new historical tasks.
+Run `python3 -B -m unittest discover -s evals/memory/reliability` without a
+model. The real-model panel explicitly requires a frozen task set and executable.
+The [historical authority check](../evals/memory/reliability/README.md#重新计算预演原题)
+uses two archived builds and the original switches to rederive the incident's
+answer key. It is offline and needs the two revisions' Go modules in cache.
+Check claimed verification against actual files, tool calls and receipts.
+A complete response from the model provider after cancellation still counts
+toward usage. Retain the failed task.
+
+`TestProjectLookup` and `TestTopicReadThroughWorkerHTTP` exercise same-batch
+lookups and submissions at the HTTP model boundary. Check the early refusal,
+the actual file, plan or note before submission, and the successful separate
+write. Run `TestWorkerMiddlewares` in the root package as well.
+
+For topic guidance, the [development comparison](../evals/memory/acceptance/FOLLOWUP.md)
+rechecks the failures and successful controls with both executable versions.
+Keep those results separate from confirmation on new tasks.
+
+The [named-section replay](../evals/memory/acceptance/SECTION.md) also
+checks whether a condition that shares no terms with the question reaches
+the first manager request. Include `TestNamedKnowledge` when filtering the
+engine tests. For coverage labels and presentation, run the entire `internal/memory`
+package and the engine tests matching `ProjectKnowledge|Topic|ProjectLookup`.
+Check complete and partial documents, duplicate paragraphs, missing and
+fenced headings, byte offsets, and exact character budgets. The earlier
+[partial-context reminder](../evals/memory/acceptance/EXCERPTS.md)
+was a rejected experiment.
+
+For note revision history, detached tool reads and additive review operations,
+see the [evolution replay](../evals/memory/EVOLUTION.md),
+[topic checks](../evals/memory/TOPICS.md),
+[PC and phone previews](../evals/memory/PREVIEW.md) and
+[ranking study](../evals/memory/RETRIEVAL.md). Private transfers are opt-in.
+The public Git replay requires the original history. With the keyless
+memory review fixture, `frontend/e2e/memory-review.spec.ts` also checks a
+cross-conversation lookup after review. The model's received JSON must
+match the expanded card. The phone browser case is
+`mobile/e2e/active-unread.spec.ts`.
+
+```bash
+go test -race -timeout 2m -count=1 ./internal/memory
+go test -race -timeout 6m -count=1 ./internal/engine -run 'Review|Distill|Topic|Note|Memory|ProjectKnowledge|ProjectRecall'
+ZWAI_TOPIC_REPLAY=1 go test -race -timeout 2m -count=1 -v ./internal/memory -run '^TestHistoricalTopic'
+```
 
 Run the bounded local checks in a checkout with the frontend dependencies installed.
 
@@ -1698,6 +1761,84 @@ Initial and final smoke screenshots explicitly precreate mode `0600`, then reapp
 and verify it after the tool returns (including replacement), without rewriting PNG bytes;
 a mode failure is evidence failure and never replaces an earlier command failure.
 
+## Plan scope and approval
+
+`TestExplicitDeliveryInstructionsReachActualManagersAndPlanningWorkers`
+checks the upload path on the wire after switching to planning with a
+real attachment. A plan includes no output location. The normal turn
+retains the default result location, prioritizes specific paths and
+distinguishes machine-readable responses from ordinary Markdown.
+
+`internal/engine/project_plan_memory_test.go` observes the actual manager
+and worker model requests, then the first request after Implement. The
+planning context keeps project evidence while omitting requests for
+unavailable mutations. With capture enabled, only the implementation
+request may include it. `internal/tools/planning_catalog_test.go` checks
+the complete optional catalog against independent read expectations.
+A private-directory probe exercises capture path creation with platform
+lookup and command execution disabled. It never captures the display.
+`plan_approval_test.go` checks leaving, reopening,
+implementation, a later question, a copied cue, a synthetic input label and
+recovery on both sides of acceptance. A forced goal block on an offered tool
+must never replace a human pause. The durable draft remains available.
+
+`plan_side_effects_test.go` injects actual calls to create an independent
+job, cancel a human wait and contact another task. Check the stored schedule
+and recipient inbox in both modes. The planning manager must retain discovery
+and inbox reads without instructions to send messages or mutate schedules.
+A failed mode lookup after admission must stop before manager input.
+
+`plan_worker_restore_test.go` interrupts a live manager and worker at
+their HTTP requests, checkpoints them, closes the engine and reopens the
+database. Check a forced workspace write after recovery in both modes.
+A failed worker mode lookup must still permit panel inspection and leave
+the panel list empty after a forced open.
+
+`plan_retry_test.go` and `plan_restore_scope_test.go` compare actual HTTP
+requests before and after leaving a failed plan, including a switch while
+preparing Retry, the phone hint and a tagged or legacy worker recovered
+after the original turn. Cover an independent graph setting in old versions
+and a failed history lookup. `internal/store/turn_mode_test.go` checks mode
+persistence and indexed transition selection. The opt-in
+`transcript-error-retry.spec.ts` loopback suite checks a stale Retry refusal
+and continues the same turn after reopening planning. It also checks a
+failed implementation before and after changing the draft, then accepts
+the new draft explicitly. Run `plan_implementation_retry_test.go` with
+`retry_failed_turn_test.go` in the server and `retry_failed_test.go` in
+the remote package. Include direct submissions of the old turn ID, even
+if the interface would hide Retry. Check initial message identity, legacy
+receipts, identical human text and lookup failures.
+
+Run `plan_history_test.go`, `plan_approval_test.go` and `runtime_cues_test.go`
+with the store's `plan_input_test.go` and the terminal's `plan_scope_test.go`.
+Compare the actual user messages sent during implementation and on the next
+question. Exercise explicit and untagged approvals, a verbatim human quote,
+an installation failure, decision input, manual and automatic compaction
+and the original turn's recovery. Verify the stored text is still present.
+
+`plan_recall_test.go` compares each approved body with an unrelated draft
+at manager HTTP, active recovery, and both parked and tagged worker
+configuration boundaries. Check that losing the event or changing the
+body prevents the first resumed request. Run `turn_mode_test.go` and
+`plan_turn_admission_test.go` in the store package for migration, reopen,
+atomic refusal, an exact digest and absence from API JSON. Include
+`internal/backup` when changing the stored turn fields.
+
+`plan_parked_permissions_test.go` retains a live registry across a human
+wake. Check both a resumed worker and a write returned after the human
+entered planning, each with a writable control. Inspect tool offers and the
+actual file. `tool_offer_test.go` checks direct and streaming calls that
+were wrapped before the mode switch and a failed mode read.
+
+`internal/server/plan_tui_http_test.go` sends the terminal request through
+the shared engine and observes worker tools. `internal/tui/plan_scope_test.go`
+exercises both new and resumed standalone workers at model input and the
+one-use approval even when switching models fails. Run both paths.
+
+```bash
+go test -race -count=1 -timeout=4m ./internal/engine ./internal/server ./internal/tui ./cmd/zwai -run 'Plan|Draft|Terminal|TUI'
+```
+
 ## Paused goal replies and runtime provenance (`F-150`, `F-220`, `C-008`, `C-009`)
 
 `internal/engine/goal_cap_receipt_test.go` holds the real `goal_capped` write
@@ -1727,7 +1868,10 @@ request, objective, title or conversation ID is a positive prompt expectation.
 `goal_pause_integration_test.go` crosses both PC HTTP send/PATCH and phone RPC
 send/resume_goal for capped, blocked and idle. Desktop Playwright keeps the
 paused banner and Start after sending/reloading, then observes pursuit after
-Start. Phone tests retain the same projection through send until resume_goal.
+Start. The browser fixture observes the real read-only history result and
+checks goal tool availability before, during and after the pause. Read the
+human turn's answer from its own Trace. The turn opening list omits bodies.
+Phone tests retain the same projection through send until resume_goal.
 `mobile/src/components/goal-mode.test.tsx` checks the explicit localized Goal mode
 label and visibility across worker navigation, including completion/clear.
 `mobile/e2e/goal-mode.spec.ts` checks the strip in chat, Agents, worker logs and
@@ -4605,6 +4749,9 @@ errors retain their prior behavior. `frontend/e2e/schedule-worker-ownership.spec
 uses the actual engine and model HTTP adapter: the failed check remains visible
 and unread, Agents stays running before and after reload, and the next check
 collects that same worker's real completion with no replacement model request.
+The fixture sets an explicit schedule title and verifies that composer
+predictions are off. A prediction is a separate tool-free model call and
+would otherwise increment the fixture's worker count.
 The JSON receipt belongs in Trace, never the visible conversation. This browser
 test does not substitute for a native application-window walkthrough.
 `internal/tui/client_worker_ownership_test.go` keeps the same receipt out of
@@ -6461,6 +6608,13 @@ python3 tools/model_check.py --fetch ios-startup-current ios-startup-sync-prompt
 
 ## Backup protocol model (opt-in, `C-044`)
 
+`internal/server/backup_preview_permission_test.go` checks full and
+project previews through both JSON paths and streamed uploads. Even
+with all replacement flags they must leave the project and data
+generation unchanged. A separate insufficiently confirmed restore
+also leaves them unchanged. Only the approved restore replaces the
+record and advances the generation once.
+
 `models/backup/DataBackup.tla` checks the backup and restore state machine, not
 SQLite and not the rest of the engine. The current case keeps three properties:
 a restore cannot start while work is active, and a backup can start then only
@@ -7851,6 +8005,10 @@ remaining time, estimated waits about a third, extra checks, do not pad)
 without CI / deploy / pull-request / cron-job samples or a sample duration,
 why an open `/goal` names a pending wake as the next turn, and why extra
 lists this conversation's active wakes from a real `CreateSchedule` row.
+`internal/server/plan_saved_draft_test.go` rejects a file-only draft at
+the HTTP implementation boundary after the first database save fails.
+It checks normal worker write access and the admitted draft digest again
+after a successful save with a mismatched file.
 `internal/engine/plan_test.go` is why planning unmounts write/exec,
 `propose_plan` writes the file, Implement remounts those tools,
 deleting a conversation takes `PLAN.md` with it, and

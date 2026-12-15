@@ -288,7 +288,7 @@ func compactLines(msgs []*schema.Message) string {
 }
 
 func compactSchemaLine(m *schema.Message) string {
-	if m == nil || isRuntimeMessage(m) || workRecordToolResult(m) {
+	if m == nil || turnLocalInput(m.Role, messageSource(m)) || workRecordToolResult(m) {
 		return ""
 	}
 	var role string

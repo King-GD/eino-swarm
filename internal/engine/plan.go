@@ -67,18 +67,6 @@ func (e *Engine) writePlanFile(threadID, markdown string) error {
 	return os.WriteFile(path, []byte(markdown), 0o600)
 }
 
-func (e *Engine) readPlanFile(threadID string) string {
-	path := e.threadPlanFile(threadID)
-	if path == "" {
-		return ""
-	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return string(body)
-}
-
 // applySlashPlan intercepts `/plan` the way `/goal` is intercepted: it is
 // never a chat line. A live turn cannot switch tool tables, so it is rejected.
 func (e *Engine) applySlashPlan(threadID string, in *UserInput) (turn *store.Turn, done bool, err error) {
@@ -230,10 +218,9 @@ func (e *Engine) ImplementPlan(id string) (*store.Turn, error) {
 	if !th.PlanMode {
 		return nil, fmt.Errorf("engine: the conversation is not planning")
 	}
+	// Only the thread row is published to the plan editor. The file can
+	// contain a pending or failed save that the user has never seen.
 	markdown := strings.TrimSpace(th.PlanMarkdown)
-	if markdown == "" {
-		markdown = strings.TrimSpace(e.readPlanFile(id))
-	}
 	if markdown == "" {
 		return nil, fmt.Errorf("engine: there is no plan to implement")
 	}
@@ -266,7 +253,8 @@ func dropPlanMutatingManagerTools(ts []tool.BaseTool) []tool.BaseTool {
 }
 
 // PlanPrompt is the planning section for hosts that are not the conversation
-// engine (the one-shot TUI). Empty when not planning and there is no draft.
+// engine (the one-shot TUI). Outside planning, pass only a draft explicitly
+// approved for this run. A saved draft alone is not authorization.
 func PlanPrompt(mode bool, markdown string) string {
 	return strings.TrimSpace(planSection(mode, markdown))
 }

@@ -285,6 +285,16 @@ func TestImplementPlanWithoutADraftFails(t *testing.T) {
 	if _, err := e.ImplementPlan(th.ID); err == nil {
 		t.Fatal("implement without markdown must fail")
 	}
+	// A failed save or a restore can leave only the on-disk copy.
+	if err := e.writePlanFile(th.ID, "# Recovered"); err != nil {
+		t.Fatal(err)
+	}
+	if turn, err := e.ImplementPlan(th.ID); err == nil || turn != nil {
+		t.Fatalf("accepted a plan absent from the editor: %v, %v", turn, err)
+	}
+	if hasKind(t, e, th.ID, KindPlanImplemented) {
+		t.Fatal("file alone created approval")
+	}
 }
 
 func TestLeavingPlanRecordsCancelled(t *testing.T) {

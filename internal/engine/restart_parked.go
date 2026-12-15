@@ -8,7 +8,6 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
-	"github.com/LubyRuffy/eino-swarm/internal/tools"
 	"github.com/cloudwego/eino/components/tool"
 )
 
@@ -160,7 +159,11 @@ func (e *Engine) hasParkedRestoreWorkers(turn *store.Turn, snapshot *restoreSnap
 }
 
 func (e *Engine) parkedRegistry(th *store.Thread, turn *store.Turn) (*swarm.Registry, error) {
-	pc, err := e.projectContextForQuery(th, turn.UserText)
+	th, err := e.workerScope(th, turn)
+	if err != nil {
+		return nil, err
+	}
+	pc, err := e.projectContextForQuery(th, workerProjectQuery(th, turn))
 	if err != nil {
 		return nil, err
 	}
@@ -170,9 +173,6 @@ func (e *Engine) parkedRegistry(th *store.Thread, turn *store.Turn) (*swarm.Regi
 	}
 	if err := rejectRemovedNuwa(turn); err != nil {
 		return nil, err
-	}
-	if th.PlanMode {
-		set = tools.ExploreOnly(set)
 	}
 	providerID := strings.TrimSpace(turn.ProviderID)
 	if providerID == "" {
@@ -192,5 +192,5 @@ func (e *Engine) parkedRegistry(th *store.Thread, turn *store.Turn) (*swarm.Regi
 	if err != nil {
 		return nil, err
 	}
-	return e.newTurnRegistry(builder, set, pc, turn), nil
+	return e.buildTurnRegistry(builder, set, pc, turn, &th.PlanMode), nil
 }

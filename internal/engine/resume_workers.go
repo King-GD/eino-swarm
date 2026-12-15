@@ -466,6 +466,9 @@ func (e *Engine) thisTurnMessages(turn *store.Turn, snapshots ...*restoreSnapsho
 			}
 			continue
 		}
+		if err := e.markLegacyApproval(&r); err != nil {
+			return nil, err
+		}
 		if r.Role == string(schema.User) && r.Source != store.MessageSourceHuman && isEngineOnlyUser(r.Content) {
 			human, err := e.store.MessageHasHumanSource(r)
 			if err != nil {

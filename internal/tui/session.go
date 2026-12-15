@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 )
@@ -41,7 +42,9 @@ func pumpSession(ctx context.Context, s Session, run turnRunner, out chan<- noti
 				return
 			}
 			task = next
-			messages = continueMessages(messages, task)
+			// Dequeue the acceptance even if model installation later fails.
+			s.approvedPlan = s.Plan.takeApproval()
+			messages = continueMessages(messages, task, s.approvedPlan != "")
 			extraRuns = 0
 			turnActivity = false
 		}
@@ -137,16 +140,25 @@ func waitPrompt(ctx context.Context, prompts <-chan string) (string, bool) {
 	}
 }
 
-// continueMessages appends a newly typed task onto the prior transcript.
-// An empty prior means RunWith should synthesize the first user message
-// from Task, so we leave Messages nil.
-func continueMessages(prev []adk.Message, task string) []adk.Message {
-	if len(prev) == 0 {
+// Drop approvals on a new submission, including after an installation
+// failure. Preserve the actual work and human quotes. A first approval
+// needs an explicit source even when RunWith could synthesize its text.
+func continueMessages(prev []adk.Message, task string, approved bool) []adk.Message {
+	if len(prev) == 0 && !approved {
 		return nil
 	}
-	out := make([]adk.Message, len(prev), len(prev)+1)
-	copy(out, prev)
-	return append(out, schema.UserMessage(task))
+	out := make([]adk.Message, 0, len(prev)+1)
+	for _, msg := range prev {
+		if msg != nil && msg.Role == schema.User && msg.Extra[store.MessageSourceKey] == store.MessageSourcePlan {
+			continue
+		}
+		out = append(out, msg)
+	}
+	input := schema.UserMessage(task)
+	if approved {
+		input.Extra = map[string]any{store.MessageSourceKey: store.MessageSourcePlan}
+	}
+	return append(out, input)
 }
 
 // countedGoalToolCall is progress that should keep TUI auto-continue going.

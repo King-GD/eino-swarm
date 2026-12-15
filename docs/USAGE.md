@@ -401,6 +401,13 @@ the context stored at that failure, including tool results already recorded.
 The same turn continues. The failed error segment is replaced for that turn so
 repeated retries do not leave a stack of earlier failure traces. Retry stays
 disabled while Settings is open or the conversation is busy.
+A retry must stay in the mode where the request started. If you leave a
+failed plan, return to planning before retrying it. The original failure
+remains available when a change of mode prevents a retry.
+
+If an approved implementation fails, its approval cannot be reused by
+**Retry**. Check any work already done, reopen planning, and confirm the
+remaining work with **Implement**.
 
 If the gateway blocks a request for safety reasons, chat shows one notice.
 You can adjust the request or ask something else. The failed turn has no
@@ -769,6 +776,34 @@ formatted plan. Click **Planning** to fold or expand it. Choose **Edit plan**
 to change the Markdown source, then leave the editor to save or press Escape
 to cancel. Choose **Implement** to remount those tools and start the work. Entering plan
 pauses an open `/goal`. Implement does not resume it.
+If saving fails, check the draft in the banner before proceeding.
+Implement uses the saved conversation draft. A copy of `PLAN.md` alone
+cannot start work. To use a recovered file, save its text in the banner first.
+
+Leaving planning keeps the draft. Only **Implement** sends it to the manager
+as an approved instruction for that turn. When you ask a follow-up question,
+the manager can see the earlier results. The automatic instruction to run
+the plan stays in the original turn. Quoting it yourself is still part of
+your message. With relevant project context enabled, implementation looks
+up related records using the plan you approved. If the draft changes during
+recovery, a newly recorded implementation stops for a fresh approval.
+While answering or executing the plan, the manager cannot record progress
+on a paused goal, mark it complete, block it or reopen it.
+
+The optional screenshot tool saves an image to disk. It is unavailable to
+the manager and workers while planning, even when enabled in Settings.
+During planning the manager and workers can consult the project's notes and
+skills. They cannot directly change them. Automatic review after the turn
+has its own setting, described under [Memory and skills](#memory-and-skills).
+The manager can check other active tasks and read its inbox. It cannot
+send messages to other tasks or create, replace or cancel schedules.
+The existing waits remain visible. If the engine cannot read the mode,
+it stops before sending the manager request. A planning worker resumed
+after restart can still inspect inputs, but cannot write files or run
+commands. A worker whose panel permissions cannot be checked can only
+inspect the panels. These restrictions also apply to new tool calls
+from a worker whose earlier model request was sent before planning began.
+Switching modes does not undo a tool call that has already started.
 
 **compact** folds earlier turns into a briefing for later prompts. The
 transcript you see does not change. A secondary **Context compressed** status
@@ -924,6 +959,12 @@ New conversations have a directory of their own. In a project it is
 (`uploads/`) start collapsed. **Project folder** browses the current project's
 shared files and task directories without upload or delete controls. Results
 are files the agents explicitly save there; a text answer does not create one.
+The default destination for a new deliverable is **Results**. When you
+specify a destination, the manager is instructed to use that location and
+avoid an extra copy. A file named with a relative path is resolved in the
+working directory. Attached uploads have their own recorded location.
+The chat normally uses Markdown. For a direct machine-readable response
+the manager is instructed to omit formatting and extra commentary.
 Existing project conversations use their original shared folder and links.
 Renaming or moving a new task, or editing its project's workdir, does not move
 its files. Deletion only cleans up app-managed task files; external workdirs
@@ -1245,6 +1286,48 @@ few skill summaries may change with the request. Keep essential instructions
 in the always-included notes. To make a task finding eligible, confirm it
 with evidence and use **Merge into project**. Graph tools must also be on.
 
+When space runs out, the first fitting match keeps its space. Among
+the remaining records with equal scores, shorter records go first.
+If your request names a single Markdown heading and that heading is
+already among the results, unused space can hold other whole paragraphs
+directly under it. They can contain conditions that use different words.
+This stops at the next heading. A section can still be incomplete.
+
+The agent sees whether all knowledge paragraphs were included or some
+may be missing. Complete matches and unambiguous excerpts that include a
+heading are presented in document order. An excerpt may skip other headings.
+When there is room, the agent gets a reminder to check which rules apply
+and to decide each requested property separately. It may see a short,
+complete reference again with punctuation breaks. This leaves your original
+text and its punctuation intact.
+
+The agent can also call `read_project_topic` to list headings or read a section
+including its subheadings. It can search current notes and skill descriptions
+by phrase. A file without headings can still be searched by phrase. A tool
+page identifies when it contains the entire knowledge file. An exact,
+complete earlier note can locate its current replacement
+within the retained history. Only the current wording is returned. Each
+page adds tool output to the conversation. Changes between pages require
+a fresh lookup. This view updates when you edit the sources. It never
+rewrites Long-term knowledge.
+The tool guidance asks the agent to check the trigger, prerequisites and
+exceptions for each decision. It cannot enforce that a model applies the
+retrieved evidence correctly.
+
+When an agent looks up a project topic and tries to write or edit a file
+in the same response, the lookup runs first and the file stays unchanged.
+The same rule covers submitting a plan and updating notes or skills.
+The agent can submit the change separately after reading the result.
+The app never retries a refused change on its own.
+
+Automatic review and manual distillation can add an independent requirement,
+append a supplement or exception to a note, or replace a corrected rule.
+An append keeps the original wording. If all cited events are older than
+the newest evidence for the current edit, the review refuses the edit,
+including a deletion. A delayed supplement can also be refused. Check the
+sources before editing a note yourself. The reviewer still decides whether
+an assertion is a correction or a supplement.
+
 Expand a review change to see the source event numbers for notes and skills.
 Where available, the same task's graph records that cite those events appear
 alongside them. Open Trace for the source turn to inspect the original events.
@@ -1428,6 +1511,9 @@ archived tasks. If the names match several sources, specify which one in the
 conversation. If a transfer expires, the source restarts or a file fails
 verification, ask the acting computer to fetch that file again. The new
 transfer reads the current source file.
+
+During planning the assistant can inspect history and list remote files.
+Importing those files requires an execution turn.
 
 ## Account and a paired phone
 
