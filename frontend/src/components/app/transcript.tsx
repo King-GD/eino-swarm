@@ -31,7 +31,6 @@ import { CloudToolNotice } from "@/components/app/cloud-tool-notice"
 import { isScheduleNotice, ScheduleNotice } from "@/components/app/schedule-notice"
 import { MemoMarkdown } from "@/components/app/markdown"
 import { bindGraphTextSource } from "@/lib/graph/corrections"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToolResultBody } from "@/components/app/tool-result"
@@ -426,19 +425,32 @@ const BlockView = memo(function TranscriptBlockView({
 
     case "steer":
       return (
-        <div className="mb-2 flex justify-end" data-testid="steer">
-          <div className="flex max-w-[85%] items-start gap-2 rounded-2xl rounded-br-md border border-dashed border-border px-3 py-2 text-(length:--chrome-font-size) text-muted-foreground">
-            <Badge variant="outline" className="mt-0.5 shrink-0">
-              {t(block.steerConsumed ? "delivery.consumed" : "transcript.steer")}
-            </Badge>
-            <div className="min-w-0">
+        <div className="mb-2 mt-4 flex w-full min-w-0 justify-end">
+          <div className="group/msg flex min-w-0 max-w-[85%] flex-col items-end">
+            <div
+              data-testid="steer"
+              className={cn(
+                contentTypeClass,
+                "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5",
+              )}
+            >
               <InputThumbs
                 threadId={threadId}
                 images={block.images}
-                className={block.text ? "mb-1" : undefined}
+                className={block.text ? "mb-2" : undefined}
               />
               {block.text ? <QuotedMessageBody text={block.text} /> : null}
             </div>
+            <MessageMeta at={block.at} timeTestId="steer-message-time" timeFirst>
+              {block.text ? (
+                <CopyButton
+                  text={displayQuotedText(block.text)}
+                  aria-label={t("transcript.copyMessage")}
+                  size="icon-2xs"
+                  className="text-muted-foreground"
+                />
+              ) : null}
+            </MessageMeta>
           </div>
         </div>
       )

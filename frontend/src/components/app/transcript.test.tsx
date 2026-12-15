@@ -237,6 +237,9 @@ describe("queued steering", () => {
     )
     expect(screen.queryByTestId("queued-steers")).not.toBeInTheDocument()
     const steer = screen.getByTestId("steer")
+    expect(steer).toHaveClass("wb-user-message")
+    expect(steer).not.toHaveClass("border-dashed")
+    expect(steer).toHaveTextContent(/^focus on the second part$/)
     expect(
       steer.compareDocumentPosition(screen.getByText("adjusted")) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0)

@@ -217,7 +217,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   just the counted calls and keeps the message in place. Settled tool batches
   (including groups that also contain thinking) use one consistent completed-calls
   label and icon whether all calls succeeded or some failed, adding only a warning
-  marker when failures are present. User view keeps the
+  marker when failures are present. Delivered mid-turn steer messages render as
+  standard user message bubbles once read by the model instead of dashed status
+  cards. User view keeps the
   title bar's running clock while the activity line shows progress and cloud
   wait status without a timer. The total duration
   appears when the turn ends.

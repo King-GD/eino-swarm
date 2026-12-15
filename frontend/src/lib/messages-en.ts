@@ -245,7 +245,6 @@ export const en = {
   "delivery.steer": "Insert into this turn",
   "delivery.interrupt": "Interrupt and insert",
   "delivery.pending": "Waiting to insert",
-  "delivery.consumed": "Included in model input",
   "delivery.sendNow": "Send now",
   "delivery.attachments": "Attachments ({n})",
   "delivery.turnChanged": "The turn changed. Your message was kept.",

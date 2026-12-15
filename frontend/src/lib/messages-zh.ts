@@ -245,7 +245,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "delivery.steer": "插入本轮",
   "delivery.interrupt": "中断并插入",
   "delivery.pending": "等待插入",
-  "delivery.consumed": "已送入模型",
   "delivery.sendNow": "立即发送",
   "delivery.attachments": "附件（{n}）",
   "delivery.turnChanged": "当前轮次已变化，消息已保留。",
