@@ -1,10 +1,12 @@
 import { useEffect } from "react"
+import { voiceCopy } from "../../../frontend/src/components/shared/voice-preview"
+import { speechFailureMessage } from "./speech-capture"
 import { AudioParameterControls } from "../../../frontend/src/components/shared/audio-parameters"
 import { currentGatewayAudioView, GATEWAY_CAPABILITY_REFRESH_EVENT } from "@/lib/gateway-capabilities"
 import { saveGatewayAudioPreference } from "@/lib/gateway-audio-parameters"
 import { loadGatewaySession } from "@/lib/gateway-account"
-import { t } from "@/lib/i18n"
-import { usePhoneSpeech } from "@/lib/phone-speech"
+import { getLocale, t } from "@/lib/i18n"
+import { synthesizePhoneSpeech, usePhoneSpeech } from "@/lib/phone-speech"
 import { speechRoute } from "../../../frontend/src/lib/speech-types"
 
 /** Gateway defaults are independent; explicit personal settings remain local. */
@@ -28,8 +30,12 @@ export function SpeechStatus() {
         const route = speechRoute(speech,kind)
         if (route?.execution !== "gateway" || !session) return null
         const view = currentGatewayAudioView(session,speech,kind)
-        return <AudioParameterControls key={kind} title={t(kind === "input" ? "speech.input" : "speech.output")} view={view} role={kind === "input" ? "transcription" : "speech"} value={view?.overrides ?? {}} onChange={value => { if (view) saveGatewayAudioPreference(view,value) }} labels={{
-          voice: t("speech.voice"), voice_zh: t("speech.voiceZh"), voice_en: t("speech.voiceEn"), followVoice: t("speech.followVoice"),
+        return <AudioParameterControls key={kind} title={t(kind === "input" ? "speech.input" : "speech.output")} view={view} role={kind === "input" ? "transcription" : "speech"} value={view?.overrides ?? {}} onChange={value => { if (view) saveGatewayAudioPreference(view,value) }} preview={kind === "output" ? {
+          locale: getLocale(), ready: state.outputReady, chunkChars: speech.limits.chunk_chars,
+          synthesize: (part, signal, language) => synthesizePhoneSpeech(part, signal, undefined, language),
+          message: speechFailureMessage,
+        } : undefined} labels={{
+          ...voiceCopy[getLocale()], followVoice: t("speech.followVoice"),
           response_format: t("speech.outputFormat"), stream_format: t("speech.streamFormat"), language: t("speech.language"),
           speed: t("speech.speed"), instructions: t("speech.instructions"), prompt: t("speech.prompt"),
           follow: t("speech.audioFollow"), invalid: t("speech.audioInvalid"), unavailable: t("speech.audioUnavailable"),

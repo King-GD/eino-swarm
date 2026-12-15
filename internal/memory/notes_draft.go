@@ -3,6 +3,8 @@ package memory
 import (
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 )
 
 // ErrDraftClosed means this notes draft was already committed or completed
@@ -64,7 +66,7 @@ func (d *NotesDraft) Commit() (Snapshot, bool, error) {
 		d.Store.draft.closed = true
 		return current, false, nil
 	}
-	if current.Rev != d.before.Rev {
+	if !current.SameReviewBase(d.before) {
 		return current, false, &ConflictError{Current: current}
 	}
 	// Skills can change while the reviewer is running. Recheck only new notes:
@@ -90,4 +92,12 @@ func (d *NotesDraft) Commit() (Snapshot, bool, error) {
 	}
 	d.Store.draft.closed = true
 	return written, true, nil
+}
+
+// SameReviewBase ignores view and activation counters. Editing and reverting
+// the same words can change the note owner, evidence or manual protection.
+func (s Snapshot) SameReviewBase(other Snapshot) bool {
+	return s.Rev == other.Rev && slices.EqualFunc(s.Records, other.Records, func(a, b NoteRecord) bool {
+		return a.ID == b.ID && a.Generated == b.Generated && a.UpdatedAt.Equal(b.UpdatedAt) && reflect.DeepEqual(a.history, b.history)
+	})
 }

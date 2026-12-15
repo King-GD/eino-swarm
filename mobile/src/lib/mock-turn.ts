@@ -79,3 +79,29 @@ export function predictionTurn(): Step[] {
     { kind: "composer_prediction", turnID, agentID: "composer-prediction", text: "Check the remaining assumptions" },
   ]
 }
+
+export function streamedAgentsTurn(): Step[] {
+  return [
+    { kind: "agent_message", agentID: "manager", text: "Older manager answer" },
+    { kind: "user_message", agentID: "manager", text: "Check the current workspace" },
+  ]
+}
+
+export function hiddenSpawnTurn(waiting: boolean): Step[] {
+  return [
+    { kind: "agent_message", agentID: "manager", text: "Earlier answer" },
+    { kind: "tool_call", agentID: "manager", callID: "hidden-spawn", text: "spawn_agent({})" },
+    waiting ? { kind: "done", text: "" } : { kind: "tool_result", agentID: "manager", callID: "hidden-spawn", text: "started" },
+  ]
+}
+
+// Exercise a host sending a raw lookup in its running row as well as the
+// normal transcript containing a settled lookup followed by a pending one.
+export function topicPreviewTurn(thread: { action: string }): Step[] {
+  thread.action = 'read_project_topic({"query":"retired rule"})'
+  return [
+    { kind: "tool_call", text: thread.action, callID: "previous" },
+    { kind: "tool_result", text: '{"success":true,"items":[{"text":"current rule"}]}', callID: "previous" },
+    { kind: "tool_call", text: thread.action, callID: "pending" },
+  ]
+}

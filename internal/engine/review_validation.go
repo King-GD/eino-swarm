@@ -25,7 +25,7 @@ func (t *reviewBatchTool) validateProposal(ctx context.Context, operations []rev
 	noteTool := memory.Tools(draft.Store, nil)[0].(tool.InvokableTool)
 	for i, op := range operations {
 		conflictingText := false
-		if op.Target == memory.ToolMemory && (op.Action == "replace" || op.Action == "add") {
+		if op.Target == memory.ToolMemory && op.Action != "remove" {
 			if op.Content != "" && op.NewText != "" && op.Content != op.NewText {
 				issues = append(issues, reviewValidationIssue{i, "validation", errors.New("conflicting replacement text fields")})
 				conflictingText = true
@@ -55,32 +55,39 @@ func (t *reviewBatchTool) validateProposal(ctx context.Context, operations []rev
 				issues = append(issues, reviewValidationIssue{i, "storage", readErr})
 				continue
 			}
-			if op.Action != "remove" {
-				// Existing notes authorize retained numeric spelling only for
-				// the entry this operation actually replaces in the draft.
-				// Earlier edits can move a selector onto a different note.
-				previous := ""
-				if op.Action == "replace" && strings.TrimSpace(op.OldText) != "" {
-					matches := 0
-					for _, entry := range current.Entries {
-						if strings.Contains(entry, strings.TrimSpace(op.OldText)) {
-							previous = entry
-							matches++
-						}
-					}
-					if matches != 1 {
-						previous = ""
-					}
+			refs := make([]memory.NoteSource, 0, len(seqs))
+			for _, handle := range seqs {
+				ev := t.sources[handle]
+				refs = append(refs, memory.NoteSource{ThreadID: ev.ThreadID, TurnID: ev.TurnID, Seq: ev.Seq, RowID: ev.ID, Kind: ev.Kind, At: ev.CreatedAt.UTC()})
+			}
+			previous := reviewSelectedNote(current, op)
+			action := op.Action
+			if action == "supplement" || action == "exception" {
+				// Use the normal replacement path for matching, budget, and overlap.
+				// An invalid or ambiguous selector is still rejected by that path.
+				combined, err := previous.WithAddition(op.Content)
+				if err != nil {
+					issues = append(issues, reviewValidationIssue{i, "validation", err})
+					continue
 				}
-				if err := validateReviewNumbers(op.Content, quotes, previous); err != nil {
+				op.Content, op.Action = combined, "replace"
+			}
+			if previous.Text != "" && (op.Action == "remove" || op.Content != previous.Text) && previous.Supersedes(refs) {
+				issues = append(issues, reviewValidationIssue{i, "stale_evidence", errors.New("The cited events predate the evidence for the current note. Keep this note and omit the outdated edit. Do not re-add an obsolete rule or cite an unrelated newer event.")})
+				continue
+			}
+			if op.Action != "remove" {
+				if err := validateReviewNumbers(op.Content, quotes, previous.Text); err != nil {
 					issues = append(issues, reviewValidationIssue{i, "numeric", err})
 				}
 			}
 			if err := invokeReviewOperation(ctx, noteTool, op); err != nil {
 				issues = append(issues, reviewValidationIssue{i, "storage", err})
+			} else if op.Action != "remove" {
+				draft.BindReview(current, refs, action)
 			}
 		}
-		evidence = append(evidence, reviewEvidence{Target: op.Target, Action: op.Action, Name: op.Name, Sources: seqs})
+		evidence = append(evidence, reviewEvidence{Target: op.Target, Action: operations[i].Action, Name: op.Name, Sources: seqs})
 	}
 	return evidence, issues
 }
@@ -123,4 +130,23 @@ func (t *reviewBatchTool) refuseIssues(number int, issues []reviewValidationIssu
 	result["instruction"] = "Repair every listed issue in the complete changes array before resubmitting. No notes or skills from this proposal were saved. Repeated source_text is shown only on its first issue for that seq. Numeric checks use only verified quotes and the uniquely replaced old note. A failed note operation leaves the preview draft unchanged, so repair dependent operations together. On capacity issues automatically shorten or consolidate only related notes, preserving supported facts, scope, conditions, negation and exact numeric spelling. Release related space before adding; never truncate text, delete unrelated notes, raise limits or hide a blocked write with an empty batch."
 	raw, _ := json.Marshal(result)
 	return string(raw)
+}
+
+// Only the unique, currently selected draft entry can authorize retained
+// numeric spelling or establish that a review is out of order.
+func reviewSelectedNote(current memory.Snapshot, op reviewOperation) memory.NoteRecord {
+	selector := strings.TrimSpace(op.OldText)
+	if op.Action == "add" || selector == "" {
+		return memory.NoteRecord{}
+	}
+	var selected memory.NoteRecord
+	for _, entry := range current.Records {
+		if strings.Contains(entry.Text, selector) {
+			if selected.ID != "" {
+				return memory.NoteRecord{}
+			}
+			selected = entry
+		}
+	}
+	return selected
 }

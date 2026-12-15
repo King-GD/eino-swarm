@@ -1,11 +1,12 @@
 import type { Locale } from "./i18n"
 import type { ReviewAttempt, ReviewOutcome, ReviewRefusal } from "./types"
 
-const codes = ["evidence", "numeric", "capacity", "validation", "conflict", "storage"] as const
+const codes = ["evidence", "stale_evidence", "numeric", "capacity", "validation", "conflict", "storage"] as const
 const stops = ["completed", "iteration_limit", "proposal_missing", "error"] as const
 const statuses = ["accepted", "refused", "error"] as const
 const labels = {
   en: {
+    stale_evidence: "The cited events predate the current note’s evidence",
     evidence: "Evidence reference did not pass validation",
     numeric: "Number not supported by the cited evidence",
     capacity: "Notes capacity exceeded",
@@ -14,6 +15,7 @@ const labels = {
     storage: "Memory could not be written",
   },
   zh: {
+    stale_evidence: "引用的事件早于当前笔记的依据，已保留现有内容",
     evidence: "证据引用未通过校验",
     numeric: "数字缺少所引证据支持",
     capacity: "记忆容量不足",
@@ -67,7 +69,7 @@ export function parseReviewDiagnostics(raw: unknown): Partial<ReviewOutcome> {
     const operations = Array.isArray(r.operations) ? r.operations.slice(0, 32).flatMap((item) => {
       const op = record(item)
       return op && typeof op.target === "string" && typeof op.action === "string"
-        ? [{ target: ["memory", "skill_manage"].includes(op.target) ? op.target : "unknown", action: ["add", "replace", "remove", "create", "patch", "merge", "delete", "promote", "demote"].includes(op.action) ? op.action : "unknown", sources: sequences(op.sources) }] : []
+        ? [{ target: ["memory", "skill_manage"].includes(op.target) ? op.target : "unknown", action: ["add", "replace", "remove", "supplement", "exception", "create", "patch", "merge", "delete", "promote", "demote"].includes(op.action) ? op.action : "unknown", sources: sequences(op.sources) }] : []
     }) : []
     return [{ number: r.number as number, status, operations }]
   }) : undefined

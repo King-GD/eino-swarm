@@ -2,10 +2,31 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { setLocale } from "@/lib/i18n"
+import { phoneWorkTicker } from "@/lib/transcript"
 
 import { renderBlock, ThreadLog } from "./thread-blocks"
 
 describe("thread blocks", () => {
+  it("keeps old topic queries off cards and live status while allowing the current result to open", () => {
+    const name = "read_project_topic"
+    const pending = {
+      id: "r", kind: "tool" as const, toolName: name, pending: true, writing: true,
+      args: '{"query":"retired rule"}', text: 'read_project_topic({"query":"retired rule"})',
+    }
+    expect(phoneWorkTicker([pending], true)?.detail).toBe(name)
+    const row = render(<>{renderBlock(pending)}</>)
+    const button = () => screen.getByRole("button", { name })
+    fireEvent.click(button())
+    expect(row.container).not.toHaveTextContent("retired rule")
+    fireEvent.click(button())
+    const text = '{"success":true,"items":[{"text":"current rule"}],"next":"private continuation"}'
+    row.rerender(<>{renderBlock({ ...pending, writing: false, pending: false, text })}</>)
+    expect(row.container).not.toHaveTextContent("private continuation")
+    fireEvent.click(button())
+    expect(row.container).toHaveTextContent("current rule")
+    expect(row.container).not.toHaveTextContent("retired rule")
+  })
+
   it("submits one retry for the displayed failure and lets the user retry a refused request", async () => {
     setLocale("en")
     let refuse!: (error: Error) => void

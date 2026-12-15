@@ -228,20 +228,14 @@ func canVerifyFinalAfterReportRefusal(candidate *pendingScheduleAnswer, failure 
 }
 
 func (rt *runtime) admitPendingScheduleReports(ctx context.Context, turn *store.Turn) *scheduleAnswerError {
-	rows, err := rt.engine.store.ListPendingScheduleAnswers(turn.ID)
-	if err != nil {
-		return &scheduleAnswerError{Code: "answer_storage_failed", Cause: err}
+	batches, failure := rt.engine.pendingReportBatches(turn)
+	if failure != nil {
+		return failure
 	}
 	var unsupported *scheduleAnswerError
-	for i := range rows {
-		row := &rows[i]
-		if row.Kind != "report" || row.State != "pending" {
-			continue
-		}
-		candidate, failure := decodeRestoredScheduleAnswer(turn, row)
-		if failure != nil {
-			return failure
-		}
+	for _, batch := range batches {
+		row, candidate := batch.rows[0], batch.candidate
+		var failure *scheduleAnswerError
 		if len(candidate.Text) > 0 || candidate.HistoryReport != nil {
 			failure = rt.engine.verifyPendingHistoryAnswer(ctx, turn, candidate)
 		}
@@ -254,11 +248,23 @@ func (rt *runtime) admitPendingScheduleReports(ctx context.Context, turn *store.
 			if candidate.HistoryReport != nil {
 				history = &candidate.HistoryReport.Evidence
 			}
-			failure = rt.engine.admitScheduleAnswerWithHistory(turn.ThreadID, turn.ID, evidence, candidate.Events, history, row.ID)
+			ids := make([]string, len(batch.rows))
+			for i, original := range batch.rows {
+				ids[i] = original.ID
+			}
+			failure = rt.engine.admitScheduleAnswerWithHistory(turn.ThreadID, turn.ID, evidence, candidate.Events, history, ids...)
 		}
 		if failure != nil {
-			if failure.Code == "no_matching_schedule" || failure.Code == "schedule_state_changed" || failure.Code == "answer_superseded" || isHistoryAnswerCorrection(failure) {
-				if rejected := rt.rejectPendingScheduleAnswer(turn, row); rejected != nil {
+			var superseded []*store.PendingScheduleAnswer
+			if failure.Code == "classification_deferred" {
+				// The leader owns the exhausted retry budget. Its copies cannot
+				// start that same verification again in the next manager slice.
+				superseded = batch.rows[1:]
+			} else if failure.Code == "no_matching_schedule" || failure.Code == "schedule_state_changed" || failure.Code == "answer_superseded" || isHistoryAnswerCorrection(failure) {
+				superseded = batch.rows
+			}
+			for _, original := range superseded {
+				if rejected := rt.rejectPendingScheduleAnswer(turn, original); rejected != nil {
 					return rejected
 				}
 			}

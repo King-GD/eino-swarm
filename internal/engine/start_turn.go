@@ -232,7 +232,13 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 				return nil, err
 			}
 		}
-		pc, err = e.projectContextForQuery(th, text)
+		query := text
+		if accepted := in.planImplementation; accepted != nil {
+			// The public input is a generic execution cue. Match the same
+			// body that admission checks, without relabeling it as human.
+			query = accepted.Markdown
+		}
+		pc, err = e.projectContextForQuery(th, query)
 		if err != nil {
 			return nil, err
 		}
@@ -240,9 +246,6 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		toolset, err = e.conversationToolsForExecution(context.Background(), th, webExecution)
 		if err != nil {
 			return nil, err
-		}
-		if th.PlanMode {
-			toolset = tools.ExploreOnly(toolset)
 		}
 	}
 	modelImages := in.Images
@@ -281,6 +284,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		Model:            prov.Model,
 		ReasoningEffort:  effort,
 		WebExecution:     webExecution,
+		PlanModeAtStart:  &th.PlanMode,
 		GoalContinue:     in.ContinueGoal,
 		ScheduleContinue: in.ContinueSchedule,
 		ScheduleRunID:    in.ScheduleRunID,
@@ -453,7 +457,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 			resetGoalBudget(e, th)
 		}
 	}
-	if in.ImplementPlan {
+	if in.planImplementation != nil {
 		rt.mu.Lock()
 		rt.planImplement = true
 		rt.mu.Unlock()

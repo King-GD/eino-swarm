@@ -84,6 +84,8 @@ func reviewRefusalReason(code string) string {
 	switch code {
 	case "evidence":
 		return "The proposal's source references or exact quotes failed evidence validation."
+	case "stale_evidence":
+		return "The cited events predate the evidence for the current note."
 	case "numeric":
 		return "A new numeric detail has no supporting source."
 	case "capacity":
@@ -104,7 +106,7 @@ func reviewSafeOperation(op reviewOperation) reviewAttemptOperation {
 		target = op.Target
 	}
 	switch op.Action {
-	case "add", "replace", "remove", "create", "patch", "merge", "delete":
+	case "add", "replace", "remove", "supplement", "exception", "create", "patch", "merge", "delete":
 		action = op.Action
 	}
 	var sources []int64

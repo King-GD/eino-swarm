@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
@@ -65,6 +66,16 @@ type PlanTurnAdmission struct {
 type PlanImplementation struct {
 	ExpectedMarkdown string
 	Markdown         string
+}
+
+func implementationDigest(markdown string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(markdown)))
+}
+
+// MatchesImplementation requires an actual stored binding. Older turns
+// cannot identify the original body from a later thread snapshot.
+func (t *Turn) MatchesImplementation(markdown string) bool {
+	return t.ImplementationDigest != "" && t.ImplementationDigest == implementationDigest(markdown)
 }
 
 func admitPlanTurn(tx *gorm.DB, threadID string, plan *PlanTurnAdmission) error {
@@ -135,9 +146,13 @@ func (s *Store) CreateAdmittedTurn(ctx context.Context, admission TurnAdmission)
 				return err
 			}
 		}
+		turn.ImplementationDigest = ""
 		if admission.Plan != nil {
 			if err := admitPlanTurn(tx, threadID, admission.Plan); err != nil {
 				return err
+			}
+			if impl := admission.Plan.Implementation; impl != nil && initial != nil && initial.Kind == KindPlanImplemented {
+				turn.ImplementationDigest = implementationDigest(impl.Markdown)
 			}
 		}
 		if admission.Followup != nil {

@@ -2,7 +2,8 @@ import type { SpeechLanguage } from "./speech-types"
 
 /** Public gateway audio declarations; absence never invents configurable options. */
 export type AudioRole = "speech" | "transcription"
-export type AudioEnum = { values: string[]; default?: string; configurable: boolean }
+type VoiceProfile = { name?: string; gender?: "male" | "female" | "neutral" }
+export type AudioEnum = { profiles?: Record<string, VoiceProfile>; values: string[]; default?: string; configurable: boolean }
 export type AudioText = { max_characters: number; default?: string; configurable: boolean }
 export type AudioNumber = { min: number; max: number; default: number; configurable: boolean }
 export type AudioParameters = {
@@ -19,6 +20,30 @@ const enumKeys = ["voice", "response_format", "stream_format", "language"] as co
 const localizedVoiceKeys = ["voice_zh", "voice_en"] as const
 const textKeys = ["instructions", "prompt"] as const
 const unsupported = (): AudioDescriptor => ({ version: 0, status: "unsupported" })
+// Display hints never add choices or invalidate an otherwise usable voice.
+function voiceProfiles(raw: unknown, values: string[]): Record<string, VoiceProfile> | undefined {
+  if (!record(raw) || Object.keys(raw).length > 128) return
+  const entries: [string, VoiceProfile][] = []
+  for (const id of values) {
+    if (!Object.prototype.hasOwnProperty.call(raw, id)) continue
+    const row = raw[id]
+    if (!record(row)) continue
+    const { name, gender } = row
+    if (name !== undefined && (typeof name !== "string" || name.trim() !== name || Array.from(name).length > 48 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name))) continue
+    if (gender !== undefined && gender !== "male" && gender !== "female" && gender !== "neutral") continue
+    if (name || gender) entries.push([id, { ...(name ? { name } : {}), ...(gender ? { gender } : {}) }])
+  }
+  if (entries.length) return Object.fromEntries(entries)
+}
+
+export function voiceLabel(option: AudioEnum, id: string, labels: Record<string, string>): string {
+  const profiles = option.profiles
+  if (!profiles || !Object.prototype.hasOwnProperty.call(profiles, id) || !option.values.includes(id)) return id
+  const { name, gender } = profiles[id]
+  const showID = name && (name.toLowerCase() !== id.toLowerCase() || option.values.some(v => v !== id && v.toLowerCase() === id.toLowerCase()))
+  return [name || id, gender && labels[gender], showID && id].filter(Boolean).join(" · ")
+}
+
 export function parseAudioDescriptor(raw: unknown, role: AudioRole): AudioDescriptor {
   if (!record(raw) || raw.version !== 1 || typeof raw.revision !== "string" || !raw.revision || bytes(raw.revision) > 256) return unsupported()
   if (raw.status === "undeclared" || raw.status === "incompatible") return { version: 1, revision: raw.revision, status: raw.status }
@@ -29,7 +54,8 @@ export function parseAudioDescriptor(raw: unknown, role: AudioRole): AudioDescri
     if (p[key] === undefined) continue
     const v = p[key]
     if (!record(v) || typeof v.configurable !== "boolean" || !Array.isArray(v.values) || !v.values.length || v.values.length > 128 || v.values.some(x => typeof x !== "string" || !x || bytes(x) > 256) || new Set(v.values).size !== v.values.length || v.default !== undefined && !v.values.includes(v.default) || !v.configurable && v.default === undefined) return unsupported()
-    parameters[key] = { values: [...v.values] as string[], configurable: v.configurable, ...(v.default === undefined ? {} : { default: v.default as string }) }
+    const profiles = key === "voice" && role === "speech" ? voiceProfiles(v.profiles, v.values as string[]) : undefined
+    parameters[key] = { ...(profiles && { profiles }), values: [...v.values] as string[], configurable: v.configurable, ...(v.default === undefined ? {} : { default: v.default as string }) }
   }
   if (p.speed !== undefined) {
     const n = p.speed

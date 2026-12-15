@@ -401,9 +401,7 @@ func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectCo
 	batch := &reviewBatchTool{store: pc.memory, sources: reviewEvidenceSources(sourceEvents, input.Events),
 		humanOnly: turn.Status == store.TurnError, library: pc.library, mu: &mu, outcome: &outcome,
 		deduplicateFeedback: deduplicateFeedback, finish: finishReviewBatch}
-	if notes != nil {
-		batch.notesRev = notes.Rev
-	}
+	batch.notesBase = notes
 	tools := append(memory.InspectTools(pc.memory), batch)
 	if turn.Status == store.TurnError {
 		instruction += "\nThis turn failed. Retain only explicit durable requirements stated by the human. Do not infer preferences from the task itself, and do not record procedures or conclusions from failed work.\n"
