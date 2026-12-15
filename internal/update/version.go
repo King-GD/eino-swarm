@@ -86,13 +86,13 @@ func Newer(latest, current string) bool {
 	return false
 }
 
-// HostArch is the Mac cpu this process can install. Other systems have none.
+// HostArch selects the desktop release matching this executable.
 func HostArch() string {
 	return archFor(runtime.GOOS, runtime.GOARCH)
 }
 
 func archFor(goos, goarch string) string {
-	if goos != "darwin" {
+	if goos != "darwin" && goos != "windows" {
 		return ""
 	}
 	switch goarch {

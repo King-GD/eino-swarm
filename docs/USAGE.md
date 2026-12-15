@@ -1677,7 +1677,7 @@ center shows them only after sign-in. See
 
 ## Updates
 
-Released macOS apps check for updates at launch and every six hours while
+Released macOS and Windows apps check for updates at launch and every six hours while
 open. Returning to the window or reconnecting the network checks again when
 due. Background failures stay quiet. A newer Mac installer shows a compact
 update icon with a dot in the bottom-left navigation rail. Clicking it opens a
@@ -1696,12 +1696,15 @@ app and leaves its window open. Two engines using different data directories
 still share one installer lock for this app. A competing install reports busy.
 Separate app bundles can update independently. Installation requires
 confirmation. Windows amd64 and arm64 builds are separate downloads,
-`zwai-<version>-windows-<arch>.zip`. Extract the ZIP and double-click the
-`zwai.exe` with the app icon to open the desktop without a console. Replace the
-old program with that file yourself. The desktop window needs the WebView2
-runtime. The in-app updater does not install Windows or Linux builds; an unversioned
-development build reports `unsupported` (with a short neutral notice on manual
-check instead of an error).
+`zwai-<version>-windows-<arch>.zip`. Extract the ZIP and double-click
+`zwai.exe` with the app icon to open the desktop without an extra console.
+The window needs the WebView2 runtime.
+
+On Windows, **Menu → Check for updates** looks for the ZIP that matches the
+running application. **Download ZIP** opens it in the system browser. Extract
+the download, quit the app, then replace the old `zwai.exe` with the extracted
+file. Windows and Linux builds do not use the macOS installer. An unversioned
+development build shows a short neutral notice on manual check.
 
 Android sideload builds offer **Update** on the phone and install from GitHub
 Releases. iOS beta builds update through TestFlight. The app does not show

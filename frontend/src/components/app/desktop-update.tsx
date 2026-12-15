@@ -69,7 +69,7 @@ export function DesktopUpdateControl() {
   if (phase.kind === "hidden") return null
 
   const statusText = phaseText(phase, t)
-  const pillText = phase.kind === "available"
+  const pillText = phase.kind === "available" && !phase.downloadURL
     ? t("update.pillAvailable", { version: phase.version })
     : statusText
   const closable = phase.kind === "error" || phase.kind === "unsupported" || phase.kind === "current"
@@ -82,7 +82,8 @@ export function DesktopUpdateControl() {
   const percent = working && phase.progress && phase.progress.total_bytes > 0
     ? Math.min(100, Math.floor(phase.progress.downloaded_bytes / phase.progress.total_bytes * 100))
     : undefined
-  const mayWrap = phase.kind === "error" || phase.kind === "unsupported"
+  const mayWrap = phase.kind === "error" || phase.kind === "unsupported" ||
+    (phase.kind === "available" && !!phase.downloadURL)
 
   return (
     <div
@@ -186,19 +187,25 @@ export function DesktopUpdateControl() {
           </span>
           {phase.kind === "available" ? (
             <>
-              <Button
-                type="button"
-                size="sm"
-                className="h-6 shrink-0 rounded-full px-2.5 text-xs"
-                aria-label={t("update.upgrade")}
-                onClick={(event) => {
-                  restoreFocus.current = event.detail === 0
-                  setOpen(false)
-                  controller.current?.install()
-                }}
-              >
-                {t("update.upgrade")}
-              </Button>
+              {phase.downloadURL ? (
+                <Button asChild size="sm" className="h-6 shrink-0 rounded-full px-2.5 text-xs">
+                  <a href={phase.downloadURL} target="_blank" rel="noopener noreferrer">{t("update.downloadZip")}</a>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-6 shrink-0 rounded-full px-2.5 text-xs"
+                  aria-label={t("update.upgrade")}
+                  onClick={(event) => {
+                    restoreFocus.current = event.detail === 0
+                    setOpen(false)
+                    controller.current?.install()
+                  }}
+                >
+                  {t("update.upgrade")}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -352,7 +359,7 @@ function phaseText(phase: DesktopUpdatePhase, t: Translate): string {
     case "hidden": return ""
     case "checking": return t("update.checking")
     case "current": return t("update.current")
-    case "available": return t("update.available", { version: phase.version })
+    case "available": return t(phase.downloadURL ? "update.windows" : "update.available", { version: phase.version })
     case "working": {
       const progress = phase.progress
       if (progress?.stage === "checking") return t("update.preparing")

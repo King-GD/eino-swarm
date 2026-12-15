@@ -369,6 +369,7 @@ export interface DesktopUpdateOffer {
   page_url?: string
   asset_url?: string
   asset_name?: string
+  download_only?: boolean
 }
 
 export interface DesktopUpdate {

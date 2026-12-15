@@ -32,6 +32,9 @@ var (
 // Apply downloads the offered version and swaps it over the running app.
 // desktopPIDs are window processes to close after the new app is opened.
 func (s *Service) Apply(ctx context.Context, version string, desktopPIDs []int) (err error) {
+	if s.os() == "windows" {
+		return errors.New("download the Windows ZIP and replace the closed application manually")
+	}
 	want := Canonical(version)
 	if want == "" {
 		return errors.New("missing version")
