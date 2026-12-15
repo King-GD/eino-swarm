@@ -240,3 +240,47 @@ python3 -B "$D/request_coverage.py" "$R/scope" "$R/screen-s" --case "$CASE" --pa
   助手正文、请求专用视图和显示裁剪都会影响长度。长度相等不能证明内容相同。
   缺少可靠关联的记录归入 `unknown`，没有主管输出和没有文档另列。
   这些观察不改变验收、费用或默认设置。
+
+### macOS 上单独冻结进程采集器
+
+历史评测默认用 `ps`。在主机繁忙时，列出全机进程本身可能超过五秒，
+即使评测的 HTTP 请求全部结束也无法证明退出前的进程归属。可在**新组**
+开始前选择[内核进程表](mac_inventory.py)。它仅用于项目记忆实验，
+不改变原生应用验收或正式发布流程。
+
+在原脚本执行 `--freeze` 后、首个项目启动前运行 `seal`。它重新编译
+[采集器](procinventory/main_darwin.go)，核对可执行文件，并在独立的
+`inventory-lock.json` 中绑定原清单、采集器、源码和适配脚本。
+使用同一个可执行文件完成这一组。以下最后两步分别是发出真实模型请求、
+离线核查清理证据。指定新的私有路径 `GROUP`、候选文件 `CANDIDATE`
+及上文的 `R`、`OLD`。
+
+```bash
+D=evals/memory/reliability
+K="$R/procinventory"
+go build -trimpath -buildvcs=false -o "$K" "./$D/procinventory"
+python3 -B "$D/challenge.py" screen "$GROUP" --base "$R" --binaries "$OLD/F" "$CANDIDATE" --freeze
+python3 -B "$D/mac_inventory.py" "$GROUP" "$K" seal
+python3 -B "$D/mac_inventory.py" "$GROUP" "$K" challenge screen "$GROUP" --base "$R" --binaries "$OLD/F" "$CANDIDATE" --jobs 4
+python3 -B "$D/mac_inventory.py" "$GROUP" "$K" audit
+```
+
+同样可以用 `incremental` 或 `panel` 加原命令的参数。程序内调用时，
+在原测量上下文外加 `with panel_inventory(root, helper)`。先检查已开始的
+项目，结束后核对完整清单。使用同一组内的每次记录，不能给历史失败补签。
+
+每次停止前、停止后各读取一次内核表，每次仍限五秒。保留 PID、父 PID、
+进程组和内核启动时间，核对直接启动的引擎与独立进程组中的后代。清理记录
+只附加表的摘要、行数、耗时和引擎身份，不保存全机进程名和命令行。
+沿用原先的停止、等待及幸存进程判定。读取失败仍回收直接启动的子进程，
+保留失败与数据并阻止后续试验。没有第二种读取方式兜底。
+任务输入、顺序、评分器、模型用量及前台和复盘时限不变。
+
+在同一台开发机上以一个直接子进程和一个另建会话的后代做了 32 次成对
+采样。两次读取中 PID、父 PID、进程组均相同的 56,855 行，启动时间
+按原有秒精度核对全部相符。两次采样之间有进程创建和退出，不要求全部行
+相同。原方式中位 36.88 ms、峰值 41.23 ms，内核方式中位 7.65 ms、
+峰值 8.88 ms。另取 14 个历史输入，分别在两种记忆设置下跑同一可执行文件
+与本地 HTTP 替身。两种采集方式各 28 次，工具结果汇总和 11 份命中材料的
+请求记录逐字节相同，全部完成清理。这只验证测量开销和这组输入的一致性，
+不代表模型任务更快或更准，也不消除原来发生过的超时。
