@@ -102,6 +102,28 @@ J3 的变化是允许其后连续查阅专题。新的文件读取会重新判�
 每次请求是否保留读取、排除发送和调度工具。审批组直接解析公开回答，
 不移除 Markdown 或其他说明。
 
+### 直接比较相邻版本
+
+对比同一基线与单项改动时，沿用已完成的 `scope`、原题权限回执和同一批
+评分脚本。把两个已开启的构建按先后次序放在不同路径，文件名用字母开头的
+字母数字标识。保留 A、B、O 给其他实验，F 和 G 仅指最初的对应构建。
+第一行仅冻结，第二行会用真实模型。最后一行只读离线记录，可单独用于
+已有开发组，包括旧版 `screen.py` 和 `challenge.py screen` 的结果。
+
+```bash
+python3 -B "$D/incremental.py" "$R/step" --template "$R/scope" --authority "$R/authority" --binaries "$R/M0" "$R/M1" --freeze
+python3 -B "$D/incremental.py" "$R/step" --template "$R/scope" --authority "$R/authority" --binaries "$R/M0" "$R/M1" --jobs 4
+python3 -B "$D/incremental.py" "$R/step" --template "$R/scope" --authority "$R/authority"
+```
+
+报告核对原有输入、顺序、评分源码摘要、交付文件、模型请求和持久记录。
+45 对常规任务按题保留全部三次重复，计算通过数的变化、逐题交换的双侧
+p 值，及按题有放回抽样的 95% 百分位区间。区间逐项累加全部可能结果
+的概率。总用量、重复段落和严重错误另含五对预演追加次数，错项按任务、
+轮次和对应行单列。两个版本都错时仍能看到错行变化。保留原评分中的
+行号或字段名。`repeat_reads` 统计重复调查，`same_passage` 统计专题工具
+返回的重复段落。这些结果供定位问题，默认开启仍需通过[独立验收](PROTOCOL.md)。
+
 ### 批准之后的下一轮
 
 先用同一批四个历史任务分别走真实批准入口，再在原对话直接提问。
