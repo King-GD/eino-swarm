@@ -255,16 +255,21 @@ test("FOFA home earth keeps a stable size while typing multiline text and cleari
   await page.setViewportSize({ width: 1440, height: 900 })
   await pinTheme(page, "light", { palette: "fofa" })
   await page.goto("/")
-  await expect(page.locator("#welcome-title")).toBeVisible()
+  const title = page.locator("#welcome-title")
+  await expect(title).toBeVisible()
   const stage = page.getByTestId("composer-stage")
+  const box = stage.locator("[data-composer-box]")
   const input = page.getByTestId("composer-input")
   const earth = stage.locator(".wb-home-earth")
   const ideas = stage.locator(".wb-ideas")
   await expect(earth).toBeVisible()
+  await expect(ideas).toBeVisible()
 
   const snapshot = async () => {
+    const titleBox = (await title.boundingBox())!
+    const composerBox = (await box.boundingBox())!
     const earthBox = (await earth.boundingBox())!
-    const ideasBox = (await ideas.boundingBox())!
+    const ideasBox = await ideas.boundingBox()
     const inputBox = (await input.boundingBox())!
     const stageBox = (await stage.boundingBox())!
     const overflow = await page.evaluate(() => {
@@ -272,33 +277,45 @@ test("FOFA home earth keeps a stable size while typing multiline text and cleari
       return [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), s]
         .map(el => el ? el.scrollWidth - el.clientWidth : null)
     })
-    return { earthBox, ideasBox, inputBox, stageBox, overflow }
+    return { titleBox, composerBox, earthBox, ideasBox, inputBox, stageBox, overflow }
   }
 
   const empty = await snapshot()
   expect(empty.earthBox.height).toBeGreaterThan(200)
-  expect(empty.earthBox.y).toBeGreaterThanOrEqual(empty.ideasBox.y + empty.ideasBox.height)
+  expect(empty.earthBox.y).toBeGreaterThanOrEqual(empty.ideasBox!.y + empty.ideasBox!.height)
   expect(empty.overflow).toEqual([0, 0, 0])
 
   const multiline = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a longer request`).join("\n")
+  const draftSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
   await input.fill(multiline)
   await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThanOrEqual(195)
+  await expect(ideas).toBeHidden()
+  await draftSaved
 
   const filled = await snapshot()
+  expect(Math.abs(filled.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+  expect(Math.abs(filled.composerBox.y - empty.composerBox.y)).toBeLessThan(1)
+  expect(filled.composerBox.height).toBeGreaterThan(empty.composerBox.height + 100)
   expect(Math.abs(filled.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
   expect(Math.abs(filled.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
-  expect(filled.earthBox.y).toBeGreaterThanOrEqual(filled.ideasBox.y + filled.ideasBox.height)
+  expect(Math.abs(filled.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
   expect(Math.ceil(filled.earthBox.x + filled.earthBox.width)).toBeLessThanOrEqual(Math.ceil(filled.stageBox.x + filled.stageBox.width))
   expect(filled.overflow).toEqual([0, 0, 0])
   await expect(earth.locator(".wb-earth-pulse")).toHaveCount(3)
 
+  const draftCleared = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
   await input.fill("")
   await expect.poll(async () => (await input.boundingBox())!.height).toBeLessThanOrEqual(empty.inputBox.height + 1)
+  await expect(ideas).toBeVisible()
+  await draftCleared
 
   const cleared = await snapshot()
+  expect(Math.abs(cleared.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+  expect(Math.abs(cleared.composerBox.y - empty.composerBox.y)).toBeLessThan(1)
   expect(Math.abs(cleared.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
   expect(Math.abs(cleared.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
-  expect(cleared.earthBox.y).toBeGreaterThanOrEqual(cleared.ideasBox.y + cleared.ideasBox.height)
+  expect(Math.abs(cleared.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+  expect(cleared.earthBox.y).toBeGreaterThanOrEqual(cleared.ideasBox!.y + cleared.ideasBox!.height)
   expect(cleared.overflow).toEqual([0, 0, 0])
 })
 
