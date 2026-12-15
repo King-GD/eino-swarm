@@ -6,6 +6,13 @@ view must preserve it. The queue tray test covers an arrival behind the open
 dialog. The Go selection tests include live steering, interruption and
 delivery as well as an idle start. Inspect the stored events and the queue.
 
+Run `TestPhoneQueueSelection` in `internal/remote` through the encrypted
+relay. Edit a row after Watch and verify refusal and a new selection for
+idle send, live steer, interrupt and removal. Change planning independently.
+In both projects of `mobile/e2e/api-error.spec.ts`, check a replacement,
+explicit reselection and a legacy host. The phone client tests cover a
+newer Watch arriving first and an unacknowledged LAN write during fallback.
+
 For phone retries run `mobile/e2e/planning-input.spec.ts` with both browser
 projects. Deliver a cancellation before the refusal. Check Enter, editing,
 an attachment, a roster round trip and explicit discard. The phone tests

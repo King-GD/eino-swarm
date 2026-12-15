@@ -168,6 +168,7 @@ export const zh: Record<MessageKey, string> = {
   "delivery.updatePC": "请更新配对的 PC 以使用此发送方式，消息已保留。",
   "delivery.planningDraft": "这份草稿只能在规划中发送。请在电脑上恢复规划，或丢弃草稿后重新输入。",
   "delivery.discardDraft": "丢弃草稿",
+  "delivery.queueChanged": "排队消息已变更，操作未执行。请查看最新内容后重新选择。",
   "delivery.planChanged": "电脑上的规划状态已变更，消息未交给智能体。请在电脑上恢复规划后重试。",
   "queue.remove": "移除排队消息",
   "queue.interrupt": "中断插入",

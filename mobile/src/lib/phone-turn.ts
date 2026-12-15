@@ -3,7 +3,7 @@ import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
 
 import { LinkFault, linkError, remoteError } from "./client"
 import type { RemoteLink } from "./link"
-import { inputOp, OpAnswer, OpContinue, OpDeliver, OpFollowupSteer, OpRetryFailed, OpSend, type RemoteRequest, type RemoteResponse } from "./rpc"
+import { inputOp, OpAnswer, OpContinue, OpDeliver, OpFollowupDrop, OpFollowupSelection, OpFollowupSteer, OpRetryFailed, OpSend, type FollowupView, type RemoteRequest, type RemoteResponse } from "./rpc"
 import { t } from "./i18n"
 import type { PhoneView } from "./session"
 import { markRunning, withFollowupSnapshot } from "./session"
@@ -94,50 +94,48 @@ export async function answerPhoneQuestion(
   }
 }
 
-export async function sendPhoneQueue(
-  deps: TurnDeps,
-  op: string,
-  threadId: string,
-  followupId?: string,
-) {
-  const target = deps.link()
-  if (!target?.alive()) return
-  const before = deps.view()
-  const planning = op === OpFollowupSteer && requiresPlanning(deps, before, threadId)
-  try {
-    const r = await target.rpc({ ...inputOp(op, planning), thread_id: threadId, followup_id: followupId })
-    const view = deps.view()
-    if (deps.link() !== target || view.threadId !== threadId) return
-    if (!r.ok) {
-      deps.setError(deliveryError(r))
-      return
-    }
-    const next = followupsFromReply(view, before.followups, r, followupId)
-    if (next !== view) deps.commit(next)
-  } catch (e) {
-    deps.fail(e)
-  }
+type SelectedFollowup = Pick<FollowupView, "id" | "seq">
+
+export function sendPhoneQueue(deps: TurnDeps, op: typeof OpFollowupSteer | typeof OpFollowupDrop, threadId: string, item: SelectedFollowup) {
+  return submitSelection(deps, threadId, item, { action: op })
 }
 
-export async function deliverPhoneFollowup(deps: TurnDeps, threadId: string, followupId: string, mode: InsertMode, turnId: string) {
+export function deliverPhoneFollowup(deps: TurnDeps, threadId: string, item: SelectedFollowup, mode: InsertMode, turnId: string) {
+  return submitSelection(deps, threadId, item, { action: OpDeliver, mode, turnId })
+}
+
+// A new operation makes an older PC refuse instead of ignoring a revision.
+// Capture the displayed row, even if Watch already holds a newer one.
+async function submitSelection(
+  deps: TurnDeps,
+  threadId: string,
+  item: SelectedFollowup,
+  choice: { action: typeof OpFollowupSteer | typeof OpFollowupDrop } | { action: typeof OpDeliver; mode: InsertMode; turnId: string },
+) {
   const target = deps.link()
   if (!target?.alive()) {
     deps.setError(linkError(new LinkFault("offline", "network")))
     return
   }
   const before = deps.view()
+  const planning = choice.action !== OpFollowupDrop && requiresPlanning(deps, before, threadId)
   try {
     const response = await target.rpc({
-      ...inputOp(OpDeliver, requiresPlanning(deps, before, threadId)),
-      thread_id: threadId, followup_id: followupId, mode, expected_turn_id: turnId,
+      op: OpFollowupSelection, thread_id: threadId, followup_id: item.id,
+      selection: { action: choice.action, seq: item.seq, ...(planning ? { planning_only: true } : {}) },
+      ...(choice.action === OpDeliver ? { mode: choice.mode, expected_turn_id: choice.turnId } : {}),
     })
     const view = deps.view()
     if (deps.link() !== target || view.threadId !== threadId) return
     if (!response.ok) {
+      if (response.code === "followup_changed") {
+        const next = followupsFromReply(view, before.followups, response)
+        if (next !== view) deps.commit(next)
+      }
       deps.setError(deliveryError(response))
       return
     }
-    const next = followupsFromReply(view, before.followups, response, followupId)
+    const next = followupsFromReply(view, before.followups, response, item)
     if (next !== view) deps.commit(next)
   } catch (e) {
     deps.fail(e)
@@ -192,16 +190,18 @@ function followupsFromReply(
   view: PhoneView,
   before: PhoneView["followups"],
   reply: RemoteResponse,
-  removed?: string,
+  removed?: SelectedFollowup,
 ): PhoneView {
   if (reply.followup_snapshot || view.followups === before && reply.followups) return withFollowupSnapshot(view, reply)
-  // Older hosts cannot order a full queue against Watch. A successful removal
-  // still identifies the one row this RPC consumed.
-  if (!removed || !view.followups.some((row) => row.id === removed)) return view
-  return { ...view, followups: view.followups.filter((row) => row.id !== removed) }
+  // A snapshot read can fail after the PC has applied the selection.
+  // That acknowledgement covers only the displayed revision.
+  if (!removed) return view
+  const followups = view.followups.filter((row) => row.id !== removed.id || row.seq !== removed.seq)
+  return followups.length === view.followups.length ? view : { ...view, followups }
 }
 
 function deliveryError(response: RemoteResponse) {
+  if (response.code === "followup_changed") return t("delivery.queueChanged")
   if (response.code === "plan_changed") return t("delivery.planChanged")
   if (response.code === "followup_planning_required") return t("delivery.planningRequired")
   if (response.code === "delivery_turn_changed") return t("delivery.turnChanged")

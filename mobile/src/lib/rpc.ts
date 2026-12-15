@@ -52,6 +52,7 @@ export const OpGetCompletionLimit = "get_completion_limit"
 export const OpSetCompletionLimit = "set_completion_limit"
 export const OpTune = "tune"
 export const OpPut = "put"
+export const OpFollowupSelection = "followup_selection"
 export const OpFollowupDrop = "followup_drop"
 export const OpFollowupSteer = "followup_steer"
 export const OpPreempt = "preempt"
@@ -138,6 +139,7 @@ export type RemoteRequest = {
   data?: string
   group?: string
   followup_id?: string
+  selection?: { action: typeof OpFollowupDrop | typeof OpFollowupSteer | typeof OpDeliver; seq: number; planning_only?: boolean }
   task_id?: string
   file_path?: string
   file_scope?: "task" | "project"

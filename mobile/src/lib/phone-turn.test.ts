@@ -61,10 +61,10 @@ describe("deliverPhoneFollowup", () => {
       const first = { id: "first", seq: 1, text: "later" }
       const rpc = vi.fn(async (): Promise<RemoteResponse> => ({ v: 1, id: "1", ok: true, followups: [first] }))
       const deps = fixture(rpc)
-      await deliverPhoneFollowup(deps, "thread", "second", mode, "turn-a")
+      await deliverPhoneFollowup(deps, "thread", other, mode, "turn-a")
       expect(rpc).toHaveBeenCalledTimes(1)
       expect(rpc).toHaveBeenCalledWith({
-        op: OpDeliver, thread_id: "thread", followup_id: "second", mode, expected_turn_id: "turn-a",
+        op: "followup_selection", selection: { action: OpDeliver, seq: 2 }, thread_id: "thread", followup_id: "second", mode, expected_turn_id: "turn-a",
       })
       expect(deps.view().followups).toEqual([first])
     })
@@ -72,22 +72,22 @@ describe("deliverPhoneFollowup", () => {
 
   it.each(["idle", "steer", "interrupt"] as const)("keeps planning work on a mode conflict (%s)", async (mode) => {
     const deps = fixture(vi.fn(async () => ({ v: 1, id: "1", ok: false, code: "followup_planning_required" })))
-    if (mode === "idle") await sendPhoneQueue(deps, OpFollowupSteer, "thread", "second")
-    else await deliverPhoneFollowup(deps, "thread", "second", mode, "turn-a")
+    if (mode === "idle") await sendPhoneQueue(deps, OpFollowupSteer, "thread", other)
+    else await deliverPhoneFollowup(deps, "thread", other, mode, "turn-a")
     expect(deps.commit).not.toHaveBeenCalled()
     expect(deps.setError).toHaveBeenCalledWith(t("delivery.planningRequired"))
   })
 
   it("keeps the row when the target finishes before the request arrives", async () => {
     const deps = fixture(vi.fn(async () => ({ v: 1, id: "1", ok: false, code: "delivery_turn_changed" })))
-    await deliverPhoneFollowup(deps, "thread", "second", "interrupt", "turn-a")
+    await deliverPhoneFollowup(deps, "thread", other, "interrupt", "turn-a")
     expect(deps.commit).not.toHaveBeenCalled()
     expect(deps.setError).toHaveBeenCalledOnce()
   })
 
   it("ignores a queue acknowledgement after navigation", async () => {
     const deps = fixture(vi.fn(async () => ({ v: 1, id: "1", ok: true, followups: [] })))
-    await deliverPhoneFollowup({ ...deps, view: emptyView }, "thread", "second", "steer", "turn-a")
+    await deliverPhoneFollowup({ ...deps, view: emptyView }, "thread", other, "steer", "turn-a")
     expect(deps.commit).not.toHaveBeenCalled()
   })
 
@@ -97,11 +97,44 @@ describe("deliverPhoneFollowup", () => {
     event: { thread_id: "thread", seq: 3, kind: "done", text: "", created_at: "2026-12-01T00:00:00Z" },
   })
 
+  it.each([OpFollowupDrop, OpFollowupSteer] as const)("never replays %s by ID on an older PC", async (op) => {
+    const rpc = vi.fn(async () => ({ v: 1, id: "a", ok: false, code: "unknown_op" }))
+    const deps = fixture(rpc)
+    await sendPhoneQueue(deps, op, "thread", other)
+    expect(rpc).toHaveBeenCalledExactlyOnceWith({
+      op: "followup_selection", selection: { action: op, seq: 2 }, thread_id: "thread", followup_id: other.id,
+    })
+    expect(deps.commit).not.toHaveBeenCalled()
+    expect(deps.setError).toHaveBeenCalledWith(t("delivery.updatePC"))
+  })
+
+  it.each([false, true])("shows a changed revision without overwriting a later Watch (newer=%s)", async (newer) => {
+    const updated = { ...other, seq: 3, text: "changed on the PC" }
+    const live = { ...other, seq: 4, text: "edited again" }
+    const deps = fixture(async () => ({
+      v: 1, id: "a", ok: false, code: "followup_changed", followups: [updated], followup_snapshot: { epoch: "engine", seq: 3 },
+    }))
+    const applied = deliverPhoneFollowup(deps, "thread", other, "interrupt", "turn-a")
+    if (newer) deps.commit(watch(deps.view(), { followups: [live], followup_snapshot: { epoch: "engine", seq: 4 } }))
+    await applied
+    expect(deps.view().followups).toEqual([newer ? live : updated])
+    expect(deps.setError).toHaveBeenCalledWith(t("delivery.queueChanged"))
+  })
+
+  it("keeps a subsequent edit when a success arrives without a snapshot", async () => {
+    const deps = fixture(async () => ({ v: 1, id: "a", ok: true }))
+    const applied = sendPhoneQueue(deps, OpFollowupDrop, "thread", other)
+    const updated = { ...other, seq: 3, text: "revised" }
+    deps.commit(watch(deps.view(), { followups: [updated] }))
+    await applied
+    expect(deps.view().followups).toEqual([updated])
+  })
+
   it.each([true, false])("keeps a newer Watch queue when the old drop reply arrives (snapshot support: %s)", async (cursor) => {
     let reply!: (value: RemoteResponse) => void
     const pending = new Promise<RemoteResponse>((resolve) => { reply = resolve })
     const deps = fixture(() => pending)
-    const dropped = sendPhoneQueue(deps, OpFollowupDrop, "thread", "first")
+    const dropped = sendPhoneQueue(deps, OpFollowupDrop, "thread", { id: "first", seq: 1 })
     deps.commit(watch(deps.view(), {
       followups: [], ...(cursor ? { followup_snapshot: { epoch: "engine", seq: 2 } } : {}),
     }))
@@ -118,7 +151,7 @@ describe("deliverPhoneFollowup", () => {
     const deps = fixture(async () => ({
       v: 1, id: "drop", ok: true, followups: [], followup_snapshot: { epoch: "engine", seq: 2 },
     }))
-    await sendPhoneQueue(deps, OpFollowupDrop, "thread", "first")
+    await sendPhoneQueue(deps, OpFollowupDrop, "thread", { id: "first", seq: 1 })
     deps.commit(watch(deps.view(), { followups: [other], followup_snapshot: { epoch: "engine", seq: 1 } }))
 
     expect(deps.view().lastSeq).toBe(3)
@@ -129,7 +162,7 @@ describe("deliverPhoneFollowup", () => {
     const deps = fixture(async () => ({
       v: 1, id: "drop", ok: true, followups: [], followup_snapshot: { epoch: "old-engine", seq: 20 },
     }))
-    await sendPhoneQueue(deps, OpFollowupDrop, "thread", "first")
+    await sendPhoneQueue(deps, OpFollowupDrop, "thread", { id: "first", seq: 1 })
     // A receipt from a different engine is not evidence that a watch switched.
     const newQueue = { followups: [other], followup_snapshot: { epoch: "replacement", seq: 1 } }
     deps.commit(watch(deps.view(), newQueue))

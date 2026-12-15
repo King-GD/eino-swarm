@@ -176,3 +176,32 @@ test("phone keeps the waiting row and explains a planning conflict", async ({ pa
   await expect(queue).toContainText("second waiting message")
   await expect(page.getByTestId("transcript")).not.toContainText("second waiting message")
 })
+
+for (const action of ["steer", "interrupt", "drop"]) {
+  test(`phone checks a desktop edit before ${action} and waits for a new selection`, async ({ page }) => {
+    await page.goto("/?mock=1&tick=0&queue=1&queueSelection=edit")
+    const queue = page.getByTestId("followup-queue")
+    const original = queue.getByRole("listitem").filter({ hasText: "second waiting message" })
+    if (action === "interrupt") {
+      await original.getByRole("button", { name: "second waiting message 的发送选项" }).click()
+      await page.getByRole("menuitem", { name: "中断并插入", exact: true }).click()
+    } else {
+      await original.getByRole("button", { name: action === "drop" ? "移除排队消息" : "插入本轮", exact: true }).click()
+    }
+    await expect(page.getByText(/排队消息已变更/).first()).toBeVisible()
+    const changed = queue.getByRole("listitem").filter({ hasText: "updated on desktop" })
+    await expect(changed).toBeVisible()
+    await expect(page.getByTestId("transcript")).not.toContainText("updated on desktop")
+    await changed.getByRole("button", { name: "移除排队消息" }).click()
+    await expect(changed).toHaveCount(0)
+    await expect(queue).toContainText("first waiting message")
+  })
+}
+
+test("phone keeps a selection intact when a paired PC cannot check revisions", async ({ page }) => {
+  await page.goto("/?mock=1&tick=0&queue=1&queueSelection=legacy")
+  const queue = page.getByTestId("followup-queue")
+  await queue.getByRole("button", { name: "移除排队消息" }).last().click()
+  await expect(page.getByText(/请更新配对的 PC/).first()).toBeVisible()
+  await expect(queue).toContainText("second waiting message")
+})

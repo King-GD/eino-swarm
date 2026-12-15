@@ -17,7 +17,7 @@ import { generateIdentity, respond } from "./crypto"
 import { bytesToB64url, bytesToHex, utf8 } from "./bytes"
 import { marshalFrame, TYPE_DATA, TYPE_HANDSHAKE, TYPE_LABEL, TYPE_PUNCH_PING, unmarshalFrame } from "./frame"
 import { hubDeviceFields } from "./device"
-import { OpAnswer, OpClients, OpFileChunk, OpHello, OpHostUpdateCheck, OpList, OpPlanningInput, OpRefreshCatalog, OpSearchThreads, OpSend, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
+import { OpAnswer, OpClients, OpFileChunk, OpFollowupDrop, OpFollowupSelection, OpHello, OpHostUpdateCheck, OpList, OpPlanningInput, OpRefreshCatalog, OpSearchThreads, OpSend, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
 import type { LANAdapter } from "./lan-stream"
 import type { LANControl } from "./lan-transport"
 
@@ -625,7 +625,7 @@ describe("reliable LAN route", () => {
     } finally { pair.link.close(); vi.useRealTimers() }
   })
 
-  it.each([OpAnswer, OpPlanningInput])("uses only the admitted stream and checks exact %s receipts before resuming writes", async (op) => {
+  it.each([OpAnswer, OpPlanningInput, OpFollowupSelection])("uses only the admitted stream and checks exact %s receipts before resuming writes", async (op) => {
     const pair = await admitLAN()
     const paths = vi.fn()
     const pushed = vi.fn()
@@ -651,7 +651,9 @@ describe("reliable LAN route", () => {
       const requestSearch = pair.native.sent.at(-1)!
       const write = pair.link.rpc({ op: OpSend, thread_id: "t", text: "send once" })
       const requestWrite = pair.native.sent.at(-1)!
-      const unconfirmed = pair.link.rpc({ op, planning_action: op === OpPlanningInput ? OpAnswer : undefined, thread_id: "t", call_id: "c", text: "answer once" })
+      const unconfirmed = pair.link.rpc(op === OpFollowupSelection
+        ? { op, thread_id: "t", followup_id: "row", selection: { action: OpFollowupDrop, seq: 2 } }
+        : { op, planning_action: op === OpPlanningInput ? OpAnswer : undefined, thread_id: "t", call_id: "c", text: "answer once" })
       const requestAnswer = pair.native.sent.at(-1)!
       const noAnswerProof = expect(unconfirmed).rejects.toMatchObject({ message: "rpc outcome unknown" })
       pair.native.drop()

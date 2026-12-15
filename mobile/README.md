@@ -689,6 +689,10 @@ including attachments. Open **Send options** beside the arrow to insert the draf
 into the next model call of this turn, or to interrupt the active manager step
 and insert immediately. Each queued row offers both actions for that row. Stop
 ends the turn and preserves the other queued messages.
+If the PC edits a row after it appeared on the phone, the PC rejects the
+old send, insertion or removal. Review the new text and select it again.
+Both devices need the update for this check. If the paired PC cannot check
+revisions, update it before acting on the row.
 Message, quote and Ask Other editors use 16px text (`C-017`). On iOS, focusing and
 dismissing the keyboard must leave the header in its safe area and the wait
 actions and Send/Follow-up/Steer inside the screen, including long drafts;

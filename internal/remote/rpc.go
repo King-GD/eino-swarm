@@ -24,7 +24,11 @@ func Handle(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, sess
 // serves every op that does not carry bytes; put and a send that names puts
 // fail closed instead of pretending the file arrived.
 func HandleWith(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req Request, path, sessionID string) Response {
-	return withHost(dispatch(eng, cfg, stage, req, path, sessionID), cfg)
+	resp := dispatch(eng, cfg, stage, req, path, sessionID)
+	if resp.Code == "followup_changed" {
+		resp = attachFollowups(eng, resp, req.ThreadID)
+	}
+	return withHost(resp, cfg)
 }
 
 func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req Request, path, sessionID string) Response {
@@ -34,7 +38,13 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 	if err := requireStartupReady(eng, req.Op); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	if strings.TrimSpace(req.Op) == OpPlanningInput {
+	if strings.TrimSpace(req.Op) == OpFollowupSelection {
+		if !req.selectQueueItem() {
+			return fail(req.ID, path, sessionID, "bad_request", "invalid queue selection")
+		}
+	} else if req.Selection != nil {
+		return fail(req.ID, path, sessionID, "bad_request", "selection requires followup_selection")
+	} else if strings.TrimSpace(req.Op) == OpPlanningInput {
 		if !req.planningSubmission() {
 			return fail(req.ID, path, sessionID, "bad_request", "planning_input requires a supported submission and thread_id")
 		}
@@ -169,12 +179,12 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		}
 		return acceptPut(stage, req, path, sessionID)
 	case OpFollowupDrop:
-		if err := eng.DeleteFollowup(req.ThreadID, req.FollowupID); err != nil {
+		if err := eng.DeleteFollowupRevision(req.ThreadID, req.FollowupID, req.selectedSeq); err != nil {
 			return mapErr(req.ID, path, sessionID, err)
 		}
 		return attachFollowups(eng, okBase(req.ID, path, sessionID), req.ThreadID)
 	case OpFollowupSteer:
-		_, err := eng.SteerFollowupWithScope(req.ThreadID, req.FollowupID, req.requirePlanning)
+		_, err := eng.SteerFollowupRevision(req.ThreadID, req.FollowupID, req.requirePlanning, req.selectedSeq)
 		if err != nil {
 			return mapErr(req.ID, path, sessionID, err)
 		}
@@ -358,6 +368,8 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "plan_changed", err.Error())
 	case errors.Is(err, store.ErrGoalAdmissionChanged):
 		return fail(id, path, sessionID, "goal_changed", err.Error())
+	case errors.Is(err, store.ErrDraftFollowupChanged):
+		return fail(id, path, sessionID, "followup_changed", err.Error())
 	case errors.Is(err, store.ErrFollowupPlanning):
 		return fail(id, path, sessionID, "followup_planning_required", err.Error())
 	case errors.Is(err, engine.ErrDeliveryTurnChanged):
