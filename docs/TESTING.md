@@ -2038,6 +2038,10 @@ acceptance for platform window, storage and export integration.
 
 ## Chat Completions reasoning fields (`F-170`, `F-230`, `C-009`)
 
+In the manager commentary case a disclosure opened during generation can
+stay open after the turn completes. Inspect its actual expanded state and
+verify the second thought's text when reopened, including after pagination.
+
 `internal/provider/reasoning_fields_test.go` runs both Generate and Stream through
 the configured Eino/SDK HTTP adapter against a keyless loopback fixture. It covers
 `reasoning_content`, newer vLLM `reasoning`, absent/empty/null fields and legacy
@@ -3037,6 +3041,12 @@ required final whole-repository race check or measured model evaluation. Tests
 must assert the actual recovery request's model, effort, output limit, original
 call IDs and request budget; synthetic helper calls alone do not prove them.
 
+The PC manager recovery case reloads with the normal message view. That view
+can keep the entire answer and its tool results on the first page even for
+a small event limit. The fresh client requests raw two-event pages and
+checks the original tool receipt is absent from the first page, appears on
+an older page, and still represents a single effect in the workspace.
+
 PC and phone generation reducer/component tests cover closure of old thinking,
 reason/recovery retention, an independent new stream, late deltas, reversed
 history/live arrival and unknown legacy causes. Replaying a stored event must
@@ -4035,6 +4045,20 @@ the saved revision and editable state after retry or explicit conflict choice;
 neither action can dispatch a turn. `composer-draft.test.ts` injects a new
 quotation during the initial PUT, marker PUT and acknowledged-send DELETE;
 both the live and persisted versions must keep the edit and unlock input.
+
+`frontend/e2e/new-conversation.spec.ts` counts thread POSTs and compares
+persisted IDs before and after New, reload, keyboard and palette navigation,
+project selection and the first Send. It checks an existing empty row, a
+delayed creation across navigation, original attachment bytes, image dimensions
+and the persisted model. Run the loopback `model-reasoning.spec.ts` with
+`ZWAI_E2E_MODEL_REASONING=1` to inspect the first model request. Tests needing
+an already saved row use `freshConversation` or `openSavedConversation`.
+In particular, schedule tests bind waits to the selected row instead of
+guessing the newest conversation, and process folding loads that row's log.
+Run the quiet schedule case separately with `ZWAI_MOCK_SCHEDULE_QUIET=1`
+and `-g 'unattended quiet checks'`. The other cases require findings.
+For the Go boundaries run the store, engine and server packages with
+`-race -run 'FirstSend|ComposerDraft|NewDraftModel|ThreadReasoning'`.
 
 `frontend/e2e/composer-draft.spec.ts` drives text, quotes, real File/JPEG bytes,
 page reload, per-conversation drafts, first-send migration, navigation while

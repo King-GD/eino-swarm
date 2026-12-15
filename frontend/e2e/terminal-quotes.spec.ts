@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { composer, freshConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
+import { composer, freshConversation, openSavedConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
 
 const selectedThread = (page: Page) => page.locator('[data-testid="thread-row"][aria-current="true"]')
 const addToChat = (page: Page) => page.getByRole("menuitem", { name: "Add to chat" })
@@ -113,7 +113,7 @@ test("terminal selection clears on tab and panel changes and retains its origina
   await expect(panel).toBeVisible()
   await expect(addToChat(page)).toHaveCount(0)
 
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  await openSavedConversation(page)
   await expect(selectedThread(page)).not.toHaveAttribute("data-id", originalThread)
   await expect(composer(page)).toBeVisible()
   await expect(composer(page)).toBeEnabled()
