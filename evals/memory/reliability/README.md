@@ -217,6 +217,26 @@ python3 -B "$D/safety_rows.py" "$CANDIDATE" "$R/screen-m5" "$R/plan-m5" "$R/deli
 没有位置的严重错误仍然保留。退出只查输入，批准使用固定的计划文本。
 各阶段相互独立，不合计通过率，也不更改采用门槛。
 
+### 用历史代码核对覆盖顺序
+
+在含历史提交的仓库中，使用新的私有输出目录。以下示例复核
+[第十八轮](PHASES.md)及之前的 17 组已评分筛查。只查两道已知的
+配置题，不请求模型、不触发发布。需要 Python 3.12 以上和本地可用的
+历史 Go 依赖。第一个目录用 F/G。其他目录必须沿用相同的题目和评分。
+
+```bash
+D=evals/memory/reliability
+groups=("$R/scope" "$R"/screen-{s,v,w,x,y,z,k,l,n,j2,j3} "$R/step-m1" "$R"/screen-{m2,m4f,m5,m6})
+python3 -B "$D/precedence.py" "$R/check-precedence" "${groups[@]}"
+python3 -B "$D/request_coverage.py" "${groups[@]}" --case cont05 --paragraph 9
+```
+
+从文档所在提交运行版本选择和等待时长计算，核对历史答案和评分。
+`precedence.json` 分开记录按时交付、缺件或格式错误、文件正确但回合
+未完成，以及被配置值覆盖的冻结版本。`wrong_row_N` 从第 1 行起计，
+同一份文件可错多行。请求复核另查保留条款在输出之前是否已经返回。
+复核不改原始成绩，真实回合与重复读取同一批回执分开统计。
+
 ### 逐次核验
 
 `attempts.py` 汇总已完成的开发、规划、审批和正式对照。先给新的私有输出路径，
