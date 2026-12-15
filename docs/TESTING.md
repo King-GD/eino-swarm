@@ -11493,6 +11493,17 @@ together on Unix, where filesystem FIFOs are available.
 
 ### Windows lease replacement
 
+`internal/lease/lease_windows_test.go` holds a real process handle while a
+private engine fixture exits. Both Stop and the acknowledged handoff must
+observe exit and lock release. A child that returns 259 must also be considered
+exited. The `windows-exited-handle` fault in `EngineLifecycle.tla` violates
+`CheckpointHasOwner` when the launcher mistakes an open process object for a
+live engine after ACK. Verify the launcher through
+`TestAcknowledgedReplacementDoesNotGiveTheNewEngineAHandoffDeadline` and
+`TestAcknowledgedReplacementKeepsItsStartingChildAtColdWaitLimit`. For a
+packaged check, start a private older engine, retain its handle and observe
+the next version take over the same directory on a new PID.
+
 `internal/lease/record_file_windows_test.go` runs on Windows and holds the actual
 discovery handle while `Publish` replaces `engine.json`. It verifies complete old
 and new records, retains the legacy `os.Rename` counterexample, and checks file

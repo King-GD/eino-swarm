@@ -939,6 +939,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 ## C-027 Automatic bounded restart handoff
 
 - 状态：active；类型：lifecycle / consistency / compatibility；作用范围：swarm、engine、lease、server、PC shell；关联功能：`F-110`、`F-130`、`F-150`、`F-160`、`F-330`。
+- Windows 交接检查旧引擎的等待信号。其他进程持有句柄不延长引擎的生命周期，无法读取等待状态时不得认定退出。验证见 `internal/lease/lease_windows_test.go` 和生命周期模型 `windows-exited-handle`。
 - 升级下载完成时重新争用交接准入。在引擎锁内检查是否仍在启动恢复，或者备份或模型来源切换已取得数据目录。已经取得的操作优先，拒绝时不冻结任务或写交接成功。证据见 `internal/engine/restart_transfer_test.go` 和 `models/lifecycle/EngineLifecycle.tla`。
 - 契约内容：不同构建在当前 checkout 的前端准备成功后自动交接，无终端确认；准备后的引擎发现／交接检查、旧进程退出、新引擎监听共用 30 秒预算，依赖安装／前端构建时间不计入该预算。前端准备失败或取消时尚未开始交接，旧引擎继续服务；准备成功不代表后续进程已就绪。交接先冻结新工作并保存活动及停泊 registry 的初始检查点。所有 registry 共用最多 3 秒等待收尾和摘要，父截止时间更短时提前结束等待，为最终检查点保留时间。旧引擎在 19 秒请求截止前完成持久化才确认 ready。最终检查点保留已完成 worker 的结果及仍在途调用的未知状态。证据：`cmd/zwai/engine_frontend_test.go`、`internal/engine/restart_progress_test.go`。
 - 启动预算边界：30 秒约束交接、旧进程退出和新监听的正常目标，恢复耗时不计入该预算。ACK 成功且开始停止旧引擎后进入不可回退阶段；预算到期不得终止唯一自有替换子进程，继续按冷启动上限等待，每 10 秒输出进度；超过该上限本次 child 仍存活时保留它，并返回包含 child PID、日志路径和 `lease ownership unconfirmed` 的 pending 错误；这不证明它持有租约或已经就绪。锁被占用可能属于竞争者，锁空闲也不能证明 child 稍后不会 Acquire，两者均不授权截止时间终止 child；竞争失败由其单次 Acquire 报错后自然退出并被 Wait 回收。人工取消始终保留原取消原因并仅回收本次 child；交接前错误不授权强杀。证据：`cmd/zwai/engine_startup_forward_test.go`、`cmd/zwai/engine_restore_process_test.go`。

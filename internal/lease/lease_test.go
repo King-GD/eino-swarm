@@ -331,6 +331,10 @@ func TestSameEngineIsTheBinaryThatWasStarted(t *testing.T) {
 
 func TestStopEndsTheProcess(t *testing.T) {
 	cmd := exec.Command("sleep", "30")
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command(os.Args[0], "-test.run=^$")
+		cmd.Env = append(os.Environ(), "ZWAI_LEASE_HOLD=1", "ZWAI_LEASE_DIR="+t.TempDir())
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -415,6 +419,9 @@ func TestKillReportsAProcessThatSurvivesBothSignals(t *testing.T) {
 }
 
 func TestStopGivesUpWhenTheProcessIgnoresTheSignal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("SIGTERM cannot be trapped")
+	}
 	cmd := exec.Command("bash", "-c", "trap '' TERM; sleep 30")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
