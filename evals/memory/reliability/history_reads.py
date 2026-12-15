@@ -153,7 +153,7 @@ def summarize(pairs):
     return dict(counts=totals, **result)
 
 
-def audit(groups):
+def audit(groups, *, on_verified=None):
     template, _ = completed(groups[0])
     seen, all_rows, panels = set(), [], {}
     for folder in groups:
@@ -168,9 +168,10 @@ def audit(groups):
             saved = data["evidence"][f"{n}.{i}.{b}"]
             require(seen.isdisjoint(saved["turns"]), "reused conversation")
             seen.update(saved["turns"])
-            counts = verify(
-                tasks[n], key, trial_path(folder, key), lock["model"], saved, row
-            )
+            path = trial_path(folder, key)
+            counts = verify(tasks[n], key, path, lock["model"], saved, row)
+            if on_verified is not None:
+                on_verified(digest, row, path)
             current[b].append((row, counts))
             all_rows.append((row, counts))
         panels[digest] = {b: summarize(rows) for b, rows in current.items()}

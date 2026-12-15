@@ -255,6 +255,21 @@ python3 -B "$D/history_reads.py" "${groups[@]}" "$R/screen-m7" "$R/screen-m8"
 输出只含分组统计和清单摘要。[两轮记录](PHASES.md#第二十轮有原文可查仍要按时交付)
 说明了为什么缺少文件和未按时结束都算失败。
 
+### 复查记忆复核结果
+
+用相同的 `groups` 和三轮后续数据检查每次交付的复核情况。
+
+```bash
+python3 -B "$D/review_receipts.py" "${groups[@]}" "$R/screen-m7" "$R/screen-m8" "$R/screen-m9"
+```
+
+[核对工具](review_receipts.py)复用上一节的输入校验。按会话、回合和
+事件序号匹配等待结束时的快照及最终记录。分别统计当时已通过、
+后来才通过、失败和缺失的回执。复核通过包括明确提交空结果的情况。
+只要有一个回合没有按时通过复核，这次任务就不会计入
+`passed_with_timely_review`。原任务通过数 `passed` 不变。
+[实测结果](PHASES.md#复核结束和复核通过)单列了两种统计。
+
 ### 逐次核验
 
 `attempts.py` 汇总已完成的开发、规划、审批和正式对照。先给新的私有输出路径，
