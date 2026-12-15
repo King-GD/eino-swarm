@@ -4058,6 +4058,10 @@ and the persisted model. Run the loopback `model-reasoning.spec.ts` with
 an already saved row use `freshConversation` or `openSavedConversation`.
 In particular, schedule tests bind waits to the selected row instead of
 guessing the newest conversation, and process folding loads that row's log.
+Home appearance tests wait for the acknowledged deletion of the submitted
+`new:home` revision before closing the page. A visible thread title can
+precede that acknowledgement. Clear unsent suggestions through the editor
+and wait for the saved revision before the next case uses the same scope.
 Run the quiet schedule case separately with `ZWAI_MOCK_SCHEDULE_QUIET=1`
 and `-g 'unattended quiet checks'`. The other cases require findings.
 For the Go boundaries run the store, engine and server packages with
