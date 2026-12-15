@@ -1643,8 +1643,9 @@ Separate app bundles can update independently. Installation requires
 confirmation. Windows amd64 and arm64 builds are separate downloads,
 `zwai-<version>-windows-<arch>.zip`, each containing `zwai.exe`. Replace the
 old program with that file yourself. The desktop window needs the WebView2
-runtime. The in-app updater does not install Windows or Linux builds, and an
-unversioned development build has no installer in this channel.
+runtime. The in-app updater does not install Windows or Linux builds; an unversioned
+development build reports `unsupported` (with a short neutral notice on manual
+check instead of an error).
 
 Android sideload builds offer **Update** on the phone and install from GitHub
 Releases. iOS beta builds update through TestFlight. The app does not show

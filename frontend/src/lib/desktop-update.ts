@@ -31,7 +31,7 @@ export type DesktopUpdatePhase =
   | { kind: "available"; version: string }
   | { kind: "working"; progress?: DesktopUpdateProgress }
   | { kind: "restarting" }
-  | { kind: "unsupported"; message: string }
+  | { kind: "unsupported"; message: string; reason?: string }
   | { kind: "error"; message: string; version?: string }
 
 interface UpdateClient {
@@ -90,8 +90,13 @@ export class DesktopUpdateController {
         } else if (result.status === "current") {
           this.paint({ kind: manual ? "current" : "hidden" })
         } else if (result.status === "unsupported") {
-          if (manual) this.paint({ kind: "unsupported", message: result.message ?? "" })
-          else if (this.phase.kind === "error") this.paint({ kind: "hidden" })
+          if (manual) {
+            this.paint({
+              kind: "unsupported",
+              message: result.message ?? "",
+              ...(result.reason ? { reason: result.reason } : {}),
+            })
+          } else if (this.phase.kind === "error") this.paint({ kind: "hidden" })
         } else if (manual) {
           this.paint({ kind: "error", message: result.message ?? "" })
         }
