@@ -642,6 +642,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-010 Build artifacts and update channel
 
+- 设备页固定下载地址按平台解析。统一发布流程在 macOS arm64 和 Android 上传后、写入成功回执前，按网关规则检查最近 20 条公开发布中该平台首个正式版附件的名称和 SHA-256。无法确认时该平台失败，保留已上传制品供同版重试。实现和验证见 `tools/release.py`、`tools/test_release_downloads.py`。
+
 - 首次公开批次在冻结 checkout 中运行全量 `tools/model_check.py`，紧急发布同样适用。检查失败或源码变化即阻断平台发布。只读预检和已核实公开的原版本恢复跳过首次门禁；裸 tag 或草稿仍须检查。实现／验证：`tools/release.py`、`tools/test_release_urgent.py`、`tools/test_release_public_recovery.py`；关联 `F-430`。
 
 - 已验收 Windows 原包：`release_windows_validation` 绑定状态、版本、源码及 amd64/arm64 的状态、架构、附件名与 SHA-256；首次和部分上传恢复均校验 ZIP/PE 与原包，禁止重建后继承旧验收。已有远端字节按 digest 验证，冲突或缺证拒绝新上传。统一批次先持久化所有非 iOS 平台结果，再进入 iOS 等待；必需平台未完成仍返回非零。实现／验证：`tools/release.py`、`tools/test_release_resume_paths.py`；关联 `F-430`。

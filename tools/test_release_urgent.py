@@ -122,6 +122,7 @@ class UrgentReleaseTests(unittest.TestCase):
     def test_driver_records_and_passes_the_current_reason_to_each_publisher(self):
         path = self.root / 'state.json'
         with patch.object(release, 'source_preflight', return_value='sha') as source, \
+             patch.object(release, 'verify_latest_download', return_value=None), \
              patch.object(release, 'github_platform', return_value={'status': 'published'}) as github, \
              patch.object(release, 'release_notes'), patch.object(release_ios, 'IOSRelease') as ios:
             ios.return_value.publish.return_value = {'status': 'published'}
@@ -148,7 +149,7 @@ class UrgentReleaseTests(unittest.TestCase):
     def test_successful_check_of_the_candidate_admits_first_publication(self):
         receipt = self.root / 'state.json'
         with patch.object(release.subprocess, 'run') as model, patch.object(release, 'github_platform') as publish, \
-             patch.object(release, 'record_installer'), patch.object(release, 'release_notes'):
+             patch.object(release, 'verify_latest_download', return_value=None), patch.object(release, 'record_installer'), patch.object(release, 'release_notes'):
             def publish_after_model_check(*args, **kwargs):
                 self.assertTrue(model.called, 'publication reached before the full TLC run')
                 return {'status': 'published'}
