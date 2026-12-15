@@ -53,7 +53,7 @@ import { askingThreadIds } from "@/lib/thread-title"
 import { installWindowsCaption } from "@/lib/titlebar"
 import { useSideChatScope } from "@/lib/use-side-chat"
 import { toggleLocalePref, useT } from "@/lib/use-t"
-import { isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
+import { cn, isMac, readSidebarOpen, writeSidebarOpen } from "@/lib/utils"
 import { COMPACT_WORKSPACE_MAX, COMPACT_WORKSPACE_QUERY, WIDE_WORKSPACE_MIN, WIDE_WORKSPACE_QUERY } from "@/lib/breakpoints"
 import { useMediaQuery } from "@/lib/use-media-query"
 import { choosePanel, panelOpenFor, settlePanel, type PanelChoice } from "@/lib/panel-choice"
@@ -511,7 +511,8 @@ function AppShell() {
           />
 
         <div className="flex min-w-0 flex-1">
-        <main className="wb-conversation-surface relative flex min-w-0 flex-1 flex-col">
+        {/* Keep the sign-in layer above chat but below menus extending from the icon rail. */}
+        <main className={cn("wb-conversation-surface relative flex min-w-0 flex-1 flex-col", loginWall && "isolate")}>
           <EngineStartupBanner />
           <ConfiguredBanner onConfigure={() => openSettings("models")} />
           <AccountModelsSync />
