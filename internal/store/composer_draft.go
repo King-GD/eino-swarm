@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	ErrDraftConflict = errors.New("store: the draft changed in another window")
-	ErrInvalidDraft  = errors.New("store: invalid composer draft")
+	ErrDraftConflict        = errors.New("store: the draft changed in another window")
+	ErrDraftFollowupChanged = errors.New("store: the waiting message changed or is no longer available")
+	ErrInvalidDraft         = errors.New("store: invalid composer draft")
 )
 
 const (
@@ -37,15 +38,25 @@ type DraftFile struct {
 	LastModified int64  `json:"last_modified"`
 }
 
+// DraftFollowup identifies a queue revision while copying text into an
+// empty draft. It is a precondition on one save, never a persisted link.
+type DraftFollowup struct {
+	ID  string `json:"id"`
+	Seq *int64 `json:"seq"`
+}
+
 // ComposerDraft is one versioned snapshot, independent of the HTTP port.
 type ComposerDraft struct {
-	Key       string       `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
-	Revision  int64        `json:"revision"`
-	Text      string       `json:"text"`
-	Quotes    []DraftQuote `gorm:"serializer:json" json:"quotes"`
-	Files     []DraftFile  `gorm:"serializer:json" json:"files"`
-	State     string       `json:"state"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	FromFollowup *DraftFollowup `gorm:"-" json:"from_followup,omitempty"`
+	FromSteerSeq *int64         `gorm:"-" json:"from_steer_seq,omitempty"`
+	Key          string         `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
+	Revision     int64          `json:"revision"`
+	Text         string         `json:"text"`
+	Quotes       []DraftQuote   `gorm:"serializer:json" json:"quotes"`
+	Files        []DraftFile    `gorm:"serializer:json" json:"files"`
+	State        string         `json:"state"`
+	PlanningOnly bool           `gorm:"not null;default:false" json:"planning_only,omitempty"`
+	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
 // ComposerDraftBlob is scoped to its draft so a foreign file ID grants no access.
@@ -74,6 +85,10 @@ func (s *Store) GetComposerDraft(ctx context.Context, key string) (ComposerDraft
 // SaveComposerDraft commits the manifest and new bytes together. Later text edits
 // only reference existing bytes; a failed save cannot leave a partial snapshot.
 func (s *Store) SaveComposerDraft(ctx context.Context, in ComposerDraft, uploads map[string][]byte) (ComposerDraft, error) {
+	return s.saveComposerDraft(ctx, in, uploads, false)
+}
+
+func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads map[string][]byte, clearing bool) (ComposerDraft, error) {
 	if in.State == "" {
 		in.State = "editing"
 	}
@@ -98,6 +113,22 @@ func (s *Store) SaveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 		}
 		if old.Revision != in.Revision {
 			return ErrDraftConflict
+		}
+		if in.FromSteerSeq != nil {
+			if err := bindDraftSteer(tx, &in); err != nil {
+				return err
+			}
+		}
+		if in.FromFollowup != nil {
+			if err := bindDraftFollowup(tx, &in); err != nil {
+				return err
+			}
+		}
+		// A rejected send can be reopened by an editor that does not
+		// understand scope. Hold it through every edit until explicit
+		// deletion or a successful send clears this revision.
+		if old.PlanningOnly && !clearing {
+			in.PlanningOnly = true
 		}
 		oldFiles := make(map[string]DraftFile, len(old.Files))
 		for _, file := range old.Files {
@@ -137,7 +168,7 @@ func (s *Store) SaveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 				return err
 			}
 		} else {
-			result := tx.Model(&ComposerDraft{}).Where("draft_key = ? AND revision = ?", in.Key, old.Revision).Select("revision", "text", "quotes", "files", "state", "updated_at").Updates(&in)
+			result := tx.Model(&ComposerDraft{}).Where("draft_key = ? AND revision = ?", in.Key, old.Revision).Select("revision", "text", "quotes", "files", "state", "planning_only", "updated_at").Updates(&in)
 			if result.Error != nil {
 				return result.Error
 			}
@@ -155,6 +186,64 @@ func (s *Store) SaveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 		return ComposerDraft{}, fmt.Errorf("store: save composer draft: %w", err)
 	}
 	return in, nil
+}
+
+// A steer belongs to the turn that accepted it. Retraction can race with
+// Stop and mode changes, so keep the original restriction even if the copy
+// becomes uncertain. Registry retraction separately verifies unread status.
+func bindDraftSteer(tx *gorm.DB, in *ComposerDraft) error {
+	threadID, ok := strings.CutPrefix(in.Key, "thread:")
+	if !ok || in.FromFollowup != nil || *in.FromSteerSeq <= 0 || in.State != "editing" {
+		return ErrInvalidDraft
+	}
+	var scope struct {
+		PlanModeAtStart *bool
+		PlanMode        bool
+	}
+	err := tx.Table("events").
+		Select("turns.plan_mode_at_start, threads.plan_mode").
+		Joins("JOIN turns ON turns.id = events.turn_id AND turns.thread_id = events.thread_id").
+		Joins("JOIN threads ON threads.id = events.thread_id").
+		Where("events.thread_id = ? AND events.seq = ? AND events.kind = 'steer'", threadID, *in.FromSteerSeq).
+		Take(&scope).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrDraftFollowupChanged
+	}
+	if err != nil {
+		return err
+	}
+	in.PlanningOnly = in.PlanningOnly || scope.PlanMode || scope.PlanModeAtStart == nil || *scope.PlanModeAtStart
+	in.FromSteerSeq = nil
+	return nil
+}
+
+// An edit can narrow the source's scope through the click, the queue
+// revision itself, or the mode at the time of this save.
+func bindDraftFollowup(tx *gorm.DB, in *ComposerDraft) error {
+	source := in.FromFollowup
+	threadID, ok := strings.CutPrefix(in.Key, "thread:")
+	if !ok || source.ID == "" || source.Seq == nil || in.State != "editing" {
+		return ErrInvalidDraft
+	}
+	var item Followup
+	err := tx.Where("thread_id = ? AND id = ? AND seq = ?", threadID, source.ID, *source.Seq).First(&item).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrDraftFollowupChanged
+	}
+	if err != nil {
+		return err
+	}
+	// The queue editor supports text and quotations only.
+	if len(item.Files) != 0 || len(item.Images) != 0 {
+		return ErrDraftFollowupChanged
+	}
+	var th Thread
+	if err := tx.Select("plan_mode").First(&th, "id = ?", threadID).Error; err != nil {
+		return err
+	}
+	in.PlanningOnly = in.PlanningOnly || th.PlanMode || !item.ExecutionAllowed
+	in.FromFollowup = nil
+	return nil
 }
 
 func composerDraftOwnerExists(tx *gorm.DB, key string) error {
@@ -186,7 +275,7 @@ func composerDraftOwnerExists(tx *gorm.DB, key string) error {
 func (s *Store) ClearComposerDraft(ctx context.Context, key string, revision int64) (ComposerDraft, error) {
 	d := emptyComposerDraft(key)
 	d.Revision = revision
-	return s.SaveComposerDraft(ctx, d, nil)
+	return s.saveComposerDraft(ctx, d, nil, true)
 }
 
 func (s *Store) GetComposerDraftFile(ctx context.Context, key, id string) ([]byte, error) {

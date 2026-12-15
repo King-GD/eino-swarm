@@ -1,5 +1,31 @@
 # Testing
 
+In `frontend/e2e/planning-unread.spec.ts`, wait for the first model request
+before inserting a steer. Input posted earlier may already have been read.
+While the manager waits for an answer, edit the unread bubble, stop the turn
+and leave planning. Sending stays blocked until planning is restored.
+Use `frontend/e2e/conversation.spec.ts` for ordinary steering and queue edits.
+
+In `frontend/e2e/planning-queue-edit.spec.ts`, move a stopped planning
+request into the composer after exiting planning. Check the restored
+draft, refusal outside planning and one send after reentry. Edit a waiting
+row before PUT and again in a separate scenario before DELETE. Confirm
+the latest row survives both and the latter leaves an uncertain copy.
+Run the draft follow-up tests in store, engine and server with `-race`.
+
+In `frontend/e2e/planning-suggestion.spec.ts`, submit a suggested message
+and change mode during the marker PUT. Require one refusal, no execution
+turn and a recoverable draft. Cover command suggestions, a storage failure
+and a missing delivery acknowledgement in the chip and draft unit tests.
+
+For a refused planning draft run `frontend/e2e/planning-draft.spec.ts`.
+Reload, press Enter outside planning and check for zero new submissions.
+Restore planning, then require one scoped request and a cleared snapshot.
+The store and HTTP composer draft tests cover a stale revision, an omitted
+field, an empty intermediate edit and a successful versioned clear.
+The `draft-refusal`, `draft-empty-edit` and `draft-reopen-mode` model
+counterexamples distinguish losing the restriction at these three stages.
+
 For a history edit, change planning after the last thread read in
 `internal/engine/rewind_mode_test.go` and `internal/server/rewind_mode_http_test.go`.
 Check both directions, the original rows, absence of a durable or live

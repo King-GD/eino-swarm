@@ -97,6 +97,12 @@ func (e *Engine) ReadFollowupSnapshot(threadID string) ([]store.Followup, Follow
 
 // DeleteFollowup drops one waiting message. Missing is not found.
 func (e *Engine) DeleteFollowup(threadID, id string) error {
+	return e.DeleteFollowupRevision(threadID, id, nil)
+}
+
+// DeleteFollowupRevision leaves a replacement untouched if the draft
+// copied a different version of this waiting message.
+func (e *Engine) DeleteFollowupRevision(threadID, id string, expected *int64) error {
 	release, err := e.beginAdmission()
 	if err != nil {
 		return err
@@ -105,7 +111,7 @@ func (e *Engine) DeleteFollowup(threadID, id string) error {
 	if _, err := e.store.GetThread(threadID); err != nil {
 		return err
 	}
-	item, err := e.store.TakeFollowup(threadID, id)
+	item, err := e.store.TakeFollowupRevision(threadID, id, expected)
 	if err == nil {
 		e.discardInputImageRefs(threadID, item.Images)
 	}

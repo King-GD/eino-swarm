@@ -20,6 +20,7 @@ export interface ComposerDraftRecord {
   quotes: Quote[]
   files: ComposerDraftFile[]
   state: ComposerDraftState
+  planning_only?: boolean
   updated_at?: string
 }
 export interface LocalDraftFile extends ComposerDraftFile { file: File; previewUrl?: string }
@@ -34,10 +35,11 @@ export interface ComposerDraftSnapshot {
   conflict?: boolean
   busy?: boolean
 }
+type DraftFollowup = { id: string; seq: number }
 export interface ComposerDraftTransport {
   load: (key: string) => Promise<ComposerDraftRecord>
   file: (key: string, id: string) => Promise<Blob>
-  save: (record: ComposerDraftRecord, files: Map<string, File>) => Promise<ComposerDraftRecord>
+  save: (record: ComposerDraftRecord & { from_followup?: DraftFollowup; from_steer_seq?: number }, files: Map<string, File>) => Promise<ComposerDraftRecord>
   clear: (key: string, revision: number) => Promise<ComposerDraftRecord>
 }
 export interface DraftSend { revision: number; generation: number }
@@ -159,7 +161,7 @@ export class ComposerDraftSession {
     } catch (error) { files.forEach(revoke); throw error }
   }
 
-  update(patch: Partial<Pick<LocalComposerDraft, "text" | "quotes" | "files" | "state">>) {
+  update(patch: Partial<Pick<LocalComposerDraft, "text" | "quotes" | "files" | "state" | "planning_only">>) {
     if (!this.snapshot.loaded) return
     const draft = { ...this.snapshot.draft, ...patch }
     const reason = invalidFiles(draft.files)
@@ -227,7 +229,12 @@ export class ComposerDraftSession {
           const saved = await this.client.save(recordOf(draft), files)
           this.savedGeneration = generation
           this.persisted = new Set(draft.files.map((file) => file.id))
-          this.publish({ draft: { ...this.snapshot.draft, revision: saved.revision }, saved: this.savedGeneration === this.generation })
+          // A newer server revision can narrow an older editor's request.
+          const local = this.snapshot.draft
+          this.publish({
+            draft: { ...local, revision: saved.revision, ...(saved.planning_only ? { planning_only: true } : {}) },
+            saved: this.savedGeneration === this.generation,
+          })
         }
       })().catch((error: unknown) => {
         this.publish({ error: errorMessage(error), saved: false, conflict: error instanceof ApiError && error.code === "draft_conflict" })
@@ -237,12 +244,15 @@ export class ComposerDraftSession {
     })
   }
 
-  async beginSend(): Promise<DraftSend> {
+  async beginSend(planning?: boolean): Promise<DraftSend> {
     return this.using(async () => {
       const markerGeneration = this.generation + 1
       await this.flush()
       if (this.snapshot.draft.state !== "editing") throw new Error("Check the conversation before retrying this draft.")
-      this.update({ state: "sending" })
+      if (this.snapshot.draft.planning_only && !planning) throw new Error(t(resolveLocale(readLocalePref()), "draft.planningOnly"))
+      // Bind scope before dispatch, including when a lost response leaves
+      // the persisted marker as the only recoverable copy.
+      this.update({ state: "sending", ...(planning ? { planning_only: true } : {}) })
       try {
         await this.flush()
       } catch (error) {
@@ -259,17 +269,17 @@ export class ComposerDraftSession {
   /** Atomically claim an empty editing draft for a chip delivery. Marks the
    *  shared draft `"sending"` synchronously before any await so the main
    *  composer locks immediately and cannot accept edits while the draft saves. */
-  async beginSendText(text: string): Promise<DraftSend> {
+  async beginSendText(text: string, planning?: boolean): Promise<DraftSend> {
     if (!this.snapshot.loaded || this.snapshot.busy || this.snapshot.conflict || this.snapshot.draft.state !== "editing") {
       throw new Error("Check the conversation before retrying this draft.")
     }
     const cur = this.snapshot.draft
-    if (!emptyPredictionDraft(cur.text, cur.quotes.length, cur.files.length)) {
+    if (cur.planning_only || !emptyPredictionDraft(cur.text, cur.quotes.length, cur.files.length)) {
       throw new Error("Send or clear the current draft before using a suggestion.")
     }
     const prevGeneration = this.generation
     const prevText = cur.text
-    this.update({ text, state: "sending" })
+    this.update({ text, state: "sending", ...(planning ? { planning_only: true } : {}) })
     const generation = this.generation
     return this.using(async () => {
       try {
@@ -280,11 +290,11 @@ export class ComposerDraftSession {
           if (this.generation === generation) {
             this.generation = prevGeneration
             this.publish({
-              draft: { ...this.snapshot.draft, text: prevText, state: "editing" },
+              draft: { ...this.snapshot.draft, text: prevText, state: "editing", planning_only: cur.planning_only },
               saved: this.savedGeneration === this.generation && !this.snapshot.conflict,
             })
           } else {
-            this.update(this.snapshot.draft.text === text ? { text: prevText, state: "editing" } : { state: "editing" })
+            this.update(this.snapshot.draft.text === text ? { text: prevText, state: "editing", planning_only: cur.planning_only } : { state: "editing" })
           }
         }
         throw error
@@ -302,7 +312,7 @@ export class ComposerDraftSession {
         const source = this.snapshot.draft
         target.update({ text: source.text, quotes: source.quotes, files: source.files.map((file) => ({
           ...file, previewUrl: file.kind === "image" ? URL.createObjectURL?.(file.file) : undefined,
-        })), state: source.state })
+        })), state: source.state, planning_only: source.planning_only || existing.planning_only })
         await target.flush()
         // A native probe may still identify this source. Keep it until the
         // actual send is acknowledged, including its immutable attachment bytes.
@@ -321,7 +331,7 @@ export class ComposerDraftSession {
     })
   }
   async resumeEditing() { return this.using(async () => { this.update({ state: "editing" }); await this.flush() }) }
-  async importQueuedDraft(raw: string, remove: () => Promise<boolean>) {
+  async importQueuedDraft(raw: string, remove: () => Promise<boolean>, source?: DraftFollowup | { steerSeq: number }, planning?: boolean) {
     return this.using(async () => {
       await this.load()
       await this.flush()
@@ -330,7 +340,12 @@ export class ComposerDraftSession {
       this.publish({ busy: true, saved: false, error: undefined })
       try {
         const parsed = composerDraftFromStored(raw)
-        const saved = await this.client.save({ ...recordOf(current), text: parsed.body, quotes: parsed.quotes, files: [], state: "editing" }, new Map())
+        const saved = await this.client.save({
+          ...recordOf(current), text: parsed.body, quotes: parsed.quotes, files: [], state: "editing",
+          ...(source && "id" in source ? { from_followup: source } : {}),
+          ...(source && "steerSeq" in source ? { from_steer_seq: source.steerSeq } : {}),
+          ...(planning ? { planning_only: true } : {}),
+        }, new Map())
         let removed = false
         let removalError: unknown
         try { removed = await remove() } catch (error) { removalError = error }

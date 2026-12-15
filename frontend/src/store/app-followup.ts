@@ -101,11 +101,12 @@ export function followupActions(
       }
     },
 
-    deleteFollowup: async (fid: string) => {
+    deleteFollowup: async (fid: string, expectedSeq?: number) => {
       const id = get().activeId
       if (!id) return false
       try {
-        await api.deleteFollowup(id, fid)
+        if (expectedSeq === undefined) await api.deleteFollowup(id, fid)
+        else await api.deleteFollowup(id, fid, expectedSeq)
         if (get().activeId !== id) return false
         bumpFollowups()
         set((s) => ({ followups: s.followups.filter((f) => f.id !== fid) }))
@@ -113,8 +114,8 @@ export function followupActions(
       } catch (error) {
         if (get().activeId !== id) return false
         void refresh(id).catch(() => undefined)
-        // Only an absent row permits handing its text back to the composer.
-        if (error instanceof ApiError && error.status === 404 && error.code !== "thread_not_found") return true
+        // A missing versioned row may already have been sent.
+        if (expectedSeq === undefined && error instanceof ApiError && error.status === 404 && error.code !== "thread_not_found") return true
         set({ error: fail(error) })
         return false
       }

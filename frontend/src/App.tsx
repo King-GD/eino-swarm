@@ -374,30 +374,24 @@ function AppShell() {
     [focusComposer],
   )
 
-  const editQueuedFollowup = useCallback(
-    (id: string, text: string) => {
-      const threadId = useApp.getState().activeId
+  const editWaitingInput = useCallback(
+    (text: string, seq: number, queuedId?: string) => {
+      const { activeId: threadId, threads } = useApp.getState()
+      const planning = threads.find((row) => row.id === threadId)?.plan_mode
       const draft = currentComposerDraft()
-      void (async () => {
-        try {
-          await draft.importQueuedDraft(text, () => useApp.getState().activeId === threadId ? useApp.getState().deleteFollowup(id) : Promise.resolve(false))
-          focusComposer()
-        } catch (error) { useApp.getState().setError(error instanceof Error ? error.message : String(error)) }
-      })()
-    },
-    [focusComposer],
-  )
-
-  const editUnreadSteer = useCallback(
-    (text: string, seq: number) => {
-      const threadId = useApp.getState().activeId
-      const draft = currentComposerDraft()
-      void (async () => {
-        try {
-          await draft.importQueuedDraft(text, () => useApp.getState().activeId === threadId ? useApp.getState().retractSteer(seq) : Promise.resolve(false))
-          focusComposer()
-        } catch (error) { useApp.getState().setError(error instanceof Error ? error.message : String(error)) }
-      })()
+      const source = queuedId !== undefined ? { id: queuedId, seq } : { steerSeq: seq }
+      const remove = async () => {
+        const state = useApp.getState()
+        if (state.activeId !== threadId) return false
+        return queuedId !== undefined ? state.deleteFollowup(queuedId, seq) : state.retractSteer(seq)
+      }
+      void draft.importQueuedDraft(text, remove, source, planning).then(() => {
+        if (useApp.getState().activeId === threadId) focusComposer()
+      }).catch((error: unknown) => {
+        if (useApp.getState().activeId !== threadId) return
+        if (queuedId !== undefined) void useApp.getState().refreshFollowups()
+        useApp.getState().setError(error instanceof Error ? error.message : String(error))
+      })
     },
     [focusComposer],
   )
@@ -541,7 +535,7 @@ function AppShell() {
                 <TranscriptPane
                   onSelectAgent={openAgent}
                   onPickIdea={pickIdea}
-                  onEditQueuedSteer={editUnreadSteer}
+                  onEditQueuedSteer={editWaitingInput}
                   findQuery={findOpen ? findQuery : ""}
                   findIndex={findIndex}
                   onFindCount={setFindTotal}
@@ -551,7 +545,7 @@ function AppShell() {
               prefill={prefill}
               prefillToken={prefillToken}
               focusSignal={focusSignal}
-              onEditFollowup={editQueuedFollowup}
+              onEditFollowup={(id, text, seq) => editWaitingInput(text, seq, id)}
               onEditProviders={() => openSettings("models")}
               onOpenSideChat={side.fromComposer}
             />
@@ -852,7 +846,7 @@ function AppComposer({
   prefill: string
   prefillToken: number
   focusSignal: number
-  onEditFollowup: (id: string, text: string) => void
+  onEditFollowup: (id: string, text: string, seq: number) => void
   onEditProviders: () => void
   onOpenSideChat: (question: string) => boolean
 }) {
@@ -957,7 +951,7 @@ function AppComposer({
       waitingForAnswer={waitingForAnswer}
       onSteerFollowup={(id, mode) => void steerFollowup(id, mode, activeTurnId)}
       onDeleteFollowup={(id) => void deleteFollowup(id)}
-      onEditFollowup={(item) => onEditFollowup(item.id, item.text)}
+      onEditFollowup={(item) => onEditFollowup(item.id, item.text, item.seq)}
       onClearFollowups={() => void clearFollowups()}
       goal={thread?.goal}
       goalComplete={thread?.goal_complete}

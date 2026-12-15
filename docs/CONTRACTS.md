@@ -257,6 +257,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-039 The PC composer can suggest up to three next messages
 
+- 在规划模式下点击建议，保存发送标记前就固定会话和规划限制。普通建议和带参数的命令建议均带上同一限制。明确拒绝时保留可编辑的受限草稿，未知结果要求先查看对话。标记未保存且没有更新输入时，回退到原空稿。见 `frontend/e2e/planning-suggestion.spec.ts` 和 `frontend/src/components/app/next-step-chips.test.tsx`。
+
 - 建议优先覆盖本次回答明确给出的后续选项，按原序每项一条。推荐请求在 6,000 字上下文内优先保留当前输入摘要与回答末尾的分行。模型返回有效建议时，引擎优先放入结尾明确标出的下一步列表或选择问句中的选项，再用模型建议补足空位，最多三条。自由表述由模型判断。模型明确放弃或调用失败时仍只记录 Trace。
 
 - 空稿判定：建议插入或标签发送要求原正文长度为零、无引用且无文件或图片。空格、制表符和换行均属现有输入；此条件独立于普通消息是否可提交。手机收到 `compacted` 或 `failure_continued` 后也要撤销先前的建议。双端共用 `frontend/src/lib/composer-prediction-policy.ts`；`models/desktop/ComposerPrediction.tla` 检查两个建议代次的归属、草稿保护及插入不投递，不模拟模型请求和同一 turn 的事件投影。
@@ -306,6 +308,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 实现 `internal/history`、`internal/engine/history_tool.go`、`internal/engine/history_format.go`、`internal/engine/history_read_guard.go`、`internal/engine/history_request.go`、`internal/engine/registry_claim.go`、`internal/engine/history_answer_restore_bridge.go`、`internal/engine/history_report.go`、`internal/engine/history_answer.go`、`internal/store/history_evidence.go`、`frontend/src/App.tsx`、`frontend/src/lib/tool-view.ts`、`frontend/src/lib/transcript-trace.ts`；验证：`internal/history/scope_test.go`、`internal/engine/history_tool_test.go`、`internal/engine/event_kinds_ui_test.go`、`frontend/src/components/app/transcript-engine-receipts.test.tsx`、`internal/engine/history_read_guard_test.go`、`internal/engine/history_report_test.go`、`internal/engine/history_answer_http_test.go`、`internal/engine/history_answer_schedule_test.go`、`internal/engine/history_answer_parked_test.go`、`internal/engine/history_answer_restore_bridge_test.go`、`internal/engine/registry_claim_test.go`、`internal/engine/history_answer_recovery_http_test.go`、`internal/server/history_report_request_test.go`、`frontend/e2e/project-history.spec.ts`、`tools/test_project_history_eval.py`；变更类型：Added；来源：Issue #128。
 
 ## C-033 Composer drafts are durable versioned snapshots
+
+- 规划中的送出标记同时持久化 `planning_only`。明确拒绝后可继续编辑，丢失回执仍须先核对对话。重开、临时清空输入和旧窗口的保存均保留限制。客户端须在上传和投递前检查，退出规划后可返回规划或单独删除草稿。只有版本匹配的 DELETE 才能一起清除限制，服务端投递入口另行检查模式。证据见 `frontend/e2e/planning-draft.spec.ts`、`internal/store/composer_draft_test.go`、`internal/server/composer_draft_test.go` 和 `models/desktop/ComposerDraft.tla`。旧版本未记录的限制无法还原。
 
 - 发送清理：发送准备开始时固定本地代次，仅预留本次 `sending` 变更。初始保存、标记保存或等待发送确认期间的后续编辑不属于该次清理；DELETE 在途发生的新编辑须以清理回执的 revision 重新保存，不得遗留无主的 `sending`。
 - 发送准备：正文已保存但 `sending` 写入未获确认时，尚未调用投递。当前窗口必须保留内容、原 revision、错误和冲突标志，退回未保存的 `editing`。重试保存不投递；若写入已提交但 ACK 丢失，旧 revision 重试须进入版本选择。其他窗口重开持久化 `sending` 仍视为未知。`models/desktop/ComposerDraft.tla` 检查单稿单次准备、重试、重开和发送确认，不证明附件或多稿迁移。
@@ -380,6 +384,10 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 证据：实现 `internal/lease`, `internal/app`, `cmd/zwai`；测试 `internal/lease`, `internal/app`, `cmd/zwai/engine_startup_test.go`；变更规则：同步架构、CLI 和恢复测试；来源：`ARCHITECTURE.md` 和 Git 历史。
 
 ## C-002 One turn per conversation
+
+- 从未读插入消息取回文字编辑时，按同一会话内的事件序号找到原回合。原规划模式或模式未知时只允许在规划中重发。保存副本不能证明消息仍未读，撤回不确定时保留待核对状态。见 `frontend/e2e/planning-unread.spec.ts`、`internal/store/draft_followup_test.go`。
+
+- 从队列取回文字编辑时，草稿保存和随后移除都须核对会话、消息 ID 和队列序号。复制后保留来源、点击时及保存时的规划限制。来源变化时不能删除新版本。保存后移除未确认时保留待核对副本。见 `internal/store/draft_followup_test.go`、`internal/engine/draft_followup_test.go`、`internal/server/draft_followup_test.go`、`frontend/e2e/planning-queue-edit.spec.ts`。
 
 - PC 在按下发送时保留规划限制，保存草稿、上传附件和空闲回退都不能丢失限制。明确的规划拒绝只解锁本次发送的原草稿，不清空正文或文件。响应丢失保留原有的待确认状态。见 `frontend/e2e/plan-followup.spec.ts`、`frontend/src/lib/composer-draft.test.ts`。
 

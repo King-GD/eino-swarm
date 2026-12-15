@@ -413,6 +413,13 @@ describe("follow-up tray", () => {
     expect(useApp.getState().error).toBeTruthy()
   })
 
+  it("treats a missing versioned source as uncertain, preserving ordinary deletion behavior", async () => {
+    useApp.setState({ activeId: "th_old", followups: [], error: undefined })
+    fake.deleteStatus = 404
+    await expect(useApp.getState().deleteFollowup("fu_1", 0)).resolves.toBe(false)
+    await expect(useApp.getState().deleteFollowup("fu_1")).resolves.toBe(true)
+  })
+
   it("removes a follow-up from the tray after steering it", async () => {
     const item = {
       id: "fu_1",

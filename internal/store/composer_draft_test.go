@@ -140,6 +140,71 @@ func TestComposerDraftRejectsInvalidSnapshotsWithoutPartialWrites(t *testing.T) 
 	}
 }
 
+// Turning a rejected send back into an editable draft cannot grant new
+// permission. A stale writer must not replace a protected revision either.
+func TestComposerDraftPlanningScopeSurvivesReopenUntilCleared(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "drafts.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := ComposerDraft{Key: "new:home", Text: "pending", State: "editing"}
+	base, err := db.SaveComposerDraft(ctx, initial, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := base
+	marker.State = "sending"
+	marker.PlanningOnly = true
+	sent, err := db.SaveComposerDraft(ctx, marker, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	stored, err := db.GetComposerDraft(ctx, base.Key)
+	if err != nil || stored.State != "sending" || !stored.PlanningOnly || stored.Revision != sent.Revision {
+		t.Fatalf("marker after reopening = %+v, %v", stored, err)
+	}
+	if _, err := db.SaveComposerDraft(ctx, base, nil); !errors.Is(err, ErrDraftConflict) {
+		t.Fatalf("stale edit = %v", err)
+	}
+	// An earlier window can omit the field when saving the new version.
+	rejected := ComposerDraft{Key: stored.Key, Revision: stored.Revision, Text: "revision", State: "editing"}
+	retry, err := db.SaveComposerDraft(ctx, rejected, nil)
+	if err != nil || !retry.PlanningOnly {
+		t.Fatalf("retry = %+v, %v", retry, err)
+	}
+	if _, err := db.ClearComposerDraft(ctx, retry.Key, stored.Revision); !errors.Is(err, ErrDraftConflict) {
+		t.Fatalf("stale deletion = %v", err)
+	}
+	restored, err := db.GetComposerDraft(ctx, retry.Key)
+	if err != nil || !restored.PlanningOnly || restored.Text != rejected.Text {
+		t.Fatalf("recovered draft = %+v, %v", restored, err)
+	}
+	// Clearing a text field and then editing it again is not a DELETE.
+	empty, err := db.SaveComposerDraft(ctx, ComposerDraft{Key: retry.Key, Revision: retry.Revision}, nil)
+	if err != nil || !empty.PlanningOnly {
+		t.Fatalf("empty intermediate edit = %+v, %v", empty, err)
+	}
+	cleared, err := db.ClearComposerDraft(ctx, retry.Key, empty.Revision)
+	if err != nil || cleared.PlanningOnly {
+		t.Fatalf("cleared draft = %+v, %v", cleared, err)
+	}
+	initial.Revision = cleared.Revision
+	next, err := db.SaveComposerDraft(ctx, initial, nil)
+	if err != nil || next.PlanningOnly {
+		t.Fatalf("new input inherited another draft's scope = %+v, %v", next, err)
+	}
+}
+
 func TestComposerDraftWriteFailureRollsBackBytesAndManifest(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()

@@ -290,6 +290,9 @@ the placeholder of an empty input: the input grows to show a wrapped
 suggestion, up to the same height limit as a typed draft. Tab inserts it into
 the draft. Enter sends the draft. Suggestions cannot replace a draft with
 even a single space, a quote, or an attachment.
+Clicking a suggestion during planning keeps the planning restriction
+while the draft is saved. If planning ends first, the refused suggestion
+stays editable. Return to planning and send it from the composer.
 Enable **Suggest a next step** under **Settings → Models → Optional AI
 features**.
 
@@ -388,12 +391,20 @@ app refreshes it and does not send the old text again.
 Messages queued or edited during planning stay in the queue when you
 leave planning. This also applies to older entries whose original mode
 is unknown. Automatic delivery pauses at the first such entry. Return
-to planning and select **Steer** to use it with read-only tools. To send
+to planning and select **Steer** to use it with read-only tools.
+Moving the message into the composer for editing keeps this restriction.
+If another window updates it while you edit, the newer queued version
+stays in place. Check the conversation and queue before sending a saved
+copy whose removal could not be confirmed. To send
 a new execution request, remove the entry and submit the new request.
 Approving a plan only approves its reviewed content.
 The computer remembers planning when you press Send, including during
 attachment uploads. If planning ends before the message arrives, a
-refusal leaves the draft editable. Return to planning to send it.
+refusal leaves the draft editable. Refreshing or editing it, even down
+to an empty text box, keeps the restriction. Select **Return to planning**
+to reenter planning, then review and send. **Delete draft** removes the
+saved input and lets you start a separate request in the current mode.
+Previously saved drafts without a recorded restriction cannot recover it.
 If the connection fails and the outcome is unknown, check the conversation
 before continuing to edit. A file uploaded before refusal can already be
 in the workspace even when no turn started.
@@ -407,6 +418,11 @@ opened there both require planning on the PC. If the PC has left planning,
 the phone keeps your draft. Return to planning on the PC before trying
 again. Update both devices to protect a change during upload. If the PC
 does not support this check, the phone asks you to update it.
+Editing an unread message under the working line also keeps its original
+planning restriction. Stopping the turn and leaving planning do not remove
+it. When the message may already have been read, check the conversation
+before deciding whether to send your copy.
+
 If a planning answer finishes before the manager reads your inserted
 message, it gets the next planning turn ahead of other queued requests.
 If you already left planning, it waits in the queue instead.

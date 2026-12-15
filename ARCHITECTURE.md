@@ -158,6 +158,16 @@ and finalization release their ownership before the next turn starts.
 Queue delivery claims the selected row revision in the transaction that stores
 the successor turn, its input and attachment ownership. Live insertion claims
 that revision with its steer receipt. A failed write leaves the row available.
+Editing a waiting message is a two-step copy. The draft transaction checks
+the selected thread, ID and sequence, and carries the most restrictive of
+the queue scope, the click and the current mode. Only text-only rows can
+be copied. After the durable save the client requests deletion of that same
+revision. A changed or missing row leaves the copy uncertain. Refresh the
+queue so the user can check both before sending.
+A copied unread steer uses the original event sequence in this conversation.
+Join that event to its turn in the save transaction. A planning or
+unclassified turn keeps its restriction after Stop. The manager inbox
+still decides whether retraction can succeed.
 An automatic drain belongs to the completed turn and cannot consume the queue
 after a different turn took ownership, even if that successor was stopped.
 An explicit queue request crossing a new question stays queued for later.
@@ -165,6 +175,12 @@ The PC composer captures planning when Send is pressed, before saving
 the draft and uploading files. An explicit planning refusal can reopen
 that exact pending draft for editing. A different revision, another
 send or a missing acknowledgement cannot use that refusal.
+The `sending` snapshot also binds planning to this draft. An ordinary
+save, including an empty edit or a save from another window, can tighten
+that restriction but cannot clear it. A versioned DELETE clears it with
+the content. The PC composer checks it before uploading or dispatching
+and again after flushing the current revision. The delivery itself still
+requires independent engine admission.
 The HTTP handler samples planning before it reads a composer request.
 That restriction and an explicit `planning_only` travel together through
 command dispatch, the second thread read and idle fallback. Check the

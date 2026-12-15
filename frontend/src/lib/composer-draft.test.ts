@@ -17,7 +17,7 @@ function fixture(key = "thread:a") {
     }),
     clear: vi.fn(async (_key, revision) => {
       if (revision !== stored.revision) throw new Error("draft conflict")
-      stored = { ...stored, revision: stored.revision + 1, text: "", quotes: [], files: [], state: "editing" }
+      stored = { ...stored, revision: stored.revision + 1, text: "", quotes: [], files: [], state: "editing", planning_only: undefined }
       return structuredClone(stored)
     }),
   }
@@ -25,6 +25,78 @@ function fixture(key = "thread:a") {
 }
 
 describe("Durable composer snapshots", () => {
+  it("restores the empty unmarked composer after a suggested message could not be saved", async () => {
+    const f = fixture()
+    const session = new ComposerDraftSession("thread:a", f.transport)
+    await session.load()
+    vi.mocked(f.transport.save).mockRejectedValueOnce(new Error("out of space"))
+    await expect(session.beginSendText("Prepare", true)).rejects.toThrow("out of space")
+    expect(session.getSnapshot().draft).toMatchObject({ text: "", state: "editing" })
+    expect(session.getSnapshot().draft.planning_only).toBeFalsy()
+    await session.beginSendText("Independent")
+    expect(f.stored().planning_only).toBeFalsy()
+  })
+
+  it("reopens a planning suggestion with a missing response as restricted and uncertain", async () => {
+    const f = fixture()
+    const session = new ComposerDraftSession("thread:a", f.transport)
+    await session.load()
+    const sent = await session.beginSendText("Prepare", true)
+    await composerDelivery(true).failed(session, sent)
+    const restored = new ComposerDraftSession("thread:a", f.transport)
+    await restored.load()
+    expect(restored.getSnapshot().draft).toMatchObject({ text: "Prepare", state: "uncertain", planning_only: true })
+    await restored.resumeEditing()
+    await expect(restored.beginSend()).rejects.toThrow()
+  })
+
+  it("retains the scope across a lost response, an edit and a cold restart", async () => {
+    const f = fixture()
+    const initial = new ComposerDraftSession("thread:a", f.transport)
+    await initial.load()
+    initial.update({ text: "Initial" })
+    await initial.beginSend(true)
+    expect(f.stored()).toMatchObject({ state: "sending", planning_only: true })
+    const reopened = new ComposerDraftSession("thread:a", f.transport)
+    await reopened.load()
+    expect(reopened.getSnapshot().draft.state).toBe("uncertain")
+    await reopened.resumeEditing()
+    reopened.update({ text: "Revised" })
+    await reopened.flush()
+    expect(f.stored()).toMatchObject({ text: "Revised", state: "editing", planning_only: true })
+    await expect(reopened.beginSend()).rejects.toThrow()
+    expect(f.stored().state).toBe("editing")
+    const sent = await reopened.beginSend(true)
+    await reopened.rejectSend(sent)
+    await reopened.flush()
+    expect(f.stored()).toMatchObject({ text: "Revised", state: "editing", planning_only: true })
+    await reopened.discard()
+    expect(reopened.getSnapshot().draft.planning_only).toBeFalsy()
+    reopened.update({ text: "New input" })
+    await reopened.beginSend()
+    expect(f.stored().planning_only).toBeFalsy()
+  })
+
+  it("keeps the scope when copying to the first conversation and choosing a local version", async () => {
+    const f = fixture("new:home")
+    const source = new ComposerDraftSession("new:home", f.transport)
+    await source.load()
+    source.update({ text: "Initial" })
+    await source.rejectSend(await source.beginSend(true))
+    const g = fixture()
+    const dest = new ComposerDraftSession("thread:a", g.transport)
+    await source.transferTo(dest)
+    expect(g.stored().planning_only).toBe(true)
+    const other = new ComposerDraftSession("thread:a", g.transport)
+    await other.load()
+    other.update({ text: "Other" })
+    await other.flush()
+    dest.update({ text: "Local" })
+    await dest.saveCurrentDraft()
+    expect(g.stored()).toMatchObject({ text: "Local", planning_only: true })
+    await expect(dest.beginSend()).rejects.toThrow()
+  })
+
   it("does not claim a whitespace draft for a suggested message", async () => {
     const { transport, stored } = fixture()
     const session = new ComposerDraftSession("thread:a", transport)
@@ -197,12 +269,12 @@ describe("Durable composer snapshots", () => {
     session.update({ text: "Compare the alternatives" })
     session.addFiles([new File(["evidence"], "evidence.txt")], "file")
     const first = composerDelivery(true)
-    const sent = await session.beginSend()
+    const sent = await session.beginSend(true)
     first.options.onPlanningRefused?.()
     await first.failed(session, sent)
-    expect(f.stored()).toMatchObject({ text: "Compare the alternatives", state: "editing" })
+    expect(f.stored()).toMatchObject({ text: "Compare the alternatives", state: "editing", planning_only: true })
     expect(f.blobs.size).toBe(1)
-    const next = await session.beginSend()
+    const next = await session.beginSend(true)
     await first.failed(session, sent)
     expect(f.stored().state).toBe("sending")
     await composerDelivery(true).failed(session, next)
@@ -279,6 +351,34 @@ describe("Durable composer snapshots", () => {
     await session.flush()
     expect(session.getSnapshot().draft.text).toBe("new input during delete")
     expect(f.stored().text).toBe("new input during delete")
+  })
+
+  it("binds the original steer even when its removal is uncertain", async () => {
+    const f = fixture()
+    const session = new ComposerDraftSession("thread:a", f.transport)
+    await session.load()
+    await expect(session.importQueuedDraft("pending", async () => false, { steerSeq: 9 }, true)).rejects.toThrow()
+    const first = vi.mocked(f.transport.save).mock.calls[0][0]
+    expect(first).toMatchObject({ from_steer_seq: 9, planning_only: true })
+    expect(first).not.toHaveProperty("from_followup")
+    expect(session.getSnapshot().draft).toMatchObject({ state: "uncertain", planning_only: true })
+    await session.resumeEditing()
+    await expect(session.beginSend()).rejects.toThrow()
+  })
+
+  it("includes the queue revision in the first save and keeps its planning scope", async () => {
+    const f = fixture()
+    const session = new ComposerDraftSession("thread:a", f.transport)
+    await session.load()
+    const source = { id: "pending", seq: 0 }
+    const remove = vi.fn(async () => true)
+    await session.importQueuedDraft("queued", remove, source, true)
+    expect(f.transport.save).toHaveBeenCalledWith(expect.objectContaining({
+      from_followup: source, planning_only: true, state: "editing",
+    }), expect.any(Map))
+    expect(remove).toHaveBeenCalledOnce()
+    expect(session.getSnapshot().draft.planning_only).toBe(true)
+    await expect(session.beginSend()).rejects.toThrow()
   })
 
   it("does not delete a queued source until its draft copy is durably saved", async () => {

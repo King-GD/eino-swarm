@@ -163,6 +163,14 @@ PUT has exactly one `snapshot` JSON form field:
 }
 ```
 
+The optional boolean `planning_only` means this draft requires planning.
+An absent field on an existing unmarked snapshot means no saved restriction.
+PUT can set this flag. It cannot remove an existing one, even on an empty
+edit. Check the returned revision and flag. DELETE clears both content and
+scope under the expected revision. Sending is a separate operation. A client
+must honor this field when retrying and carry it on the delivery request.
+Earlier clients cannot enforce a field they do not read.
+
 The encoded snapshot field is capped at 8 MiB, allowing JSON escapes for the
 1 MiB original UTF-8 text budget; total multipart body is capped at attachment
 bytes plus 9 MiB of metadata/framing. New files use `file.<id>` multipart fields. The original file name lives in the
@@ -3393,6 +3401,28 @@ row's restriction. The current mode still applies to older clients.
 If planning has ended, a stale send can return `409 plan_changed`.
 Refresh the conversation and keep the draft. Do not retry as execution.
 Image generation remains unavailable under a planning restriction.
+
+To copy unread steering text, pass the original event sequence as
+`from_steer_seq` in the editing snapshot. It must be positive and cannot
+be combined with `from_followup`. The server resolves the steer in the
+draft conversation and checks the originating turn, treating an unknown
+mode as restricted. The current conversation and click can narrow scope.
+The sequence applies only to this save. Successful storage does not
+establish that the manager has not read it. Retract the original steer
+separately and keep an uncertain copy if retraction is unconfirmed.
+
+When moving a text-only queue entry into the PC composer, include
+`from_followup: {id, seq}` in the draft PUT snapshot and `planning_only: true`
+if the click occurred in planning. The ID and sequence belong to that
+conversation. The source is checked during PUT and does not become part
+of the saved snapshot. The returned draft also carries the restriction
+from the selected revision or the current mode. After saving, send
+`DELETE /api/threads/:id/followups/:fid?expected_seq=N` for the same
+sequence. Zero and negative sequence numbers are valid. A malformed or
+repeated sequence parameter returns 400. A missing or changed revision
+on either step returns `409 draft_followup_changed`. Refresh the queue.
+On a failed second step mark the saved copy uncertain. DELETE without
+the parameter still removes the current item by ID.
 
 An existing row queued or revised in planning requires a planning turn.
 An older row without a recorded mode has the same restriction. Outside
