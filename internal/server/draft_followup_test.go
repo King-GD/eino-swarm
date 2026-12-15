@@ -56,3 +56,28 @@ func TestDraftAndRemovalCheckTheSameWaitingRevision(t *testing.T) {
 		t.Fatalf("row after matching delete = %v", err)
 	}
 }
+
+// The active thread may have left planning before a delayed copy arrives.
+// Verify the mode of the turn that actually accepted the steer.
+func TestDraftFromPlanningSteerStillRequiresPlanningAfterStop(t *testing.T) {
+	h := newHarness(t)
+	id := h.newThread()
+	planning := true
+	turn := &store.Turn{ThreadID: id, PlanModeAtStart: &planning}
+	if err := h.app.Store.CreateTurn(turn); err != nil {
+		t.Fatal(err)
+	}
+	ev := &store.Event{ThreadID: id, TurnID: turn.ID, Kind: "steer", Text: "pending"}
+	if err := h.app.Store.AppendEvent(ev); err != nil {
+		t.Fatal(err)
+	}
+	data := map[string]any{"from_steer_seq": ev.Seq, "text": ev.Text}
+	draftPut(t, h, "thread:"+h.newThread(), data, nil, http.StatusConflict)
+	key := "thread:" + id
+	draftPut(t, h, key, map[string]any{"text": ev.Text, "from_steer_seq": 0}, nil, http.StatusBadRequest)
+	draftPut(t, h, key, data, nil, http.StatusOK)
+	record := h.json(http.MethodGet, "/api/composer/drafts/"+url.PathEscape(key), nil, http.StatusOK)["draft"].(map[string]any)
+	if record["planning_only"] != true || record["from_steer_seq"] != nil {
+		t.Fatalf("steer scope = %v", record)
+	}
+}

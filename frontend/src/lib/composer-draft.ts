@@ -39,7 +39,7 @@ type DraftFollowup = { id: string; seq: number }
 export interface ComposerDraftTransport {
   load: (key: string) => Promise<ComposerDraftRecord>
   file: (key: string, id: string) => Promise<Blob>
-  save: (record: ComposerDraftRecord & { from_followup?: DraftFollowup }, files: Map<string, File>) => Promise<ComposerDraftRecord>
+  save: (record: ComposerDraftRecord & { from_followup?: DraftFollowup; from_steer_seq?: number }, files: Map<string, File>) => Promise<ComposerDraftRecord>
   clear: (key: string, revision: number) => Promise<ComposerDraftRecord>
 }
 export interface DraftSend { revision: number; generation: number }
@@ -331,7 +331,7 @@ export class ComposerDraftSession {
     })
   }
   async resumeEditing() { return this.using(async () => { this.update({ state: "editing" }); await this.flush() }) }
-  async importQueuedDraft(raw: string, remove: () => Promise<boolean>, source?: DraftFollowup, planning?: boolean) {
+  async importQueuedDraft(raw: string, remove: () => Promise<boolean>, source?: DraftFollowup | { steerSeq: number }, planning?: boolean) {
     return this.using(async () => {
       await this.load()
       await this.flush()
@@ -342,7 +342,8 @@ export class ComposerDraftSession {
         const parsed = composerDraftFromStored(raw)
         const saved = await this.client.save({
           ...recordOf(current), text: parsed.body, quotes: parsed.quotes, files: [], state: "editing",
-          ...(source ? { from_followup: source } : {}),
+          ...(source && "id" in source ? { from_followup: source } : {}),
+          ...(source && "steerSeq" in source ? { from_steer_seq: source.steerSeq } : {}),
           ...(planning ? { planning_only: true } : {}),
         }, new Map())
         let removed = false

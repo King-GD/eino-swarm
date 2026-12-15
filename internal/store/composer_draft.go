@@ -48,6 +48,7 @@ type DraftFollowup struct {
 // ComposerDraft is one versioned snapshot, independent of the HTTP port.
 type ComposerDraft struct {
 	FromFollowup *DraftFollowup `gorm:"-" json:"from_followup,omitempty"`
+	FromSteerSeq *int64         `gorm:"-" json:"from_steer_seq,omitempty"`
 	Key          string         `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
 	Revision     int64          `json:"revision"`
 	Text         string         `json:"text"`
@@ -112,6 +113,11 @@ func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 		}
 		if old.Revision != in.Revision {
 			return ErrDraftConflict
+		}
+		if in.FromSteerSeq != nil {
+			if err := bindDraftSteer(tx, &in); err != nil {
+				return err
+			}
 		}
 		if in.FromFollowup != nil {
 			if err := bindDraftFollowup(tx, &in); err != nil {
@@ -180,6 +186,35 @@ func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 		return ComposerDraft{}, fmt.Errorf("store: save composer draft: %w", err)
 	}
 	return in, nil
+}
+
+// A steer belongs to the turn that accepted it. Retraction can race with
+// Stop and mode changes, so keep the original restriction even if the copy
+// becomes uncertain. Registry retraction separately verifies unread status.
+func bindDraftSteer(tx *gorm.DB, in *ComposerDraft) error {
+	threadID, ok := strings.CutPrefix(in.Key, "thread:")
+	if !ok || in.FromFollowup != nil || *in.FromSteerSeq <= 0 || in.State != "editing" {
+		return ErrInvalidDraft
+	}
+	var scope struct {
+		PlanModeAtStart *bool
+		PlanMode        bool
+	}
+	err := tx.Table("events").
+		Select("turns.plan_mode_at_start, threads.plan_mode").
+		Joins("JOIN turns ON turns.id = events.turn_id AND turns.thread_id = events.thread_id").
+		Joins("JOIN threads ON threads.id = events.thread_id").
+		Where("events.thread_id = ? AND events.seq = ? AND events.kind = 'steer'", threadID, *in.FromSteerSeq).
+		Take(&scope).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrDraftFollowupChanged
+	}
+	if err != nil {
+		return err
+	}
+	in.PlanningOnly = in.PlanningOnly || scope.PlanMode || scope.PlanModeAtStart == nil || *scope.PlanModeAtStart
+	in.FromSteerSeq = nil
+	return nil
 }
 
 // An edit can narrow the source's scope through the click, the queue

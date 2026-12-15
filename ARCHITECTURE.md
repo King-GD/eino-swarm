@@ -164,6 +164,10 @@ the queue scope, the click and the current mode. Only text-only rows can
 be copied. After the durable save the client requests deletion of that same
 revision. A changed or missing row leaves the copy uncertain. Refresh the
 queue so the user can check both before sending.
+A copied unread steer uses the original event sequence in this conversation.
+Join that event to its turn in the save transaction. A planning or
+unclassified turn keeps its restriction after Stop. The manager inbox
+still decides whether retraction can succeed.
 An automatic drain belongs to the completed turn and cannot consume the queue
 after a different turn took ownership, even if that successor was stopped.
 An explicit queue request crossing a new question stays queued for later.

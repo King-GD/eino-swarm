@@ -385,6 +385,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-002 One turn per conversation
 
+- 从未读插入消息取回文字编辑时，按同一会话内的事件序号找到原回合。原规划模式或模式未知时只允许在规划中重发。保存副本不能证明消息仍未读，撤回不确定时保留待核对状态。见 `frontend/e2e/planning-unread.spec.ts`、`internal/store/draft_followup_test.go`。
+
 - 从队列取回文字编辑时，草稿保存和随后移除都须核对会话、消息 ID 和队列序号。复制后保留来源、点击时及保存时的规划限制。来源变化时不能删除新版本。保存后移除未确认时保留待核对副本。见 `internal/store/draft_followup_test.go`、`internal/engine/draft_followup_test.go`、`internal/server/draft_followup_test.go`、`frontend/e2e/planning-queue-edit.spec.ts`。
 
 - PC 在按下发送时保留规划限制，保存草稿、上传附件和空闲回退都不能丢失限制。明确的规划拒绝只解锁本次发送的原草稿，不清空正文或文件。响应丢失保留原有的待确认状态。见 `frontend/e2e/plan-followup.spec.ts`、`frontend/src/lib/composer-draft.test.ts`。

@@ -78,6 +78,78 @@ func TestDraftFromWaitingRequestKeepsItsScopeAndRevision(t *testing.T) {
 	}
 }
 
+func TestDraftFromASteerUsesTheOriginalTurnAndThread(t *testing.T) {
+	yes, no := true, false
+	for _, tc := range []struct {
+		name                   string
+		origin                 *bool
+		editing, clicked, want bool
+	}{
+		{"planning", &yes, false, false, true},
+		{"legacy", nil, false, false, true},
+		{"current mode", &no, true, false, true},
+		{"observed at click", &no, false, true, true},
+		{"ordinary", &no, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, th, _ := claimQueue(t)
+			turn := &Turn{ThreadID: th.ID, PlanModeAtStart: tc.origin}
+			if err := s.CreateTurn(turn); err != nil {
+				t.Fatal(err)
+			}
+			event := &Event{ThreadID: th.ID, TurnID: turn.ID, Kind: "steer", Text: "retained"}
+			if err := s.AppendEvent(event); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.UpdateThread(th.ID, map[string]any{"plan_mode": tc.editing}); err != nil {
+				t.Fatal(err)
+			}
+			in := ComposerDraft{Key: "thread:" + th.ID, FromSteerSeq: &event.Seq, Text: event.Text, PlanningOnly: tc.clicked}
+			got, err := s.SaveComposerDraft(t.Context(), in, nil)
+			if err != nil || got.FromSteerSeq != nil || got.PlanningOnly != tc.want {
+				t.Fatalf("steer copy = %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestSteerDraftRequiresOneMatchingSourceAndReadableMode(t *testing.T) {
+	s, th, item := claimQueue(t)
+	_, other := completionEvent(t, s, th.ID, "agent_message")
+	_, event := completionEvent(t, s, th.ID, "steer")
+	zero := int64(0)
+	key := "thread:" + th.ID
+	for _, bad := range []ComposerDraft{
+		{Key: key, FromSteerSeq: &zero},
+		{Key: "new:home", FromSteerSeq: &event.Seq},
+		{Key: key, FromSteerSeq: &event.Seq, FromFollowup: &DraftFollowup{ID: item.ID, Seq: &item.Seq}},
+		{Key: key, FromSteerSeq: &event.Seq, State: "sending"},
+	} {
+		if _, err := s.SaveComposerDraft(t.Context(), bad, nil); !errors.Is(err, ErrInvalidDraft) {
+			t.Fatalf("bad draft = %v", err)
+		}
+	}
+	in := ComposerDraft{Key: key, FromSteerSeq: &other.Seq, Text: "edited"}
+	if _, err := s.SaveComposerDraft(t.Context(), in, nil); !errors.Is(err, ErrDraftFollowupChanged) {
+		t.Fatalf("different event = %v", err)
+	}
+	failure := errors.New("steer origin unreadable")
+	if err := s.db.Callback().Query().Before("gorm:query").Register("test:fail_steer_source", func(tx *gorm.DB) {
+		if tx.Statement.Table == "events" {
+			_ = tx.AddError(failure)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	in.FromSteerSeq = &event.Seq
+	if _, err := s.SaveComposerDraft(t.Context(), in, nil); !errors.Is(err, failure) {
+		t.Fatalf("source error = %v", err)
+	}
+	if got, err := s.GetComposerDraft(t.Context(), key); err != nil || got.Revision != 0 {
+		t.Fatalf("failed copy changed draft = %+v, %v", got, err)
+	}
+}
+
 func TestInvalidQueueSourceCannotReplaceDraft(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "waiting.db"))
 	if err != nil {

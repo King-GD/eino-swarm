@@ -353,6 +353,19 @@ describe("Durable composer snapshots", () => {
     expect(f.stored().text).toBe("new input during delete")
   })
 
+  it("binds the original steer even when its removal is uncertain", async () => {
+    const f = fixture()
+    const session = new ComposerDraftSession("thread:a", f.transport)
+    await session.load()
+    await expect(session.importQueuedDraft("pending", async () => false, { steerSeq: 9 }, true)).rejects.toThrow()
+    const first = vi.mocked(f.transport.save).mock.calls[0][0]
+    expect(first).toMatchObject({ from_steer_seq: 9, planning_only: true })
+    expect(first).not.toHaveProperty("from_followup")
+    expect(session.getSnapshot().draft).toMatchObject({ state: "uncertain", planning_only: true })
+    await session.resumeEditing()
+    await expect(session.beginSend()).rejects.toThrow()
+  })
+
   it("includes the queue revision in the first save and keeps its planning scope", async () => {
     const f = fixture()
     const session = new ComposerDraftSession("thread:a", f.transport)

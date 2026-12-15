@@ -1,5 +1,11 @@
 # Testing
 
+In `frontend/e2e/planning-unread.spec.ts`, wait for the first model request
+before inserting a steer. Input posted earlier may already have been read.
+While the manager waits for an answer, edit the unread bubble, stop the turn
+and leave planning. Sending stays blocked until planning is restored.
+Use `frontend/e2e/conversation.spec.ts` for ordinary steering and queue edits.
+
 In `frontend/e2e/planning-queue-edit.spec.ts`, move a stopped planning
 request into the composer after exiting planning. Check the restored
 draft, refusal outside planning and one send after reentry. Edit a waiting

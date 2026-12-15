@@ -3402,6 +3402,15 @@ If planning has ended, a stale send can return `409 plan_changed`.
 Refresh the conversation and keep the draft. Do not retry as execution.
 Image generation remains unavailable under a planning restriction.
 
+To copy unread steering text, pass the original event sequence as
+`from_steer_seq` in the editing snapshot. It must be positive and cannot
+be combined with `from_followup`. The server resolves the steer in the
+draft conversation and checks the originating turn, treating an unknown
+mode as restricted. The current conversation and click can narrow scope.
+The sequence applies only to this save. Successful storage does not
+establish that the manager has not read it. Retract the original steer
+separately and keep an uncertain copy if retraction is unconfirmed.
+
 When moving a text-only queue entry into the PC composer, include
 `from_followup: {id, seq}` in the draft PUT snapshot and `planning_only: true`
 if the click occurred in planning. The ID and sequence belong to that

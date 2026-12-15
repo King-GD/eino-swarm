@@ -418,6 +418,11 @@ opened there both require planning on the PC. If the PC has left planning,
 the phone keeps your draft. Return to planning on the PC before trying
 again. Update both devices to protect a change during upload. If the PC
 does not support this check, the phone asks you to update it.
+Editing an unread message under the working line also keeps its original
+planning restriction. Stopping the turn and leaving planning do not remove
+it. When the message may already have been read, check the conversation
+before deciding whether to send your copy.
+
 If a planning answer finishes before the manager reads your inserted
 message, it gets the next planning turn ahead of other queued requests.
 If you already left planning, it waits in the queue instead.
