@@ -196,15 +196,22 @@ func TestUserlandHintTreatsBSDFamilyTheSame(t *testing.T) {
 	}
 }
 
-func TestShellForWindowsFallsBackToCmd(t *testing.T) {
+func TestWindowsManagerAndWorkerUseTheWorkspacePowerShellEvenWithComSpec(t *testing.T) {
 	t.Setenv("ComSpec", "")
 	t.Setenv("COMSPEC", "")
-	if got := shellFor("windows"); got != "cmd.exe" {
+	if got := shellFor("windows"); got != "powershell.exe" {
 		t.Fatalf("empty COMSPEC: %q", got)
 	}
 	t.Setenv("COMSPEC", `C:\Windows\System32\cmd.exe`)
-	if got := shellFor("windows"); got != `C:\Windows\System32\cmd.exe` {
+	if got := shellFor("windows"); got != "powershell.exe" {
 		t.Fatalf("COMSPEC: %q", got)
+	}
+	if goruntime.GOOS == "windows" {
+		for _, prompt := range []string{HostEnvironmentPrompt(), WorkerEnvironmentPrompt(t.TempDir())} {
+			if !strings.Contains(prompt, "- Shell: powershell.exe") || strings.Contains(prompt, "cmd.exe") {
+				t.Fatalf("prompt shell and tool differ: %s", prompt)
+			}
+		}
 	}
 }
 

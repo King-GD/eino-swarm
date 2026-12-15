@@ -7,6 +7,8 @@ import (
 	goruntime "runtime"
 	"strings"
 	"time"
+
+	"github.com/LubyRuffy/eino-swarm/internal/tools"
 )
 
 // HostEnvironmentPrompt is the live host snapshot injected into the manager's
@@ -139,10 +141,7 @@ func hostShell() string { return shellFor(goruntime.GOOS) }
 
 func shellFor(goos string) string {
 	if goos == "windows" {
-		if v := firstEnv("ComSpec", "COMSPEC"); v != "" {
-			return v
-		}
-		return "cmd.exe"
+		return tools.WindowsShell
 	}
 	if v := firstEnv("SHELL"); v != "" {
 		return v

@@ -608,9 +608,9 @@ timeouts.
 
 ### Tools in the transcript
 
-File read/write/edit, shell `exec` (also directory listings and filename and
-content search), web search and fetch come from
-[eino-tools](https://github.com/LubyRuffy/eino-tools). The transcript shows the
+File read/write/edit, web search and fetch come from
+[eino-tools](https://github.com/LubyRuffy/eino-tools). Agents use `exec` to run
+commands, list directories and search files. The transcript shows the
 command or query. A failed `exec` is a red error. A running `exec` stays one
 line; open the row to watch the stream. A `\r` overwrites the current line.
 The output box follows the tail; wheel-up unpins. The body does not stay open
@@ -624,7 +624,11 @@ A `skill_manage patch` row shows added and deleted line counts. Click it to
 compare the original text with its replacement. The same diff remains after
 reload, and a failed patch keeps its error beside the attempted change.
 
-Agents are told which OS, shell, and date they are on.
+Agents are told which OS, shell, and date they are on. On a Windows computer,
+`exec` uses Windows PowerShell without a profile or console window. No Bash
+installation is needed. Use PowerShell syntax, or `cmd.exe /c` for commands
+built into Command Prompt. The command runs in the foreground. When it exits
+or you stop it, its child processes are stopped too.
 
 ### Answers
 
@@ -1072,12 +1076,14 @@ the playback controls to pause or seek. M4A opens in the audio player.
 In Web mode, **Download** saves the original file. In the native desktop app,
 **Show in file manager** opens the location of the local file.
 
-The title-bar terminal (⌘J, and every click on the icon) starts a real shell
+On macOS and Linux the title-bar terminal (⌘J, and every click on the icon)
+starts a real shell
 in the task's `work/` directory, matching the agents. The project terminal
 still opens the project root. Changing the Files view does not change either
 working directory. The integrated terminal follows the app's light, dark, and color
 theme, including a hidden tab. Appearance **System** follows the system while
-it is running. Explicit Light or Dark stays fixed.
+it is running. Explicit Light or Dark stays fixed. On Windows, agents can run
+PowerShell commands through `exec`. The interactive terminal is unavailable.
 
 ## Projects
 

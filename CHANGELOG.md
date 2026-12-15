@@ -38,6 +38,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Windows 的主管和子智能体使用系统自带的 PowerShell 执行命令，无需安装 Bash。中文输入输出使用 UTF-8，前台命令结束或取消后会清理本次启动的子进程。#243
+
 - 恢复 Windows 两种架构的 Go 测试编译和全仓静态检查，保留 Unix 管道和托管命令的专项回归。#243
 
 - Windows 的 amd64 和 arm64 压缩包现在都包含带应用图标的桌面程序，双击 `zwai.exe` 时不再额外打开命令行窗口。#243

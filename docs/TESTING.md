@@ -11471,6 +11471,20 @@ return to Account across relaunch, retaining screenshots and AX trees. This
 case uses the offline PC fixture and does not accept a production account,
 Android installation or TestFlight distribution.
 
+### Windows foreground commands
+
+Run `go test -race ./internal/winjob` and the `TestWindowsBuild` cases in
+`./frontend` on Windows amd64. The tests use real Job Objects, wait for child
+processes on both return and cancellation, and exercise failed assignment,
+resume and termination. Cross-compilation alone does not exercise these paths.
+In `./internal/tools`, run `TestWindowsWorkspace`, `TestBindExecOutput` and
+`TestExecNamesAMissingWorkingDirectoryInsteadOfTheShell` on both Windows
+architectures. They check the workspace tool without Bash on PATH, UTF-8 text,
+console visibility, timeouts, output limits and live delivery before the
+command can continue. `TestWindowsManagerAndWorkerUseTheWorkspacePowerShellEvenWithComSpec`
+in `./internal/engine` checks both prompts. Keep a separate packaged-app check
+for the window, explorer icon and manual update offer.
+
 For the Windows desktop, run `GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go vet ./...`
 and repeat with `GOARCH=amd64`. The startup polling helper is shared across
 platforms. Managed-session wake fixtures run where sessions are supported.
