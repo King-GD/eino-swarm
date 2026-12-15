@@ -7,6 +7,9 @@ import { flatten, jsonPreview, looksPacked } from "./tool-preview"
 
 const SCHEDULED_CHECK = "This turn is a scheduled check."
 
+// A topic lookup can carry the entire previous wording of a project note.
+export const PROJECT_TOPIC_TOOL = "read_project_topic"
+
 const BOOKKEEPING = new Set([
   "schedule_wake",
   "schedule_task",
@@ -14,6 +17,7 @@ const BOOKKEEPING = new Set([
   "memory",
   "skill_manage",
   "skill_view",
+  PROJECT_TOPIC_TOOL,
   "close_agent",
   "wait_agents",
   "ask_user",

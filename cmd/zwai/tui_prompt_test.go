@@ -134,3 +134,48 @@ func containsTool(t *testing.T, tools []tool.BaseTool, name string) bool {
 	}
 	return false
 }
+
+// An initial --plan and an interactive plan must have the same worker scope.
+// A held standing goal cannot still be advertised as executable after Leave.
+func TestTUIPlanningAtStartupRestrictsWorkersAndHoldsTheGoal(t *testing.T) {
+	for _, key := range []string{"OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"} {
+		t.Setenv(key, "")
+	}
+	setup, err := assembleTUI(t.Context(), []string{"--mock", "--data-dir", t.TempDir(), "--goal", "prior-intent", "--plan", "review-proposal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer setup.cleanup()
+	s := setup.session
+	if !s.Plan.On() || !strings.Contains(s.Instruction, "You are planning") {
+		t.Fatal("planning was lost")
+	}
+	if s.Task != "review-proposal" {
+		t.Errorf("planning started with a paused objective as input: %q", s.Task)
+	}
+	if !containsTool(t, s.Registry.SubAgentTools, "read") || containsTool(t, s.Registry.SubAgentTools, "write") || containsTool(t, s.Registry.SubAgentTools, "exec") {
+		t.Error("startup exposed mutation or dropped read")
+	}
+	for _, on := range []bool{true, false} {
+		s.Plan.SetOn(on)
+		if strings.Contains(s.Plan.Instruction(), "prior-intent") || containsTool(t, s.Plan.ManagerTools(), engine.ToolCompleteGoal) {
+			t.Errorf("held objective is still executable, planning=%v", on)
+		}
+		if err := s.Switcher.Install(); err != nil {
+			t.Fatal(err)
+		}
+		c := s.Registry.WorkerConfiguration()
+		if c.ModelBuilder == nil || c.ModelBuilder("inspector", "id") == nil {
+			t.Fatal("missing worker model after switch")
+		}
+	}
+}
+
+// The attached client patches the goal before it sends a plan command.
+// Sending the goal instead would lose the actual planning request.
+func TestTUIRequestsThePlanBeforeTheStandingGoal(t *testing.T) {
+	opts, err := tuiLaunch([]string{"--goal", "work", "--plan", "review"})
+	if err != nil || opts.task != "/plan review" || opts.goal != "work" || !opts.interactive {
+		t.Fatalf("combined planning launch %+v %v", opts, err)
+	}
+}

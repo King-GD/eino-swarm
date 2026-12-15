@@ -271,7 +271,12 @@ func TestExploreOnlyDropsMutatingCatalogTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	set.TaskFileInstruction = "Read the current task's attachments at their recorded paths."
+	set.MCPAdmission = &MCPAdmission{}
 	got := ExploreOnly(set)
+	if got.TaskFileInstruction != set.TaskFileInstruction || got.MCPAdmission != nil {
+		t.Fatal("planning lost attachment routing or retained external tool admission")
+	}
 	drop := map[string]bool{}
 	for _, name := range MutatingCatalogNames() {
 		drop[name] = true

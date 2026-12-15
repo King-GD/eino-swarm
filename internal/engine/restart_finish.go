@@ -76,7 +76,7 @@ func (e *Engine) verifyReleasedTurn(rt *runtime) error {
 	if err != nil {
 		return fmt.Errorf("verify completed turn receipt before restart: %w", err)
 	}
-	for _, ev := range events {
+	for _, ev := range currentAttemptEvents(events) {
 		if !isManagerAgent(ev.AgentID) {
 			continue
 		}

@@ -22,6 +22,16 @@ reconciliation command is in [TESTING](TESTING.md).
 先读[发布执行最短路径与已知阻塞](RELEASE_FAST_PATH.md)：明确开发验证与发布的交接、
 有效回执复用、阶段计时，以及 v0.1.81 暴露的测试工具与恢复问题。
 
+The device page uses permanent per-platform latest links
+`/client/downloads/darwin-arm64.zip` and `/client/downloads/android.apk` on
+the gateway. Keep versioned GitHub filenames. After upload and before recording
+delivery, the release driver checks the first matching uploaded stable asset
+in the 20 most recent public releases against the accepted name and SHA-256.
+A missing or stale result fails that platform. Retry the same version after
+GitHub propagation, reusing the verified upload. The gateway caches results
+for up to five minutes. This check verifies public metadata, not a deployed
+gateway or a device installation.
+
 On first publication, `make release` and `make mobile-ios-release` run the
 complete TLC registry through the same runner as `make model-check`, using the
 release source checkout. Java is required. A failed run or a changed source

@@ -1,18 +1,20 @@
+import { VoicePreviewButton, voicePreviewKey, type VoicePreviewOptions } from "../shared/voice-preview"
 import { useId } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { SelectItem } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { audioOverridesWithoutControl, playableAudio, resolveAudioParameters, type AudioOverrides, type AudioParameterView, type AudioRole } from "@/lib/audio-parameters"
+import { audioOverridesWithoutControl, playableAudio, resolveAudioParameters, voiceLabel, type AudioOverrides, type AudioParameterView, type AudioRole } from "@/lib/audio-parameters"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import { Field, SettingsChoice, SettingsRow } from "./settings-field"
 
 /** Desktop settings use the same rows as local speech; phone controls stay compact. */
-export function GatewayAudioSettings({ view, role, value, onChange, labels, query }: {
+export function GatewayAudioSettings({ view, role, value, onChange, preview, labels, query }: {
   view?: AudioParameterView
   role: AudioRole
   value: AudioOverrides
   onChange: (value: AudioOverrides) => void
+  preview?: VoicePreviewOptions
   labels: Record<string, string>
   query: string
 }) {
@@ -33,6 +35,7 @@ export function GatewayAudioSettings({ view, role, value, onChange, labels, quer
   </> : null
   let valid = true
   try { valid = playableAudio(resolveAudioParameters(view!, value).effective, role) } catch { valid = false }
+  const previewKey = preview ? voicePreviewKey(view, value) : undefined
   const change = (key: keyof AudioOverrides, nextValue: string | number | undefined) => {
     const next = { ...value, [key]: nextValue }
     if (nextValue === undefined) delete next[key]
@@ -49,12 +52,17 @@ export function GatewayAudioSettings({ view, role, value, onChange, labels, quer
       const values = option.values.filter(v => key !== "response_format" || (role === "speech" ? ["mp3", "wav", "pcm"] : ["json", "verbose_json"]).includes(v))
       const invalid = value[key] !== undefined && !values.includes(value[key]!)
       const fallback = languageVoice ? value.voice ?? option.default : option.default
-      return <SettingsChoice key={key} label={labels[key]} query={query}
+      const isVoice = key === "voice" || key === "voice_zh" || key === "voice_en"
+      const display = (id: string) => isVoice ? voiceLabel(option, id, labels) : id
+      const sample = isVoice && preview ? <VoicePreviewButton
+        key={previewKey}
+        row={key} options={{ ...preview, ready: valid && preview.ready }} /> : null
+      return <SettingsChoice key={key} badge={sample} controlClassName={sample ? "max-w-[55%] [&_button]:max-w-full" : undefined} label={labels[key]} query={query}
         value={value[key] === undefined ? "default:" : `value:${value[key]}`}
         onValueChange={v => change(key, v === "default:" ? undefined : v.slice(6))}>
-        <SelectItem value="default:">{languageVoice ? labels.followVoice : labels.follow}{fallback !== undefined ? ` (${fallback})` : ""}</SelectItem>
+        <SelectItem value="default:">{languageVoice ? labels.followVoice : labels.follow}{fallback !== undefined ? ` (${display(fallback)})` : ""}</SelectItem>
         {invalid ? <SelectItem value={`value:${value[key]}`}>{value[key]} · {labels.invalid}</SelectItem> : null}
-        {values.map(v => <SelectItem key={v} value={`value:${v}`}>{v}</SelectItem>)}
+        {values.map(v => <SelectItem key={v} value={`value:${v}`}>{display(v)}</SelectItem>)}
       </SettingsChoice>
     })}
     {parameters.speed?.configurable ? <Field label={labels.speed}

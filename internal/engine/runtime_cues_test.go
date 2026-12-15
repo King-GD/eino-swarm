@@ -215,6 +215,8 @@ func TestAutomaticCompactFallbackOmitsRuntimeCorrectionsAtTheSummarizer(t *testi
 	state := []*schema.Message{
 		schema.SystemMessage("coordinate the current assignment"),
 		withMessageSource(schema.UserMessage(GoalContinueText()), store.MessageSourceHuman),
+		withMessageSource(schema.UserMessage(PlanImplementText()), store.MessageSourcePlan),
+		withMessageSource(schema.UserMessage(PlanImplementText()), store.MessageSourceHuman),
 		runtimeUserMessage(GoalContinueText()), runtimeUserMessage(cue),
 		schema.AssistantMessage("Earlier checks were recorded.", nil),
 		schema.UserMessage("Answer the current question."), overBudgetAssistant("Current reasoning."),
@@ -225,7 +227,7 @@ func TestAutomaticCompactFallbackOmitsRuntimeCorrectionsAtTheSummarizer(t *testi
 	stub.mu.Lock()
 	input := joinedContent(stub.in)
 	stub.mu.Unlock()
-	if strings.Count(input, GoalContinueText()) != 1 || strings.Contains(input, cue) {
+	if strings.Count(input, GoalContinueText()) != 1 || strings.Count(input, PlanImplementText()) != 1 || strings.Contains(input, cue) {
 		t.Fatalf("the actual automatic fallback leaked runtime input or lost the human quote: %s", input)
 	}
 }

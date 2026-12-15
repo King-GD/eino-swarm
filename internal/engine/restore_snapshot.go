@@ -171,6 +171,23 @@ func (e *Engine) recordRestoreResult(turn *store.Turn, events, checkpoints int, 
 	e.log.Info("engine conversation restoration", "phase", phase, "error_category", category, "thread", turn.ThreadID, "turn", turn.ID, "duration_ms", time.Since(started).Milliseconds(), "scanned_events", events, "checkpoint_reads", checkpoints)
 }
 
+func isManagerRetry(event *store.Event) bool {
+	return event.Kind == KindFailureContinued && isManagerAgent(event.AgentID)
+}
+
+// currentAttemptEvents takes one turn's ordered trace. A retry retains the
+// original input, completed tools and worker history, but only events after
+// the latest manager retry can supply a checkpoint or terminal result.
+// Explicit Stop is checked independently across the entire turn.
+func currentAttemptEvents(events []store.Event) []store.Event {
+	for i := len(events) - 1; i >= 0; i-- {
+		if isManagerRetry(&events[i]) {
+			return events[i+1:]
+		}
+	}
+	return events
+}
+
 func checkpointFromRestoreEvents(events []store.Event, snapshots []*restoreSnapshot) (*restartCheckpoint, int) {
 	if s := firstRestore(snapshots); s != nil {
 		if s.checkpointEvent != nil {

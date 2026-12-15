@@ -28,7 +28,8 @@ test("selected passages use the Chinese and English voices configured on the pho
           heartbeat_interval: 30, presence_ttl: 90,
         } : pathname === voiceCatalog ? [{ id: "chat", model_type: "chat" }, {
           id: "speech", model_type: "speech", audio: { version: 1, revision: "voices-1", status: "configured", parameters: {
-            voice: { values: ["default-speaker", "speaker-zh", "speaker-en"], default: "default-speaker", configurable: true },
+            voice: { values: ["default-speaker", "speaker-zh", "speaker-en"], default: "default-speaker", configurable: true,
+              profiles: { "speaker-zh": { name: "Evening", gender: "male" }, "speaker-en": { name: "Morning", gender: "female" } } },
             response_format: { values: ["pcm"], default: "pcm", configurable: false },
             stream_format: { values: ["audio"], default: "audio", configurable: false },
           } },
@@ -53,6 +54,20 @@ test("selected passages use the Chinese and English voices configured on the pho
   await settings.locator("summary").filter({ hasText: "语音朗读" }).click()
   await settings.getByRole("combobox", { name: "中文音色" }).selectOption("value:speaker-zh")
   await settings.getByRole("combobox", { name: "英文音色" }).selectOption("value:speaker-en")
+  await expect(settings.getByRole("option", { name: "Evening · 男声 · speaker-zh" }).first()).toBeAttached()
+  await expect(settings.getByRole("option", { name: "Morning · 女声 · speaker-en" }).first()).toBeAttached()
+  for (const language of ["中文", "英文", "默认"]) {
+    await settings.getByRole("button", { name: "试听" + language + "音色" }).tap()
+    const stop = settings.getByRole("button", { name: "停止试听" })
+    await expect(stop).toHaveAttribute("data-playback-state", "playing")
+    await stop.tap()
+  }
+  expect(spoken.splice(0)).toEqual([
+    { model: "speech", input: expect.stringMatching(/\p{Script=Han}/u), voice: "speaker-zh" },
+    { model: "speech", input: expect.stringMatching(/[a-z]/i), voice: "speaker-en" },
+    { model: "speech", input: expect.stringMatching(/\p{Script=Han}/u) },
+  ])
+  expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await settings.screenshot({ path: info.outputPath("localized-voice-settings.png") })
   await page.reload()
 

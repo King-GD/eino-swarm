@@ -479,6 +479,32 @@ def github_platform(root, version, source_sha, platform, state, *, urgent_reason
     return {'status': 'published', 'digests': digests if digests is not None else {p.name: sha256(p) for p in files}}
 
 
+def verify_latest_download(version, digests):
+    """Mirror the Gateway's public /client/downloads/:asset selection."""
+    if set(digests) == {f'zwai-{version}-darwin-amd64.zip'}:
+        return None  # Intel builds have no device-page shortcut.
+    if len(digests) != 1:
+        raise ValueError('Expected one client download')
+    name, digest = next(iter(digests.items()))
+    suffix = name.removeprefix(f'zwai-{version}-')
+    if suffix not in ('android.apk', 'darwin-arm64.zip') or not re.fullmatch('[a-f0-9]{64}', digest):
+        raise ValueError('Invalid client download name or SHA-256')
+    raw = run(['curl', '-q', '-fsS', '--max-time', '15', '--retry', '2',
+               'https://api.github.com/repos/LubyRuffy/eino-swarm/releases?per_page=20'])
+    for row in json.loads(raw):
+        tag = row['tag_name']
+        if row.get('draft') or row.get('prerelease') or not re.fullmatch(r'v[0-9]+[.][0-9]+[.][0-9]+', tag):
+            continue
+        candidate = f'zwai-{tag[1:]}-{suffix}'
+        for asset in row['assets']:
+            if asset['name'] != candidate or asset.get('state') != 'uploaded':
+                continue
+            if candidate != name or asset.get('digest') != 'sha256:' + digest:
+                raise ValueError(f'Latest public {suffix} does not match {name} and its SHA-256')
+            return name
+    raise ValueError(f'No public download for {name} yet; retry this platform after propagation')
+
+
 def record_installer(version, source_sha, platform, result):
     path = Path(os.environ.get('DELIVERY_STATE', home() / 'issue-automation/delivery-state.json'))
     delivery = read_json(path, {})
@@ -592,6 +618,10 @@ def execute(root, version, selected, state_path, check=False, *, urgent_reason=N
                 result = {'status': 'preflight_passed'}
             else:
                 result = github_platform(root, version, source_sha, platform, state, urgent_reason=urgent_reason)
+                if platform in ('macos', 'android') and result['status'] == 'published':
+                    latest = verify_latest_download(version, result.get('digests', {}))
+                    if latest:
+                        result['latest_download'] = latest
             if not check:
                 state[platform] = result
                 if platform != 'ios' and result['status'] == 'published':

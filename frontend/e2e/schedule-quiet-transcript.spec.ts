@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type APIRequestContext } from "@playwright/test"
 import { mkdir, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { freshConversation, reloadOpenConversation, statusBadge } from "./session"
@@ -9,6 +9,7 @@ const final = "The check is complete."
 const fileContents = "Offline verification receipt"
 const readCallID = "verification-read"
 const reportCallID = "verification-report"
+const repeatedFinding = "All assigned inputs were verified."
 
 type ModelInput = {
   messages: { role: string; content?: string; tool_call_id?: string }[]
@@ -21,7 +22,7 @@ type BrowserEvents = Window & {
   scheduleQuietReady?: string[]
 }
 
-async function startModel(file: string) {
+async function startModel(file: string, repeat = false) {
   let releaseReport = () => {}
   const reportGate = new Promise<void>((resolve) => { releaseReport = resolve })
   let releasePolicy = () => {}
@@ -43,6 +44,9 @@ async function startModel(file: string) {
           throw new Error("Expected tool-free claim classification")
         }
         const candidate = JSON.parse(messages[1].content ?? "") as { messages: string[] }
+        if (repeat && (candidate.messages.length !== 1 || candidate.messages[0] !== repeatedFinding)) {
+          throw new Error("Unexpected report verification input")
+        }
         if (candidate.messages.includes(final)) {
           policyHeld = true
           await policyGate
@@ -63,7 +67,10 @@ async function startModel(file: string) {
         if (!receipt(readCallID).includes(fileContents)) throw new Error("The actual read result did not reach the manager")
         await reportGate
       } else if (round === 3) {
-        if (JSON.parse(receipt(reportCallID)).quiet !== true) throw new Error("The empty report did not reach the manager")
+        const report = JSON.parse(receipt(reportCallID))
+        if (!report.ok || !report.report_pending || report.quiet !== !repeat || report.armed_this_turn !== repeat) {
+          throw new Error("The original report receipt did not reach the manager")
+        }
       } else if (round !== 1) {
         throw new Error("The check requested an unexpected model round")
       }
@@ -78,15 +85,16 @@ async function startModel(file: string) {
       }
       if (round === 1) {
         chunk({ role: "assistant", reasoning_content: thought })
-        chunk({ content: result })
+        if (!repeat) chunk({ content: result })
         call(readCallID, "read", { file_path: file })
-      } else if (round === 2) {
+      } else if (round === 2 || repeat) {
         chunk({ role: "assistant" })
-        call(reportCallID, "report_schedule", { findings: "" })
+        call(round === 2 ? reportCallID : "repeated-report", "report_schedule",
+          repeat ? { findings: repeatedFinding, next_in_s: 300 } : { findings: "" })
       } else {
         chunk({ role: "assistant", content: final })
       }
-      chunk({}, round === 3 ? "stop" : "tool_calls")
+      chunk({}, round === 3 && !repeat ? "stop" : "tool_calls")
       response.end("data: [DONE]\n\n")
     } catch (error) {
       errors.push(String(error))
@@ -112,6 +120,17 @@ async function startModel(file: string) {
   }
 }
 
+async function configureScheduledModel(request: APIRequestContext, url: string) {
+  const { settings } = await (await request.get("/api/settings")).json()
+  expect((await request.put("/api/settings", { data: {
+    models: { default: "quiet-transcript", providers: [{ id: "quiet-transcript", label: "Offline schedule transcript",
+      base_url: url, model: "fixture-model", api_key: "", api_mode: "chat_completions" }] },
+    swarm: { ...settings.swarm, auto_title: false, composer_predictions: false, schedule_min_interval_seconds: 1 },
+    memory: { ...settings.memory, auto_review: false },
+    ui: { ...settings.ui, transcript_mode: "developer" },
+  } })).ok()).toBe(true)
+}
+
 test("a watched automatic empty report keeps the check visible during work and after reload", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT !== "1", "requires the gated schedule transcript model")
   await mkdir(info.outputDir, { recursive: true })
@@ -120,14 +139,7 @@ test("a watched automatic empty report keeps the check visible during work and a
   const model = await startModel(file)
   let scheduleID = ""
   try {
-    const { settings } = await (await request.get("/api/settings")).json()
-    expect((await request.put("/api/settings", { data: {
-      models: { default: "quiet-transcript", providers: [{ id: "quiet-transcript", label: "Offline schedule transcript",
-        base_url: model.url, model: "fixture-model", api_key: "", api_mode: "chat_completions" }] },
-      swarm: { ...settings.swarm, auto_title: false, composer_predictions: false, schedule_min_interval_seconds: 1 },
-      memory: { ...settings.memory, auto_review: false },
-      ui: { ...settings.ui, transcript_mode: "developer" },
-    } })).ok()).toBe(true)
+    await configureScheduledModel(request, model.url)
     await page.addInitScript(() => {
       const NativeEventSource = window.EventSource
       const reports: ScheduleReport[] = []
@@ -208,6 +220,70 @@ test("a watched automatic empty report keeps the check visible during work and a
       if (!replay) await reloadOpenConversation(page)
     }
     expect(model.errors).toEqual([])
+  } finally {
+    try { if (scheduleID) await request.delete(`/api/schedules/${scheduleID}`, { timeout: 5000 }) }
+    finally { await model.close() }
+  }
+})
+
+test("repeating a successful report settles the check and keeps its first deadline after reload", async ({ page, request }, info) => {
+  test.skip(process.env.ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT !== "1", "requires the gated schedule transcript model")
+  await mkdir(info.outputDir, { recursive: true })
+  const file = info.outputPath("observation.txt")
+  await writeFile(file, fileContents, { mode: 0o600 })
+  const model = await startModel(file, true)
+  let scheduleID = ""
+  try {
+    await configureScheduledModel(request, model.url)
+    await freshConversation(page)
+    const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    const armed = await request.post("/api/schedules", { data: {
+      kind: "thread", thread_id: threadID, title: "Inspect inputs", prompt: "Check the current evidence.", every_s: 3600,
+    } })
+    expect(armed.status()).toBe(201)
+    scheduleID = (await armed.json()).schedule.id
+    const path = `/api/schedules/${scheduleID}`
+    const fired = await request.post(`${path}/run`)
+    expect(fired.status()).toBe(202)
+    const { turn } = await fired.json()
+    await expect.poll(model.rounds).toBe(2)
+    await expect(statusBadge(page)).toContainText("Working")
+    model.releaseReport()
+    await expect.poll(async () => (await (await request.get(path)).json()).runs[0]?.status).toBe("findings")
+    const { runs, schedule } = await (await request.get(path)).json()
+    expect(runs).toMatchObject([{ turn_id: turn.id, summary: repeatedFinding }])
+    const trace = await (await request.get(`/api/trace/${turn.id}`)).json()
+    expect(trace.turn).toMatchObject({ status: "done", thread_id: threadID })
+    const events = trace.events as { kind: string; tool_call_id?: string; text: string }[]
+    const reports = events.filter((event) => event.kind === "schedule_report")
+    expect(reports.map((event) => JSON.parse(event.text))).toEqual([{ findings: repeatedFinding, quiet: false }])
+    const receipts = events.filter((event) => event.kind === "tool_result" && event.tool_call_id !== readCallID)
+    expect(receipts.map((event) => JSON.parse(event.text))).toMatchObject([
+      { armed_this_turn: true, next_run_at: schedule.next_run_at }, { armed_this_turn: false, duplicate_of: reportCallID },
+    ])
+    expect(events.filter((event) => ["max_iterations", "error", "model_retry"].includes(event.kind))).toHaveLength(0)
+    expect(events.filter((event) => event.kind === "done")).toHaveLength(1)
+    expect(trace.llm_calls.filter((call: { agent_id: string }) => call.agent_id === "schedule-answer-policy")).toHaveLength(1)
+    const transcript = page.getByTestId("transcript")
+    for (const state of ["live", "reloaded"]) {
+      if (state === "reloaded") await reloadOpenConversation(page)
+      await expect(statusBadge(page)).toContainText("Waiting")
+      // Cold history lazily loads the tool ranges on either side of the
+      // schedule event. Open both before comparing their actual receipts.
+      if (state === "reloaded") {
+        const groups = transcript.getByTestId("work-fold")
+        await expect(groups.first()).toBeVisible()
+        for (const group of await groups.all()) {
+          if (await group.getAttribute("aria-expanded") === "false") await group.click()
+        }
+      }
+      await expect(transcript.getByRole("button", { name: /^report_schedule/ })).toHaveCount(2)
+      await expect(transcript).toContainText(repeatedFinding)
+      await writeFile(info.outputPath(`report-${state}.png`), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    }
+    expect(model.rounds()).toBe(3)
+    expect(model.errors).toEqual([])
+    await writeFile(info.outputPath("report-trace.json"), JSON.stringify(trace, null, 2), { mode: 0o600 })
   } finally {
     try { if (scheduleID) await request.delete(`/api/schedules/${scheduleID}`, { timeout: 5000 }) }
     finally { await model.close() }

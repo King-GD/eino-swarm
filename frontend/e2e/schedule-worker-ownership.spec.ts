@@ -17,13 +17,17 @@ test("a failed scheduled check retains its owned worker and the next check colle
     const { settings } = await (await request.get("/api/settings")).json()
     expect((await request.put("/api/settings", { data: {
       models: { default: "fixture-provider", providers: [{ id: "fixture-provider", label: "Offline worker ownership regression", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
-      swarm: { ...settings.swarm, auto_title: false, schedule_min_interval_seconds: 1 },
+      swarm: { ...settings.swarm, auto_title: false, composer_predictions: false, schedule_min_interval_seconds: 1 },
       memory: { ...settings.memory, auto_review: false },
     } })).ok()).toBe(true)
+    // A tool-free composer prediction would be counted as a second worker
+    // by the intentional single-worker fixture. Verify the active setting.
+    const active = (await (await request.get("/api/settings")).json()).settings.swarm
+    expect(active.composer_predictions).toBe(false)
     await freshConversation(page)
     const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
     expect(threadID).toBeTruthy()
-    const created = await request.post("/api/schedules", { data: { kind: "thread", thread_id: threadID, prompt: "Inspect the assigned task state.", every_s: 3600 } })
+    const created = await request.post("/api/schedules", { data: { kind: "thread", thread_id: threadID, title: "Worker ownership", prompt: "Inspect the assigned task state.", every_s: 3600 } })
     expect(created.ok()).toBe(true)
     scheduleID = (await created.json()).schedule.id
     const accepted = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/threads/${threadID}/deliver`)

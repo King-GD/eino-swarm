@@ -47,10 +47,30 @@ func inputMessageSource(in UserInput) string {
 	case in.ContinueSchedule:
 		return "schedule"
 	case in.ImplementPlan:
-		return "plan"
+		return store.MessageSourcePlan
 	default:
 		return store.MessageSourceHuman
 	}
+}
+
+// A plan approval is an instruction within its own implementation only.
+// Keep it for same-turn recovery, never as a human request in later turns.
+func (e *Engine) markLegacyApproval(row *store.Message) error {
+	if row.Source != "" || row.Role != string(schema.User) || row.Content != PlanImplementText() {
+		return nil
+	}
+	accepted, err := e.store.LegacyPlanInput(*row)
+	if err != nil {
+		return err
+	}
+	if accepted {
+		row.Source = store.MessageSourcePlan
+	}
+	return nil
+}
+
+func turnLocalInput(role schema.RoleType, source string) bool {
+	return source == store.MessageSourceRuntime || (role == schema.User && source == store.MessageSourcePlan)
 }
 
 // Legacy matching is deliberately exact. A quoted prefix or similar prose is
@@ -106,7 +126,10 @@ func legacyRuntimeCue(text string) bool {
 func (e *Engine) withoutRuntimeRows(rows []store.Message) ([]store.Message, error) {
 	out := make([]store.Message, 0, len(rows))
 	for _, row := range rows {
-		if row.Source == store.MessageSourceRuntime {
+		if err := e.markLegacyApproval(&row); err != nil {
+			return nil, err
+		}
+		if turnLocalInput(schema.RoleType(row.Role), row.Source) {
 			continue
 		}
 		if row.Role == string(schema.User) && row.Source == "" && legacyRuntimeCue(row.Content) {

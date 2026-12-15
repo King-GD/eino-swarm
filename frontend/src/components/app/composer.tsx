@@ -210,7 +210,7 @@ export function Composer({
   planMarkdown?: string
   awaitingAnswer?: boolean
   onSetPlan?: (text: string, threadId?: string) => void | boolean | Promise<boolean>
-  onSavePlan?: (text: string) => void
+  onSavePlan?: (text: string, original: string) => Promise<boolean>
   onImplementPlan?: () => void
   onLeavePlan?: () => void
 }) {
