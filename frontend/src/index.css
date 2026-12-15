@@ -693,6 +693,10 @@
    a chat that looks unscrollable is a chat people think is broken. */
 }
 
+.thought-preview-fade {
+  mask-image: linear-gradient(to right, transparent 0, black 20px, black 100%);
+}
+
 [data-process-commentary] [data-slot="assistant-message"] {
   @apply px-2 py-1;
 }

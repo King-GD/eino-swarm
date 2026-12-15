@@ -150,8 +150,8 @@ describe("user transcript mode", () => {
       const state = reasoningState("first thought", true)
       state.pulse = { at: new Date().toISOString(), elapsedMs: 9000, agents: [] }
       const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
-      expect(screen.getByTestId("single-work")).toHaveTextContent(/^Thinking$/)
-      expect(screen.getByTestId("single-work")).not.toHaveTextContent("first thought")
+      expect(screen.getByTestId("single-work")).toHaveTextContent("Thinking")
+      expect(screen.getByTestId("thought-live-preview")).toHaveTextContent("first thought")
       expect(screen.queryByTestId("heartbeat")).toBeNull()
       act(() => vi.advanceTimersByTime(2000))
       const manager = state.agents.manager
@@ -181,15 +181,22 @@ describe("user transcript mode", () => {
     expect(screen.queryByTestId("work-fold")).toBeNull()
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByTestId("thought-live-preview")).toHaveTextContent("then a closer look")
     fireEvent.click(screen.getByTestId("thought-toggle"))
+    expect(screen.queryByTestId("thought-live-preview")).toBeNull()
     expect(screen.getByTestId("thought-scroll")).toHaveTextContent("then a closer look")
     view.rerender(<Transcript state={reasoningState("first pass\nthen a closer look\nnext thought", true)} loaded onSelectAgent={() => {}} />)
     expect(screen.getByTestId("thought-scroll")).toHaveTextContent("next thought")
     fireEvent.click(screen.getByTestId("thought-toggle"))
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
+    expect(screen.getByTestId("thought-live-preview")).toHaveTextContent("next thought")
     view.rerender(<Transcript state={reasoningState("first pass\nthen a closer look\nnext thought\nlast thought", true)} loaded onSelectAgent={() => {}} />)
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
+    expect(screen.getByTestId("thought-live-preview")).toHaveTextContent("last thought")
+    view.rerender(<Transcript state={reasoningState("first pass\nthen a closer look\nnext thought\nlast thought", false)} loaded onSelectAgent={() => {}} />)
+    expect(screen.queryByTestId("thought-live-preview")).toBeNull()
+    expect(screen.getByTestId("thought-toggle")).toHaveTextContent(/^Thought$/)
   })
 
   it("keeps a single pending tool body folded while the answer stays visible", () => {

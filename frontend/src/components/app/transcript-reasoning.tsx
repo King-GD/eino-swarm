@@ -1,15 +1,17 @@
 import { Brain, ChevronDown, ChevronRight, Loader2 } from "lucide-react"
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import { MarqueeText } from "@/components/app/marquee"
 import { Disclosure } from "@/components/ui/collapsible"
 import {
+  latestThoughtPreview,
   thoughtExpanded,
   thoughtFollowsStream,
   thoughtHasHiddenPrefix,
 } from "@/lib/thought-scroll"
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
+import { cn } from "@/lib/utils"
 
 export function Reasoning({ block, reveal, activitySuffix, defaultCollapsed = false }: {
   block: Block
@@ -22,6 +24,7 @@ export function Reasoning({ block, reveal, activitySuffix, defaultCollapsed = fa
   // User view keeps process detail folded; inspection views can watch it live.
   // A reader's choice survives tokens, and Find still reveals matching text.
   const expanded = thoughtExpanded(Boolean(block.streaming) && !defaultCollapsed, choice) || Boolean(reveal)
+  const preview = block.streaming && !expanded ? latestThoughtPreview(block.text) : ""
   return (
     <Disclosure
       open={expanded}
@@ -37,19 +40,49 @@ export function Reasoning({ block, reveal, activitySuffix, defaultCollapsed = fa
           {block.streaming ? (
             <MarqueeText text={t("transcript.thinking")} active className="flex-none w-fit text-(length:--chrome-font-size)" />
           ) : (
-            <span className="text-(length:--chrome-font-size)">{t("transcript.thought")}</span>
+            <span className="shrink-0 text-(length:--chrome-font-size)">{t("transcript.thought")}</span>
           )}
+          {preview ? <ThoughtLivePreview text={preview} /> : null}
           {activitySuffix}
           {expanded ? (
-            <ChevronDown className="size-3.5 opacity-60" />
+            <ChevronDown className="size-3.5 shrink-0 opacity-60" />
           ) : (
-            <ChevronRight className="size-3.5 opacity-60" />
+            <ChevronRight className="size-3.5 shrink-0 opacity-60" />
           )}
         </>
       }
     >
       <ThoughtBody text={block.text} streaming={block.streaming} />
     </Disclosure>
+  )
+}
+
+/** Single-line streaming preview beside "Thinking": grows naturally from
+ *  left to right and keeps the newest words pinned at the right edge once
+ *  the line overflows, fading earlier words softly on the left. */
+function ThoughtLivePreview({ text }: { text: string }) {
+  const scrollerRef = useRef<HTMLSpanElement>(null)
+  const [fadeLeft, setFadeLeft] = useState(false)
+
+  useLayoutEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const overflow = el.scrollWidth > el.clientWidth + 1
+    el.scrollLeft = overflow ? el.scrollWidth : 0
+    setFadeLeft(overflow)
+  }, [text])
+
+  return (
+    <span
+      ref={scrollerRef}
+      data-testid="thought-live-preview"
+      className={cn(
+        "min-w-0 flex-1 overflow-hidden whitespace-nowrap text-(length:--chrome-font-size) text-muted-foreground/80",
+        fadeLeft && "thought-preview-fade",
+      )}
+    >
+      {text}
+    </span>
   )
 }
 

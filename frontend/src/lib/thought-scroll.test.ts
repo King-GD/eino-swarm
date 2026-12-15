@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   THOUGHT_VISIBLE_LINES,
+  latestThoughtPreview,
   thoughtExpanded,
   thoughtFollowsStream,
   thoughtHasHiddenPrefix,
@@ -38,5 +39,11 @@ describe("thought scroll", () => {
     expect(thoughtExpanded(false, null)).toBe(false)
     expect(thoughtExpanded(false, true)).toBe(true)
     expect(thoughtExpanded(false, false)).toBe(false)
+  })
+
+  it("extracts the latest non-empty collapsed line for the live preview strip", () => {
+    expect(latestThoughtPreview("")).toBe("")
+    expect(latestThoughtPreview("  \n\t\n ")).toBe("")
+    expect(latestThoughtPreview("first line\n  second   line \n\n")).toBe("second line")
   })
 })

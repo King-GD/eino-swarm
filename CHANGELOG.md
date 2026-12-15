@@ -221,7 +221,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   immediately while trailing thinking or cloud-wait status renders on a separate
   live row below it, and cloud tool receipts close any prior streaming thought.
   Intermediate process commentary uses muted styling matching cloud progress notes.
-  Delivered mid-turn steer messages render as
+  Live thinking rows stream a single-line left-to-right preview of the latest
+  thought line beside "Thinking" and settle into a collapsible "Thought" toggle
+  once finished. Delivered mid-turn steer messages render as
   standard user message bubbles once read by the model instead of dashed status
   cards. User view keeps the
   title bar's running clock while the activity line shows progress and cloud
