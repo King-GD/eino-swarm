@@ -4062,6 +4062,9 @@ Home appearance tests wait for the acknowledged deletion of the submitted
 `new:home` revision before closing the page. A visible thread title can
 precede that acknowledgement. Clear unsent suggestions through the editor
 and wait for the saved revision before the next case uses the same scope.
+When checking the active turn after two sends, wheel up in the transcript
+gutter and verify the scroll position as well as the highlighted turn.
+Assigning `scrollTop` alone can race the final follow-to-bottom layout.
 Run the quiet schedule case separately with `ZWAI_MOCK_SCHEDULE_QUIET=1`
 and `-g 'unattended quiet checks'`. The other cases require findings.
 For the Go boundaries run the store, engine and server packages with
