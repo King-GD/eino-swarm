@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, reloadOpenConversation } from "./session"
+import { composer, freshConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
 
 test("switches the thinking level and keeps it after a reload", async ({ page }) => {
   await freshConversation(page)
@@ -32,6 +32,14 @@ test("sets Thinking off before the first message from the home composer", async 
   await level.click()
   await page.getByRole("menuitemradio", { name: "Thinking off (unverified)", exact: true }).click()
   await expect(level).toHaveText("Thinking off (unverified)")
+  await waitForDraftSaved(page)
+  await expect(page.locator('[data-testid="thread-row"][aria-current="true"]')).toHaveCount(0)
+  await page.reload()
+  await expect(level).toHaveText("Thinking off (unverified)")
+  await composer(page).fill("Use the selected thinking level")
+  await composer(page).press("Enter")
+  await expect(page.getByTestId("transcript")).toBeVisible()
+  await waitForIdle(page)
   await reloadOpenConversation(page)
   await expect(level).toHaveText("Thinking off (unverified)")
 })
@@ -174,6 +182,8 @@ test("switches directly between all composer pickers without flashing the frame 
   await pickers.tools.click()
   await pickers.tools.click()
   await expect(page.locator("[data-composer-popup]")).toHaveCount(0)
+  await input.fill("")
+  await waitForDraftSaved(page)
 })
 
 test("home has one input surface and the folded title bar shares its background", async ({ page }) => {

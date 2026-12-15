@@ -1,6 +1,16 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { waitForDraftSaved } from "./session"
 import { pinTheme } from "./theme"
+
+/** The title can appear while the home draft is still marked as sending.
+ * Closing the page then leaves the next window with an uncertain send. */
+async function waitForHomeClear(page: Page) {
+  const response = await page.waitForResponse(res =>
+    res.request().method() === "DELETE" && new URL(res.url()).pathname === "/api/composer/drafts/new%3Ahome")
+  expect(response.status()).toBe(200)
+  expect((await response.json()).draft).toMatchObject({ key: "new:home", state: "editing", text: "", files: [] })
+}
 
 for (const hasProjects of [true, false]) {
   test(`home applies appearance while the ${hasProjects ? "populated" : "empty"} project list loads`, async ({ page, request }) => {
@@ -178,7 +188,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.mouse.down()
     await expect(send).toHaveCSS("scale", "none")
     await expect(glyph).toHaveCSS("color", ink)
-    await page.mouse.up()
+    await Promise.all([waitForHomeClear(page), page.mouse.up()])
     await expect(page.getByTestId("thread-title")).toBeVisible()
     await expect(title).toHaveCount(0)
   })
@@ -224,6 +234,8 @@ for (const theme of ["light", "dark"] as const) {
     expect(earthRequests).toEqual([expect.stringContaining(`fofa-earth-${theme}-`)])
     await stage.locator(".wb-idea").first().click()
     await expect(page.getByTestId("composer-input")).not.toHaveValue("")
+    await page.getByTestId("composer-input").fill("")
+    await waitForDraftSaved(page)
   })
 }
 
@@ -270,6 +282,11 @@ test("new conversation keeps the welcome surface mounted while its log loads", a
   await page.route("**/api/threads/*/log?**", async route => { await pending; await route.continue() })
   const requested = page.waitForRequest("**/api/threads/*/log?**")
   await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  const input = page.getByTestId("composer-input")
+  await expect(input).toBeFocused()
+  await input.fill("Open the first turn")
+  const cleared = waitForHomeClear(page)
+  await input.press("Enter")
   try {
     await requested
     await expect(dock).toHaveCSS("opacity", "1")
@@ -278,6 +295,7 @@ test("new conversation keeps the welcome surface mounted while its log loads", a
     expect(await welcome!.evaluate(el => el.isConnected)).toBe(true)
     expect(await dock.boundingBox()).toEqual(before)
   } finally { release() }
+  await cleared
   await expect(page.getByTestId("composer-input")).toBeEnabled()
   await expect(page.getByTestId("composer-input")).toBeFocused()
 })

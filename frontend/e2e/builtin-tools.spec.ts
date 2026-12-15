@@ -43,7 +43,9 @@ test("Responses reissued call IDs complete once and survive a cold transcript", 
       memory: { ...settings.memory, auto_review: false },
     } })
     expect(configured.ok()).toBe(true)
-    await freshConversation(page)
+    await page.goto("/")
+    await page.getByRole("button", { name: "New conversation", exact: true }).click()
+    await expect(page.locator('[data-testid="thread-row"][aria-current="true"]')).toHaveCount(0)
     const accepted = page.waitForResponse((r) => r.request().method() === "POST" && /^\/api\/threads\/[^/]+\/deliver$/.test(new URL(r.url()).pathname))
     await composer(page).fill("Prepare the two artifacts")
     await composer(page).press("Enter")

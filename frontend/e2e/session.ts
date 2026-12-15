@@ -1,13 +1,51 @@
 import { expect, type Locator, type Page } from "@playwright/test"
 
-/** Every spec starts on its own conversation, so one failing run cannot leave
- *  state that breaks the next. */
+/** Fixtures that need a saved ID before sending must create their own row.
+ *  Product entry points stay on the draft until the first message. */
 export async function freshConversation(page: Page) {
+  const id = await seedConversation(page)
   await page.goto("/")
+  await openConversationList(page)
   await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
-  await expect(composer(page)).toBeVisible()
+  await selectConversation(page, id)
   await expect(composer(page)).toBeEnabled()
+}
+
+async function seedConversation(page: Page, projectName?: string): Promise<string> {
+  let project_id: string | undefined
+  if (projectName) {
+    const { projects } = await (await page.request.get("/api/projects")).json()
+    const matches = projects.filter((p: { name: string }) => p.name === projectName)
+    expect(matches).toHaveLength(1)
+    project_id = matches[0].id
+  }
+  const created = await page.request.post("/api/threads", { data: { project_id } })
+  expect(created.status()).toBe(201)
+  return (await created.json()).thread.id
+}
+
+async function selectConversation(page: Page, id: string) {
+  const row = page.locator(`[data-testid="thread-row"][data-id="${id}"]`)
+  await row.getByTestId("row-label").click()
+  await expect(row).toHaveAttribute("aria-current", "true")
+  await expect(composer(page)).toBeVisible()
+}
+
+/** A second saved conversation, without reloading the original page. A send
+ *  from the first scope may still be holding the shared editor disabled. */
+export async function openSavedConversation(page: Page, projectName?: string) {
+  const id = await seedConversation(page, projectName)
+  await openConversationList(page)
+  if (projectName) {
+    await page.getByTestId("dest-projects").click()
+    await page.getByRole("button", { name: `New conversation in ${projectName}` }).click()
+  } else {
+    await page.getByTestId("dest-chats").click()
+  }
+  // The app catches up with another client's creation on visibility change.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await selectConversation(page, id)
+  return id
 }
 
 /** Cold history opens at the latest message. Read upward to an older row. */

@@ -156,12 +156,18 @@ PUT has exactly one `snapshot` JSON form field:
 ```json
 {
   "key": "new:home", "revision": 0,
+  "selection": {"reasoning_effort": "high"},
   "text": "", "quotes": [{"id": "quote_id", "text": "quoted source"}],
   "files": [{"id": "file_id", "name": "notes.txt", "mime": "text/plain",
     "kind": "file", "size": 3, "last_modified": 123}],
   "state": "editing"
 }
 ```
+
+New drafts may include `selection` with optional string fields `provider_id`,
+`model` and `reasoning_effort`. They share the text budget and revision with
+the draft. A thread-scoped draft rejects a selection. Set an existing
+conversation's model through `PATCH /api/threads/:id`.
 
 The encoded snapshot field is capped at 8 MiB, allowing JSON escapes for the
 1 MiB original UTF-8 text budget; total multipart body is capped at attachment
@@ -2764,15 +2770,22 @@ cannot consume a newer completion. See `C-023` in [CONTRACTS](CONTRACTS.md).
 
 ### `POST /api/threads` → `201`
 
-Body `{"title": "optional", "provider_id": "optional", "project_id": "optional"}`
-(an empty body is fine). A conversation created without a title shows its first
+The optional JSON body accepts `title`, `provider_id`, `project_id`, `model` and
+`reasoning_effort` as optional strings. An empty body still works. This call
+creates a conversation immediately. Desktop and Web call it when submitting
+the first message from a new draft. The server checks model permissions and
+the selected thinking level before inserting the row, so an invalid selection
+leaves the draft available for correction without creating a conversation.
+
+A conversation created without a title shows its first
 message as a placeholder, then gets a short generated name from that opening
 line (`swarm.auto_title`, on by default) — not after the first reply, so a long
 first turn cannot rename a conversation the human has already found. `title_auto`
 on the thread (also on `GET /api/threads`) is
 true while the engine still owns that name; a title supplied here, or typed
-later via rename, or a landed generated name, clears it and is never overwritten. It follows the provider's default
-model until the composer picks one (`model` on the thread). With a `project_id`
+later via rename, or a landed generated name, clears it and is never overwritten.
+An explicit `model` applies from the first message. Omitting it uses the
+current conversation default. With a `project_id`
 it works in that project's directory, carries its instruction and its memory, and
 an unknown id is rejected (`404`).
 

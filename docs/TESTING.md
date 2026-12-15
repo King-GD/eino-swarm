@@ -2047,6 +2047,10 @@ acceptance for platform window, storage and export integration.
 
 ## Chat Completions reasoning fields (`F-170`, `F-230`, `C-009`)
 
+In the manager commentary case a disclosure opened during generation can
+stay open after the turn completes. Inspect its actual expanded state and
+verify the second thought's text when reopened, including after pagination.
+
 `internal/provider/reasoning_fields_test.go` runs both Generate and Stream through
 the configured Eino/SDK HTTP adapter against a keyless loopback fixture. It covers
 `reasoning_content`, newer vLLM `reasoning`, absent/empty/null fields and legacy
@@ -2402,7 +2406,10 @@ retain its pending ask. Bare plan and busy
 metadata operations keep their existing behavior.
 `frontend/e2e/command-admission.spec.ts` controls actual durable draft and HTTP
 admission across idle-to-ask/busy transitions, preserves the original question
-and turn, and checks that a rejected plan survives reload. Late send ACK tests in
+and turn, and checks that a rejected plan survives reload. For a goal sent
+after switching conversations, verify both target reads and require
+`planning_only` on the steer if the target entered planning between reads.
+Late send ACK tests in
 `frontend/src/store/app-send.test.ts` use only the target conversation's event
 sequence across navigation and live/history terminal delivery.
 `frontend/e2e/plan.spec.ts`
@@ -3045,6 +3052,12 @@ A targeted loopback/race run is useful while iterating; it does not replace the
 required final whole-repository race check or measured model evaluation. Tests
 must assert the actual recovery request's model, effort, output limit, original
 call IDs and request budget; synthetic helper calls alone do not prove them.
+
+The PC manager recovery case reloads with the normal message view. That view
+can keep the entire answer and its tool results on the first page even for
+a small event limit. The fresh client requests raw two-event pages and
+checks the original tool receipt is absent from the first page, appears on
+an older page, and still represents a single effect in the workspace.
 
 PC and phone generation reducer/component tests cover closure of old thinking,
 reason/recovery retention, an independent new stream, late deltas, reversed
@@ -4044,6 +4057,27 @@ the saved revision and editable state after retry or explicit conflict choice;
 neither action can dispatch a turn. `composer-draft.test.ts` injects a new
 quotation during the initial PUT, marker PUT and acknowledged-send DELETE;
 both the live and persisted versions must keep the edit and unlock input.
+
+`frontend/e2e/new-conversation.spec.ts` counts thread POSTs and compares
+persisted IDs before and after New, reload, keyboard and palette navigation,
+project selection and the first Send. It checks an existing empty row, a
+delayed creation across navigation, original attachment bytes, image dimensions
+and the persisted model. Run the loopback `model-reasoning.spec.ts` with
+`ZWAI_E2E_MODEL_REASONING=1` to inspect the first model request. Tests needing
+an already saved row use `freshConversation` or `openSavedConversation`.
+In particular, schedule tests bind waits to the selected row instead of
+guessing the newest conversation, and process folding loads that row's log.
+Home appearance tests wait for the acknowledged deletion of the submitted
+`new:home` revision before closing the page. A visible thread title can
+precede that acknowledgement. Clear unsent suggestions through the editor
+and wait for the saved revision before the next case uses the same scope.
+When checking the active turn after two sends, wheel up in the transcript
+gutter and verify the scroll position as well as the highlighted turn.
+Assigning `scrollTop` alone can race the final follow-to-bottom layout.
+Run the quiet schedule case separately with `ZWAI_MOCK_SCHEDULE_QUIET=1`
+and `-g 'unattended quiet checks'`. The other cases require findings.
+For the Go boundaries run the store, engine and server packages with
+`-race -run 'FirstSend|ComposerDraft|NewDraftModel|ThreadReasoning'`.
 
 `frontend/e2e/composer-draft.spec.ts` drives text, quotes, real File/JPEG bytes,
 page reload, per-conversation drafts, first-send migration, navigation while
@@ -6040,6 +6074,11 @@ with `main` before merging.
 
 Go source changes run format, vet, and focused race cases. Client changes
 use both lockfiles and run affected type/build, unit and browser checks.
+The desktop Retry step enables the loopback model with
+`ZWAI_E2E_MODEL_API_ERROR=1` on its own port and data directory. It checks
+the Playwright JSON report for a completed case and fails on a skip,
+unexpected result or flake. A disabled fixture can otherwise exit successfully
+without exercising the late reply while a newer pause is on screen.
 `tools/quality_scope.py` maps protocol paths across Go, desktop/Web and phone
 to the relevant TLC groups, including scheduling, consent, asks, generation
 and worker recovery, collection, routing, Gateway responses, rewind and task
@@ -6050,6 +6089,9 @@ the whole registry, even when the same diff touches a specification.
 Embedded icons and Go test data also select the icon, slash and cron seed
 regressions. Changes under `evals` or to native helper sources select offline
 evaluation and native adapter tests, never a live provider or guest acceptance.
+The tools job installs the same pinned Go toolchain as the Go job before
+the native tests or the full manual suite. The Python recovery test compiles
+the actual desktop writer with `go test -c` on the tools job's own runner.
 Every TLA+ module must be registered, including new files changed alone.
 Every contract lists at least one group in the
 [contract coverage index](FORMAL_COVERAGE.md). Each group requires an
