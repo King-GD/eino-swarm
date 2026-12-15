@@ -1713,6 +1713,10 @@ confirmation. Windows amd64 and arm64 builds are separate downloads,
 `zwai.exe` with the app icon to open the desktop without an extra console.
 The window needs the WebView2 runtime.
 
+You can use the desktop app menu to check for updates before signing in,
+even when the conversation list is collapsed. Chat still requires sign-in in
+gateway mode.
+
 On Windows, **Menu → Check for updates** looks for the ZIP that matches the
 running application. **Download ZIP** opens it in the system browser. Extract
 the download, quit the app, then replace the old `zwai.exe` with the extracted

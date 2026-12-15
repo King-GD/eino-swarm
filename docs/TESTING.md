@@ -6408,7 +6408,11 @@ past a phone-only latest Release for the newest Mac package, and
 swaps `zwai.app` before reopening. `windows_feed_test.go` covers paged search,
 architecture and tag selection, ambiguous URLs, cache bypass and refusal of
 in-place installation. `TestWindowsUpdateAPIOffersADownloadButNoInPlaceInstall`
-checks the HTTP result. The Windows cases in `desktop-update.spec.ts` check the
+checks the HTTP result. With `ZWAI_E2E_FOFA=1`, `product-mode.spec.ts` starts
+from the signed-out gateway screen. A pointer click on **Check for updates**
+must reach the app menu with either sidebar width, issue a fresh check and show
+an actionable ZIP link while chat stays inert. A visibility check alone misses
+an overlapping sign-in screen. The Windows cases in `desktop-update.spec.ts` check the
 exact URL passed to the browser opener and that no install request is sent. `internal/update/apply_recovery_test.go` proves install exclusion, retry after failure, old-file recovery after launch rejection, and native launch arguments. `internal/app/update_test.go` verifies the absolute data directory is retained; `cmd/zwai/engine_cli_test.go` and `frontend/src/lib/desktop-presence.test.ts` verify the window PID reaches presence. `frontend/src/lib/desktop-update.test.ts` and `frontend/src/components/app/desktop-update.test.tsx` cover long-running checks, stale responses, quiet background failures and manual recovery. `frontend/e2e/desktop-update.spec.ts` drives those interactions with an offline update feed; its clock and API interception prove the UI flow, not an installed native upgrade. `internal/release` is why `make release` refuses a dirty version, uploads
 only the required platform assets, and fails when a required asset is absent
 after upload. `internal/desktop/pack` refuses a

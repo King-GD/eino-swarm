@@ -1,5 +1,54 @@
 import { expect, test } from "@playwright/test"
 
+test("signed-out desktop users can check for a Windows ZIP without unlocking chat", async ({ page }) => {
+  test.skip(process.env.ZWAI_E2E_FOFA !== "1", "requires the first-run sign-in screen")
+  const name = "zwai-9.9.9-windows-arm64.zip"
+  const releases = "https://github.com/LubyRuffy/eino-swarm/releases/"
+  const href = releases + "download/v9.9.9/" + name
+  const checks: string[] = []
+  await page.route("**/api/update**", async (route) => {
+    const req = route.request()
+    const { pathname, search } = new URL(req.url())
+    checks.push(req.method() + " " + pathname + search)
+    const offer = {
+      version: "9.9.9", asset_name: name, asset_url: href,
+      page_url: releases + "tag/v9.9.9", download_only: true,
+    }
+    await route.fulfill({ json: search ? { status: "available", offer } : { status: "current" } })
+  })
+
+  await page.setViewportSize({ width: 960, height: 760 })
+  await page.goto("/?shell=desktop")
+  const login = page.getByTestId("login-required")
+  const chat = page.getByTestId("composer-stage")
+  const menu = page.getByRole("button", { name: "App menu", exact: true })
+  const check = page.getByRole("menuitem", { name: "Check for updates", exact: true })
+  await expect(login).toBeVisible()
+  await expect(chat).toHaveJSProperty("inert", true)
+  await expect.poll(() => checks).toEqual(["GET /api/update"])
+
+  // With just the icon rail, most of the menu overlaps the sign-in screen.
+  // A visible menu item can still be behind it and receive no pointer events.
+  for (const expanded of [false, true]) {
+    const sidebar = page.getByTestId("conversation-list")
+    if (await sidebar.getAttribute("data-expanded") !== String(expanded)) {
+      await page.locator("[data-sidebar-toggle]").click()
+    }
+    await expect(sidebar).toHaveAttribute("data-expanded", String(expanded))
+    await menu.click()
+    await check.click({ timeout: 5000 })
+    const notice = page.getByTestId("desktop-update-popover")
+    const download = notice.getByRole("link", { name: "Download ZIP" })
+    await expect(download).toHaveAttribute("href", href)
+    await download.click({ trial: true })
+    await notice.getByRole("button", { name: "Not now" }).click()
+    await expect(notice).toBeHidden()
+    await expect(login).toBeVisible()
+    await expect(chat).toHaveJSProperty("inert", true)
+  }
+  expect(checks).toEqual(["GET /api/update", "GET /api/update?fresh=1", "GET /api/update?fresh=1"])
+})
+
 test("three clicks on the account portrait reveal model controls", async ({ page, request }) => {
   test.skip(process.env.ZWAI_E2E_FOFA !== "1", "runs against an unseeded FOFA install")
   // The web harness has no system browser, so the server reports sign-in as
