@@ -114,7 +114,7 @@ test("switches directly between all composer pickers without flashing the frame 
   await page.goto("/")
   const sidebar = page.getByTestId("conversation-list")
   const newChat = sidebar.getByRole("button", {name: "New conversation", exact: true})
-  await expect(sidebar.getByRole("button").first()).toHaveAccessibleName("New conversation")
+  await expect(sidebar.locator(".wb-new-row").getByRole("button")).toHaveAccessibleName("New conversation")
   await newChat.click()
   const input = composer(page)
   await input.fill("Keep this draft")

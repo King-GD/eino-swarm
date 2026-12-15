@@ -77,7 +77,7 @@ leaves the rail where you left it. The saved language and palette take effect
 when settings arrive. The Projects sidebar shows its empty hint once the
 project list has loaded and has no entries.
 
-New conversation is the first sidebar action, also available in the collapsed rail. The composer’s model, tools and thinking menus open over the draft next to the toolbar button, one at a time. Select a model or thinking level to close the menu. Tool switches stay open for additional changes. Press Escape to dismiss.
+New conversation has its own row below the sidebar brand and remains available in the collapsed rail. The composer’s model, tools and thinking menus open over the draft next to the toolbar button, one at a time. Select a model or thinking level to close the menu. Tool switches stay open for additional changes. Press Escape to dismiss.
 
 On the home screen, choose a suggested task to fill the composer, or type your own. The FOFA home composer has a gradient search rim and a magnifier send button. Other palettes keep their own composer and arrow send button. The inspector starts folded on home. It stays folded in a newly created empty conversation and opens beside the first turn on wide windows. Opening or closing it by hand takes precedence in that conversation; another conversation follows these rules again. On compact windows, the title-bar control opens it over the conversation. Its title-bar toggle still works in either view. During a turn the live activity sits beside the conversation, and a completed turn ends with a check mark and its local completion time.
 
