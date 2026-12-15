@@ -55,6 +55,16 @@ for (const arch of ["amd64", "arm64"]) {
     await expect(notice.getByRole("button", { name: "Update", exact: true })).toHaveCount(0)
     const link = notice.getByRole("link", { name: "Download ZIP" })
     await expect(link).toHaveAttribute("href", href)
+    // Wait for the placement to settle after the compact checking state.
+    await expect.poll(async () => {
+      const box = await notice.boundingBox()
+      const instructions = await notice.getByRole("status").boundingBox()
+      const action = await link.boundingBox()
+      return !!(box && instructions && action && box.y >= 0 && box.x >= 0 &&
+        box.y + box.height <= page.viewportSize()!.height &&
+        box.x + box.width <= page.viewportSize()!.width &&
+        action.y >= instructions.y + instructions.height)
+    }).toBe(true)
     expect(browser).toEqual([])
     await link.click()
     await expect.poll(() => browser).toEqual([href])
