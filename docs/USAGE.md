@@ -391,7 +391,11 @@ app refreshes it and does not send the old text again.
 Messages queued or edited during planning stay in the queue when you
 leave planning. This also applies to older entries whose original mode
 is unknown. Automatic delivery pauses at the first such entry. Return
-to planning and select **Steer** to use it with read-only tools. To send
+to planning and select **Steer** to use it with read-only tools.
+Moving the message into the composer for editing keeps this restriction.
+If another window updates it while you edit, the newer queued version
+stays in place. Check the conversation and queue before sending a saved
+copy whose removal could not be confirmed. To send
 a new execution request, remove the entry and submit the new request.
 Approving a plan only approves its reviewed content.
 The computer remembers planning when you press Send, including during

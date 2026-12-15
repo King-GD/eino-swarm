@@ -1,5 +1,12 @@
 # Testing
 
+In `frontend/e2e/planning-queue-edit.spec.ts`, move a stopped planning
+request into the composer after exiting planning. Check the restored
+draft, refusal outside planning and one send after reentry. Edit a waiting
+row before PUT and again in a separate scenario before DELETE. Confirm
+the latest row survives both and the latter leaves an uncertain copy.
+Run the draft follow-up tests in store, engine and server with `-race`.
+
 In `frontend/e2e/planning-suggestion.spec.ts`, submit a suggested message
 and change mode during the marker PUT. Require one refusal, no execution
 turn and a recoverable draft. Cover command suggestions, a storage failure

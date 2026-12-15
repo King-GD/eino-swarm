@@ -777,8 +777,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text, planning_only: planningOnly }),
     }).then((r) => r.followup),
-  deleteFollowup: (id: string, fid: string) =>
-    request<void>(`/api/threads/${id}/followups/${fid}`, { method: "DELETE" }),
+  deleteFollowup: (id: string, fid: string, expectedSeq?: number) =>
+    request<void>(`/api/threads/${id}/followups/${fid}${expectedSeq === undefined ? "" : "?expected_seq=" + expectedSeq}`, { method: "DELETE" }),
   requeueFollowup: (id: string, fid: string, text: string, planningOnly?: boolean) =>
     request<{ followup: Followup }>(`/api/threads/${id}/followups/${fid}`, {
       method: "PATCH",

@@ -375,14 +375,20 @@ function AppShell() {
   )
 
   const editQueuedFollowup = useCallback(
-    (id: string, text: string) => {
-      const threadId = useApp.getState().activeId
+    (id: string, text: string, seq: number) => {
+      const { activeId: threadId, threads } = useApp.getState()
+      const planning = threads.find((row) => row.id === threadId)?.plan_mode
       const draft = currentComposerDraft()
       void (async () => {
         try {
-          await draft.importQueuedDraft(text, () => useApp.getState().activeId === threadId ? useApp.getState().deleteFollowup(id) : Promise.resolve(false))
+          await draft.importQueuedDraft(text, () => useApp.getState().activeId === threadId
+            ? useApp.getState().deleteFollowup(id, seq) : Promise.resolve(false), { id, seq }, planning)
           focusComposer()
-        } catch (error) { useApp.getState().setError(error instanceof Error ? error.message : String(error)) }
+        } catch (error) {
+          if (useApp.getState().activeId !== threadId) return
+          void useApp.getState().refreshFollowups()
+          useApp.getState().setError(error instanceof Error ? error.message : String(error))
+        }
       })()
     },
     [focusComposer],
@@ -852,7 +858,7 @@ function AppComposer({
   prefill: string
   prefillToken: number
   focusSignal: number
-  onEditFollowup: (id: string, text: string) => void
+  onEditFollowup: (id: string, text: string, seq: number) => void
   onEditProviders: () => void
   onOpenSideChat: (question: string) => boolean
 }) {
@@ -957,7 +963,7 @@ function AppComposer({
       waitingForAnswer={waitingForAnswer}
       onSteerFollowup={(id, mode) => void steerFollowup(id, mode, activeTurnId)}
       onDeleteFollowup={(id) => void deleteFollowup(id)}
-      onEditFollowup={(item) => onEditFollowup(item.id, item.text)}
+      onEditFollowup={(item) => onEditFollowup(item.id, item.text, item.seq)}
       onClearFollowups={() => void clearFollowups()}
       goal={thread?.goal}
       goalComplete={thread?.goal_complete}

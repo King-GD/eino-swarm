@@ -35,10 +35,11 @@ export interface ComposerDraftSnapshot {
   conflict?: boolean
   busy?: boolean
 }
+type DraftFollowup = { id: string; seq: number }
 export interface ComposerDraftTransport {
   load: (key: string) => Promise<ComposerDraftRecord>
   file: (key: string, id: string) => Promise<Blob>
-  save: (record: ComposerDraftRecord, files: Map<string, File>) => Promise<ComposerDraftRecord>
+  save: (record: ComposerDraftRecord & { from_followup?: DraftFollowup }, files: Map<string, File>) => Promise<ComposerDraftRecord>
   clear: (key: string, revision: number) => Promise<ComposerDraftRecord>
 }
 export interface DraftSend { revision: number; generation: number }
@@ -330,7 +331,7 @@ export class ComposerDraftSession {
     })
   }
   async resumeEditing() { return this.using(async () => { this.update({ state: "editing" }); await this.flush() }) }
-  async importQueuedDraft(raw: string, remove: () => Promise<boolean>) {
+  async importQueuedDraft(raw: string, remove: () => Promise<boolean>, source?: DraftFollowup, planning?: boolean) {
     return this.using(async () => {
       await this.load()
       await this.flush()
@@ -339,7 +340,11 @@ export class ComposerDraftSession {
       this.publish({ busy: true, saved: false, error: undefined })
       try {
         const parsed = composerDraftFromStored(raw)
-        const saved = await this.client.save({ ...recordOf(current), text: parsed.body, quotes: parsed.quotes, files: [], state: "editing" }, new Map())
+        const saved = await this.client.save({
+          ...recordOf(current), text: parsed.body, quotes: parsed.quotes, files: [], state: "editing",
+          ...(source ? { from_followup: source } : {}),
+          ...(planning ? { planning_only: true } : {}),
+        }, new Map())
         let removed = false
         let removalError: unknown
         try { removed = await remove() } catch (error) { removalError = error }

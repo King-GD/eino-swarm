@@ -3,6 +3,8 @@ package server
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -89,7 +91,25 @@ func (s *Server) deleteFollowup(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := s.engine.DeleteFollowup(th.ID, c.Param("fid")); err != nil {
+	var expected *int64
+	params, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		badRequest(c, "invalid queue revision query")
+		return
+	}
+	if values, ok := params["expected_seq"]; ok {
+		if len(values) != 1 {
+			badRequest(c, "expected_seq must be a single revision")
+			return
+		}
+		n, err := strconv.ParseInt(values[0], 10, 64)
+		if err != nil {
+			badRequest(c, "invalid expected_seq")
+			return
+		}
+		expected = &n
+	}
+	if err := s.engine.DeleteFollowupRevision(th.ID, c.Param("fid"), expected); err != nil {
 		s.fail(c, err)
 		return
 	}

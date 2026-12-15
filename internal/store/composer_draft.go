@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	ErrDraftConflict = errors.New("store: the draft changed in another window")
-	ErrInvalidDraft  = errors.New("store: invalid composer draft")
+	ErrDraftConflict        = errors.New("store: the draft changed in another window")
+	ErrDraftFollowupChanged = errors.New("store: the waiting message changed or is no longer available")
+	ErrInvalidDraft         = errors.New("store: invalid composer draft")
 )
 
 const (
@@ -37,16 +38,24 @@ type DraftFile struct {
 	LastModified int64  `json:"last_modified"`
 }
 
+// DraftFollowup identifies a queue revision while copying text into an
+// empty draft. It is a precondition on one save, never a persisted link.
+type DraftFollowup struct {
+	ID  string `json:"id"`
+	Seq *int64 `json:"seq"`
+}
+
 // ComposerDraft is one versioned snapshot, independent of the HTTP port.
 type ComposerDraft struct {
-	Key          string       `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
-	Revision     int64        `json:"revision"`
-	Text         string       `json:"text"`
-	Quotes       []DraftQuote `gorm:"serializer:json" json:"quotes"`
-	Files        []DraftFile  `gorm:"serializer:json" json:"files"`
-	State        string       `json:"state"`
-	PlanningOnly bool         `gorm:"not null;default:false" json:"planning_only,omitempty"`
-	UpdatedAt    time.Time    `json:"updated_at"`
+	FromFollowup *DraftFollowup `gorm:"-" json:"from_followup,omitempty"`
+	Key          string         `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
+	Revision     int64          `json:"revision"`
+	Text         string         `json:"text"`
+	Quotes       []DraftQuote   `gorm:"serializer:json" json:"quotes"`
+	Files        []DraftFile    `gorm:"serializer:json" json:"files"`
+	State        string         `json:"state"`
+	PlanningOnly bool           `gorm:"not null;default:false" json:"planning_only,omitempty"`
+	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
 // ComposerDraftBlob is scoped to its draft so a foreign file ID grants no access.
@@ -103,6 +112,11 @@ func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 		}
 		if old.Revision != in.Revision {
 			return ErrDraftConflict
+		}
+		if in.FromFollowup != nil {
+			if err := bindDraftFollowup(tx, &in); err != nil {
+				return err
+			}
 		}
 		// A rejected send can be reopened by an editor that does not
 		// understand scope. Hold it through every edit until explicit
@@ -166,6 +180,35 @@ func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 		return ComposerDraft{}, fmt.Errorf("store: save composer draft: %w", err)
 	}
 	return in, nil
+}
+
+// An edit can narrow the source's scope through the click, the queue
+// revision itself, or the mode at the time of this save.
+func bindDraftFollowup(tx *gorm.DB, in *ComposerDraft) error {
+	source := in.FromFollowup
+	threadID, ok := strings.CutPrefix(in.Key, "thread:")
+	if !ok || source.ID == "" || source.Seq == nil || in.State != "editing" {
+		return ErrInvalidDraft
+	}
+	var item Followup
+	err := tx.Where("thread_id = ? AND id = ? AND seq = ?", threadID, source.ID, *source.Seq).First(&item).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrDraftFollowupChanged
+	}
+	if err != nil {
+		return err
+	}
+	// The queue editor supports text and quotations only.
+	if len(item.Files) != 0 || len(item.Images) != 0 {
+		return ErrDraftFollowupChanged
+	}
+	var th Thread
+	if err := tx.Select("plan_mode").First(&th, "id = ?", threadID).Error; err != nil {
+		return err
+	}
+	in.PlanningOnly = in.PlanningOnly || th.PlanMode || !item.ExecutionAllowed
+	in.FromFollowup = nil
+	return nil
 }
 
 func composerDraftOwnerExists(tx *gorm.DB, key string) error {

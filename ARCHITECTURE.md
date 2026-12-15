@@ -158,6 +158,12 @@ and finalization release their ownership before the next turn starts.
 Queue delivery claims the selected row revision in the transaction that stores
 the successor turn, its input and attachment ownership. Live insertion claims
 that revision with its steer receipt. A failed write leaves the row available.
+Editing a waiting message is a two-step copy. The draft transaction checks
+the selected thread, ID and sequence, and carries the most restrictive of
+the queue scope, the click and the current mode. Only text-only rows can
+be copied. After the durable save the client requests deletion of that same
+revision. A changed or missing row leaves the copy uncertain. Refresh the
+queue so the user can check both before sending.
 An automatic drain belongs to the completed turn and cannot consume the queue
 after a different turn took ownership, even if that successor was stopped.
 An explicit queue request crossing a new question stays queued for later.

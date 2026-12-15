@@ -3402,6 +3402,19 @@ If planning has ended, a stale send can return `409 plan_changed`.
 Refresh the conversation and keep the draft. Do not retry as execution.
 Image generation remains unavailable under a planning restriction.
 
+When moving a text-only queue entry into the PC composer, include
+`from_followup: {id, seq}` in the draft PUT snapshot and `planning_only: true`
+if the click occurred in planning. The ID and sequence belong to that
+conversation. The source is checked during PUT and does not become part
+of the saved snapshot. The returned draft also carries the restriction
+from the selected revision or the current mode. After saving, send
+`DELETE /api/threads/:id/followups/:fid?expected_seq=N` for the same
+sequence. Zero and negative sequence numbers are valid. A malformed or
+repeated sequence parameter returns 400. A missing or changed revision
+on either step returns `409 draft_followup_changed`. Refresh the queue.
+On a failed second step mark the saved copy uncertain. DELETE without
+the parameter still removes the current item by ID.
+
 An existing row queued or revised in planning requires a planning turn.
 An older row without a recorded mode has the same restriction. Outside
 planning, starting the row, steering it or requesting interruption with it

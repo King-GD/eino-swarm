@@ -66,12 +66,25 @@ func (s *Store) GetFollowup(threadID, id string) (*Followup, error) {
 // TakeFollowup claims a waiting message for manual delivery and returns the
 // deleted contents, including any edit that committed before the claim.
 func (s *Store) TakeFollowup(threadID, id string) (*Followup, error) {
+	return s.TakeFollowupRevision(threadID, id, nil)
+}
+
+// TakeFollowupRevision removes the exact queue version copied to a draft.
+// An ordinary deletion without a revision still targets the current row.
+func (s *Store) TakeFollowupRevision(threadID, id string, expected *int64) (*Followup, error) {
 	var f Followup
-	res := s.db.Clauses(clause.Returning{}).Where("id = ? AND thread_id = ?", id, threadID).Delete(&f)
+	query := s.db.Clauses(clause.Returning{}).Where("id = ? AND thread_id = ?", id, threadID)
+	if expected != nil {
+		query = query.Where("seq = ?", *expected)
+	}
+	res := query.Delete(&f)
 	if res.Error != nil {
 		return nil, fmt.Errorf("store: take follow-up: %w", res.Error)
 	}
 	if res.RowsAffected == 0 {
+		if expected != nil {
+			return nil, ErrDraftFollowupChanged
+		}
 		return nil, ErrNotFound
 	}
 	return &f, nil

@@ -353,6 +353,21 @@ describe("Durable composer snapshots", () => {
     expect(f.stored().text).toBe("new input during delete")
   })
 
+  it("includes the queue revision in the first save and keeps its planning scope", async () => {
+    const f = fixture()
+    const session = new ComposerDraftSession("thread:a", f.transport)
+    await session.load()
+    const source = { id: "pending", seq: 0 }
+    const remove = vi.fn(async () => true)
+    await session.importQueuedDraft("queued", remove, source, true)
+    expect(f.transport.save).toHaveBeenCalledWith(expect.objectContaining({
+      from_followup: source, planning_only: true, state: "editing",
+    }), expect.any(Map))
+    expect(remove).toHaveBeenCalledOnce()
+    expect(session.getSnapshot().draft.planning_only).toBe(true)
+    await expect(session.beginSend()).rejects.toThrow()
+  })
+
   it("does not delete a queued source until its draft copy is durably saved", async () => {
     const f = fixture()
     const session = new ComposerDraftSession("thread:a", f.transport)
