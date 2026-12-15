@@ -163,6 +163,14 @@ PUT has exactly one `snapshot` JSON form field:
 }
 ```
 
+The optional boolean `planning_only` means this draft requires planning.
+An absent field on an existing unmarked snapshot means no saved restriction.
+PUT can set this flag. It cannot remove an existing one, even on an empty
+edit. Check the returned revision and flag. DELETE clears both content and
+scope under the expected revision. Sending is a separate operation. A client
+must honor this field when retrying and carry it on the delivery request.
+Earlier clients cannot enforce a field they do not read.
+
 The encoded snapshot field is capped at 8 MiB, allowing JSON escapes for the
 1 MiB original UTF-8 text budget; total multipart body is capped at attachment
 bytes plus 9 MiB of metadata/framing. New files use `file.<id>` multipart fields. The original file name lives in the

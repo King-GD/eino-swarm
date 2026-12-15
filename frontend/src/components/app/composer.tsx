@@ -249,7 +249,8 @@ export function Composer({
   const [submitting, setSubmitting] = useState(false)
   const [slashRejected, setSlashRejected] = useState<"attachments" | "side">()
   const submittingRef = useRef(false)
-  const draftNeedsAttention = Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
+  const requiresPlanning = Boolean(durable.snapshot?.draft.planning_only && !planMode)
+  const draftNeedsAttention = requiresPlanning || Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
   const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
   const quoted = durable.snapshot?.draft.quotes ?? quotes ?? []
   // The eligible prediction object, gated on everything that makes a ghost
@@ -409,7 +410,7 @@ export function Composer({
     slashReady: sendReady,
     awaitingArgument,
   })
-  const sendUnavailable = Boolean(disabled) || speechInput.busy || uploading
+  const sendUnavailable = requiresPlanning || Boolean(disabled) || speechInput.busy || uploading
   const sendDisabled = sendUnavailable || !submittable || Boolean(modelSettingsPending) ||
     (unavailableEffort && !waitingForAnswer && slash?.id !== "side" && slash?.id !== "compact")
   const restoreStop = Boolean(restoring && canStopWhileRestoring)
@@ -450,14 +451,12 @@ export function Composer({
   }
 
   const submit = async (mode: DeliveryMode = "queue") => {
-    if (submittingRef.current || disabled || speechInput.busy || modelSettingsPending) return
+    if (submittingRef.current || requiresPlanning || disabled || speechInput.busy || modelSettingsPending) return
     if (slash?.id === "side") {
       openSideQuestion(slash.arg)
       return
     }
-    // A glued `/goal…` argument must not be eaten as a menu pick. Codex
-    // dispatches inline args the same way: the rest is the objective, not
-    // another keystroke of command name.
+    // A glued argument belongs to the command, even while the picker is open.
     if (slashOpen && !slash?.arg) {
       const cmd = slashItems[Math.min(slashIndex, slashItems.length - 1)]
       if (cmd) pickCommand(cmd)
@@ -496,8 +495,8 @@ export function Composer({
       if (session && threadId && session.key !== `thread:${threadId}`) {
         session = composerDraftSession(`thread:${threadId}`)
       }
-      if (session) receipt = await session.beginSend()
-      if (sourceSession && sourceSession !== session) sourceReceipt = await sourceSession.beginSend()
+      if (session) receipt = await session.beginSend(planMode)
+      if (sourceSession && sourceSession !== session) sourceReceipt = await sourceSession.beginSend(planMode)
       let accepted: void | boolean
       if (slash?.id === "image") {
         accepted = await onSend(payload, undefined, planMode ? { threadId, ...delivery.options } : threadId ? { threadId } : undefined)
@@ -698,7 +697,7 @@ export function Composer({
             }
           >
           {armed || adding ? <ComposerDropOverlay busy={adding} /> : null}
-          {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread} /> : null}
+          {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread || restoring} requiresPlanning={requiresPlanning} onReturnToPlanning={onSetPlan && (() => void onSetPlan(""))} /> : null}
           {slashRejected ? (
             <p role="alert" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-destructive">
               {t(slashRejected === "side" ? "sideChat.openUnavailable" : "draft.slashTextOnly")}

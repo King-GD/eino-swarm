@@ -20,6 +20,7 @@ export interface ComposerDraftRecord {
   quotes: Quote[]
   files: ComposerDraftFile[]
   state: ComposerDraftState
+  planning_only?: boolean
   updated_at?: string
 }
 export interface LocalDraftFile extends ComposerDraftFile { file: File; previewUrl?: string }
@@ -159,7 +160,7 @@ export class ComposerDraftSession {
     } catch (error) { files.forEach(revoke); throw error }
   }
 
-  update(patch: Partial<Pick<LocalComposerDraft, "text" | "quotes" | "files" | "state">>) {
+  update(patch: Partial<Pick<LocalComposerDraft, "text" | "quotes" | "files" | "state" | "planning_only">>) {
     if (!this.snapshot.loaded) return
     const draft = { ...this.snapshot.draft, ...patch }
     const reason = invalidFiles(draft.files)
@@ -227,7 +228,12 @@ export class ComposerDraftSession {
           const saved = await this.client.save(recordOf(draft), files)
           this.savedGeneration = generation
           this.persisted = new Set(draft.files.map((file) => file.id))
-          this.publish({ draft: { ...this.snapshot.draft, revision: saved.revision }, saved: this.savedGeneration === this.generation })
+          // A newer server revision can narrow an older editor's request.
+          const local = this.snapshot.draft
+          this.publish({
+            draft: { ...local, revision: saved.revision, ...(saved.planning_only ? { planning_only: true } : {}) },
+            saved: this.savedGeneration === this.generation,
+          })
         }
       })().catch((error: unknown) => {
         this.publish({ error: errorMessage(error), saved: false, conflict: error instanceof ApiError && error.code === "draft_conflict" })
@@ -237,12 +243,15 @@ export class ComposerDraftSession {
     })
   }
 
-  async beginSend(): Promise<DraftSend> {
+  async beginSend(planning?: boolean): Promise<DraftSend> {
     return this.using(async () => {
       const markerGeneration = this.generation + 1
       await this.flush()
       if (this.snapshot.draft.state !== "editing") throw new Error("Check the conversation before retrying this draft.")
-      this.update({ state: "sending" })
+      if (this.snapshot.draft.planning_only && !planning) throw new Error(t(resolveLocale(readLocalePref()), "draft.planningOnly"))
+      // Bind scope before dispatch, including when a lost response leaves
+      // the persisted marker as the only recoverable copy.
+      this.update({ state: "sending", ...(planning ? { planning_only: true } : {}) })
       try {
         await this.flush()
       } catch (error) {
@@ -264,7 +273,7 @@ export class ComposerDraftSession {
       throw new Error("Check the conversation before retrying this draft.")
     }
     const cur = this.snapshot.draft
-    if (!emptyPredictionDraft(cur.text, cur.quotes.length, cur.files.length)) {
+    if (cur.planning_only || !emptyPredictionDraft(cur.text, cur.quotes.length, cur.files.length)) {
       throw new Error("Send or clear the current draft before using a suggestion.")
     }
     const prevGeneration = this.generation
@@ -302,7 +311,7 @@ export class ComposerDraftSession {
         const source = this.snapshot.draft
         target.update({ text: source.text, quotes: source.quotes, files: source.files.map((file) => ({
           ...file, previewUrl: file.kind === "image" ? URL.createObjectURL?.(file.file) : undefined,
-        })), state: source.state })
+        })), state: source.state, planning_only: source.planning_only || existing.planning_only })
         await target.flush()
         // A native probe may still identify this source. Keep it until the
         // actual send is acknowledged, including its immutable attachment bytes.

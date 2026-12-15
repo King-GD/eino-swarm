@@ -39,13 +39,14 @@ type DraftFile struct {
 
 // ComposerDraft is one versioned snapshot, independent of the HTTP port.
 type ComposerDraft struct {
-	Key       string       `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
-	Revision  int64        `json:"revision"`
-	Text      string       `json:"text"`
-	Quotes    []DraftQuote `gorm:"serializer:json" json:"quotes"`
-	Files     []DraftFile  `gorm:"serializer:json" json:"files"`
-	State     string       `json:"state"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	Key          string       `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
+	Revision     int64        `json:"revision"`
+	Text         string       `json:"text"`
+	Quotes       []DraftQuote `gorm:"serializer:json" json:"quotes"`
+	Files        []DraftFile  `gorm:"serializer:json" json:"files"`
+	State        string       `json:"state"`
+	PlanningOnly bool         `gorm:"not null;default:false" json:"planning_only,omitempty"`
+	UpdatedAt    time.Time    `json:"updated_at"`
 }
 
 // ComposerDraftBlob is scoped to its draft so a foreign file ID grants no access.
@@ -74,6 +75,10 @@ func (s *Store) GetComposerDraft(ctx context.Context, key string) (ComposerDraft
 // SaveComposerDraft commits the manifest and new bytes together. Later text edits
 // only reference existing bytes; a failed save cannot leave a partial snapshot.
 func (s *Store) SaveComposerDraft(ctx context.Context, in ComposerDraft, uploads map[string][]byte) (ComposerDraft, error) {
+	return s.saveComposerDraft(ctx, in, uploads, false)
+}
+
+func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads map[string][]byte, clearing bool) (ComposerDraft, error) {
 	if in.State == "" {
 		in.State = "editing"
 	}
@@ -98,6 +103,12 @@ func (s *Store) SaveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 		}
 		if old.Revision != in.Revision {
 			return ErrDraftConflict
+		}
+		// A rejected send can be reopened by an editor that does not
+		// understand scope. Hold it through every edit until explicit
+		// deletion or a successful send clears this revision.
+		if old.PlanningOnly && !clearing {
+			in.PlanningOnly = true
 		}
 		oldFiles := make(map[string]DraftFile, len(old.Files))
 		for _, file := range old.Files {
@@ -137,7 +148,7 @@ func (s *Store) SaveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 				return err
 			}
 		} else {
-			result := tx.Model(&ComposerDraft{}).Where("draft_key = ? AND revision = ?", in.Key, old.Revision).Select("revision", "text", "quotes", "files", "state", "updated_at").Updates(&in)
+			result := tx.Model(&ComposerDraft{}).Where("draft_key = ? AND revision = ?", in.Key, old.Revision).Select("revision", "text", "quotes", "files", "state", "planning_only", "updated_at").Updates(&in)
 			if result.Error != nil {
 				return result.Error
 			}
@@ -186,7 +197,7 @@ func composerDraftOwnerExists(tx *gorm.DB, key string) error {
 func (s *Store) ClearComposerDraft(ctx context.Context, key string, revision int64) (ComposerDraft, error) {
 	d := emptyComposerDraft(key)
 	d.Revision = revision
-	return s.SaveComposerDraft(ctx, d, nil)
+	return s.saveComposerDraft(ctx, d, nil, true)
 }
 
 func (s *Store) GetComposerDraftFile(ctx context.Context, key, id string) ([]byte, error) {

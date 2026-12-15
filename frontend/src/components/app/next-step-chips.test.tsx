@@ -77,6 +77,23 @@ afterEach(() => {
 })
 
 describe("NextStepChips", () => {
+  it("does not replace an emptied planning draft with a suggestion", async () => {
+    const activeId = "th_empty_protected"
+    const key = `thread:${activeId}`
+    const { records } = mockDraftStorage({ key, planning_only: true })
+    const send = vi.fn(async () => true)
+    seed({ activeId, transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } }, send })
+    render(<NextStepChips turnId="tn_1" />)
+    const draft = composerDraftSession(key)
+    await waitFor(() => expect(draft.getSnapshot().loaded).toBe(true))
+    const chip = screen.getByText(items[0]).closest("button")
+    expect(chip).toBeDisabled()
+    fireEvent.click(chip!)
+    await expect(draft.beginSendText(items[0])).rejects.toThrow()
+    expect(records.get(key)).toMatchObject({ text: "", revision: 0, planning_only: true })
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it("renders shared Button primitives and sends the clicked suggestion via queued delivery", async () => {
     const send = vi.fn(async () => true)
     seed({ transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } }, send })

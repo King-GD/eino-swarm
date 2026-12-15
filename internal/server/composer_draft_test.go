@@ -15,7 +15,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
-func draftPut(t *testing.T, h *harness, key string, draft store.ComposerDraft, files map[string][]byte, want int) store.ComposerDraft {
+func draftPut(t *testing.T, h *harness, key string, draft any, files map[string][]byte, want int) store.ComposerDraft {
 	t.Helper()
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
@@ -274,5 +274,32 @@ func TestComposerDraftAcceptsWebKitFilenameControlsAndKeepsTheFile(t *testing.T)
 	got, _ := io.ReadAll(fileResp.Body)
 	if fileResp.StatusCode != http.StatusOK || !bytes.Equal(got, payload) {
 		t.Fatalf("status=%d bytes=%v", fileResp.StatusCode, got)
+	}
+}
+
+// The wire format is shared by already-open and freshly loaded clients.
+// A save that omits a planning restriction must not widen an existing draft.
+func TestComposerDraftHTTPKeepsPlanningOnAnOlderEditorSave(t *testing.T) {
+	h := newHarness(t)
+	key := "thread:" + h.newThread()
+	path := "/api/composer/drafts/" + url.PathEscape(key)
+	record := func() map[string]any {
+		return h.json(http.MethodGet, path, nil, http.StatusOK)["draft"].(map[string]any)
+	}
+	draftPut(t, h, key, map[string]any{
+		"text": "pending", "state": "sending", "planning_only": true,
+	}, nil, http.StatusOK)
+	if got := record(); got["planning_only"] != true || got["state"] != "sending" {
+		t.Fatalf("sending marker lost its scope: %v", got)
+	}
+	draftPut(t, h, key, map[string]any{
+		"revision": 1, "text": "retained", "state": "editing",
+	}, nil, http.StatusOK)
+	if got := record(); got["planning_only"] != true || got["state"] != "editing" {
+		t.Fatalf("restored marker lost its scope: %v", got)
+	}
+	h.json(http.MethodDelete, path+"?revision=2", nil, http.StatusOK)
+	if got := record(); got["planning_only"] == true || got["text"] != "" {
+		t.Fatalf("discard kept part of an old draft: %v", got)
 	}
 }

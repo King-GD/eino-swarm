@@ -17,7 +17,7 @@ function fixture(key = "thread:a") {
     }),
     clear: vi.fn(async (_key, revision) => {
       if (revision !== stored.revision) throw new Error("draft conflict")
-      stored = { ...stored, revision: stored.revision + 1, text: "", quotes: [], files: [], state: "editing" }
+      stored = { ...stored, revision: stored.revision + 1, text: "", quotes: [], files: [], state: "editing", planning_only: undefined }
       return structuredClone(stored)
     }),
   }
@@ -25,6 +25,53 @@ function fixture(key = "thread:a") {
 }
 
 describe("Durable composer snapshots", () => {
+  it("retains the scope across a lost response, an edit and a cold restart", async () => {
+    const f = fixture()
+    const initial = new ComposerDraftSession("thread:a", f.transport)
+    await initial.load()
+    initial.update({ text: "Initial" })
+    await initial.beginSend(true)
+    expect(f.stored()).toMatchObject({ state: "sending", planning_only: true })
+    const reopened = new ComposerDraftSession("thread:a", f.transport)
+    await reopened.load()
+    expect(reopened.getSnapshot().draft.state).toBe("uncertain")
+    await reopened.resumeEditing()
+    reopened.update({ text: "Revised" })
+    await reopened.flush()
+    expect(f.stored()).toMatchObject({ text: "Revised", state: "editing", planning_only: true })
+    await expect(reopened.beginSend()).rejects.toThrow()
+    expect(f.stored().state).toBe("editing")
+    const sent = await reopened.beginSend(true)
+    await reopened.rejectSend(sent)
+    await reopened.flush()
+    expect(f.stored()).toMatchObject({ text: "Revised", state: "editing", planning_only: true })
+    await reopened.discard()
+    expect(reopened.getSnapshot().draft.planning_only).toBeFalsy()
+    reopened.update({ text: "New input" })
+    await reopened.beginSend()
+    expect(f.stored().planning_only).toBeFalsy()
+  })
+
+  it("keeps the scope when copying to the first conversation and choosing a local version", async () => {
+    const f = fixture("new:home")
+    const source = new ComposerDraftSession("new:home", f.transport)
+    await source.load()
+    source.update({ text: "Initial" })
+    await source.rejectSend(await source.beginSend(true))
+    const g = fixture()
+    const dest = new ComposerDraftSession("thread:a", g.transport)
+    await source.transferTo(dest)
+    expect(g.stored().planning_only).toBe(true)
+    const other = new ComposerDraftSession("thread:a", g.transport)
+    await other.load()
+    other.update({ text: "Other" })
+    await other.flush()
+    dest.update({ text: "Local" })
+    await dest.saveCurrentDraft()
+    expect(g.stored()).toMatchObject({ text: "Local", planning_only: true })
+    await expect(dest.beginSend()).rejects.toThrow()
+  })
+
   it("does not claim a whitespace draft for a suggested message", async () => {
     const { transport, stored } = fixture()
     const session = new ComposerDraftSession("thread:a", transport)
@@ -197,12 +244,12 @@ describe("Durable composer snapshots", () => {
     session.update({ text: "Compare the alternatives" })
     session.addFiles([new File(["evidence"], "evidence.txt")], "file")
     const first = composerDelivery(true)
-    const sent = await session.beginSend()
+    const sent = await session.beginSend(true)
     first.options.onPlanningRefused?.()
     await first.failed(session, sent)
-    expect(f.stored()).toMatchObject({ text: "Compare the alternatives", state: "editing" })
+    expect(f.stored()).toMatchObject({ text: "Compare the alternatives", state: "editing", planning_only: true })
     expect(f.blobs.size).toBe(1)
-    const next = await session.beginSend()
+    const next = await session.beginSend(true)
     await first.failed(session, sent)
     expect(f.stored().state).toBe("sending")
     await composerDelivery(true).failed(session, next)

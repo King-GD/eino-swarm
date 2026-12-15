@@ -393,7 +393,11 @@ a new execution request, remove the entry and submit the new request.
 Approving a plan only approves its reviewed content.
 The computer remembers planning when you press Send, including during
 attachment uploads. If planning ends before the message arrives, a
-refusal leaves the draft editable. Return to planning to send it.
+refusal leaves the draft editable. Refreshing or editing it, even down
+to an empty text box, keeps the restriction. Select **Return to planning**
+to reenter planning, then review and send. **Delete draft** removes the
+saved input and lets you start a separate request in the current mode.
+Previously saved drafts without a recorded restriction cannot recover it.
 If the connection fails and the outcome is unknown, check the conversation
 before continuing to edit. A file uploaded before refusal can already be
 in the workspace even when no turn started.

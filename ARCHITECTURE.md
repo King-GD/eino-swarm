@@ -165,6 +165,12 @@ The PC composer captures planning when Send is pressed, before saving
 the draft and uploading files. An explicit planning refusal can reopen
 that exact pending draft for editing. A different revision, another
 send or a missing acknowledgement cannot use that refusal.
+The `sending` snapshot also binds planning to this draft. An ordinary
+save, including an empty edit or a save from another window, can tighten
+that restriction but cannot clear it. A versioned DELETE clears it with
+the content. The PC composer checks it before uploading or dispatching
+and again after flushing the current revision. The delivery itself still
+requires independent engine admission.
 The HTTP handler samples planning before it reads a composer request.
 That restriction and an explicit `planning_only` travel together through
 command dispatch, the second thread read and idle fallback. Check the

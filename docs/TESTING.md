@@ -1,5 +1,13 @@
 # Testing
 
+For a refused planning draft run `frontend/e2e/planning-draft.spec.ts`.
+Reload, press Enter outside planning and check for zero new submissions.
+Restore planning, then require one scoped request and a cleared snapshot.
+The store and HTTP composer draft tests cover a stale revision, an omitted
+field, an empty intermediate edit and a successful versioned clear.
+The `draft-refusal`, `draft-empty-edit` and `draft-reopen-mode` model
+counterexamples distinguish losing the restriction at these three stages.
+
 For a history edit, change planning after the last thread read in
 `internal/engine/rewind_mode_test.go` and `internal/server/rewind_mode_http_test.go`.
 Check both directions, the original rows, absence of a durable or live
