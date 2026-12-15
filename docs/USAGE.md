@@ -1219,16 +1219,26 @@ few skill summaries may change with the request. Keep essential instructions
 in the always-included notes. To make a task finding eligible, confirm it
 with evidence and use **Merge into project**. Graph tools must also be on.
 
-When space runs out, the first complete match keeps its place. Among
+When space runs out, the first fitting match keeps its space. Among
 the remaining records with equal scores, shorter records go first.
 If your request names a single Markdown heading and that heading is
 already among the results, unused space can hold other whole paragraphs
 directly under it. They can contain conditions that use different words.
 This stops at the next heading. A section can still be incomplete.
 
+The agent sees whether all knowledge paragraphs were included or some
+may be missing. Complete matches and unambiguous excerpts that include a
+heading are presented in document order. An excerpt may skip other headings.
+When there is room, the agent gets a reminder to check which rules apply
+and to decide each requested property separately. It may see a short,
+complete reference again with punctuation breaks. This leaves your original
+text and its punctuation intact.
+
 The agent can also call `read_project_topic` to list headings or read a section
 including its subheadings. It can search current notes and skill descriptions
-by phrase. An exact, complete earlier note can locate its current replacement
+by phrase. A file without headings can still be searched by phrase. A tool
+page identifies when it contains the entire knowledge file. An exact,
+complete earlier note can locate its current replacement
 within the retained history. Only the current wording is returned. Each
 page adds tool output to the conversation. Changes between pages require
 a fresh lookup. This view updates when you edit the sources. It never

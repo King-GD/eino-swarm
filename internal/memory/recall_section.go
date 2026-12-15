@@ -10,11 +10,24 @@ func knowledgeParagraph(text string) RecallRecord {
 	return RecallRecord{Source: KnowledgeFile + "#" + noteFingerprint(text)[:16], Text: text}
 }
 
+// Use the same paragraph boundaries as splitEntries. The heading offset is
+// from topicHeadings on the same LF-normalized text. A title alone cannot
+// tell a selected paragraph apart from a fenced example in a different one.
+func headingParagraph(text string, offset int) (string, int) {
+	start := 0
+	if split := strings.LastIndex(text[:offset], "\n\n"); split >= 0 {
+		start = split + 2
+	}
+	block, _, _ := strings.Cut(text[start:], "\n\n")
+	return normalizeEntry(block), start + len(block)
+}
+
 // Require one literal heading and all its terms. A word fragment, two
 // occurrences of the title in the document, or two requested topics make
 // the intended scope ambiguous. Never expand across a subheading.
 func namedSection(query, text string, terms map[string]bool) (string, string) {
 	query = strings.ToLower(query)
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	start, end := -1, len(text)
 	var heading string
 	for h := range topicHeadings(text) {
@@ -32,6 +45,10 @@ func namedSection(query, text string, terms map[string]bool) (string, string) {
 			return "", ""
 		}
 		heading = strings.TrimSpace(h.line)
+		// The evidence check below looks for a standalone title record.
+		if block, _ := headingParagraph(text, h.offset); block != heading {
+			return "", ""
+		}
 		start = h.offset + len(h.line)
 	}
 	if start < 0 {

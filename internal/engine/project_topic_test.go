@@ -21,7 +21,16 @@ import (
 // Keep the scope guidance in the tool schema that reaches each model.
 func checkTopicGuidance(t *testing.T, description string) {
 	t.Helper()
-	for _, term := range []string{"trigger", "prerequisite", "exception", "evidence", "next"} {
+	// When a tool read supersedes a partial excerpt, the same ordering
+	// must still be visible to both roles at the decision boundary.
+	check := strings.ToLower(description)
+	if protect, rank := strings.Index(check, "carry"), strings.Index(check, "priority"); protect < 0 || protect >= rank {
+		t.Error("missing preservation before comparison")
+	}
+	if !strings.Contains(check, "independent results") {
+		t.Error("missing separation of decisions")
+	}
+	for _, term := range []string{"trigger", "prerequisite", "exception", "evidence", "next", "exclusion", "independent", "each party", "disprove", "priority"} {
 		if !strings.Contains(strings.ToLower(description), term) {
 			t.Errorf("topic guidance lacks %q", term)
 		}

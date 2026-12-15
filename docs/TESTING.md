@@ -711,7 +711,11 @@ Keep those results separate from confirmation on new tasks.
 The [named-section replay](../evals/memory/acceptance/SECTION.md) also
 checks whether a condition that shares no terms with the question reaches
 the first manager request. Include `TestNamedKnowledge` when filtering the
-engine tests. The earlier [partial-context reminder](../evals/memory/acceptance/EXCERPTS.md)
+engine tests. For coverage labels and presentation, run the entire `internal/memory`
+package and the engine tests matching `ProjectKnowledge|Topic|ProjectLookup`.
+Check complete and partial documents, duplicate paragraphs, missing and
+fenced headings, byte offsets, and exact character budgets. The earlier
+[partial-context reminder](../evals/memory/acceptance/EXCERPTS.md)
 was a rejected experiment.
 
 For note revision history, detached tool reads and additive review operations,

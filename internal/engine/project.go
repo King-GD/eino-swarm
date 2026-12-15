@@ -443,6 +443,9 @@ func (e *Engine) projectContextForQuery(th *store.Thread, query string) (*projec
 					facts = e.projectRecallRecords(p.ID)
 				}
 				skills, related = memory.RelevantContext(query, skills, settings.IndexMax(), knowledge, facts, settings.Limit())
+				if strings.TrimSpace(knowledge.Text) != "" {
+					related = memory.WithReferenceChecks(related, settings.Limit())
+				}
 			}
 		}
 	}

@@ -3371,7 +3371,19 @@ manager and worker prompt builders share the selection, which requires no
 extra model call. Reconstruction uses the stored turn request.
 
 On overflow, project recall preserves the first fitting match and breaks
-remaining score ties by serialized character cost.
+remaining score ties by serialized character cost. Selection and presentation
+are separate. The renderer checks the selected records against normalized
+paragraphs in the original document, including repeated occurrences. It
+restores document order for a complete match or an unambiguous selection
+with a visible Markdown heading. A fenced title cannot anchor an unseen
+section. Mixed, ambiguous or unheaded partial selections keep rank order.
+The coverage label refers to paragraphs of the knowledge file only.
+
+The per-turn context uses remaining character space for a lookup hint and
+checks on applicability and independent decisions. A second view of a short,
+complete reference can fit there too. Concatenating the pieces of each group
+reproduces its paragraph with every delimiter. The split has no authority
+and establishes no semantic boundary. No view replaces or truncates a hit.
 
 The same opt-in switch offers a read-only `read_project_topic` tool to manager and workers. Each
 lookup reads current project knowledge, notes and skill descriptions.
@@ -3384,7 +3396,10 @@ time must still match. Event references identify the historical source.
 A steer can have later revisions, so inspect its effective text separately.
 The existing work record marker excludes topic receipts from compaction,
 graph citations, review and distillation. The agent receives the original
-topic response without additional graph source refs.
+topic response without additional graph source refs. The index signals
+`no_headings` for a nonblank document without recognized headings. A query
+marks `whole_knowledge` only when a single item in that page matches the
+entire file at offset zero. A terminal page alone proves neither condition.
 
 `referenceOrder` inspects the complete tool batch before parallel dispatch.
 A batch containing `read_project_topic` runs the lookup but refuses concurrent
