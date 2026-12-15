@@ -919,7 +919,7 @@ export function Composer({
 
             {availableEfforts.length > 0 || unavailableEffort ? (
               <ThinkingPicker levels={availableEfforts} value={reasoning ?? ""} onChange={onReasoningChange}
-                unverified={declaredEfforts === undefined} unavailable={unavailableEffort} disabled={modelSettingsPending}
+                unverified={declaredEfforts === undefined} unavailable={unavailableEffort} disabled={modelSettingsPending || disabled}
                 open={composerMenu === "thinking"} onOpenChange={(next) => {
                   showComposerMenu("thinking", next)
                   if (next && selectedModel?.source === "account") void refreshCapabilities().catch(() => undefined)
@@ -953,7 +953,7 @@ export function Composer({
                   providerId={provider}
                   model={model}
                   onChange={onModelChange}
-                  disabled={modelSettingsPending}
+                  disabled={modelSettingsPending || disabled}
                   onRefresh={onRefreshModels}
                   onEdit={onEditProviders}
                 />

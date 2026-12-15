@@ -14,9 +14,9 @@ import (
 )
 
 type createThreadRequest struct {
-	Title      string `json:"title"`
-	ProviderID string `json:"provider_id"`
-	ProjectID  string `json:"project_id"`
+	store.ComposerSelection
+	Title     string `json:"title"`
+	ProjectID string `json:"project_id"`
 }
 
 type threadView struct {
@@ -149,7 +149,7 @@ func (s *Server) createThread(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	th, err := s.engine.CreateThread(req.Title, req.ProviderID, req.ProjectID)
+	th, err := s.engine.CreateThreadWithSelection(req.Title, req.ProjectID, req.ComposerSelection)
 	if err != nil {
 		s.fail(c, err)
 		return

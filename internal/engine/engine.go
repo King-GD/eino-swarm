@@ -294,6 +294,38 @@ func (e *Engine) CreateThread(title, providerID, projectID string) (*store.Threa
 	return e.createThread(title, providerID, projectID, e.store.CreateThread)
 }
 
+// CreateThreadWithSelection saves the first send's model and reasoning in
+// the original insert. No other client can observe a half-configured thread.
+func (e *Engine) CreateThreadWithSelection(title, projectID string, choice store.ComposerSelection) (*store.Thread, error) {
+	effort, err := threadReasoning(choice.ReasoningEffort)
+	if err != nil {
+		return nil, err
+	}
+	model := strings.TrimSpace(choice.Model)
+	if model == "" && effort == "" {
+		return e.CreateThread(title, choice.ProviderID, projectID)
+	}
+	return e.createThread(title, choice.ProviderID, projectID, func(th *store.Thread) error {
+		if model != "" {
+			if err := e.pool.ValidateConversationSelection(th.ProviderID, model); err != nil {
+				return err
+			}
+			th.Model = model
+		}
+		if effort != "" {
+			prov, err := e.pool.StoredConversationModel(th.ProviderID, th.Model)
+			if err != nil {
+				return err
+			}
+			if err := provider.ValidateReasoningEffort(prov, effort); err != nil {
+				return err
+			}
+			th.ReasoningEffort = effort
+		}
+		return e.store.CreateThread(th)
+	})
+}
+
 func (e *Engine) createThread(title, providerID, projectID string, persist func(*store.Thread) error) (*store.Thread, error) {
 	e.workspaceMu.Lock()
 	defer e.workspaceMu.Unlock()
@@ -484,11 +516,19 @@ func (e *Engine) SetThreadProvider(id, providerID, model string) error {
 // is rejected rather than silently ignored, the same way an unknown provider
 // is, so a typo in a hand-made request is a 400 and not a wrong-looking run.
 func (e *Engine) SetThreadReasoning(id, effort string) error {
-	normalized := config.NormalizeReasoning(effort)
-	if normalized == "" && strings.TrimSpace(effort) != "" {
-		return fmt.Errorf("engine: unknown thinking level %q", effort)
+	normalized, err := threadReasoning(effort)
+	if err != nil {
+		return err
 	}
 	return e.store.UpdateThread(id, map[string]any{"reasoning_effort": normalized})
+}
+
+func threadReasoning(effort string) (string, error) {
+	normalized := config.NormalizeReasoning(effort)
+	if normalized == "" && strings.TrimSpace(effort) != "" {
+		return "", fmt.Errorf("engine: unknown thinking level %q", effort)
+	}
+	return normalized, nil
 }
 
 // SetThreadArchived hides or restores a conversation in the sidebar.

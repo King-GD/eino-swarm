@@ -4024,6 +4024,16 @@ neither action can dispatch a turn. `composer-draft.test.ts` injects a new
 quotation during the initial PUT, marker PUT and acknowledged-send DELETE;
 both the live and persisted versions must keep the edit and unlock input.
 
+`frontend/e2e/new-conversation.spec.ts` counts thread POSTs and compares
+persisted IDs before and after New, reload, keyboard and palette navigation,
+project selection and the first Send. It checks an existing empty row, a
+delayed creation across navigation, original attachment bytes, image dimensions
+and the persisted model. Run the loopback `model-reasoning.spec.ts` with
+`ZWAI_E2E_MODEL_REASONING=1` to inspect the first model request. Tests needing
+an already saved row use `freshConversation` or `openSavedConversation`.
+For the Go boundaries run the store, engine and server packages with
+`-race -run 'FirstSend|ComposerDraft|NewDraftModel|ThreadReasoning'`.
+
 `frontend/e2e/composer-draft.spec.ts` drives text, quotes, real File/JPEG bytes,
 page reload, per-conversation drafts, first-send migration, navigation while
 uploading, rejected/lost send acknowledgment and failed queue edits. Each browser

@@ -270,6 +270,10 @@ test("new conversation keeps the welcome surface mounted while its log loads", a
   await page.route("**/api/threads/*/log?**", async route => { await pending; await route.continue() })
   const requested = page.waitForRequest("**/api/threads/*/log?**")
   await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  const input = page.getByTestId("composer-input")
+  await expect(input).toBeFocused()
+  await input.fill("Open the first turn")
+  await input.press("Enter")
   try {
     await requested
     await expect(dock).toHaveCSS("opacity", "1")

@@ -94,6 +94,12 @@ Do not `cap add` those platforms again.
 
 ## Testing rules
 
+- Desktop/Web New enters a draft. Regress every entry point against actual
+  thread creation requests and persisted IDs, including an existing untitled
+  row. Verify the first submission's project, model, effort and attachment
+  bytes after reload and navigation during a delayed create. Seed a saved
+  conversation explicitly when a fixture needs an ID before sending.
+
 - Memory reclassification deletes a source only after preserving its full text
   (whitespace normalization is allowed); token overlap cannot prove that negation,
   numbers or conditions survived. Regress partial filesystem deletion and report
