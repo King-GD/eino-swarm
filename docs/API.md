@@ -3414,7 +3414,8 @@ leaves it failed if the conversation is in another mode or the mode changes
 during preparation. Return to the original mode to retry that turn.
 
 `400` when `turn_id` is missing or blank. `409 no_failed_turn` when that id
-is not the latest failed human turn, including a goal or schedule turn, a
+is not the latest failed human turn, including an approved plan
+implementation, a goal or schedule turn, a
 cancelled turn, a turn with no stored user message, or a gateway safety
 refusal (`model_request_blocked` or its legacy error text). `409 busy` while a
 turn is running. `409 restoring` while startup recovery is in progress.

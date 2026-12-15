@@ -173,6 +173,59 @@ test("a failed plan cannot be retried with execution tools after leaving plannin
   expect(loopback.faults).toEqual([])
 })
 
+test("a failed implementation cannot confer approval through ordinary Retry", async ({ page, request, loopback }) => {
+  const created = await request.post("/api/threads", { data: { title: "Implementation retry" } })
+  expect(created.ok()).toBe(true)
+  const id = (await created.json()).thread.id as string
+  const base = `/api/threads/${id}`
+  const first = "# Inspect current entries"
+  const next = "# Check recent updates"
+  const save = async (plan_markdown: string) => {
+    const response = await request.patch(base, { data: { plan_mode: true, plan_markdown } })
+    expect(response.ok()).toBe(true)
+    expect((await response.json()).thread.plan_markdown).toBe(plan_markdown)
+  }
+  await save(first)
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.locator(`[data-testid="thread-row"][data-id="${id}"]`).getByTestId("row-label").click()
+  await expect(page.getByTestId("plan-text")).toContainText(first)
+  await page.getByTestId("plan-implement").click()
+  const failed = page.getByTestId("transcript").locator("p.stream-text").filter({ hasText: failure })
+  await expect(failed).toBeVisible()
+  await expect.poll(async () => (await turns(request, id)).map(row => row.status)).toEqual(["error"])
+  const [turn] = await turns(request, id)
+  const retry = page.getByTestId("transcript-error-retry")
+  await expect(retry).toHaveCount(0)
+  await reopenFailure(page, id)
+  await expect(failed).toBeVisible()
+  await expect(retry).toHaveCount(0)
+  expect(loopback.calls).toHaveLength(1)
+  expect(loopback.calls[0].messages[0].content).toContain(first)
+  loopback.recover()
+  const refuse = async () => {
+    const refused = await request.post(`${base}/retry`, { data: { turn_id: turn.id } })
+    expect(refused.status()).toBe(409)
+    expect((await refused.json()).code).toBe("no_failed_turn")
+    expect((await turns(request, id)).map(row => [row.id, row.status])).toEqual([[turn.id, "error"]])
+    expect(loopback.calls).toHaveLength(1)
+  }
+  await refuse()
+  await save(next)
+  expect((await request.patch(base, { data: { plan_mode: false } })).ok()).toBe(true)
+  await refuse()
+  // The refusal must not prevent a new, explicit acceptance.
+  await save(next)
+  const approved = await request.post(`${base}/plan/implement`)
+  expect(approved.ok()).toBe(true)
+  const replacement = (await approved.json()).turn as StoredTurn
+  expect(replacement.id).not.toBe(turn.id)
+  await expect.poll(async () => (await turns(request, id)).find(row => row.id === replacement.id)?.status).toBe("done")
+  expect(loopback.calls).toHaveLength(2)
+  expect(loopback.calls[1].messages[0].content).toContain(next)
+  expect(loopback.calls[1].messages[0].content).not.toContain(first)
+})
+
 function observeWrites(page: Page, id: string) {
   const writes: string[] = []
   page.on("request", (incoming) => {

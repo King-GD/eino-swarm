@@ -402,6 +402,10 @@ A retry must stay in the mode where the request started. If you leave a
 failed plan, return to planning before retrying it. The original failure
 remains available when a change of mode prevents a retry.
 
+If an approved implementation fails, its approval cannot be reused by
+**Retry**. Check any work already done, reopen planning, and confirm the
+remaining work with **Implement**.
+
 If the gateway blocks a request for safety reasons, chat shows one notice.
 You can adjust the request or ask something else. The failed turn has no
 **Retry** action, and Trace retains the original model call error.

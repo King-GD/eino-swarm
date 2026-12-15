@@ -143,7 +143,32 @@ func (e *Engine) retryableFailure(threadID, wantID string) (*store.Turn, error) 
 	if last.ID == "" || last.ID != wantID || last.Status != store.TurnError || !allowsFailureRetry(last, last.Error) {
 		return nil, ErrNoFailedTurn
 	}
+	if err := e.checkRetryOrigin(last); err != nil {
+		return nil, err
+	}
 	return &last, nil
+}
+
+// A plan implementation records a synthetic user message. Reopening that
+// message as an ordinary retry would send approval without the approved
+// draft. Check both the admission event and the original input, even when
+// a later user event is present. Keep the older fallback for unmarked turns.
+func (e *Engine) checkRetryOrigin(turn store.Turn) error {
+	kind, err := e.store.FirstTurnEventKind(turn.ThreadID, turn.ID, KindPlanImplemented)
+	if err != nil {
+		return err
+	}
+	if kind != "" {
+		return ErrNoFailedTurn
+	}
+	source, err := e.store.TurnInputSource(turn.ThreadID, turn.ID)
+	if err != nil {
+		return err
+	}
+	if source != "" && source != store.MessageSourceHuman {
+		return ErrNoFailedTurn
+	}
+	return nil
 }
 
 // RetryableFailureID supplies the watch's eligibility hint. A live terminal
@@ -179,7 +204,7 @@ func (e *Engine) RetryableFailureID(threadID string, terminal *store.Event) stri
 	} else if last.Status != store.TurnError {
 		return ""
 	}
-	if !allowsFailureRetry(last, failure) {
+	if !allowsFailureRetry(last, failure) || e.checkRetryOrigin(last) != nil {
 		return ""
 	}
 	planning, err := e.store.ThreadPlanMode(context.Background(), threadID)

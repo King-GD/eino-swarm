@@ -1793,7 +1793,13 @@ after the original turn. Cover an independent graph setting in old versions
 and a failed history lookup. `internal/store/turn_mode_test.go` checks mode
 persistence and indexed transition selection. The opt-in
 `transcript-error-retry.spec.ts` loopback suite checks a stale Retry refusal
-and continues the same turn after reopening planning.
+and continues the same turn after reopening planning. It also checks a
+failed implementation before and after changing the draft, then accepts
+the new draft explicitly. Run `plan_implementation_retry_test.go` with
+`retry_failed_turn_test.go` in the server and `retry_failed_test.go` in
+the remote package. Include direct submissions of the old turn ID, even
+if the interface would hide Retry. Check initial message identity, legacy
+receipts, identical human text and lookup failures.
 
 `plan_parked_permissions_test.go` retains a live registry across a human
 wake. Check both a resumed worker and a write returned after the human
