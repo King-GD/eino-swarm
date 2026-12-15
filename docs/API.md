@@ -44,6 +44,8 @@ on the acting desktop.
   Reads accept byte offsets through EOF, return at most 36 KiB and verify every
   block touched. A replaced file or a changed requested block fails the read.
   After release, source restart or 24 hours, open a new transfer.
+  Planning permits listing files. The specialist receives no `pull` option.
+  A direct `pull` in that mode returns `denied` without importing a file.
 
 ## Voice
 
@@ -1642,7 +1644,8 @@ tearing the link.
 `retry_failed {thread_id, expected_turn_id}` uses the same admission and
 saved context as `POST /api/threads/:id/retry`. Both IDs are required.
 Success returns the original `turn_id`. The watch delivers `failure_continued`.
-An ineligible or newer turn returns `no_failed_turn`. The watch-ready status
+A mode change returns `plan_changed`. An ineligible or newer turn returns
+`no_failed_turn`. The watch-ready status
 and live manager error status include `retryable_turn_id` when the PC can
 offer Retry. Older PCs omit it.
 
@@ -2862,9 +2865,13 @@ A missing goal is
 rejected. Responds like `GET`.
 
 `plan_mode: true` enters planning while idle (`409 busy` if a turn is running).
-Write/edit/exec and similar are unmounted; `propose_plan` and `ask_user` stay.
+Planning unmounts write/edit/exec and similar tools. The manager cannot
+send peer messages or change schedules. Discovery, inbox reads,
+`propose_plan` and `ask_user` stay available.
 An open `/goal` is paused (`goal_capped` / interrupted-class). `plan_mode: false`
-leaves planning without starting a turn. `plan_markdown` is a human edit of the
+leaves planning and keeps the draft without starting or approving any work.
+Only the turn admitted by the implementation endpoint carries the saved plan
+as an execution instruction. `plan_markdown` is a human edit of the
 plan body while `plan_mode` is true (file + column + `plan_updated` event).
 
 ### `POST /api/threads/:id/compact` → `200`
@@ -3433,8 +3440,18 @@ continue notices for the same turn so repeated Retry clicks do not stack
 traces. Trace keeps every stored event. The turn's original provider and model
 are reused. The current `max_completion_tokens` applies to the continuation.
 
+The engine commits the reopened turn and `failure_continued` together before
+acknowledging the retry. If storage rejects either write, the original failure
+remains and the engine sends no model request. On restart a running retry
+continues under the same ID unless it has since finished or been stopped.
+
+A failed turn can resume only in its original mode. `409 plan_changed`
+leaves it failed if the conversation is in another mode or the mode changes
+during preparation. Return to the original mode to retry that turn.
+
 `400` when `turn_id` is missing or blank. `409 no_failed_turn` when that id
-is not the latest failed human turn, including a goal or schedule turn, a
+is not the latest failed human turn, including an approved plan
+implementation, a goal or schedule turn, a
 cancelled turn, a turn with no stored user message, or a gateway safety
 refusal (`model_request_blocked` or its legacy error text). `409 busy` while a
 turn is running. `409 restoring` while startup recovery is in progress.
@@ -3982,10 +3999,24 @@ or with `keep:false` retains `armed_this_turn:false` and does not add arming
 fields or `next_run_at`. Saved-receipt replay retains the original instant.
 `ok:true` acknowledges the report action and queued verification; it does not
 promise a next check or accept the findings.
+Verification begins after the manager yields. Repeating an unchanged interval
+already active and armed by this turn preserves the original deadline. The
+new receipt has `armed_this_turn:false` unless a new rearm took place.
+In consecutive report-only calls, the same ordinary findings after trimming
+outer whitespace (including empty findings) with no new action reuse the
+pending report. A different call ID receives `duplicate_of` with the original
+tool-call ID, `report_pending:true` and no new arming fields. Each actual
+call/result pair remains in Trace. A duplicate or four consecutive successful
+report calls end the reporting sequence at the batch boundary. The engine
+then runs normal verification, ownership and completion checks.
+
 The global goal/wake lock is released before classification. A saved receipt
 is bound to the original tool-call ID so recovery does not repeat that action;
-only admitted findings produce the public `schedule_report` event. Each report
-is checked independently: a confirmed schedule mismatch rejects that report
+only admitted findings produce the public `schedule_report` event. On an
+upgrade, identical pending reports with consecutive matching calls and
+successful receipts can share one verification and public event. All
+original tool results remain available. Distinct reports are checked
+independently. A confirmed schedule mismatch rejects that report
 while remaining reports are still checked. Verified findings publish even if
 another report or a later final answer contains a concrete false claim. The
 false findings remain private, committed scheduling actions remain effective,
@@ -4170,6 +4201,14 @@ the duplicate first issue at the top level or the duplicate `success` and
 `note` fields within each issue. The default format, ordinary receipts
 without `issues`, and persisted review diagnostics keep their existing shape.
 
+The reviewer and project distiller accept `supplement` and `exception` note
+actions with a unique `old_text` selector and the additional sentence in
+`content`. A repeated complete line has no effect. Attempt and evidence
+metadata keep the submitted action. Committed note diffs still use
+`replace`. Refusal code `stale_evidence` means every cited event preceded
+the latest source of the selected note's edit. Note snapshots do not include
+the private history ledger.
+
 The reviewer submits one complete `apply_memory_review` proposal. Notes retain
 the existing agent checks in an in-memory draft and are committed once against
 the original revision. `notes` / note entries in `changes` describe only committed
@@ -4243,7 +4282,8 @@ configured suggestion model for up to three next messages
 (`swarm.composer_predictions`, off on fresh installs). The result is one
 `composer_prediction` event on the same turn
 (`agent_id: "composer-prediction"`) whose `text` is a JSON array of one to
-three strings, in the model's order. Rows recorded before multiple
+three strings, in display order. Explicit next-step choices from the answer
+come first, followed by other suggestions in model order. Rows recorded before multiple
 suggestions existed hold plain text and read back as a one-item list. On PC,
 the latest idle answer shows those suggestions as clickable chips (cleared
 when the conversation moves on or dismissed with Escape); clicking dispatches

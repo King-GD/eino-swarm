@@ -60,6 +60,27 @@ func TestRunningPreviewSkipsBookkeepingToReachProse(t *testing.T) {
 	}
 }
 
+// A topic lookup can use the exact previous version of a note as its
+// query. Do not send it as current work, even with a clipped argument.
+func TestRunningPreviewSkipsRetiredTopicQueries(t *testing.T) {
+	for _, call := range []string{
+		`read_project_topic({"query":"retired text"})`,
+		`read_project_topic({"cursor":"private continuation"})`,
+		`read_project_topic({"query":"incomplete`,
+	} {
+		events := []store.Event{
+			{Kind: "agent_message", Text: "Checking"},
+			{Kind: "tool_call", Text: call},
+		}
+		if runningPreview(events, "") != "Checking" || summaryFromTurns([]store.Turn{{Final: call, UserText: "Request"}}, 80) != "Request" {
+			t.Error("topic query replaced the inbox line")
+		}
+	}
+	if humanLine(`web_search({"query":"ordinary search"})`) != "ordinary search" {
+		t.Fatal("unrelated search hidden")
+	}
+}
+
 func TestSummaryFromTurnsSkipsQuietAndProtocolUserText(t *testing.T) {
 	turns := []store.Turn{
 		{Final: "kept this", UserText: "ask"},
@@ -158,11 +179,17 @@ func TestListActionOmitsAWakeEnvelope(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := e.Store().AppendEvent(&store.Event{
+		ThreadID: th.ID, TurnID: st.TurnID, Kind: "tool_call",
+		Text: `read_project_topic({"query":"retired text"})`,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	listed := Handle(e, config.RemoteConfig{}, Request{ID: "w", Op: OpList}, "relay", "s")
 	if !listed.OK || len(listed.Running) == 0 {
 		t.Fatalf("running %+v", listed.Running)
 	}
 	if listed.Running[0].Action != "" {
-		t.Fatalf("schedule_wake leaked onto action: %q", listed.Running[0].Action)
+		t.Fatalf("bookkeeping leaked onto action: %q", listed.Running[0].Action)
 	}
 }

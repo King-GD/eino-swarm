@@ -48,6 +48,8 @@ export type ToolView = {
 }
 
 export function summariseToolCall(name: string, args: string): string {
+  // A query can be a complete retired note. Keep old instructions out of the collapsed row.
+  if (name === "read_project_topic") return ""
   const obj = parseObject(args)
   if (name === "memory" || name === "skill_manage" || name === "skill_view") {
     return flatten(summariseMemoryCall(name, obj, args))
@@ -136,6 +138,11 @@ export function viewTool(name: string, args: string, result?: string, flagged?: 
   if (isMCPTool(name)) {
     const mcp = parseMCPResult(result)
     if (mcp) return { summary, failed: Boolean(flagged || mcp.failed), error: mcp.error, errorKey: mcp.errorKey, body: mcp.body }
+  }
+  if (name === "read_project_topic") {
+    const payload = parseObject(result)
+    const error = payload?.success === false ? asText(payload.error) || "refused" : prefix
+    return { summary, failed: Boolean(flagged || error), error, body: result }
   }
   if (name === "query_history") {
     const obj = parseObject(result)

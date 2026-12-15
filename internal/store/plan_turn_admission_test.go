@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -165,6 +166,15 @@ func TestPlanImplementationCanRetryAfterAtomicStorageRefusal(t *testing.T) {
 			after, err = s.GetThread(thread.ID)
 			if err != nil || after.PlanMode || after.PlanMarkdown != accepted {
 				t.Fatalf("accepted implementation did not publish the accepted draft: %+v, %v", after, err)
+			}
+			saved, err := s.GetTurn(admission.Turn.ID)
+			if err != nil || !saved.MatchesImplementation(accepted) || saved.MatchesImplementation(accepted+" ") ||
+				saved.MatchesImplementation(original) || len(saved.ImplementationDigest) != 64 {
+				t.Fatal("implementation not bound to the exact accepted body", err)
+			}
+			body, err := json.Marshal(saved)
+			if err != nil || strings.Contains(string(body), saved.ImplementationDigest) || strings.Contains(string(body), accepted) {
+				t.Fatal("private plan information entered a turn response")
 			}
 			assertPlanAdmissionTranscript(t, s, thread.ID, admission.Turn, admission.Input)
 		})

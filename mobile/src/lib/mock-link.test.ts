@@ -178,6 +178,27 @@ describe("the walkthrough host", () => {
     } finally { h.stop(); history.replaceState(null, "", prior) }
   })
 
+  it.each([true, false])("keeps hidden activity distinct from a waiting thread (waiting=%s)", async (waiting) => {
+    const prior = location.href
+    history.replaceState(null, "", `/?mock=1&tick=0&history=hidden&waiting=${Number(waiting)}`)
+    const h = host()
+    const link = new MockLink(h)
+    try {
+      const watch = await link.rpc({ op: OpWatch, thread_id: "t-live" })
+      expect(watch.status).toMatchObject({ running: !waiting, waiting })
+      expect(watch.more).toBe(true)
+      expect(watch.events?.map((event) => event.kind)).toEqual(["tool_call", waiting ? "done" : "tool_result"])
+      const earlier = await link.rpc({ op: OpLog, thread_id: "t-live", before: watch.events![0].seq })
+      expect(earlier.events?.map((event) => event.kind)).toEqual(["agent_message"])
+      expect(earlier.events![0].seq).toBeLessThan(watch.events![0].seq)
+      expect(earlier.more).toBe(false)
+    } finally {
+      link.close()
+      h.stop()
+      history.replaceState(null, "", prior)
+    }
+  })
+
   it("streams separate live manager blocks before older history and the worker roster", async () => {
     const prior = location.href
     history.replaceState(null, "", "/?mock=1&tick=0&history=streamed-agents")

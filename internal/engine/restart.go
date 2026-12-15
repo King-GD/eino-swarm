@@ -443,17 +443,34 @@ func latestRestartCheckpoint(events []store.Event) (*restartCheckpoint, int) {
 
 func (e *Engine) checkpointForTurn(turnID string, snapshots ...*restoreSnapshot) *restartCheckpoint {
 	if s := firstRestore(snapshots); s != nil {
-		if s.checkpointEvent != nil && s.checkpointEvent.TurnID == turnID {
-			return s.checkpoint
+		if s.checkpointEvent == nil || s.checkpointEvent.TurnID != turnID {
+			return nil
 		}
-		return nil
+		return managerCheckpoint(s.checkpoint, s.checkpointEvent, s.events)
 	}
 	events, err := e.store.ListTurnEvents(turnID)
 	if err != nil {
 		return nil
 	}
-	checkpoint, _ := latestRestartCheckpoint(events)
-	return checkpoint
+	checkpoint, index := latestRestartCheckpoint(events)
+	if index < 0 {
+		return nil
+	}
+	return managerCheckpoint(checkpoint, &events[index], events)
+}
+
+// A checkpoint can still supply worker history after its manager has been
+// retried. Keep explicit Stop authoritative even if the trace is inconsistent.
+func managerCheckpoint(cp *restartCheckpoint, saved *store.Event, events []store.Event) *restartCheckpoint {
+	if cp == nil || cp.HumanStopped {
+		return cp
+	}
+	for i := len(events) - 1; i >= 0 && events[i].Seq > saved.Seq; i-- {
+		if events[i].TurnID == saved.TurnID && isManagerRetry(&events[i]) {
+			return nil
+		}
+	}
+	return cp
 }
 
 func (e *Engine) skipRestartAskResult(ev store.Event) bool {
@@ -584,6 +601,7 @@ func (e *Engine) convergeTerminalTurn(turn *store.Turn, snapshots ...*restoreSna
 	if err != nil {
 		return false, err
 	}
+	events = currentAttemptEvents(events)
 	for i := len(events) - 1; i >= 0; i-- {
 		ev := events[i]
 		if !isManagerAgent(ev.AgentID) {

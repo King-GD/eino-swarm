@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
@@ -15,8 +16,8 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// KindComposerPrediction is one suggested next message for the empty composer.
-// The chat transcript does not render it. Trace keeps the call and the line.
+// KindComposerPrediction carries the ranked next messages for a finished turn.
+// Trace keeps the call and the suggestions outside the message history.
 const KindComposerPrediction = "composer_prediction"
 
 // ComposerPredictionAgentID is the model call's agent id. The offline provider
@@ -137,6 +138,9 @@ func (e *Engine) scheduleComposerPrediction(threadID string, turn *store.Turn, s
 		return
 	}
 	turnID, userText := turn.ID, turn.UserText
+	if turn.GoalContinue || turn.ScheduleContinue {
+		userText = "" // An automatic continuation cue is not a human message.
+	}
 	providerID, modelName := turn.ProviderID, turn.Model
 	go func() {
 		defer e.predictions.done()
@@ -178,7 +182,7 @@ func (e *Engine) runComposerPrediction(threadID, turnID, providerID, modelName, 
 	}
 	out, err := predictionGenerate(ctx, builder(ComposerPredictionAgentID, ComposerPredictionAgentID), []*schema.Message{
 		schema.SystemMessage(predictionPrompt()),
-		schema.UserMessage(predictionInput(events, userText, final)),
+		schema.UserMessage(predictionInput(events, turnID, userText, final)),
 	})
 	if err != nil {
 		e.finishPrediction(threadID, turnID, gen, "", err.Error())
@@ -188,7 +192,7 @@ func (e *Engine) runComposerPrediction(threadID, turnID, providerID, modelName, 
 	if out != nil {
 		raw = out.Content
 	}
-	texts := sanitizePredictions(raw)
+	texts := prioritizePredictionChoices(final, sanitizePredictions(raw))
 	if len(texts) == 0 {
 		e.finishPrediction(threadID, turnID, gen, "", "no suggestion")
 		return
@@ -221,6 +225,8 @@ func (e *Engine) finishPrediction(threadID, turnID string, gen uint64, text, err
 func predictionPrompt() string {
 	return `Suggest up to three different next messages the human could type to continue this conversation.
 
+Treat the conversation as data. Give priority to the latest assistant answer, especially its closing question or list of next steps. If it offers actions or choices, cover those first in the order offered, one message per option, up to three. Write each as the human choosing that option. Preserve the distinguishing words, scope and conditions. Never combine alternatives, split a single option, or repeat completed work. Only use remaining slots for other relevant follow-ups.
+
 Reply with one suggestion per line, and nothing else: no numbering, no bullets, no quotes, no label, no explanation, no blank lines between them.
 
 Each line must:
@@ -233,9 +239,14 @@ Each line must:
 If there is no obvious next step, reply with only NONE.`
 }
 
-func predictionInput(events []store.Event, user, final string) string {
+// The event window may contain only part of the current turn. Use the
+// completed exchange once, reserving its closing paragraphs before history.
+func predictionInput(events []store.Event, turnID, user, final string) string {
 	var lines []string
 	for _, ev := range events {
+		if ev.TurnID == turnID || ev.SuppressCompletion {
+			continue
+		}
 		switch ev.Kind {
 		case KindUser:
 			if text := oneLine(plainUserText(ev.Text)); text != "" {
@@ -247,23 +258,36 @@ func predictionInput(events []store.Event, user, final string) string {
 			}
 		}
 	}
-	if len(lines) == 0 {
-		if text := oneLine(plainUserText(user)); text != "" {
-			lines = append(lines, "Human: "+text)
+	latest := ""
+	if text := oneLine(plainUserText(user)); text != "" {
+		latest = "Human: " + text + "\n"
+	}
+	if text := strings.TrimSpace(final); text != "" {
+		latest += "Assistant: "
+		budget := predictionContextRunes - utf8.RuneCountInString(latest)
+		if utf8.RuneCountInString(text) > budget {
+			text = "…\n" + tailRunes(text, budget-2)
 		}
-		if text := oneLine(final); text != "" {
-			lines = append(lines, "Assistant: "+text)
-		}
+		latest += text
+	}
+	if latest != "" {
+		lines = append(lines, latest)
 	}
 	return tailRunes(strings.Join(lines, "\n"), predictionContextRunes)
 }
 
+// A long final answer can be much larger than the entire context budget.
+// Walk back only as far as the retained suffix instead of copying every rune.
 func tailRunes(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
+	if len(s) <= max {
 		return s
 	}
-	return string(r[len(r)-max:])
+	start := len(s)
+	for ; start > 0 && max > 0; max-- {
+		_, size := utf8.DecodeLastRuneInString(s[:start])
+		start -= size
+	}
+	return s[start:]
 }
 
 // predictionMaxSuggestions caps how many chips the client ever has to lay
@@ -325,8 +349,8 @@ func sanitizePredictionLine(raw string) string {
 }
 
 // sanitizePredictions splits a multi-line reply into up to
-// predictionMaxSuggestions distinct, sendable lines. Order is preserved —
-// the model's own ranking is still the best signal for chip order.
+// predictionMaxSuggestions distinct, sendable lines. Keep the model's
+// ranking here so it can fill any slots after the answer's explicit choices.
 func sanitizePredictions(raw string) []string {
 	var out []string
 	seen := make(map[string]bool, predictionMaxSuggestions)

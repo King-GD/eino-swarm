@@ -8,14 +8,13 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
-	"github.com/LubyRuffy/eino-swarm/internal/tools"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 )
 
 // KindFailureContinued marks a human retry that keeps the failed turn and
 // its stored tool progress. It is not a crash resume and not a new user message.
-const KindFailureContinued = "failure_continued"
+const KindFailureContinued = store.KindFailureContinued
 
 // failureContinuedNotice is stored on the event and matched by the desktop
 // and phone catalogs. Changing the sentence requires both translations.
@@ -48,6 +47,9 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	if err := rejectRemovedNuwa(turn); err != nil {
 		return nil, err
 	}
+	if err := e.checkTurnPlanMode(turn, th.PlanMode); err != nil {
+		return nil, err
+	}
 	messages, err := e.failureRetryMessages(turn)
 	if err != nil {
 		return nil, err
@@ -59,9 +61,6 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	toolset, err := e.conversationToolsForExecution(context.Background(), th, e.turnWebExecution(th, turn))
 	if err != nil {
 		return nil, err
-	}
-	if th.PlanMode {
-		toolset = tools.ExploreOnly(toolset)
 	}
 	builder, err := e.failureRetryModel(context.Background(), th, turn)
 	if err != nil {
@@ -78,6 +77,15 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	}
 	// A follow-up can finish between the first check and this lock.
 	current, err := e.retryableFailure(threadID, turn.ID)
+	if err == nil {
+		// SetPlanMode also takes rt.mu. A previously valid tool set can
+		// become stale while building the retry outside this lock.
+		var planning bool
+		planning, err = e.store.ThreadPlanMode(context.Background(), threadID)
+		if err == nil && planning != th.PlanMode {
+			err = store.ErrPlanChanged
+		}
+	}
 	if err != nil {
 		rt.mu.Unlock()
 		reg.Close()
@@ -86,7 +94,13 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	// The idle gap before the click is not part of the turn. Shift the
 	// start back by the duration already recorded so the next finish adds
 	// only the continuation.
-	if err := e.store.ReopenFailedTurn(current.ID, retryStartedAt(current)); err != nil {
+	e.recordMu.Lock()
+	reopened, marker, err := e.store.ReopenFailedTurn(threadID, current.ID, retryStartedAt(current), failureContinuedNotice)
+	if err == nil {
+		e.broadcast(marker)
+	}
+	e.recordMu.Unlock()
+	if err != nil {
 		rt.mu.Unlock()
 		reg.Close()
 		if errors.Is(err, store.ErrTurnNotFailed) {
@@ -94,29 +108,14 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 		}
 		return nil, err
 	}
-	reopened, err := e.store.GetTurn(current.ID)
-	if err != nil {
-		_ = e.store.FinishTurn(current.ID, store.TurnError, current.Final, current.Error)
-		rt.mu.Unlock()
-		reg.Close()
-		return nil, err
-	}
+	reopened.UserEventStored = true
 	ctx, cancel := context.WithCancel(context.Background())
 	idle := make(chan struct{})
 	rt.occupyLocked(reg, cancel, reopened.ID, idle)
-	rt.failureRetry = true
 	rt.mu.Unlock()
 	_ = e.store.TouchThread(threadID)
 	go rt.run(ctx, cancel, idle, reopened, reg, toolset, pc, messages, len(messages), images, false)
 	return reopened, nil
-}
-
-func (rt *runtime) takeFailureRetry() bool {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	on := rt.failureRetry
-	rt.failureRetry = false
-	return on
 }
 
 func retryStartedAt(turn *store.Turn) time.Time {
@@ -135,7 +134,35 @@ func (e *Engine) retryableFailure(threadID, wantID string) (*store.Turn, error) 
 	if last.ID == "" || last.ID != wantID || last.Status != store.TurnError || !allowsFailureRetry(last, last.Error) {
 		return nil, ErrNoFailedTurn
 	}
+	if err := e.checkRetryOrigin(last); err != nil {
+		return nil, err
+	}
 	return &last, nil
+}
+
+// A plan implementation records a synthetic user message. Reopening that
+// message as an ordinary retry would send approval without the approved
+// draft. Check both the admission event and the original input, even when
+// a later user event is present. Keep the older fallback for unmarked turns.
+func (e *Engine) checkRetryOrigin(turn store.Turn) error {
+	if turn.ImplementationDigest != "" {
+		return ErrNoFailedTurn
+	}
+	kind, err := e.store.FirstTurnEventKind(turn.ThreadID, turn.ID, KindPlanImplemented)
+	if err != nil {
+		return err
+	}
+	if kind != "" {
+		return ErrNoFailedTurn
+	}
+	source, err := e.store.TurnInputSource(turn.ThreadID, turn.ID)
+	if err != nil {
+		return err
+	}
+	if source != "" && source != store.MessageSourceHuman {
+		return ErrNoFailedTurn
+	}
+	return nil
 }
 
 // RetryableFailureID supplies the watch's eligibility hint. A live terminal
@@ -171,7 +198,11 @@ func (e *Engine) RetryableFailureID(threadID string, terminal *store.Event) stri
 	} else if last.Status != store.TurnError {
 		return ""
 	}
-	if !allowsFailureRetry(last, failure) {
+	if !allowsFailureRetry(last, failure) || e.checkRetryOrigin(last) != nil {
+		return ""
+	}
+	planning, err := e.store.ThreadPlanMode(context.Background(), threadID)
+	if err != nil || e.checkTurnPlanMode(&last, planning) != nil {
 		return ""
 	}
 	rows, err := e.store.ListTailEventsByKinds(threadID, last.ID, []string{KindUser}, 0, 1)

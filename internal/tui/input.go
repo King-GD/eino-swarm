@@ -185,6 +185,10 @@ func (m *swarmTUI) submit() tea.Cmd {
 			return m.submitPlan(arg)
 		}
 		if name == "implement" {
+			if arg != "" {
+				m.notice = "/implement accepts no arguments"
+				return nil
+			}
 			return m.submitImplement()
 		}
 		if name == "goal" {
@@ -308,12 +312,14 @@ func (m *swarmTUI) submitPlan(arg string) tea.Cmd {
 }
 
 func (m *swarmTUI) submitImplement() tea.Cmd {
-	if m.plan == nil || strings.TrimSpace(m.plan.Markdown()) == "" {
-		m.input = ""
-		m.notice = "no plan yet"
+	if m.busy || m.prompts == nil {
 		return nil
 	}
-	m.plan.SetOn(false)
+	if !m.plan.approve() {
+		m.input = ""
+		m.notice = "no open plan to implement"
+		return nil
+	}
 	m.input = ""
 	m.notice = "implementing"
 	return m.sendTask(engine.PlanImplementText())

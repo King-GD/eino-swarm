@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { composer, openSidePanel, waitForIdle } from "./session"
+import { composer, expandTurnProcess, openSidePanel, waitForIdle } from "./session"
 import { capacityRepairCase, startMemoryReviewFixture } from "./memory-review-fixture"
 
 test("rejected reviews retain diagnostics; committed changes expose their full diff live and after reload", async ({ page, request }, info) => {
@@ -232,5 +232,36 @@ test("one complete refusal automatically compacts related notes without dropping
     expect(fixture.errors).toEqual([])
     expect(fixture.calls.every((call) => !call.authorization)).toBe(true)
     await page.screenshot({ path: info.outputPath("capacity-repair-reload.png"), animations: "disabled" })
+
+    // A different conversation has only the previous wording. Exercise the
+    // actual tool on the just-reviewed note and compare the UI with model input.
+    const current = (await (await request.get("/api/settings")).json()).settings
+    expect((await request.put("/api/settings", { data: {
+      memory: { ...current.memory, auto_review: false, relevant_context: true },
+    } })).ok()).toBe(true)
+    fixture.lookup(related)
+    await page.getByRole("button", { name: `New conversation in ${name}` }).click()
+    const delivered = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/deliver"))
+    await composer(page).fill("Check the latest project rule.")
+    await composer(page).press("Enter")
+    expect((await delivered).ok()).toBe(true)
+    await expect.poll(() => fixture.topicResults.length).toBe(1)
+    await waitForIdle(page)
+    expect(fixture.errors).toEqual([])
+    const result = JSON.parse(fixture.topicResults[0])
+    expect(result).toMatchObject({ success: true, items: [{
+      text: compacted, matched_previous_revision: true,
+      history: { current_edit: [{ thread_id: thread, kind: "user_message" }] },
+    }] })
+    const transcript = page.getByTestId("transcript")
+    await expandTurnProcess(transcript.getByTestId("turn-process"))
+    const lookup = transcript.getByRole("button", { name: /Read project topic/ })
+    await expect(lookup).toHaveAttribute("aria-expanded", "false")
+    await expect(lookup).not.toContainText(related)
+    await lookup.click()
+    const body = transcript.getByTestId("tool-output")
+    await expect(body).toContainText(compacted)
+    expect(JSON.parse(await body.innerText())).toEqual(result)
+    await page.screenshot({ path: info.outputPath("current-project-topic.png"), animations: "disabled" })
   } finally { await fixture.close() }
 })

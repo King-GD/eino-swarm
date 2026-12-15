@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -111,6 +112,82 @@ func TestRetryFailedTurnStaysFailedWhileTheConversationIsBusy(t *testing.T) {
 	got, err := e.Store().GetTurn(turn.ID)
 	if err != nil || got.Status != store.TurnError || got.EndedAt == nil {
 		t.Fatalf("busy retry reopened the failure: %+v, %v", got, err)
+	}
+}
+
+// A retry is recoverable only when its marker and the reopened row commit
+// together. A skipped insert must not reach a subscriber or start a model.
+func TestRetryFailedTurnWaitsForADurableContinuation(t *testing.T) {
+	e, wire := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, req scheduleCompletionRequest) {
+		if step == 1 {
+			http.Error(w, `{"error":{"message":"refused","type":"invalid_request_error"}}`, http.StatusUnauthorized)
+			return
+		}
+		writeContextFlowReply(w, req.Stream, map[string]any{"content": "Recovered."}, "stop")
+	})
+	e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
+	e.cfg.Swarm.ComposerPredictions = false
+	th, err := e.CreateThread("Retry admission", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := e.StartTurn(th.ID, "Inspect the current state.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := waitForTurn(t, e, turn.ID)
+	waitSettled(t, e, th.ID)
+	if failed.Status != store.TurnError || failed.EndedAt == nil || len(wire.snapshot()) != 1 {
+		t.Fatalf("initial turn status=%s manager requests=%d", failed.Status, len(wire.snapshot()))
+	}
+	sub := e.Subscribe(th.ID)
+	defer sub.Close()
+	for _, trigger := range []string{
+		"BEFORE INSERT ON events WHEN NEW.kind='failure_continued' BEGIN SELECT RAISE(IGNORE); END",
+		"BEFORE INSERT ON events WHEN NEW.kind='failure_continued' BEGIN SELECT RAISE(ABORT, 'retry failed'); END",
+		"BEFORE UPDATE ON turns WHEN NEW.status='running' BEGIN SELECT RAISE(IGNORE); END",
+	} {
+		if err := e.Store().DB().Exec("CREATE TRIGGER refuse_retry " + trigger).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.RetryFailedTurn(th.ID, turn.ID); err == nil || got != nil {
+			t.Fatalf("admitted a retry without its receipt: turn=%v err=%v", got != nil, err)
+		}
+		saved, err := e.Store().GetTurn(turn.ID)
+		if err != nil || saved.Status != store.TurnError || saved.Error != failed.Error || saved.EndedAt == nil || !saved.EndedAt.Equal(*failed.EndedAt) ||
+			e.Status(th.ID).Running || len(wire.snapshot()) != 1 {
+			t.Fatalf("refused retry changed the failed turn: %+v err=%v manager requests=%d", saved, err, len(wire.snapshot()))
+		}
+		select {
+		case ev := <-sub.C:
+			t.Fatalf("refused retry announced %q", ev.Kind)
+		default:
+		}
+		if err := e.Store().DB().Exec("DROP TRIGGER refuse_retry").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := e.RetryFailedTurn(th.ID, turn.ID); err != nil || got.ID != turn.ID || got.Status != store.TurnRunning {
+		t.Fatalf("retry after storage recovery: %+v %v", got, err)
+	}
+	select {
+	case ev := <-sub.C:
+		if ev.Kind != KindFailureContinued || ev.Seq <= 0 || ev.TurnID != turn.ID {
+			t.Fatalf("first event on retry: %+v", ev)
+		}
+		row, err := e.Store().GetEvent(th.ID, ev.Seq)
+		if err != nil || row.Kind != ev.Kind || row.TurnID != turn.ID || row.Text != failureContinuedNotice {
+			t.Fatalf("retry receipt did not survive: %+v %v", row, err)
+		}
+	default:
+		t.Fatal("retry returned before publishing its durable receipt")
+	}
+	if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnDone || len(wire.snapshot()) != 2 {
+		t.Fatalf("successful retry status=%s manager requests=%d", got.Status, len(wire.snapshot()))
+	}
+	events, err := e.Store().ListTurnEvents(turn.ID)
+	if err != nil || countKind(events, KindFailureContinued) != 1 || countKind(events, KindUser) != 1 {
+		t.Fatalf("retry duplicated its marker or original input: %v %v", events, err)
 	}
 }
 
