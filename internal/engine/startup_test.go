@@ -33,8 +33,16 @@ func TestRestoringEngineRetainsOwnershipAndRejectsNewWork(t *testing.T) {
 	}
 	done()
 	e.FinishRestore()
-	if e.RequireReady() != nil || e.ActiveWork() != 0 {
-		t.Fatal("recovery did not release admission")
+	if err := e.RequireReady(); err != nil {
+		t.Fatalf("recovery did not release admission: %v", err)
+	}
+	// FinishRestore also starts an immediate schedule scan and local graph
+	// projection. Both own real admissions even against an empty store.
+	// Join them before attributing any remaining work to restoration.
+	e.StopScheduler()
+	e.graphLocal.stop()
+	if active := e.ActiveWork(); active != 0 {
+		t.Fatalf("work left after restore and background scans: %d", active)
 	}
 }
 

@@ -339,6 +339,9 @@ application entry points:
   arriving after idle commit. The HTTP tests in
   `internal/server/idle_work_admission_http_test.go` block the actual work
   before runtime claim and during the terminal write.
+  After `FinishRestore`, assert readiness immediately. The scheduler and
+  local graph projection can already hold their own admissions. Join both
+  before checking for a leaked restore admission with `ActiveWork`.
 - `HumanContinueTarget.tla` exercises prior-turn, prior-pause and Stop
   crossings. `internal/server/continue_admission_test.go` holds a real
   manager at consecutive pauses; `internal/remote/iteration_continue_test.go`
