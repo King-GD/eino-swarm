@@ -6065,6 +6065,11 @@ with `main` before merging.
 
 Go source changes run format, vet, and focused race cases. Client changes
 use both lockfiles and run affected type/build, unit and browser checks.
+The desktop Retry step enables the loopback model with
+`ZWAI_E2E_MODEL_API_ERROR=1` on its own port and data directory. It checks
+the Playwright JSON report for a completed case and fails on a skip,
+unexpected result or flake. A disabled fixture can otherwise exit successfully
+without exercising the late reply while a newer pause is on screen.
 `tools/quality_scope.py` maps protocol paths across Go, desktop/Web and phone
 to the relevant TLC groups, including scheduling, consent, asks, generation
 and worker recovery, collection, routing, Gateway responses, rewind and task
