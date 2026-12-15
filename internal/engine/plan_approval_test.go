@@ -25,6 +25,21 @@ func TestOnlyAnImplementationTurnCanAuthorizeTheSavedPlan(t *testing.T) {
 			n := calls.Add(1)
 			approved := strings.Contains(system, "accepted the plan")
 			shown := strings.Contains(system, draft)
+			// Inspect user history too. The execution cue is synthetic at
+			// step 3. Only the actual human quote in step 5 may persist.
+			cues := 0
+			for _, msg := range req.Messages {
+				if msg.Role == "user" && strings.Contains(msg.Content, PlanImplementText()) {
+					cues++
+				}
+			}
+			want := 0
+			if n == 3 || n >= 5 {
+				want = 1
+			}
+			if cues != want {
+				t.Errorf("manager request %d: user approval cues=%d want=%d", n, cues, want)
+			}
 			planning := requestHasTool(req, ToolProposePlan)
 			if approved != (n == 3) || shown != (n == 2 || n == 3) || planning != (n == 2) || requestHasTool(req, "write") == planning {
 				t.Errorf("manager request %d, approved=%t, saved draft=%t, planning=%t, write=%t", n, approved, shown, planning, requestHasTool(req, "write"))

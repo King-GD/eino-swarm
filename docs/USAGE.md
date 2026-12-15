@@ -737,8 +737,10 @@ then **Implement** to remount those tools and start the work. Entering plan
 pauses an open `/goal`. Implement does not resume it.
 
 Leaving planning keeps the draft. Only **Implement** sends it to the manager
-as an approved instruction for that turn. A later question does not ask the
-manager to run that plan again. With a paused goal, the manager cannot mark
+as an approved instruction for that turn. When you ask a follow-up question,
+the manager can see the earlier results. The automatic instruction to run
+the plan stays in the original turn. Quoting it yourself is still part of
+your message. With a paused goal, the manager cannot mark
 the goal complete, blocked or reopened while answering or executing the plan.
 
 The optional screenshot tool saves an image to disk. It is unavailable to

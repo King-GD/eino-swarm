@@ -1905,6 +1905,11 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    can identify an ineligible request. An unmarked historical turn retains
    the prior input fallback. Startup recovery of an admitted, unfinished
    implementation still restores its own approval.
+   The implementation cue is a turn-local user message. Omit it from
+   later conversation input, decision context and new summaries. An
+   untagged copy must match the exact cue, the first user row and its
+   own implementation event, with no corresponding human message.
+   Preserve actual human quotations and the durable record.
    Paused objectives expose no completion, blocking or reopening tools.
 
    The default terminal client uses this engine. The standalone terminal

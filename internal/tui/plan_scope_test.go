@@ -52,7 +52,19 @@ func TestTerminalLeavesTheDraftWithoutAuthorizingTheNextTask(t *testing.T) {
 			if approved != (run == 2) || shown != (run == 2) {
 				t.Errorf("turn %d approved=%v saved=%v", run, approved, shown)
 			}
-			return swarm.RunResult{}, nil
+			if len(cfg.Messages) == 0 {
+				return swarm.RunResult{Transcript: []*schema.Message{schema.UserMessage(cfg.Task)}}, nil
+			}
+			cues := 0
+			for _, message := range cfg.Messages {
+				if message.Role == schema.User && message.Content == engine.PlanImplementText() {
+					cues++
+				}
+			}
+			if want := []int{0, 1, 0, 1, 2}[run-1]; cues != want {
+				t.Errorf("turn %d contains %d user approvals, expected %d", run, cues, want)
+			}
+			return swarm.RunResult{Transcript: cfg.Messages}, nil
 		}, out, prompts)
 	}()
 	m.submitPlan("leave")
@@ -73,6 +85,63 @@ func TestTerminalLeavesTheDraftWithoutAuthorizingTheNextTask(t *testing.T) {
 	<-done
 	if run != 5 || install != 6 || p.Markdown() != draft {
 		t.Fatalf("bad requests %d/%d", run, install)
+	}
+}
+
+type terminalApprovalModel struct{ inputs chan []*schema.Message }
+
+func (m *terminalApprovalModel) Generate(_ context.Context, input []*schema.Message, _ ...model.Option) (*schema.Message, error) {
+	m.inputs <- input
+	return schema.AssistantMessage("Recorded.", nil), nil
+}
+
+func (m *terminalApprovalModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	msg, err := m.Generate(ctx, input, opts...)
+	return schema.StreamReaderFromArray([]*schema.Message{msg}), err
+}
+
+// Exercise the real registry because a synthetic first task and later
+// transcript history take different paths to the model.
+func TestTerminalDoesNotReplayAnApprovalAfterTheApprovedRun(t *testing.T) {
+	reg := swarm.NewRegistry()
+	defer reg.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	defer func() { cancel(); <-done }()
+	observed := make(chan []*schema.Message, 8)
+	reg.ModelBuilder = func(role, id string) model.BaseChatModel { return &terminalApprovalModel{inputs: observed} }
+	plan := NewPlanState(nil, &tools.Set{}, "", nil)
+	prompts := make(chan string, 1)
+	out := make(chan notificationMsg, 64)
+	go func() {
+		defer close(done)
+		pumpSession(ctx, Session{Plan: plan, Interactive: true, Registry: reg}, nil, out, prompts)
+	}()
+	const draft = "# Approved action\nCheck the saved work."
+	plan.SetOn(true)
+	if err := plan.SetMarkdown(draft); err != nil || !plan.approve() {
+		t.Fatal("missing approval", err)
+	}
+	for i, request := range []string{engine.PlanImplementText(), "Inspect current entries.", engine.PlanImplementText(), "Review the last result."} {
+		prompts <- request
+		waitIdle(t, out)
+		select {
+		case actual := <-observed:
+			cues, answers := 0, 0
+			for _, msg := range actual {
+				if msg.Role == schema.User && msg.Content == engine.PlanImplementText() {
+					cues++
+				}
+				if msg.Role == schema.Assistant && msg.Content == "Recorded." {
+					answers++
+				}
+			}
+			if len(actual) == 0 || strings.Contains(actual[0].Content, draft) != (i == 0) || answers != i || cues != []int{1, 0, 1, 1}[i] {
+				t.Errorf("run %d: approvals=%d answers=%d", i+1, cues, answers)
+			}
+		default:
+			t.Fatal("no actual model request")
+		}
 	}
 }
 

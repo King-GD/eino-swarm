@@ -1801,6 +1801,13 @@ the remote package. Include direct submissions of the old turn ID, even
 if the interface would hide Retry. Check initial message identity, legacy
 receipts, identical human text and lookup failures.
 
+Run `plan_history_test.go`, `plan_approval_test.go` and `runtime_cues_test.go`
+with the store's `plan_input_test.go` and the terminal's `plan_scope_test.go`.
+Compare the actual user messages sent during implementation and on the next
+question. Exercise explicit and untagged approvals, a verbatim human quote,
+an installation failure, decision input, manual and automatic compaction
+and the original turn's recovery. Verify the stored text is still present.
+
 `plan_parked_permissions_test.go` retains a live registry across a human
 wake. Check both a resumed worker and a write returned after the human
 entered planning, each with a writable control. Inspect tool offers and the

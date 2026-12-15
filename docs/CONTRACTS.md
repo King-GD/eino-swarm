@@ -532,6 +532,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 - Worker 身份事实：保留各 turn 历史计数，最新事实行额外保存 `worker_state_through_seq` 与会话当前 `workers:[{agent_id,generation,status,collection}]`。完成与收取分离，同 ID 的新 generation 覆盖旧代状态；finished／stopped 不得写成仍运行，collected／discarded 不得写成结果待收取，pending／unknown 不得冒称已收取。事实块限额时整条省略身份并记录 `omitted_workers`，不能切碎 JSON，也不能以省略推断不存在。最多四个 turn 的计数及有界快照优先于旧摘要，失败 human-only review 保持原范围；提示词不承诺任意模型必然遵从。证据：`internal/engine/worker_lifecycle_identity_test.go`；关联 `F-410`、`F-420`；变更类型：Added。
 
+- 计划实施的自动指令只在对应实施轮及其恢复时有效。下一轮历史、决策和新摘要排除这条指令，保留真实引用、执行结果及原始记录。旧数据只有在首条用户消息与完整指令相同、同轮有明确实施事件且没有同文人类输入证据时才按自动指令过滤。见 `internal/engine/plan_history_test.go` 和 `internal/store/plan_input_test.go`。
 - 运行时输入来源：`messages.source` 与 ADK `Extra["zwai_message_source"]` 显式区分 human／runtime／schedule／plan。runtime 纠偏可在同轮执行与诊断中保留，不进入下一轮 replay、compact 摘要输入和 session briefing；真实人类即使完整引用纠偏原文也保留。未标记旧行仅按现有完整常量或有效 worker-ID 后缀判定候选，并优先核对同轮原始 human 事件／非自动 turn 输入，原始输入只绑定首个 user 行，不能替后续同文纠偏证明来源；不得按关键词、前缀相似或业务内容删除人话。此兼容只过滤读取，不删除历史事件或改写旧摘要。关联功能：`F-130`、`F-150`、`F-410`；证据：`internal/engine/runtime_cues.go`、`internal/store/message_source.go`、`internal/engine/ordinary_worker_completion_test.go`；变更类型：Added / Fixed。
 
 - 状态：active；类型：data；作用范围：store、search、engine 会话摘要与记忆复核；关联功能：`F-120`、`F-130`、`F-150`、`F-410`、`F-420`。
