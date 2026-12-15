@@ -219,7 +219,11 @@ to history SQL, SSE and ordinary replay.
 ## Durable composer snapshots (`F-145` / `C-033`)
 
 `composer_drafts` stores one current snapshot per `draft_key` (primary key):
-`revision`, `text`, JSON `quotes` and `files`, `state`, and `updated_at`.
+`revision`, `text`, JSON `quotes` and `files`, nullable JSON `selection`, `state`,
+and `updated_at`. Only new drafts use `selection` for the optional
+`provider_id`, `model` and `reasoning_effort`. Older rows default to NULL.
+The setting shares the draft revision and clears with the acknowledged draft.
+Saved conversations keep their own model fields on the thread.
 `composer_draft_blobs` stores original binary `data`, with composite primary key
 `(draft_key, file_id)`. File metadata retains its name, MIME, kind, byte count and
 modification time. Browser object URLs and temporary upload paths are not stored.

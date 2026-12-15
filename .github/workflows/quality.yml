@@ -183,15 +183,23 @@ jobs:
         if: needs.scope.outputs.pc == 'true'
         working-directory: frontend
         env:
-          ZWAI_E2E_API_ERROR: '1'
-          ZWAI_E2E_PORT: '8800'
+          ZWAI_E2E_MODEL_API_ERROR: '1'
         shell: bash
         run: |
-          export ZWAI_E2E_DATA_DIR
+          export ZWAI_E2E_DATA_DIR ZWAI_E2E_PORT
           ZWAI_E2E_DATA_DIR=$(mktemp -d "$RUNNER_TEMP/zwai-pc-retry.XXXXXX")
+          ZWAI_E2E_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/quality-browser/pc-retry.json"
           npm run e2e -- transcript-error-retry.spec.ts --grep 'a late Retry reply' --retries=0 \
-            --output="$RUNNER_TEMP/quality-browser/pc-retry" \
+            --reporter=list,json --output="$RUNNER_TEMP/quality-browser/pc-retry" \
             2>&1 | tee "$RUNNER_TEMP/quality-browser/pc-retry.log"
+          python3 - <<'PY'
+          import json, os
+          with open(os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]) as report:
+              stats = json.load(report)["stats"]
+          if not stats["expected"] or stats["skipped"] or stats["unexpected"] or stats["flaky"]:
+              raise SystemExit(f"Desktop Retry did not run cleanly {stats}")
+          PY
       - name: Verify project history with the keyless provider
         if: >-
           needs.scope.outputs.pc == 'true' &&
@@ -270,6 +278,11 @@ jobs:
         run: |
           python3 -B tools/docs_check.py
           PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable test_model_check.Config test_model_check.RunningCase
+      - name: Install Go for the native recovery writer
+        if: needs.scope.outputs.offline_inputs == 'true' || github.event_name == 'workflow_dispatch'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
       - name: Check offline evaluation fixtures and native adapters
         if: needs.scope.outputs.offline_inputs == 'true' && github.event_name != 'workflow_dispatch'
         run: |

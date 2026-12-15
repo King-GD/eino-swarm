@@ -13,12 +13,18 @@ export interface ComposerDraftFile {
   size: number
   last_modified: number
 }
+export interface ComposerSelection {
+  provider_id?: string
+  model?: string
+  reasoning_effort?: string
+}
 export interface ComposerDraftRecord {
   key: string
   revision: number
   text: string
   quotes: Quote[]
   files: ComposerDraftFile[]
+  selection?: ComposerSelection
   state: ComposerDraftState
   planning_only?: boolean
   updated_at?: string
@@ -161,7 +167,17 @@ export class ComposerDraftSession {
     } catch (error) { files.forEach(revoke); throw error }
   }
 
-  update(patch: Partial<Pick<LocalComposerDraft, "text" | "quotes" | "files" | "state" | "planning_only">>) {
+  async chooseModel(patch: ComposerSelection) {
+    return this.using(async () => {
+      await this.load()
+      const { draft, conflict, busy } = this.snapshot
+      if (!this.key.startsWith("new:") || conflict || busy || draft.state !== "editing") return
+      this.update({ selection: { ...draft.selection, ...patch } })
+      await this.flush()
+    })
+  }
+
+  update(patch: Partial<Pick<LocalComposerDraft, "text" | "quotes" | "files" | "state" | "planning_only" | "selection">>) {
     if (!this.snapshot.loaded) return
     const draft = { ...this.snapshot.draft, ...patch }
     const reason = invalidFiles(draft.files)

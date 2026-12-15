@@ -292,8 +292,18 @@ test("manager commentary splits the work folds live and in paged replay", async 
       await expect(secondThought).toHaveAttribute("data-testid", "thought-toggle")
       await expect(rows.nth(4)).toContainText(rounds[1].prose)
       await expect(rows.nth(5)).toContainText("second-input.txt")
+      // The live reader's disclosure choice can survive turn completion.
+      // Start from a known state and verify the actual text after opening.
+      const detail = transcript.getByTestId("thought-scroll").filter({ hasText: rounds[1].thought })
+      if (await secondThought.getAttribute("aria-expanded") === "true") {
+        await expect(detail).toBeVisible()
+        await secondThought.click()
+        await expect(detail).toBeHidden()
+      }
+      await expect(secondThought).toHaveAttribute("aria-expanded", "false")
       await secondThought.click()
-      await expect(transcript.getByTestId("thought-scroll").filter({ hasText: rounds[1].thought })).toBeVisible()
+      await expect(secondThought).toHaveAttribute("aria-expanded", "true")
+      await expect(detail).toBeVisible()
       if (finished) await expect(rows.nth(6)).toContainText(answer)
     }
 

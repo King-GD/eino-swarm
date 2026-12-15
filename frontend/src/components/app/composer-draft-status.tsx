@@ -21,7 +21,7 @@ export function ComposerDraftStatus({ session, snapshot, disabled = false, requi
       {uncertain ? t("draft.uncertain") : snapshot.conflict ? t("draft.conflict") : showPlanning ? t("draft.planningOnly") : t("draft.failed")}
     </p>
     {snapshot.error ? <p className="wrap-break-word text-destructive">{snapshot.error}</p> : null}
-    {showPlanning && onReturnToPlanning ? <Button type="button" variant="link" size="sm" disabled={disabled || snapshot.busy}
+    {showPlanning && snapshot.draft.key.startsWith("thread:") && onReturnToPlanning ? <Button type="button" variant="link" size="sm" disabled={disabled || snapshot.busy}
       onClick={onReturnToPlanning}>{t("draft.returnToPlanning")}</Button> : null}
     {snapshot.conflict ? <>
       <Button type="button" variant="link" size="sm" disabled={disabled || snapshot.saving} onClick={() => void session.useStoredDraft().catch(() => undefined)}>{t("draft.useStored")}</Button>

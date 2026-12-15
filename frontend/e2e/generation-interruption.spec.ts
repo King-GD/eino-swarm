@@ -183,6 +183,10 @@ test("a middle-turn manager cap preserves one real tool effect across recovery a
         await viewed.route(new RegExp(`/api/threads/${threadID}/log(?:\\?|$)`), async (route) => {
           const url = new URL(route.request().url())
           const before = Number(url.searchParams.get("before") ?? 0)
+          // Reload above uses the production message view, where all of
+          // this answer's work belongs on the same page. For the separate
+          // cross-page proof use the raw endpoint's two-event boundary.
+          url.searchParams.delete("view")
           url.searchParams.set("limit", "2")
           const response = await route.fetch({ url: url.toString() })
           const body = await response.json()
@@ -192,6 +196,9 @@ test("a middle-turn manager cap preserves one real tool effect across recovery a
         await viewed.goto("/")
         await openProjectThread(viewed)
         await expect.poll(() => pages.some((entry) => entry.before > 0 && entry.events.some((event) => event.seq === originalTool[0].seq))).toBe(true)
+        expect(pages[0]).toMatchObject({ before: 0, has_more: true })
+        expect(pages[0].events).toHaveLength(2)
+        expect(pages[0].events.some(event => event.seq === originalTool[0].seq)).toBe(false)
       }
       const visible = viewed.getByTestId("transcript")
       await expect(visible).toContainText(fixture.answer)

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 import { readFileSync } from "node:fs"
-import { composer, freshConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
+import { composer, freshConversation, openSavedConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
 
 const image = readFileSync(new URL("./fixtures/vision-photo.jpg", import.meta.url))
 const attachment = Buffer.from([0, 255, 13, 42, 0, 1])
@@ -159,7 +159,7 @@ test("restores the complete draft and exact attachment bytes without crossing co
     expect(await response.body()).toEqual(file.kind === "image" ? image : attachment)
     expect(response.headers()["x-content-type-options"]).toBe("nosniff")
   }
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
+  await openSavedConversation(page)
   await expect(composer(page)).toHaveValue("")
   await composer(page).fill("a different scope")
   await saved(page)
@@ -198,7 +198,7 @@ test("releases saved previews while navigating and reloads each scope's unchange
     await saved(page)
     const preview = (await page.getByAltText("draft-photo.jpg").getAttribute("src"))!
     scopes.push({ id, preview, text })
-    await page.getByRole("button", { name: "New conversation", exact: true }).click()
+    await openSavedConversation(page)
     await expect(composer(page)).toBeEnabled()
     await expect(composer(page)).toHaveValue("")
     await expect.poll(() => page.evaluate((url) =>
@@ -378,6 +378,7 @@ test("keeps the original new draft when first-send migration is interrupted", as
   await expect(composer(page)).toHaveValue("first draft before a conversation exists")
   await expect(page.getByTestId("composer-attachments")).toContainText("first.bin")
   await expect(selectedThread(page)).toHaveCount(0)
+  expect((await request.delete("/api/composer/drafts/new%3Ahome?revision=" + original.revision)).ok()).toBe(true)
 })
 
 async function queuedAfterStop(page: Page) {
@@ -432,7 +433,7 @@ test("a failed queue removal keeps both copies visible and forbids automatic res
 
 // A scope change may take a real HTTP round trip. Input must not remain bound
 // to the previous conversation while the New action is still in flight.
-test("creating a conversation blocks edits in the previous draft scope", async ({ page, request }) => {
+test("first Send locks the new draft and preserves the previous conversation's draft", async ({ page, request }) => {
   await freshConversation(page)
   const previous = (await selectedThread(page).getAttribute("data-id"))!
   await expect(composer(page)).toBeEnabled()
@@ -450,14 +451,20 @@ test("creating a conversation blocks edits in the previous draft scope", async (
   })
   try {
     await page.getByRole("button", { name: "New conversation", exact: true }).click()
+    await expect(selectedThread(page)).toHaveCount(0)
+    await expect(composer(page)).toHaveValue("")
+    await composer(page).fill("the new scope")
+    await saved(page)
+    await composer(page).press("Enter")
     await requested
     await expect(composer(page)).toBeDisabled({ timeout: 1000 })
   } finally { release() }
+  await expect(selectedThread(page)).toHaveCount(1)
   await expect(selectedThread(page)).not.toHaveAttribute("data-id", previous)
   await expect(composer(page)).toBeEnabled()
   await expect(composer(page)).toHaveValue("")
-  await composer(page).fill("the new scope")
-  await saved(page)
+  await waitForIdle(page)
+  await expect(page.getByTestId("transcript")).toContainText("the new scope")
   const original = await (await request.get(`/api/composer/drafts/${encodeURIComponent(`thread:${previous}`)}`)).json()
   expect(original.draft.text).toBe("keep the previous draft")
 })
