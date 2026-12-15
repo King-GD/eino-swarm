@@ -735,6 +735,9 @@ runtime starts the next turn itself. A queued follow-up still wins.
 asks, and writes `$ZWAI_HOME/plans/<thread>/PLAN.md`. Edit it on the banner,
 then **Implement** to remount those tools and start the work. Entering plan
 pauses an open `/goal`. Implement does not resume it.
+If saving fails, check the draft in the banner before proceeding.
+Implement uses the saved conversation draft. A copy of `PLAN.md` alone
+cannot start work. To use a recovered file, save its text in the banner first.
 
 Leaving planning keeps the draft. Only **Implement** sends it to the manager
 as an approved instruction for that turn. When you ask a follow-up question,

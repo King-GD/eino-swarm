@@ -7913,6 +7913,10 @@ remaining time, estimated waits about a third, extra checks, do not pad)
 without CI / deploy / pull-request / cron-job samples or a sample duration,
 why an open `/goal` names a pending wake as the next turn, and why extra
 lists this conversation's active wakes from a real `CreateSchedule` row.
+`internal/server/plan_saved_draft_test.go` rejects a file-only draft at
+the HTTP implementation boundary after the first database save fails.
+It checks normal worker write access and the admitted draft digest again
+after a successful save with a mismatched file.
 `internal/engine/plan_test.go` is why planning unmounts write/exec,
 `propose_plan` writes the file, Implement remounts those tools,
 deleting a conversation takes `PLAN.md` with it, and

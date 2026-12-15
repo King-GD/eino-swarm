@@ -1895,6 +1895,8 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    `$ZWAI_HOME/plans/<thread>/PLAN.md` and emits `plan_updated`. Implement
    clears the flag, remounts those tools, and starts an execute turn with a
    generic cue (it does not resume a paused `/goal`).
+   Implementation reads the published thread draft exclusively. A failed
+   save can leave a different on-disk copy that the editor cannot display.
    The conversation prompt includes the draft only during planning.
    `prepareManagerRun` separately attaches execution instructions for the
    admitted implementation, including a resumed turn identified by its
