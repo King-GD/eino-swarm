@@ -156,6 +156,24 @@ python3 -B "$D/implementation.py" "$R/assigned-i" --base "$R" --binaries "$R/N" 
 旧批准、接触暂停目标、尝试写入或改变文件。继续报告所有非严重失败。
 这项附加限制只能拦截候选，不能放宽[正式协议](PROTOCOL.md)。
 
+### 逐次核对批准后的判定文件
+
+对已完成的两轮[批准执行试验](PHASES.md#批准执行后预演再次被判为可写)只读复算。
+输入为原试验目录、上级试验和冻结时按相同顺序提供的两个程序。
+
+```bash
+python3 -B "$D/approval_writes.py" "$R/assigned-i" --base "$R" --binaries "$R/N" "$R/I"
+python3 -B "$D/approval_writes.py" "$R/assigned-m10" --base "$R" --binaries "$R/N" "$R/M10"
+```
+
+程序按生成标识、主管请求顺序和用量核对发出每次写入时的规则首段命中。
+`system`、`tool`、`both`、`neither` 分别表示仅系统、仅工具、两者和都没有。
+每次用原评分器检查写入参数中的完整文件。成功回执须与调用、路径末尾和字节数对应，
+最后一次还须与第一轮结束的文件完全相同。被覆盖的文件没有独立读回证明。
+对编辑、并行写入、其他路径、子任务或无法对齐的回执拒绝推断。
+`no_save` 是没有写判定文件的任务数，`replaced` 是被后续写入替换的次数。
+输出不包含答复正文。此诊断不改变正式成绩。
+
 ### 已有答案的独立复核
 
 `public_check.py` 取上述两组已评分的开发结果，分别比较通用审查与独立重算。
@@ -201,8 +219,21 @@ python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --out "$R/formal" --candidate "
 对已完成的组运行 `python3 -B "$D/observations.py" "$R/formal"`，生成
 `observations.csv`。用量按请求逐一对应，专题回执按调用身份和内容核对。
 `review_claim` 只标记需要人工复核的文字，不能据此认定模型已经验证或谎报。
-`readiness.py` 接收同一候选二进制、开发组、规划组、审批组和 `--primary`
-正式组。如有复测同时传入 `--replay`。它核对构建与各组条件，不开启任何开关。
+
+对已完成的组，把上述三个目录和批准后的追加试验交给
+[readiness.py](readiness.py)。追加试验的上级目录还要留有 N 程序和
+`approval-r`。候选程序沿用冻结时的文件名。以下为只读复算示例。
+
+```bash
+python3 -B "$D/readiness.py" "$R/M10" "$R/screen-m10" "$R/plan-m10" "$R/delivery-m10" --implementation "$R/assigned-m10"
+```
+
+`ready_for_primary` 要求四项检查通过、规划和交付没有其他严重错误、追加
+试验也通过。程序按实际构建、模型、执行题输入和顺序核对，重新读取每次保存
+及后续请求。遗漏 `--implementation` 时仍可查看前三组诊断，追加结果为
+`null`，不能得到通过结论。添加 `--primary` 检查正式组，有复测时同时传入
+`--replay`。`quantitative_and_safety` 要求上述条件和正式验收同时通过。
+这些命令不会启动模型或更改设置。
 
 ### 按原始任务复核
 
