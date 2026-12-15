@@ -260,6 +260,13 @@ than editing upstream-owned `CHANGELOG.md` or `docs/TESTING.md`: a fork-only
 edit outside the allowlist would block the mirror, and adding it to the
 allowlist would diverge forever and eventually conflict.
 
+On 2026-12-15, PR #45 added quality checks for the two executable paths above.
+Changes to `pr-verify.yml` select the infrastructure checks. Changes to
+`go-race.py` select Go and Python tooling checks. This lets the full path audit
+pass without exempting unknown CI files. The audit and the sync allowlist are
+independent. The edits to `tools/quality_scope.py` and `tools/test_quality_scope.py`
+in #45 remain outside the allowlist and block sync while they differ from upstream.
+
 Deployment order matters for the first change:
 
 1. Deploy and run the sync workflow first (its own repository documents the
