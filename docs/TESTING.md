@@ -4285,6 +4285,12 @@ checks ZIP/plist/API version and clean embedded Git revision; a claimed or unkno
 stage is not passed and cannot be blindly repeated. Use the driver's detached
 launch/cancel commands for a campaign longer than its control-channel lifetime;
 retain campaign PID/birth identity and wait for cancellation cleanup.
+The detached-child regression forces a Python re-exec after `launch.json`.
+The new image retains the PID and birth time. Once `control.execute` writes
+`owner.json`, the live command digest must match that owner. The test checks
+the actual cancellation and exit receipt, and separately requires signal
+refusal for a changed command with the same PID and birth time. Before owner
+registration, the launch receipt has the same strict identity requirement.
 The internal `control.execute(args, action, *, admission=None)` API can run an
 explicit admission check while holding that campaign’s actual `driver.lock`,
 before replacing owner/exit receipts. The callback must raise an exception to
