@@ -148,13 +148,17 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 }
 [data-composer-stage]:has(.wb-welcome):has(
   [data-slot=composer-input]:not(:placeholder-shown),
-  [data-testid=composer-attachments]
+  [data-testid=composer-attachments],
+  [data-testid=composer-images],
+  [data-testid=composer-quotes]
 ) {
-  grid-template-rows: minmax(min-content, calc(50% - 61.5px)) auto minmax(0, 1fr);
+  grid-template-rows: minmax(min-content, calc(50% - 61.5px)) auto minmax(16px, 1fr);
 }
 [data-composer-stage]:has(.wb-welcome):has(
   [data-slot=composer-input]:not(:placeholder-shown),
-  [data-testid=composer-attachments]
+  [data-testid=composer-attachments],
+  [data-testid=composer-images],
+  [data-testid=composer-quotes]
 ) .wb-ideas {
   opacity: 0; visibility: hidden; pointer-events: none;
 }

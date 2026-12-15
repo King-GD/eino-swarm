@@ -317,6 +317,66 @@ test("FOFA home earth keeps a stable size while typing multiline text and cleari
   expect(Math.abs(cleared.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
   expect(cleared.earthBox.y).toBeGreaterThanOrEqual(cleared.ideasBox!.y + cleared.ideasBox!.height)
   expect(cleared.overflow).toEqual([0, 0, 0])
+
+  // Uploading workspace files and dropping an image also keep the title and
+  // earth stationary while hiding suggestions until everything is removed.
+  const fileSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+  await page.getByTestId("file-input").setInputFiles([
+    { name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%test\n") },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("draft notes") },
+  ])
+  await expect(page.getByTestId("composer-attachments")).toBeVisible()
+  await expect(ideas).toBeHidden()
+  await fileSaved
+
+  const withFiles = await snapshot()
+  expect(Math.abs(withFiles.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+  expect(Math.abs(withFiles.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+  expect(Math.abs(withFiles.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+  expect(Math.abs(withFiles.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+  expect(withFiles.overflow).toEqual([0, 0, 0])
+
+  const imageSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+  await page.getByTestId("composer-drop").evaluate(async el => {
+    const canvas = document.createElement("canvas")
+    canvas.width = 32
+    canvas.height = 32
+    const ctx = canvas.getContext("2d")!
+    ctx.fillStyle = "#2486ff"
+    ctx.fillRect(0, 0, 32, 32)
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(b => resolve(b!), "image/png"))
+    const dt = new DataTransfer()
+    dt.items.add(new File([blob], "preview.png", { type: "image/png" }))
+    el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }))
+  })
+  await expect(page.getByTestId("composer-images")).toBeVisible()
+  await expect(ideas).toBeHidden()
+  await imageSaved
+
+  const withFilesAndImage = await snapshot()
+  expect(Math.abs(withFilesAndImage.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+  expect(Math.abs(withFilesAndImage.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+  expect(Math.abs(withFilesAndImage.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+  expect(Math.abs(withFilesAndImage.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+  expect(withFilesAndImage.overflow).toEqual([0, 0, 0])
+
+  for (const name of ["preview.png", "report.pdf", "notes.txt"]) {
+    const removed = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+    await page.getByRole("button", { name: `Remove ${name}`, exact: true }).click()
+    await removed
+  }
+  await expect(page.getByTestId("composer-attachments")).toHaveCount(0)
+  await expect(page.getByTestId("composer-images")).toHaveCount(0)
+  await expect(ideas).toBeVisible()
+
+  const restored = await snapshot()
+  expect(Math.abs(restored.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+  expect(Math.abs(restored.composerBox.y - empty.composerBox.y)).toBeLessThan(1)
+  expect(Math.abs(restored.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+  expect(Math.abs(restored.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+  expect(Math.abs(restored.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+  expect(restored.earthBox.y).toBeGreaterThanOrEqual(restored.ideasBox!.y + restored.ideasBox!.height)
+  expect(restored.overflow).toEqual([0, 0, 0])
 })
 
 test("home shows no earth outside the FOFA palette", async ({ page }) => {
