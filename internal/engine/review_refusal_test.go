@@ -79,7 +79,9 @@ func TestReviewRepairsARejectedQueryCitationWithoutTeachingTheRefusal(t *testing
 		len(out.Refused) != 1 || out.Refused[0].Code != "evidence" || len(out.Evidence) != 1 || !slices.Equal(out.Evidence[0].Sources, []int64{verified.Seq}) {
 		t.Fatalf("requests=%d notes=%v source=%+v refused=%+v err=%s %v", len(requests), snap.Entries, out.Evidence, out.Refused, out.Err, err)
 	}
-	if !strings.Contains(reviewProtocolUserInput(t, requests[0]), denied.Quote) || !strings.Contains(string(requests[1]), "source_unavailable") {
+	initial := reviewProtocolUserInput(t, requests[0])
+	if strings.Count(initial, "[diagnostic only, do not cite] tool: ") != 1 ||
+		!strings.Contains(initial, denied.Quote) || !strings.Contains(string(requests[1]), "source_unavailable") {
 		t.Fatal("lost diagnostic context or correction")
 	}
 }

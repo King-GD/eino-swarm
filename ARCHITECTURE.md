@@ -3605,9 +3605,12 @@ check for a failed or unfinished result. A transport error, a textual
 error prefix or a negative top-level status excludes the result from
 successful evidence. JSON fields are checked independently, including
 duplicate keys. A nested data field does not describe the outer call.
-The review can still see diagnostic context. A separate successful result
-may supply evidence for the repair. Graph citations can still document the
-attempt but cannot use that receipt to mark work complete.
+The review sees the diagnostic context with a warning beside the tool
+label, even when the refusal itself falls outside the visible excerpt.
+That label counts toward the review budget and stays outside the source
+bytes. A separate successful result may supply evidence for the repair.
+Graph citations can still document the attempt but cannot use that
+receipt to mark work complete.
 
 Review validation binds original event identities at each successful draft
 operation, independently of the presentation order of net changes. The
