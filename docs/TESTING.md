@@ -1808,6 +1808,14 @@ question. Exercise explicit and untagged approvals, a verbatim human quote,
 an installation failure, decision input, manual and automatic compaction
 and the original turn's recovery. Verify the stored text is still present.
 
+`plan_recall_test.go` compares each approved body with an unrelated draft
+at manager HTTP, active recovery, and both parked and tagged worker
+configuration boundaries. Check that losing the event or changing the
+body prevents the first resumed request. Run `turn_mode_test.go` and
+`plan_turn_admission_test.go` in the store package for migration, reopen,
+atomic refusal, an exact digest and absence from API JSON. Include
+`internal/backup` when changing the stored turn fields.
+
 `plan_parked_permissions_test.go` retains a live registry across a human
 wake. Check both a resumed worker and a write returned after the human
 entered planning, each with a writable control. Inspect tool offers and the

@@ -181,7 +181,12 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	if err != nil {
 		return err
 	}
-	pc, err := e.projectContextForQuery(th, turn.UserText)
+	planImplement := e.turnHasKind(turn.ID, KindPlanImplemented, snapshot)
+	query, err := activePlanQuery(th, turn, planImplement)
+	if err != nil {
+		return err
+	}
+	pc, err := e.projectContextForQuery(th, query)
 	if err != nil {
 		return err
 	}
@@ -215,7 +220,6 @@ func (e *Engine) resumeTurn(restoreCtx context.Context, turn *store.Turn, snapsh
 	reg := e.newTurnRegistry(builder, toolset, pc, turn)
 	unread := e.unreadSteerMessages(turn, snapshot)
 	messages = dropSteerMessages(messages, unread)
-	planImplement := e.turnHasKind(turn.ID, KindPlanImplemented, snapshot)
 
 	rt := e.runtimeFor(turn.ThreadID)
 	rt.mu.Lock()

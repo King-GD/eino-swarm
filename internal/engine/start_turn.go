@@ -224,7 +224,13 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 				return nil, err
 			}
 		}
-		pc, err = e.projectContextForQuery(th, text)
+		query := text
+		if accepted := in.planImplementation; accepted != nil {
+			// The public input is a generic execution cue. Match the same
+			// body that admission checks, without relabeling it as human.
+			query = accepted.Markdown
+		}
+		pc, err = e.projectContextForQuery(th, query)
 		if err != nil {
 			return nil, err
 		}

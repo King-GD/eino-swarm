@@ -1900,9 +1900,17 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    admitted implementation, including a resumed turn identified by its
    durable `plan_implemented` event. A stored body, an input label and the
    words of the generic cue cannot authorize execution on their own.
-   Ordinary failure retry and the phone's eligibility hint check both
-   the initial input source and the turn's implementation event. Either
-   can identify an ineligible request. An unmarked historical turn retains
+   On explicit implementation, match project references against the
+   submitted plan while retaining the generic execution cue as the visible
+   turn input. Admission stores a private SHA-256 digest of the approved
+   body on the turn in the same transaction as the initial event. Startup
+   recovery and manager setup check that binding. A changed body or absent
+   approval event cannot resume a bound implementation. Tagged and parked
+   workers use a matching body only for retrieval and skip a later draft.
+   An unbound historical worker retains its original input for retrieval.
+   Failure retry and the phone's eligibility hint exclude a turn with an
+   implementation binding, an implementation event or a nonhuman input
+   source. An unmarked historical turn retains
    the prior input fallback. Startup recovery of an admitted, unfinished
    implementation still restores its own approval.
    The implementation cue is a turn-local user message. Omit it from

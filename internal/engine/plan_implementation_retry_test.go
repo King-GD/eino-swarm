@@ -145,6 +145,25 @@ func TestFailureRetryUsesInputIdentityEvenWithALaterUserEvent(t *testing.T) {
 	}
 }
 
+// If the legacy evidence has disappeared, a persisted implementation
+// binding still contradicts an ordinary request. It cannot approve work.
+func TestFailureRetryCannotIgnoreAnImplementationBinding(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("Bound input", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := failedHumanTurn(t, e, th.ID, func(turn *store.Turn) {
+		turn.ImplementationDigest = strings.Repeat("f", 64)
+	})
+	if err := e.store.AppendEvent(&store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: KindUser, Text: turn.UserText}); err != nil {
+		t.Fatal(err)
+	}
+	if retry, err := e.retryableFailure(th.ID, turn.ID); retry != nil || !errors.Is(err, ErrNoFailedTurn) || e.RetryableFailureID(th.ID, nil) != "" {
+		t.Fatal("conflicting receipt offered as a human retry", err)
+	}
+}
+
 // Both pieces of evidence are needed before promotion to an ordinary
 // retry. A storage failure is not proof of a missing approval.
 func TestUnreadableFailureOriginCannotExposeAnOrdinaryRetry(t *testing.T) {

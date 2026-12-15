@@ -2,12 +2,73 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// A pre-upgrade database has no digest column. Opening one must neither
+// backfill an approval from the current conversation nor lose new bindings
+// on the next reopen.
+func TestImplementationBindingStaysPrivateAndLeavesLegacyTurnsUnbound(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "upgrade.db")
+	reopen := func() *Store {
+		t.Helper()
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	const body = "Check the selected work."
+	s := reopen()
+	th := &Thread{Title: "Private plan", PlanMarkdown: body, PlanMode: true}
+	if err := s.CreateThread(th); err != nil {
+		t.Fatal(err)
+	}
+	old := &Turn{ThreadID: th.ID, UserText: "Previous"}
+	if err := s.CreateTurn(old); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec("ALTER TABLE turns DROP COLUMN implementation_digest").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = reopen()
+	current := &Turn{ThreadID: th.ID, UserText: "Execute"}
+	_, err := s.CreateAdmittedTurn(t.Context(), TurnAdmission{
+		Turn: current, Input: Message{Role: "user", Content: current.UserText, Source: MessageSourcePlan},
+		InitialEvent: &Event{Kind: KindPlanImplemented},
+		Plan:         &PlanTurnAdmission{ExpectedMode: true, Implementation: &PlanImplementation{ExpectedMarkdown: body, Markdown: body}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = reopen()
+	defer s.Close()
+	previous, err := s.GetTurn(old.ID)
+	if err != nil || previous.ImplementationDigest != "" || previous.MatchesImplementation(body) {
+		t.Fatal("legacy approval invented", err)
+	}
+	got, err := s.LatestTurn(th.ID)
+	want := fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+	if err != nil || got.ID != current.ID || got.ImplementationDigest != want || !got.MatchesImplementation(body) {
+		t.Fatal("lost exact approval binding", err)
+	}
+	response, err := json.Marshal(got)
+	if err != nil || strings.Contains(string(response), want) || strings.Contains(string(response), body) {
+		t.Fatal("binding exposed to a client")
+	}
+}
 
 // The new marker is internal. An original SQL NULL cannot be treated as
 // a recorded authorization, and a stored false must survive reopening.

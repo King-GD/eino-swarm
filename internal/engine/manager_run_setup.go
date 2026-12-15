@@ -53,8 +53,13 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 		coordination = planCoordinationPrompt
 	}
 	extra := managerExtra(e.cfg, th, pc, e.scheduleLines(rt.threadID, planning))
-	if !planning && rt.recordingPlanImplement() {
-		extra = JoinPromptSections(extra, planSection(false, th.PlanMarkdown))
+	implementing := !planning && rt.recordingPlanImplement()
+	approved, err := activePlanQuery(th, turn, implementing)
+	if err != nil {
+		return err
+	}
+	if implementing {
+		extra = JoinPromptSections(extra, planSection(false, approved))
 	}
 	tail := applyAccountInstruction(extra, e.pool.AccountInstruction(turn.ProviderID))
 	instruction := managerPrompt(toolset, JoinPromptSections(historyPrompt(toolset, audience), coordination, executionGuidance,

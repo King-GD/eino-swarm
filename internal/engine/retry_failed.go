@@ -154,6 +154,9 @@ func (e *Engine) retryableFailure(threadID, wantID string) (*store.Turn, error) 
 // draft. Check both the admission event and the original input, even when
 // a later user event is present. Keep the older fallback for unmarked turns.
 func (e *Engine) checkRetryOrigin(turn store.Turn) error {
+	if turn.ImplementationDigest != "" {
+		return ErrNoFailedTurn
+	}
 	kind, err := e.store.FirstTurnEventKind(turn.ThreadID, turn.ID, KindPlanImplemented)
 	if err != nil {
 		return err

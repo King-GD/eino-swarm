@@ -740,7 +740,10 @@ Leaving planning keeps the draft. Only **Implement** sends it to the manager
 as an approved instruction for that turn. When you ask a follow-up question,
 the manager can see the earlier results. The automatic instruction to run
 the plan stays in the original turn. Quoting it yourself is still part of
-your message. With a paused goal, the manager cannot mark
+your message. With relevant project context enabled, implementation looks
+up related records using the plan you approved. If the draft changes during
+recovery, a newly recorded implementation stops for a fresh approval.
+With a paused goal, the manager cannot mark
 the goal complete, blocked or reopened while answering or executing the plan.
 
 The optional screenshot tool saves an image to disk. It is unavailable to

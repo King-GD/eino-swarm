@@ -163,7 +163,7 @@ func (e *Engine) parkedRegistry(th *store.Thread, turn *store.Turn) (*swarm.Regi
 	if err != nil {
 		return nil, err
 	}
-	pc, err := e.projectContextForQuery(th, turn.UserText)
+	pc, err := e.projectContextForQuery(th, workerProjectQuery(th, turn))
 	if err != nil {
 		return nil, err
 	}

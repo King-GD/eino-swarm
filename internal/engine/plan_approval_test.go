@@ -163,7 +163,7 @@ func TestRestoredPlanAuthorityComesFromTheAdmittedTurn(t *testing.T) {
 			name = "accepted"
 		}
 		t.Run(name, func(t *testing.T) {
-			const text = "# Archived draft\nInspect the item status."
+			const text = "# Archived draft\nInspect the Copperorbit status."
 			var managers atomic.Int32
 			e, _ := distillWire(t, func(w http.ResponseWriter, req scheduleCompletionRequest, _ int) {
 				if replyNoScheduleClaimsFixture(t, w, req.Messages[0].Content, req.Stream, len(req.Tools)) {
@@ -172,7 +172,8 @@ func TestRestoredPlanAuthorityComesFromTheAdmittedTurn(t *testing.T) {
 				if requestHasTool(req, "spawn_agent") {
 					managers.Add(1)
 					system := req.Messages[0].Content
-					if strings.Contains(system, text) != approved || strings.Contains(system, "accepted the plan") != approved || !requestHasTool(req, "write") {
+					if strings.Contains(system, approvedReference) != approved || strings.Contains(system, laterReference) ||
+						strings.Contains(system, text) != approved || strings.Contains(system, "accepted the plan") != approved || !requestHasTool(req, "write") {
 						t.Errorf("wrong restored scope for approved=%v", approved)
 					}
 				}
@@ -180,7 +181,7 @@ func TestRestoredPlanAuthorityComesFromTheAdmittedTurn(t *testing.T) {
 			})
 			e.cfg.Memory.AutoReview = false
 			e.cfg.Swarm.AutoTitle = false
-			th := distillFixtureThread(t, e, "", "restore")
+			th := planReferenceProject(t, e)
 			if err := e.SetPlanMode(th.ID, true); err != nil {
 				t.Fatal(err)
 			}
@@ -192,7 +193,7 @@ func TestRestoredPlanAuthorityComesFromTheAdmittedTurn(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			turn := &store.Turn{ThreadID: th.ID, ProviderID: th.ProviderID, Model: th.Model, UserText: PlanImplementText()}
+			turn := &store.Turn{ThreadID: th.ID, ProjectID: th.ProjectID, ProviderID: th.ProviderID, Model: th.Model, UserText: PlanImplementText()}
 			admission := store.TurnAdmission{
 				Turn:  turn,
 				Input: store.Message{Role: "user", Content: turn.UserText, Source: inputMessageSource(UserInput{ImplementPlan: approved})},

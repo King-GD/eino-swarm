@@ -2,6 +2,30 @@ package engine
 
 import "github.com/LubyRuffy/eino-swarm/internal/store"
 
+// Compatibility with unfinished legacy turns relies on the same approval
+// event as manager recovery. A bound turn also needs the matching body.
+func activePlanQuery(thread *store.Thread, turn *store.Turn, implementing bool) (string, error) {
+	if turn.ImplementationDigest != "" && (!implementing || !turn.MatchesImplementation(thread.PlanMarkdown)) {
+		return "", store.ErrPlanChanged
+	}
+	if implementing {
+		return thread.PlanMarkdown, nil
+	}
+	return turn.UserText, nil
+}
+
+// A worker can outlive its initiating turn. Do not use the conversation's
+// next draft or confer execution authority when reconstructing its tools.
+func workerProjectQuery(thread *store.Thread, turn *store.Turn) string {
+	if turn.ImplementationDigest == "" {
+		return turn.UserText
+	}
+	if !thread.PlanMode && turn.MatchesImplementation(thread.PlanMarkdown) {
+		return thread.PlanMarkdown
+	}
+	return ""
+}
+
 // The conversation can have left planning by the time a failed turn or
 // a worker from an earlier check is loaded. Preserve its original authority.
 // Earlier builds could restrict the graph independently of the workspace.
