@@ -1879,7 +1879,10 @@ verification. Only an explicit request, on this turn or along its inherited
 Registry lineage, requires the manager to use the versioned JSON protocol in
 `history_report.go`; `historyPrompt` adds that protocol only for such a
 manager. An incidental read in an ordinary turn is a lead and keeps the
-ordinary answer. The protocol supplies canonical `{kind,thread_id,seq}`
+ordinary answer. The shared tool description defers report selection to
+the manager's System prompt. Graph configuration does not select an
+answer format. Workers pass source references back to the manager.
+The protocol supplies canonical `{kind,thread_id,seq}`
 references and separate proposals/questions, never model-authored excerpts,
 authorship or approval fields. These three history events are engine receipts:
 the desktop reducer (`frontend/src/lib/transcript-trace.ts`) keeps them out of

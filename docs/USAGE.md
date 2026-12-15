@@ -1142,8 +1142,9 @@ keeps your existing composer draft in its original conversation. You can also
 ask an existing conversation about earlier discussions. The manager and its
 workers choose their own read-only SQL through `query_history`. Memory can be
 off. Only the menu entry produces the host-rendered source-backed report.
-An ordinary history request gets an ordinary answer. The SQL appears in that
-tool's row and the Trace tab.
+An ordinary history request gets an ordinary answer, including when a
+worker checks a source or the project graph is off. The SQL appears in
+that tool's row and the Trace tab.
 
 In a project conversation, the SQL views expose only that project's retained
 records. Query predicates cannot switch projects. After moving a conversation,

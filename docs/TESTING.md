@@ -1696,7 +1696,11 @@ subsequent writer progress.
 
 `history_tool_http_test.go` and `history_worker_http_test.go` inspect actual
 Registry/ADK/HTTP model input and returned idle-peer records without injecting
-expected peer text. Read-guard tests require the original trusted turn owner,
+expected peer text. With graph tools both enabled and disabled, check the
+history tool description against the actual System message on every request
+for ordinary answers, explicit reports and delegated reads. Verify the final
+ordinary answer and continued rejection of unstructured reports.
+Read-guard tests require the original trusted turn owner,
 persist the start before reading, and verify storage/cancellation refusal
 before any source bytes or follow-on model request. Planning, Memory-off,
 integer precision, repairable errors and microcompaction have targeted cases.
