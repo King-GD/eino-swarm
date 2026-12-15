@@ -3937,6 +3937,15 @@ for the next function-result/model round and appends clickable citation links
 without buffering the answer stream. Existing HTTP silence timeouts, call
 telemetry, cancellation and model error provenance surround either adapter.
 
+The Responses stream keeps one local call ID from the first argument preview
+through dispatch and Trace. Some endpoints issue a new ID in the completed
+output. The adapter accepts that binding only for the same output slot and
+tool name after a done event has confirmed the exact argument bytes. It
+rejects missing calls and IDs claimed by different functions. The assistant
+message retains the provider's original output and the binding for this round.
+Full replay and native continuation both send tool results under the final
+provider ID. Local filtering and repairs still control which calls are sent.
+
 Each recorded model request carries its cloud receipts into
 `internal/engine/builtin_tools.go`. They use the original turn and agent plus
 provider/model/request identity and persist as `builtin_tool` events, distinct
