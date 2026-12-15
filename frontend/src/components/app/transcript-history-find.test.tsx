@@ -266,6 +266,55 @@ it("reveals matching history as its details arrive without loading a closed fold
   expect(read).toHaveBeenCalledOnce()
 })
 
+it("reopens a cached history group for Find without refetching it or loading other groups", async () => {
+  const read = vi.spyOn(api, "threadHistoryWork").mockResolvedValue({
+    events: [
+      { ...event, seq: 2, kind: "reasoning", text: "Cached thought" },
+      { ...event, seq: 3, kind: "tool_call", tool_call_id: "call", text: "read({})" },
+      { ...event, seq: 4, kind: "tool_result", tool_call_id: "call", text: "Archived detail" },
+    ],
+    seq: 4, has_more: false,
+  })
+  const state = reduceEvents(emptyTranscript(), [
+    { ...event, seq: 1, kind: "user_message", text: "Inspect the sample" },
+    { ...event, seq: 5, kind: "agent_message", text: "Progress" },
+    { ...event, seq: 9, kind: "agent_message", text: "Final answer" },
+    { ...event, seq: 10, kind: "done", text: "Final answer", created_at: completedAt },
+  ])
+  const archive = (from: number): Block => ({
+    id: `archive-${from}`, seq: from, kind: "history_work", agentId: "manager", turnId: "turn", at: startedAt, text: "",
+    historyWork: { from, through: from + 2, turn_id: "turn", created_at: startedAt, agent_ids: [], thinking: true, tools: 1 },
+  })
+  const blocks = state.agents.manager.blocks
+  blocks.splice(1, 0, archive(2))
+  blocks.splice(3, 0, archive(6))
+  useApp.setState({ activeId: "thread", transcriptMode: "user" })
+  const onFindCount = vi.fn()
+  const transcript = (findQuery: string) => (
+    <Transcript state={state} loaded findQuery={findQuery} onFindCount={onFindCount} onSelectAgent={() => {}} />
+  )
+  const view = render(transcript(""))
+  fireEvent.click(screen.getByTestId("turn-process"))
+  const [first, second] = screen.getAllByTestId("work-fold")
+  fireEvent.click(first)
+  await screen.findByTestId("thought-toggle")
+  fireEvent.click(first)
+  expect(first).toHaveAttribute("aria-expanded", "false")
+  for (const query of ["cached thought", "archived detail"]) {
+    view.rerender(transcript(query))
+    expect(first).toHaveAttribute("aria-expanded", "true")
+    expect(second).toHaveAttribute("aria-expanded", "false")
+    await waitFor(() => expect(onFindCount).toHaveBeenLastCalledWith(1))
+    view.rerender(transcript(""))
+    expect(first).toHaveAttribute("aria-expanded", "false")
+  }
+  view.rerender(transcript("read"))
+  expect(first).toHaveAttribute("aria-expanded", "true")
+  expect(screen.getByRole("button", { name: /read/i })).toHaveAttribute("aria-expanded", "false")
+  expect(second).toHaveAttribute("aria-expanded", "false")
+  expect(read).toHaveBeenCalledOnce()
+})
+
 const questionQueries = ["deployment region", "which cluster", "northern cluster", "wait for the canary"]
 
 it.each(
@@ -318,21 +367,19 @@ it.each(
       <Transcript state={state} loaded findQuery={findQuery} onFindCount={onFindCount} onSelectAgent={() => {}} />
     )
     const view = render(transcript(""))
-    const fold = screen.getByTestId(running ? "work-fold" : "turn-process")
-    if (running) {
-      expect(fold).toHaveAttribute("aria-expanded", "true")
-      expect(screen.queryByTestId("ask-card")).not.toBeInTheDocument()
-      fireEvent.click(fold)
-    }
-    expect(fold).toHaveAttribute("aria-expanded", "false")
+    const fold = screen.queryByTestId("turn-process")
+    if (running) expect(fold).toBeNull()
+    else expect(fold).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("ask-card")).not.toBeInTheDocument()
 
     view.rerender(transcript(query))
-    expect(fold).toHaveAttribute("aria-expanded", "true")
+    if (fold) expect(fold).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByTestId("ask-card")).toBeVisible()
     await waitFor(() => expect(onFindCount).toHaveBeenLastCalledWith(1))
 
     view.rerender(transcript("southern cluster"))
-    expect(fold).toHaveAttribute("aria-expanded", "false")
+    if (fold) expect(fold).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("ask-card")).not.toBeInTheDocument()
     expect(onFindCount).toHaveBeenLastCalledWith(0)
   },
 )

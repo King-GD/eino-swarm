@@ -11,10 +11,10 @@ import {
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 
-export function Reasoning({ block, reveal, elapsed, defaultCollapsed = false }: {
+export function Reasoning({ block, reveal, activitySuffix, defaultCollapsed = false }: {
   block: Block
   reveal?: boolean
-  elapsed?: ReactNode
+  activitySuffix?: ReactNode
   defaultCollapsed?: boolean
 }) {
   const t = useT()
@@ -39,7 +39,7 @@ export function Reasoning({ block, reveal, elapsed, defaultCollapsed = false }: 
           ) : (
             <span className="text-(length:--chrome-font-size)">{t("transcript.thought")}</span>
           )}
-          {elapsed}
+          {activitySuffix}
           {expanded ? (
             <ChevronDown className="size-3.5 opacity-60" />
           ) : (

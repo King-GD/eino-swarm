@@ -280,10 +280,12 @@ test("manager commentary splits the work folds live and in paged replay", async 
         const process = transcript.getByTestId("turn-process")
         await expect(process).toHaveAttribute("aria-expanded", "false")
         await process.click()
-        await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
-      } else {
-        await expect(transcript.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
       }
+      const middle = transcript.getByTestId("work-fold")
+      await expect(middle).toHaveAttribute("aria-expanded", "false")
+      await expect(messages).toHaveCount(finished ? 3 : 2)
+      await middle.click()
+      await expect(middle).toHaveAttribute("aria-expanded", "true")
       await expect(rows).toHaveCount(finished ? 7 : 6)
       await expect(rows.nth(0)).toHaveAttribute("data-testid", "thought-toggle")
       await expect(rows.nth(1)).toContainText(rounds[0].prose)

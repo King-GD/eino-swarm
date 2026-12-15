@@ -72,6 +72,8 @@ export function Header({
 }) {
   const t = useT()
   const scheduled = useApp((s) => s.scheduleInboxOpen)
+  const developer = useApp((s) => s.transcriptMode === "developer")
+  const startedAt = developer && status.running && !scheduled ? status.started_at : undefined
   useLayoutEffect(() => {
     // Sample after the title bar has committed the new corner background.
     if (trafficInset) document.dispatchEvent(new Event("zwai:render-cover-change"))
@@ -80,14 +82,11 @@ export function Header({
   // the shell used to re-parse every markdown block in the conversation.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!status.running || scheduled) return
+    if (!startedAt) return
+    setNow(Date.now())
     const id = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(id)
-  }, [status.running, scheduled])
-  const elapsedMs =
-    status.running && status.started_at
-      ? Math.max(0, now - new Date(status.started_at).getTime())
-      : 0
+  }, [startedAt])
   const title = scheduled ? t("schedule.inboxTitle") : thread?.title.trim()
   const listLabel = sidebarOpen
     ? t("header.hideConversations")
@@ -172,8 +171,8 @@ export function Header({
                 : status.compressing
                   ? t("header.compressing")
                   : t("header.working")}
-            {status.started_at
-              ? ` · ${formatDuration(Math.max(elapsedMs, 1000))}`
+            {startedAt
+              ? ` · ${formatDuration(Math.max(now - Date.parse(startedAt), 1000))}`
               : null}
           </Badge>
         ) : waiting ? (

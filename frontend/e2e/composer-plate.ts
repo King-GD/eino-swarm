@@ -31,7 +31,7 @@ export async function showDeveloperLog(page: Page) {
 /** Live work can be an aggregate fold or one directly rendered row. */
 export function liveWorkFold(page: Page) {
   return page.getByTestId("work-fold").or(page.getByTestId("single-work"))
-    .filter({ has: page.locator(".animate-spin") }).last()
+    .filter({ has: page.locator('.animate-spin, [data-swap-key]') }).last()
 }
 
 /** Live geometry of the composer plate: slab behind pins+box, join above. */

@@ -21,10 +21,10 @@ import { useT } from "@/lib/use-t"
 import { cn, formatClockTime } from "@/lib/utils"
 import { useApp } from "@/store/app"
 
-export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
+export function ToolRow({ block, reveal, activitySuffix, defaultCollapsed = false }: {
   block: Block
   reveal?: boolean
-  elapsed?: ReactNode
+  activitySuffix?: ReactNode
   defaultCollapsed?: boolean
 }) {
   const t = useT()
@@ -104,7 +104,7 @@ export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
           {view.diff ? (
             <EditCountMarks added={view.diff.added} removed={view.diff.removed} />
           ) : null}
-          {elapsed}
+          {activitySuffix}
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {/* Hidden unless the palette reads the log as timestamped
                 lines (--tool-time-display). */}

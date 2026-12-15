@@ -38,6 +38,12 @@ test("desktop localizes Gateway aliases and omits parameters for account/audit t
     await expect(transcript).not.toContainText(/behavior_00[1257]|Audit (display|parameter) fixture/)
   }
 
+  const activity = transcript.getByTestId("work-fold")
+  await expect(activity).toHaveAttribute("aria-expanded", "false")
+  await expect(activity).toContainText("View account activity log")
+  await expect(activity).not.toContainText(/behavior_007|Audit parameter fixture/)
+  await expect(notices).toHaveCount(0)
+  await activity.click()
   await expect(icp.locator("p")).toHaveText([`Check ICP filing information · ${query} · In progress`])
   await expect(company.locator("p").first()).toHaveText(completedCompany)
   const publishedParameters = company.locator("details")
@@ -105,6 +111,10 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
 
   const transcript = page.getByTestId("transcript")
   const groups = transcript.getByTestId("gateway-agent-activity")
+  const toggle = transcript.getByTestId("work-fold")
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
+  await expect(groups).toHaveCount(0)
+  await toggle.click()
   await expect(groups).toHaveCount(2)
   const first = groups.nth(0)
   const second = groups.nth(1)
@@ -128,7 +138,6 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
   await expect(answer(first, "B")).toHaveCount(0)
   await expect(transcript.getByText(mainAnswerText, { exact: true })).toHaveCount(0)
 
-  const toggle = transcript.getByTestId("work-fold")
   await toggle.click()
   await expect(groups).toHaveCount(0)
   await toggle.click()
