@@ -1,4 +1,4 @@
-import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 
 import { AccountModelsSync } from "@/components/app/account-models-sync"
 import { EngineStartupBanner } from "@/components/app/engine-startup"
@@ -40,7 +40,7 @@ import { attachExternalLinkHandler } from "@/lib/external-links"
 import { findShortcut } from "@/lib/find"
 import type { GraphCorrectionSourceDraft } from "@/lib/graph/corrections"
 import { appendQuote } from "@/lib/quote"
-import { composerDraftKey, composerDraftSession } from "@/lib/composer-draft"
+import { composerDraftKey, composerDraftSession, type ComposerSelection } from "@/lib/composer-draft"
 import { installComposerRecoveryAttribution } from "@/lib/composer-recovery"
 import { liveWorkers } from "@/lib/transcript"
 import { terminalShortcut, terminalTarget } from "@/lib/terminal"
@@ -318,23 +318,17 @@ function AppShell() {
     focusComposer()
   }, [focusComposer])
 
-  const startThread = useCallback(async () => {
-    await newThread()
+  const startThread = useCallback(() => {
+    useApp.getState().startDraft()
     focusComposer()
-  }, [newThread, focusComposer])
+  }, [focusComposer])
 
   const startThreadInProject = useCallback(
-    async (project: Project) => {
-      // Select first so the folder expands onto the conversation we are
-      // about to create. Creating first and then refreshing used to wipe
-      // the new row if the listing raced the insert.
-      if (useProjects.getState().selectedId !== project.id) {
-        useProjects.getState().select(project.id)
-      }
-      await newThread(project.id)
+    (project: Project) => {
+      useApp.getState().startDraft(project.id)
       focusComposer()
     },
-    [newThread, focusComposer],
+    [focusComposer],
   )
 
   const toggleTheme = useCallback(() => {
@@ -875,21 +869,28 @@ function AppComposer({
   const creatingThread = useApp((s) => s.creatingThread)
   const projectId = useProjects((s) => s.selectedId)
   const lockedModel = officialModelLock(meta?.account_models, meta?.model_policy)
-  const provider = (lockedModel ? undefined : thread?.provider_id) || meta?.default_provider
-  const model = lockedModel ? undefined : thread?.model
   const draftKey = composerDraftKey(activeId, projectId)
+  const draft = composerDraftSession(draftKey)
+  // Subscribe to choices alone. Text input and attachment saves must not
+  // rerender the whole composer or interrupt an IME composition.
+  const selection = useSyncExternalStore(draft.subscribe, () => draft.getSnapshot().draft.selection)
+  const choice = activeId ? thread : selection
+  const provider = (lockedModel ? undefined : choice?.provider_id) || meta?.default_provider
+  const model = lockedModel ? undefined : choice?.model
   const modelSettingsWrite = useRef(false)
   const modelSettingsPending = useApp((s) => s.modelSettingsPending)
   const setModelSettingsPending = useApp((s) => s.setModelSettingsPending)
-  const changeModelSettings = async (patch: Parameters<typeof api.patchThread>[1]) => {
-    if (modelSettingsWrite.current) return
+  const changeModelSettings = async (patch: ComposerSelection) => {
+    if (modelSettingsWrite.current || creatingThread) return
     modelSettingsWrite.current = true
     setModelSettingsPending(true)
     try {
-      const id = activeId ?? await newThread(projectId, draftKey)
-      if (!id) return
-      await api.patchThread(id, patch)
-      await refreshThreads()
+      if (activeId) {
+        await api.patchThread(activeId, patch)
+        await refreshThreads()
+      } else {
+        await draft.chooseModel(patch)
+      }
     } catch (err) {
       useApp.getState().setError(errorMessage(err))
     } finally {
@@ -930,7 +931,7 @@ function AppComposer({
       model={model}
       modelSettingsPending={modelSettingsPending}
       onModelChange={(providerId, name) => void changeModelSettings({ provider_id: providerId, model: name })}
-      reasoning={thread?.reasoning_effort ?? ""}
+      reasoning={choice?.reasoning_effort ?? ""}
       reasoningLevels={meta?.reasoning_levels ?? []}
       onReasoningChange={(level) => void changeModelSettings({ reasoning_effort: level })}
       onSend={(text, images, opts) => send(text, images, opts)}

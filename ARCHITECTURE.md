@@ -763,6 +763,13 @@ The engine owns `composer_drafts` and scoped `composer_draft_blobs`. A browser
 origin is not a persistence identity: restarting the engine may change its
 loopback port. A snapshot transaction saves text, quotations, attachment metadata
 and new original bytes under `thread:<id>`, `new:<project-id>` or `new:home`.
+Desktop and Web enter a new draft by closing the previous conversation's
+stream and clearing its active selection. Reopening the same draft reuses
+its text, attachments and optional model preferences. On first submission,
+`createDraftThread` flushes that scope and sends its project and model choices
+to `CreateThreadWithSelection`. The engine validates and stores them in the
+initial thread insert. The returned ID belongs to this submission even if
+the reader has since switched away. Only the current visit can take focus.
 Revision CAS and versioned empty tombstones reject delayed writes from an old
 page. Existing immutable attachment IDs avoid copying large files on each
 keystroke. Sending freezes the target, flushes the draft and records `sending`;

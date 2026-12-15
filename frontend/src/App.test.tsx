@@ -36,6 +36,7 @@ describe("App Escape handling", () => {
       boot: vi.fn(async () => {}),
       interrupt: vi.fn(async () => {}),
       newThread: vi.fn(async () => undefined),
+      startDraft: vi.fn(),
       status: { running: true },
     })
   })
@@ -103,13 +104,14 @@ describe("App Escape handling", () => {
   })
 
   it("keeps the new-conversation shortcut unchanged while a dialog is open", async () => {
-    const newThread = useApp.getState().newThread
+    const { newThread, startDraft } = useApp.getState()
     render(<><App /><Preview /></>)
 
     await act(async () => {
       fireEvent.keyDown(screen.getByRole("dialog"), { key: "n", ctrlKey: true })
     })
-    expect(newThread).toHaveBeenCalledOnce()
+    expect(startDraft).toHaveBeenCalledOnce()
+    expect(newThread).not.toHaveBeenCalled()
   })
 
   it("discards an old side reply on navigation and closes the new panel without stopping the task", async () => {
