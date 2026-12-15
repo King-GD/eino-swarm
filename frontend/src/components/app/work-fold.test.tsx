@@ -315,6 +315,51 @@ describe("WorkFold live ticker", () => {
     expect(fold.querySelector("svg.lucide-wrench")).not.toBeNull()
     expect(fold.querySelector("svg.lucide-circle-alert")).not.toBeNull()
   })
+
+  it("renders a trailing thought step after cloud steps directly without an outer thought fold", () => {
+    const cloudAgent = block({
+      id: "cloud-1",
+      kind: "notice",
+      seq: 1,
+      cloudTool: { type: "aigateway.tool", request_id: "r1", id: "agent", agent: true, tool_name: "Review", status: "completed" },
+      gatewayChildren: [
+        block({ id: "note-1", kind: "answer", text: "Checking records", seq: 2 }),
+        block({
+          id: "child-1",
+          kind: "notice",
+          seq: 3,
+          cloudTool: { type: "aigateway.tool", request_id: "r1", id: "lookup", parent_call_id: "agent", tool_name: "Lookup", status: "completed" },
+        }),
+      ],
+    })
+    const trailingThought = block({ id: "reason-after", kind: "reasoning", text: "Wrapping up analysis", seq: 4 })
+    render(
+      <TurnBlockList
+        running
+        mode="user"
+        renderBlock={paint}
+        blocks={[cloudAgent, trailingThought]}
+      />,
+    )
+    expect(screen.getAllByTestId("work-fold")).toHaveLength(1)
+    expect(screen.getByTestId("single-work")).toContainElement(screen.getByTestId("row-reason-after"))
+  })
+
+  it("uses the brain icon rather than a wrench when a grouped fold has only thoughts", () => {
+    render(
+      <WorkFold
+        renderBlock={paint}
+        blocks={[
+          block({ id: "r-1", kind: "reasoning", text: "First thought", seq: 1 }),
+          block({ id: "r-2", kind: "reasoning", text: "Second thought", seq: 2 }),
+        ]}
+      />,
+    )
+    const fold = screen.getByTestId("work-fold")
+    expect(fold).toHaveTextContent("Thought")
+    expect(fold.querySelector("svg.lucide-brain")).not.toBeNull()
+    expect(fold.querySelector("svg.lucide-wrench")).toBeNull()
+  })
 })
 
 describe("TurnBlockList live ticker", () => {

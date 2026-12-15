@@ -1,4 +1,4 @@
-import { ChevronRight, CircleAlert, Cloud, Loader2, Wrench } from "lucide-react"
+import { Brain, ChevronRight, CircleAlert, Cloud, Loader2, Wrench } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 import { ProcessRows } from "./process-rows"
@@ -101,33 +101,47 @@ export function TurnBlockList({
       const message = block.kind === "user" || block.kind === "answer"
       return <div key={block.id} className="min-w-0" data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
     }
+    const renderSingle = (block: Block, suffix?: ReactNode) => (
+      <div key={block.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">
+        {renderBlock(block, suffix)}
+      </div>
+    )
     const visible = item.blocks.filter(block => block.kind !== "tool" || hasToolRow(block.tool))
     const single = visible.length === 1 ? visible[0] : undefined
     if (single && (single.kind === "reasoning" || single.kind === "tool")) {
-      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single, item === liveItem ? activitySuffix : undefined)}</div>
+      return renderSingle(single, item === liveItem ? activitySuffix : undefined)
     }
     const deferred = single?.historyWork
     const singleDetail = deferred && deferred.tools + Number(deferred.thinking) === 1
     const steps: WorkStep[] = turnFold && expanded ? cloudWorkSteps(item.blocks) : [item]
     const inline = turnFold && !running && steps.length === 1 && !steps[0].note && (onlyGroup || Boolean(singleDetail))
     const active = item === liveItem ? activeWorkStep(steps) : -1
-    return steps.map((step, index) => (
-      <WorkFold
-        key={index === 0 ? item.key : steps[index - 1].continued ? step.note?.id : step.blocks[0].id}
-        blocks={step.blocks}
-        note={step.note}
-        continued={step.continued}
-        completed={!running}
-        frame={index === active ? workTickerFrames(step.blocks, running, t.locale)[0] : undefined}
-        activitySuffix={index === active ? activitySuffix : undefined}
-        onInspect={shared?.onInspect}
-        reveal={step.blocks.some(matches) || step.blocks.some((block) => revealIds.has(block.id))}
-        inline={inline}
-        searchOnly={inline && !opened}
-        findQuery={findQuery}
-        renderBlock={renderBlock}
-      />
-    ))
+    return steps.map((step, index) => {
+      const stepVisible = step.blocks.filter(block => !block.quiet && (block.kind !== "tool" || hasToolRow(block.tool)))
+      const hasPendingHidden = step.blocks.some(block => block.kind === "tool" && !hasToolRow(block.tool) && block.tool?.pending)
+      if (!step.note && !hasPendingHidden && stepVisible.length === 1 && (stepVisible[0].kind === "reasoning" || stepVisible[0].kind === "tool")) {
+        return renderSingle(stepVisible[0], index === active ? activitySuffix : undefined)
+      }
+      const stepDeferred = stepVisible.length === 1 ? stepVisible[0].historyWork : undefined
+      const stepInline = inline || (turnFold && !running && !step.note && Boolean(stepDeferred && stepDeferred.tools + Number(stepDeferred.thinking) === 1))
+      return (
+        <WorkFold
+          key={index === 0 ? item.key : steps[index - 1].continued ? step.note?.id : step.blocks[0].id}
+          blocks={step.blocks}
+          note={step.note}
+          continued={step.continued}
+          completed={!running}
+          frame={index === active ? workTickerFrames(step.blocks, running, t.locale)[0] : undefined}
+          activitySuffix={index === active ? activitySuffix : undefined}
+          onInspect={shared?.onInspect}
+          reveal={step.blocks.some(matches) || step.blocks.some((block) => revealIds.has(block.id))}
+          inline={stepInline}
+          searchOnly={stepInline && !opened}
+          findQuery={findQuery}
+          renderBlock={renderBlock}
+        />
+      )
+    })
   }
   const rows: ReactNode[] = []
   for (let i = 0; i < items.length; i++) {
@@ -260,7 +274,9 @@ export function WorkFold({
       testId="work-fold"
       summary={inline ? null :
         <>
-          {!frame && <Wrench aria-hidden className="size-3.5 shrink-0" />}
+          {!frame && (stats.tools > 0
+            ? <Wrench aria-hidden className="size-3.5 shrink-0" />
+            : <Brain aria-hidden className="size-3.5 shrink-0" />)}
           {frame ? <><LiveTicker frame={frame} />{activitySuffix}</> :
             <span className={cn("min-w-0 truncate", chromeTypeClass)}>{foldLabel(stats, t)}</span>}
           {stats.failed && <>
