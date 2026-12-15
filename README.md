@@ -53,7 +53,7 @@ go run ./cmd/zwai desktop
 # or the same app in your browser
 go run ./cmd/zwai web
 
-# Windows amd64 and arm64 zips, cross-compiled. See docs/CLI.md.
+# Windows amd64 and arm64 zips. Extract and double-click zwai.exe. See docs/CLI.md.
 make windows-release VERSION=x.y.z
 
 # Linux amd64 + arm64 Web/CLI archives (no native window)

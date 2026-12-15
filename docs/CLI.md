@@ -246,7 +246,10 @@ require identical SHA-256 and are skipped. No published attachment is replaced.
 `make desktop-release` and `make mobile-android-release` remain local builders.
 `make windows-release VERSION=x.y.z` is the local Windows builder. It writes
 `bin/zwai-<version>-windows-amd64.zip` and `bin/zwai-<version>-windows-arm64.zip`.
-Each zip's only file is `zwai.exe` for that architecture. The command
+Each zip contains a single GUI executable with the desktop icon. Double-click
+`zwai.exe` to open the desktop without an extra console. Use `Start-Process`
+with `-Wait` and `-RedirectStandardOutput` to collect CLI output from the GUI
+executable in a script. The command
 cross-compiles from macOS or Linux with CGO disabled; it does not need a
 Windows SDK. Upload is still `tools/release.py --platform windows` through
 `make release` when the batch lists windows. The running Windows desktop

@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/zip"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -88,7 +87,10 @@ func compileWindows(version string) func(arch, exe string) error {
 		if err != nil {
 			return err
 		}
-		cmd := exec.Command("go", "build", "-ldflags", "-X main.version="+version, "-o", exe, "./cmd/zwai")
+		// Keep the linker output and icon injection inside the private stage.
+		// Concurrent architectures must never share a generated .syso in cmd/zwai.
+		raw := exe + ".raw"
+		cmd := exec.Command("go", "build", "-ldflags", "-H=windowsgui -X main.version="+version, "-o", raw, "./cmd/zwai")
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=windows", "GOARCH="+arch)
 		cmd.Stdout = os.Stdout
@@ -96,12 +98,12 @@ func compileWindows(version string) func(arch, exe string) error {
 		if err := runCommand(cmd); err != nil {
 			return fmt.Errorf("build windows %s: %w", arch, err)
 		}
-		return nil
+		return writeDesktopEXE(raw, exe, filepath.Join(root, "internal", "desktop", "desktopicon.png"))
 	}
 }
 
 // ValidateZip accepts one zip whose only file is a zwai.exe of arch.
-// The machine field is the same check the release publisher applies.
+// Check the packaged bytes too, including the GUI subsystem and app icon.
 func ValidateZip(path, arch string) error {
 	reader, err := zip.OpenReader(path)
 	if err != nil {
@@ -136,32 +138,6 @@ func validateExecutable(path, arch string) error {
 		return err
 	}
 	return validatePE(exe, arch)
-}
-
-func validatePE(exe []byte, arch string) error {
-	want, ok := map[string]uint16{"amd64": machineAMD64, "arm64": machineARM64}[arch]
-	if !ok {
-		return fmt.Errorf("windows release arch must be arm64 or amd64, got %q", arch)
-	}
-	got, err := peMachine(exe)
-	if err != nil {
-		return err
-	}
-	if got != want {
-		return fmt.Errorf("windows %s executable has machine %#x", arch, got)
-	}
-	return nil
-}
-
-func peMachine(exe []byte) (uint16, error) {
-	if len(exe) < 0x40 || string(exe[:2]) != "MZ" {
-		return 0, fmt.Errorf("windows installer is not a PE executable")
-	}
-	offset := binary.LittleEndian.Uint32(exe[0x3C:0x40])
-	if offset < 0x40 || int(offset)+6 > len(exe) || string(exe[offset:offset+4]) != "PE\x00\x00" {
-		return 0, fmt.Errorf("windows installer is not a PE executable")
-	}
-	return binary.LittleEndian.Uint16(exe[offset+4 : offset+6]), nil
 }
 
 func install(src, dest string) error {

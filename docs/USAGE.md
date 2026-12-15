@@ -1696,7 +1696,8 @@ app and leaves its window open. Two engines using different data directories
 still share one installer lock for this app. A competing install reports busy.
 Separate app bundles can update independently. Installation requires
 confirmation. Windows amd64 and arm64 builds are separate downloads,
-`zwai-<version>-windows-<arch>.zip`, each containing `zwai.exe`. Replace the
+`zwai-<version>-windows-<arch>.zip`. Extract the ZIP and double-click the
+`zwai.exe` with the app icon to open the desktop without a console. Replace the
 old program with that file yourself. The desktop window needs the WebView2
 runtime. The in-app updater does not install Windows or Linux builds; an unversioned
 development build reports `unsupported` (with a short neutral notice on manual

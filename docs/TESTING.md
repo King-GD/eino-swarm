@@ -6385,9 +6385,12 @@ non-release version so `make desktop-release` cannot stamp a dirty describe.
 `internal/desktop/winpack` refuses the same kind of version and writes both
 `zwai-<version>-windows-amd64.zip` and `zwai-<version>-windows-arm64.zip`; a
 failed second architecture removes the first zip from that attempt.
-`tools/test_release_windows.py` rejects a Windows zip that is not one
-`zwai.exe` of the named PE machine, and a ledger row without windows does not
-become a required platform. The cross-compile itself is checked by
+`TestWindowsZipsRequireAGUIProgramWithAnExplorerIcon` checks both PE machines
+and the GUI subsystem. The compiler test reloads the embedded icon and checks
+16, 32, 48, 64 and 256 px. `tools/test_release_windows.py` checks the single
+`zwai.exe`, CPU and GUI headers and the file extent of its resource directory.
+A previously published digest can still identify a historical console build.
+A ledger row without Windows does not become a required platform. The cross-compile itself is checked by
 `GOOS=windows GOARCH=amd64` and `GOARCH=arm64` with `CGO_ENABLED=0`; those
 commands do not open a Windows desktop.
 `TestMacReleaseZipContainsFinderIcon` checks the installable ZIP's icon
