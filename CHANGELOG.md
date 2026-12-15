@@ -217,7 +217,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   just the counted calls and keeps the message in place. Settled tool batches
   (including groups that also contain thinking) use one consistent completed-calls
   label and icon whether all calls succeeded or some failed, adding only a warning
-  marker when failures are present. Delivered mid-turn steer messages render as
+  marker when failures are present. Once a batch's tools finish, the batch settles
+  immediately while trailing thinking or cloud-wait status renders on a separate
+  live row below it, and cloud tool receipts close any prior streaming thought.
+  Intermediate process commentary uses muted styling matching cloud progress notes.
+  Delivered mid-turn steer messages render as
   standard user message bubbles once read by the model instead of dashed status
   cards. User view keeps the
   title bar's running clock while the activity line shows progress and cloud

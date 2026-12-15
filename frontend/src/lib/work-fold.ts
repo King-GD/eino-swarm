@@ -285,6 +285,34 @@ export type WorkStep = {
   continued?: boolean
 }
 
+function stepBlockPending(block: Block): boolean {
+  if (block.quiet) return false
+  if (block.kind === "tool") return Boolean(block.tool?.pending)
+  if (block.cloudTool) return cloudPending(block)
+  return false
+}
+
+/** True while a step still has an in-flight tool call (local or cloud).
+ *  Once every tool in the batch has finished, the fold settles to its
+ *  completed-calls label and any post-tool wait/thinking moves to the
+ *  standalone live status row at the bottom. */
+export function stepHasPendingTool(step: WorkStep): boolean {
+  const blocks = step.note ? step.blocks.at(-1)?.gatewayChildren ?? [] : step.blocks
+  for (const block of blocks) {
+    if (block.quiet) continue
+    if (block.kind === "tool" && block.tool?.pending) return true
+    if (block.cloudTool) {
+      const children = block.gatewayChildren?.filter(child => !child.quiet && Boolean(child.cloudTool)) ?? []
+      if (children.length > 0) {
+        if (children.some(child => stepHasPendingTool({ blocks: [child] }))) return true
+      } else if (cloudPending(block)) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
 export function cloudWorkSteps(blocks: Block[]): WorkStep[] {
   const steps: WorkStep[] = []
   let plain: Block[] = []
@@ -293,6 +321,10 @@ export function cloudWorkSteps(blocks: Block[]): WorkStep[] {
     plain = []
   }
   for (const owner of blocks) {
+    if (owner.kind === "reasoning" && owner.streaming &&
+        plain.some(b => !b.quiet && b.kind !== "reasoning") && !plain.some(stepBlockPending)) {
+      flush()
+    }
     const children = owner.gatewayChildren ?? []
     const starts: { from: number; note: Block }[] = []
     let candidate = -1
@@ -306,6 +338,9 @@ export function cloudWorkSteps(blocks: Block[]): WorkStep[] {
       }
     }
     if (!starts.length) {
+      if (owner.cloudTool && plain.some(b => !b.quiet && b.kind === "tool") && !plain.some(stepBlockPending)) {
+        flush()
+      }
       plain.push(owner)
       continue
     }

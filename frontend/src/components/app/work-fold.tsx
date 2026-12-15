@@ -26,6 +26,7 @@ import {
   liveWorkIndex,
   needsHeartbeat,
   planningTailAfterAnswer,
+  stepHasPendingTool,
   workFoldStats,
   workTickerFrames,
   type WorkFoldStats,
@@ -95,11 +96,18 @@ export function TurnBlockList({
       ? t("transcript.processSeconds", { n: String(seconds) })
       : t("transcript.processMinutesSeconds", { m: String(Math.floor(seconds / 60)), s: String(seconds % 60) })
   }
-  const renderItem = (item: typeof items[number]) => {
+  let lastWorkAt = -1
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].type === "work") { lastWorkAt = i; break }
+  }
+  let tailFrame: WorkTickerFrame | undefined
+  const renderItem = (item: typeof items[number], itemIndex: number) => {
     if (item.type === "block") {
       const { block } = item
       const message = block.kind === "user" || block.kind === "answer"
-      return <div key={block.id} className="min-w-0" data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
+      const commentary = view === "user" && block.kind === "answer" && !block.streaming &&
+        ((!running && turnFold && isProcess(item)) || (running && itemIndex < lastWorkAt))
+      return <div key={block.id} className="min-w-0" data-process-commentary={commentary ? "" : undefined} data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
     }
     const renderSingle = (block: Block, suffix?: ReactNode) => (
       <div key={block.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">
@@ -109,7 +117,12 @@ export function TurnBlockList({
     const visible = item.blocks.filter(block => block.kind !== "tool" || hasToolRow(block.tool))
     const single = visible.length === 1 ? visible[0] : undefined
     if (single && (single.kind === "reasoning" || single.kind === "tool")) {
-      return renderSingle(single, item === liveItem ? activitySuffix : undefined)
+      const activeSingle = item === liveItem && live
+      const selfLive = Boolean(single.streaming || single.tool?.pending)
+      if (activeSingle && !selfLive) {
+        tailFrame = workTickerFrames([single], running, t.locale)[0]
+      }
+      return renderSingle(single, activeSingle && selfLive ? activitySuffix : undefined)
     }
     const deferred = single?.historyWork
     const singleDetail = deferred && deferred.tools + Number(deferred.thinking) === 1
@@ -120,10 +133,21 @@ export function TurnBlockList({
       const stepVisible = step.blocks.filter(block => !block.quiet && (block.kind !== "tool" || hasToolRow(block.tool)))
       const hasPendingHidden = step.blocks.some(block => block.kind === "tool" && !hasToolRow(block.tool) && block.tool?.pending)
       if (!step.note && !hasPendingHidden && stepVisible.length === 1 && (stepVisible[0].kind === "reasoning" || stepVisible[0].kind === "tool")) {
-        return renderSingle(stepVisible[0], index === active ? activitySuffix : undefined)
+        const only = stepVisible[0]
+        const activeOnly = index === active && live
+        const selfLive = Boolean(only.streaming || only.tool?.pending)
+        if (activeOnly && !selfLive) {
+          tailFrame = workTickerFrames(step.blocks, running, t.locale)[0]
+        }
+        return renderSingle(only, activeOnly && selfLive ? activitySuffix : undefined)
       }
       const stepDeferred = stepVisible.length === 1 ? stepVisible[0].historyWork : undefined
       const stepInline = inline || (turnFold && !running && !step.note && Boolean(stepDeferred && stepDeferred.tools + Number(stepDeferred.thinking) === 1))
+      const activeStep = index === active && live
+      const activeInFold = activeStep && stepHasPendingTool(step)
+      if (activeStep && !activeInFold) {
+        tailFrame = workTickerFrames(step.blocks, running, t.locale)[0]
+      }
       return (
         <WorkFold
           key={index === 0 ? item.key : steps[index - 1].continued ? step.note?.id : step.blocks[0].id}
@@ -131,8 +155,8 @@ export function TurnBlockList({
           note={step.note}
           continued={step.continued}
           completed={!running}
-          frame={index === active ? workTickerFrames(step.blocks, running, t.locale)[0] : undefined}
-          activitySuffix={index === active ? activitySuffix : undefined}
+          frame={activeInFold ? workTickerFrames(step.blocks, running, t.locale)[0] : undefined}
+          activitySuffix={activeInFold ? activitySuffix : undefined}
           onInspect={shared?.onInspect}
           reveal={step.blocks.some(matches) || step.blocks.some((block) => revealIds.has(block.id))}
           inline={stepInline}
@@ -147,7 +171,7 @@ export function TurnBlockList({
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
     if (!turnFold || !isProcess(item)) {
-      rows.push(renderItem(item))
+      rows.push(renderItem(item, i))
       continue
     }
     const startBlock = item.type === "work" ? item.blocks[0] : item.block
@@ -159,11 +183,23 @@ export function TurnBlockList({
     const start = i
     while (i + 1 < items.length && isProcess(items[i + 1])) i++
     const key = item.type === "work" ? item.key : item.block.id
-    rows.push(<ProcessRows key={key} open={expanded}>{items.slice(start, i + 1).map(renderItem)}</ProcessRows>)
+    rows.push(<ProcessRows key={key} open={expanded}>{items.slice(start, i + 1).map((entry, offset) => renderItem(entry, start + offset))}</ProcessRows>)
   }
   return <div className="contents">
     {rows}
-    {planningTail && view === "user" ? (
+    {tailFrame && view === "user" ? (
+      <div
+        data-testid="live-activity"
+        data-find-ignore=""
+        className={cn(
+          "wb-live-work flex min-w-0 items-center gap-2 px-2 py-1 text-(length:--chrome-font-size)",
+          tailFrame.failed ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
+        <LiveTicker frame={tailFrame} />
+        {activitySuffix}
+      </div>
+    ) : planningTail && view === "user" ? (
       <div data-testid="planning-tail" data-find-ignore="" className="wb-heartbeat text-xs">
         <Loader2 aria-hidden className="size-3.5 animate-spin" />
         {t("transcript.planningMoves")}{activitySuffix}

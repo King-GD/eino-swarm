@@ -1,6 +1,6 @@
 import { cloudToolSummary, gatewayToolIdentity, parseCloudTool } from "./cloud-tool"
 import type { AgentState, Block } from "./transcript"
-import { append, block } from "./transcript-blocks"
+import { append, block, closeStreaming } from "./transcript-blocks"
 import type { SwarmEvent } from "./types"
 
 function gatewayAgentChannel(tool: Record<string, unknown> | undefined): "reasoning" | "answer" | undefined {
@@ -13,6 +13,7 @@ function gatewayAgentChannel(tool: Record<string, unknown> | undefined): "reason
 }
 
 export function applyCloudToolReceipt(manager: AgentState, ev: SwarmEvent) {
+  closeStreaming(manager, "reasoning")
   const metadata = parseCloudTool(ev.text)
   const content = gatewayAgentChannel(metadata)
   const text = content && typeof metadata.text === "string" ? metadata.text : cloudToolSummary(metadata)

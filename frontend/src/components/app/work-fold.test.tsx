@@ -129,12 +129,13 @@ describe("WorkFold live ticker", () => {
     expect(screen.getByTestId("row-reasoning")).toBeVisible()
   })
 
-  it("marquees a safe thinking label while a thought is streaming", () => {
+  it("keeps a trailing streaming thought out of the completed tool fold", () => {
     render(
       <TurnBlockList mode="user"
         running
         renderBlock={paint}
         blocks={[
+          block({ id: "r0", kind: "reasoning", text: "earlier thought" }),
           completedTool,
           block({
             id: "r",
@@ -145,20 +146,59 @@ describe("WorkFold live ticker", () => {
         ]}
       />,
     )
-    expect(screen.getByTestId("swap-line")).toHaveTextContent("Thinking")
-    expect(screen.getByTestId("swap-line")).not.toHaveTextContent("then a closer look")
-    expect(screen.getByTestId("marquee")).toHaveAttribute("data-marquee", "shimmer")
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("1 call completed")
+    expect(screen.getByTestId("single-work")).toContainElement(screen.getByTestId("row-r"))
+    expect(screen.queryByTestId("live-activity")).toBeNull()
   })
 
-  it("falls back to Thinking when the thought has no line yet", () => {
+  it("separates completed local tools from a following cloud delegation", () => {
+    const cloudAgent = block({
+      id: "cloud-1",
+      kind: "notice",
+      seq: 4,
+      cloudTool: { type: "aigateway.tool", request_id: "r1", id: "agent", agent: true, tool_name: "Review", status: "running" },
+      gatewayChildren: [
+        block({
+          id: "child-1",
+          kind: "notice",
+          seq: 5,
+          cloudTool: { type: "aigateway.tool", request_id: "r1", id: "lookup", parent_call_id: "agent", tool_name: "Lookup", status: "completed" },
+        }),
+      ],
+    })
     render(
       <TurnBlockList mode="user"
         running
         renderBlock={paint}
-        blocks={[completedTool, block({ id: "r", kind: "reasoning", text: "", streaming: true })]}
+        blocks={[
+          block({ id: "r0", kind: "reasoning", text: "earlier thought", seq: 1 }),
+          { ...completedTool, seq: 2 },
+          cloudAgent,
+        ]}
       />,
     )
-    expect(screen.getByTestId("swap-line")).toHaveTextContent("Thinking")
+    const folds = screen.getAllByTestId("work-fold")
+    expect(folds).toHaveLength(2)
+    expect(folds[0]).toHaveTextContent("1 call completed")
+    expect(folds[1]).toHaveTextContent("2 calls completed")
+    expect(screen.getByTestId("live-activity")).toBeInTheDocument()
+  })
+
+  it("marks intermediate answers as process commentary without styling the final answer", () => {
+    render(
+      <TurnBlockList mode="user"
+        completedAnswer="final"
+        renderBlock={paint}
+        blocks={[
+          block({ id: "a1", kind: "answer", text: "Intermediate note", seq: 1 }),
+          { ...completedTool, seq: 2 },
+          block({ id: "final", kind: "answer", text: "Final reply", seq: 3 }),
+        ]}
+      />,
+    )
+    expect(screen.getByTestId("row-final").parentElement).not.toHaveAttribute("data-process-commentary")
+    fireEvent.click(screen.getByTestId("turn-process"))
+    expect(screen.getByTestId("row-a1").parentElement).toHaveAttribute("data-process-commentary", "")
   })
 
   it("says Planning next moves in the gap between model turns", () => {
