@@ -106,7 +106,6 @@ export function DesktopUpdateControl() {
             variant="ghost"
             size="icon-sm"
             data-testid="desktop-update-trigger"
-            data-update-trigger=""
             data-tone={phase.kind === "error" ? "danger" : undefined}
             aria-label={statusText}
             title={statusText}
