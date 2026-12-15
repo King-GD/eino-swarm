@@ -6401,16 +6401,23 @@ refuses a store upload without a keystore, skips JAVA_HOME 17, and copies
 the APK into `bin/`. `internal/update` is why a Mac desktop install only
 accepts this repo's `zwai-<version>-darwin-<arch>.zip`, skips drafts, searches
 past a phone-only latest Release for the newest Mac package, and
-swaps `zwai.app` before reopening. `internal/update/apply_recovery_test.go` proves install exclusion, retry after failure, old-file recovery after launch rejection, and native launch arguments. `internal/app/update_test.go` verifies the absolute data directory is retained; `cmd/zwai/engine_cli_test.go` and `frontend/src/lib/desktop-presence.test.ts` verify the window PID reaches presence. `frontend/src/lib/desktop-update.test.ts` and `frontend/src/components/app/desktop-update.test.tsx` cover long-running checks, stale responses, quiet background failures and manual recovery. `frontend/e2e/desktop-update.spec.ts` drives those interactions with an offline update feed; its clock and API interception prove the UI flow, not an installed native upgrade. `internal/release` is why `make release` refuses a dirty version, uploads
+swaps `zwai.app` before reopening. `windows_feed_test.go` covers paged search,
+architecture and tag selection, ambiguous URLs, cache bypass and refusal of
+in-place installation. `TestWindowsUpdateAPIOffersADownloadButNoInPlaceInstall`
+checks the HTTP result. The Windows cases in `desktop-update.spec.ts` check the
+exact URL passed to the browser opener and that no install request is sent. `internal/update/apply_recovery_test.go` proves install exclusion, retry after failure, old-file recovery after launch rejection, and native launch arguments. `internal/app/update_test.go` verifies the absolute data directory is retained; `cmd/zwai/engine_cli_test.go` and `frontend/src/lib/desktop-presence.test.ts` verify the window PID reaches presence. `frontend/src/lib/desktop-update.test.ts` and `frontend/src/components/app/desktop-update.test.tsx` cover long-running checks, stale responses, quiet background failures and manual recovery. `frontend/e2e/desktop-update.spec.ts` drives those interactions with an offline update feed; its clock and API interception prove the UI flow, not an installed native upgrade. `internal/release` is why `make release` refuses a dirty version, uploads
 only the required platform assets, and fails when a required asset is absent
 after upload. `internal/desktop/pack` refuses a
 non-release version so `make desktop-release` cannot stamp a dirty describe.
 `internal/desktop/winpack` refuses the same kind of version and writes both
 `zwai-<version>-windows-amd64.zip` and `zwai-<version>-windows-arm64.zip`; a
 failed second architecture removes the first zip from that attempt.
-`tools/test_release_windows.py` rejects a Windows zip that is not one
-`zwai.exe` of the named PE machine, and a ledger row without windows does not
-become a required platform. The cross-compile itself is checked by
+`TestWindowsZipsRequireAGUIProgramWithAnExplorerIcon` checks both PE machines
+and the GUI subsystem. The compiler test reloads the embedded icon and checks
+16, 32, 48, 64 and 256 px. `tools/test_release_windows.py` checks the single
+`zwai.exe`, CPU and GUI headers and the file extent of its resource directory.
+A previously published digest can still identify a historical console build.
+A ledger row without Windows does not become a required platform. The cross-compile itself is checked by
 `GOOS=windows GOARCH=amd64` and `GOARCH=arm64` with `CGO_ENABLED=0`; those
 commands do not open a Windows desktop.
 `TestMacReleaseZipContainsFinderIcon` checks the installable ZIP's icon
@@ -11487,7 +11494,46 @@ return to Account across relaunch, retaining screenshots and AX trees. This
 case uses the offline PC fixture and does not accept a production account,
 Android installation or TestFlight distribution.
 
+### Windows foreground commands
+
+Run `go test -race ./internal/winjob` and the `TestWindowsBuild` cases in
+`./frontend` on Windows amd64. The tests use real Job Objects, wait for child
+processes on both return and cancellation, and exercise failed assignment,
+resume and termination. Cross-compilation alone does not exercise these paths.
+In `./internal/tools`, run `TestWindowsWorkspace`, `TestBindExecOutput` and
+`TestExecNamesAMissingWorkingDirectoryInsteadOfTheShell` on both Windows
+architectures. They check the workspace tool without Bash on PATH, UTF-8 text,
+console visibility, timeouts, output limits and live delivery before the
+command can continue. Check omitted and zero timeouts against the advertised
+30-second default, the 300-second cap and explicit short deadlines. Measure
+the shell separately from process creation and job assignment when comparing
+native ARM64 and emulated x64. `TestWindowsManagerAndWorkerUseTheWorkspacePowerShellEvenWithComSpec`
+in `./internal/engine` checks both prompts. On both Windows architectures, run
+`TestWindowsManagerAndWorkerExecuteTheAdvertisedShellOverHTTP` with
+`TestMissingExecWorkDirReachesTheModelAsFeedbackNotATurnError`. The first
+checks the actual model requests, tool schemas, Unicode results and worker
+collection without Bash. The second checks the decoded error and verifies
+that a missing directory prevented execution. Keep a separate packaged-app
+check for the window, Explorer icon and manual update offer.
+
+For the Windows desktop, run `GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go vet ./...`
+and repeat with `GOARCH=amd64`. The startup polling helper is shared across
+platforms. Managed-session wake fixtures run where sessions are supported.
+`TestBackupRejectsNamedPipes` keeps the copy, snapshot and collection checks
+together on Unix, where filesystem FIFOs are available.
+
 ### Windows lease replacement
+
+`internal/lease/lease_windows_test.go` holds a real process handle while a
+private engine fixture exits. Both Stop and the acknowledged handoff must
+observe exit and lock release. A child that returns 259 must also be considered
+exited. The `windows-exited-handle` fault in `EngineLifecycle.tla` violates
+`CheckpointHasOwner` when the launcher mistakes an open process object for a
+live engine after ACK. Verify the launcher through
+`TestAcknowledgedReplacementDoesNotGiveTheNewEngineAHandoffDeadline` and
+`TestAcknowledgedReplacementKeepsItsStartingChildAtColdWaitLimit`. For a
+packaged check, start a private older engine, retain its handle and observe
+the next version take over the same directory on a new PID.
 
 `internal/lease/record_file_windows_test.go` runs on Windows and holds the actual
 discovery handle while `Publish` replaces `engine.json`. It verifies complete old

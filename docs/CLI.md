@@ -246,14 +246,18 @@ require identical SHA-256 and are skipped. No published attachment is replaced.
 `make desktop-release` and `make mobile-android-release` remain local builders.
 `make windows-release VERSION=x.y.z` is the local Windows builder. It writes
 `bin/zwai-<version>-windows-amd64.zip` and `bin/zwai-<version>-windows-arm64.zip`.
-Each zip's only file is `zwai.exe` for that architecture. The command
+Each zip contains a single GUI executable with the desktop icon. Double-click
+`zwai.exe` to open the desktop without an extra console. Use `Start-Process`
+with `-Wait` and `-RedirectStandardOutput` to collect CLI output from the GUI
+executable in a script. The command
 cross-compiles from macOS or Linux with CGO disabled; it does not need a
 Windows SDK. Upload is still `tools/release.py --platform windows` through
 `make release` when the batch lists windows. The running Windows desktop
-needs the WebView2 runtime. The in-app updater does not install these zips.
+needs the WebView2 runtime. The in-app checker offers the matching ZIP for
+manual download. Quit the desktop before replacing its executable.
 Only the unified release entry uploads. AAB stays on the local Android builder;
-the GitHub channel uses APK. The desktop updater still installs its own host
-architecture. `make mobile-ios` continues to open Xcode for development.
+the GitHub channel uses APK. The macOS updater installs the package for the
+running app’s architecture. `make mobile-ios` continues to open Xcode for development.
 
 ## `zwai web`
 

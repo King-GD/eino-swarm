@@ -163,6 +163,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 目录列举、按文件名查找和内容搜索使用 `exec`。设置不显示 `ls`、`tree`、`glob`、`grep`，工具表也不注册这四项；已保存配置里的同名 `enabled`／`disabled` 不再生效。关联 `C-009`。证据：`internal/tools/tools.go`、`internal/tools/schema.go`、`internal/engine/prompt.go`、`internal/engine/turn.go`。
 
+- Windows 的主智能体和子智能体使用系统自带的 PowerShell 执行前台命令，支持中文输入输出、工作目录和实时回显。需要命令提示符的内置命令时可调用 `cmd.exe /c`。关联 `C-009`。证据见 `internal/tools/exec_windows_test.go`、`internal/engine/env_test.go` 和 `internal/engine/exec_windows_test.go`。
+
 - 命令托管通过 `tools.enabled: [exec_session]` 显式开启。在 macOS／Linux 的新建普通轮次中，主管通过原 `exec` 启动命令。短等后的原进程继续在后台执行，主管可先处理独立工作。引擎推送增量输出并在下一次模型请求交付已就绪的终态。主管可以按会话 ID 查询最近输出和终态，也可等待指定命令。 可另行开启 `exec_adaptive_observation`，让引擎依据同一轮次的短命令等待证据，减少后续单独命令的额外模型往返。新输出续期观察窗口，观察到期仍在运行的进程继续执行。简单的等待型 `sleep` 由引擎挂起，任一命令退出后唤醒主管，显式延时按原时长执行。相同命令连续产生相同错误时，工具拦截重试并交回原错误，供主管调整做法。Stop 和内核确认的持续进程组停滞按所有权清理。关联契约：`C-009`。证据：`internal/engine/exec_session.go`、`internal/tools/exec_session_process_unix.go`；验证：`internal/engine/exec_session_http_test.go`。
 
 - 普通主管可通过配置 YAML 或 Settings API 开启 `swarm.incremental_execution`，在实施回合加入先做小步实现、逐项验收用户要求的通用指导。默认关闭，真实任务收益需独立评测。关联 `C-009`。实现与验证见 `internal/config/config.go`、`internal/server/settings.go`、`internal/engine/incremental_execution.go`、`internal/engine/iterations.go` 以及 `internal/config/incremental_execution_test.go`、`internal/server/incremental_execution_settings_test.go`、`internal/engine/incremental_execution_http_test.go`。
@@ -509,6 +511,10 @@ This is the current user-facing capability map. The code and tests named below a
 - PC desktop, Web, paired phone and phone-direct chat support a natural-language image request through `generate_image` or a text-only `/image` command. The selected account source needs an authorized image model and the `images` endpoint. A generation card shows pending, completed, stopped or failed state. A completed result supports preview, export and history. 入口：聊天输入框。关联契约：`C-051`。实现证据：`internal/engine/image_generation_http_test.go`、`frontend/e2e/generated-image.spec.ts`、`mobile/e2e/direct-image-generation.spec.ts`。
 
 ### F-190 Desktop updates
+
+- Windows 换版交接以实际进程退出为准。仍有其他程序保留已退出引擎的句柄时，新引擎也能接替。关联 `C-027`，验证见 `internal/lease/lease_windows_test.go` 和 `cmd/zwai/engine_startup_forward_test.go`。
+
+- Windows 桌面启动、每六小时及菜单检查更新时，按正在运行的架构查找较新的 ZIP。点击下载后由系统浏览器打开该版本的地址，退出应用后手动替换程序。契约见 `C-024`，验证见 `internal/update/windows_feed_test.go` 和 `frontend/e2e/desktop-update.spec.ts`。
 
 - 目的：在 Mac 桌面应用里自动发现并确认安装新版本；使用者：Mac 桌面用户；入口：启动、每六小时、到期后的恢复前台／联网检查，以及菜单 Check for updates；输入：本仓库最近一个含同架构 `zwai-<version>-darwin-<arch>.zip` 的 Release；输出：确认后替换当前应用，以同一数据目录和离线模式打开新实例，关闭已登记的旧窗口，解压后 Finder 显示与 Dock 一致的 ZWAI 图标；前置条件：运行的是带数字版本号的 `zwai.app`；失败表现：自动检查保持安静，手动检查与安装显示可重试错误，启动命令失败恢复旧应用；关联契约：`C-010`, `C-024`；实现证据：`internal/update`, `frontend/src/lib/desktop-update.ts`, `frontend/src/components/app/desktop-update.tsx`, `frontend/e2e/desktop-update.spec.ts`, `internal/desktop/pack`, `internal/desktop/bundle_darwin.go`。
 

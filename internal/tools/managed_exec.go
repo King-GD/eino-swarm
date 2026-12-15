@@ -21,6 +21,9 @@ import (
 	"github.com/eino-contrib/jsonschema"
 )
 
+// WindowsShell is also used by the environment section of every agent prompt.
+const WindowsShell = "powershell.exe"
+
 // ExecSessionToolName is the opt-in name and identifies historical session receipts.
 const ExecSessionToolName = "exec_session"
 
@@ -206,16 +209,10 @@ func (m *managedWorkspaceExec) InvokableRun(ctx context.Context, args string, _ 
 			}
 		}
 	}
-	shell, err := exec.LookPath("bash")
+	cmd, timeoutMS, err := workspaceCommand(shellCommand, pipefail, timeoutMS)
 	if err != nil {
-		// Match the legacy workspace tool when PATH has no bash.
-		shell = "/bin/bash"
+		return refusedExecResult(err), nil
 	}
-	shellArgs := []string{"--noprofile", "--norc"}
-	if pipefail {
-		shellArgs = append(shellArgs, "-o", "pipefail")
-	}
-	cmd := exec.Command(shell, append(shellArgs, "-c", shellCommand)...)
 	cmd.Dir = cwd
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)

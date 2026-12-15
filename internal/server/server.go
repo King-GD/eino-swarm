@@ -55,7 +55,7 @@ type Options struct {
 	// supplies it so the desktop window can leave the webview. A browser tab
 	// on that same process does not call it.
 	OpenURL func(url string) error
-	// Updater checks GitHub Releases and installs a newer macOS app.
+	// Updater checks desktop releases. Only macOS can install in place.
 	// Nil means this process does not offer desktop updates.
 	Updater update.Checker
 }

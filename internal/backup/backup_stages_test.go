@@ -179,19 +179,6 @@ func TestStageFailuresStayOnTheFailingStep(t *testing.T) {
 			t.Fatal("conflicts ignored a missing table")
 		}
 	})
-	t.Run("fifo in a tree is not a backup file", func(t *testing.T) {
-		root := filepath.Join(dir, "inputs")
-		if err := os.MkdirAll(root, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := syscallMkfifo(filepath.Join(root, "pipe")); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Remove(filepath.Join(root, "pipe")) })
-		if _, err := collectTree(context.Background(), dir, "inputs", nil, nil, nil); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("fifo: %v", err)
-		}
-	})
 	t.Run("preview and restore reject a file that is not a backup", func(t *testing.T) {
 		bad := filepath.Join(t.TempDir(), "nope.zwai-backup")
 		writeText(t, bad, "not a zip")

@@ -17,8 +17,8 @@ func TestUntaggedBuildDoesNotOfferAnUpdate(t *testing.T) {
 	if res.StatusCode != http.StatusOK || !strings.Contains(body, `"status":"unsupported"`) {
 		t.Fatalf("status %d body %s", res.StatusCode, raw)
 	}
-	if runtime.GOOS == "darwin" && !strings.Contains(body, `"reason":"development"`) {
-		t.Fatalf("darwin untagged build must report development reason: %s", raw)
+	if (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && !strings.Contains(body, `"reason":"development"`) {
+		t.Fatalf("untagged desktop build must report development reason: %s", raw)
 	}
 	res = h.do(http.MethodPost, "/api/update", map[string]any{"version": "1.2.4"})
 	defer res.Body.Close()

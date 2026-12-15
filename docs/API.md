@@ -275,8 +275,7 @@ deadlines. This does not add a public API phase, route or request field (Issue #
 
 ### `GET /api/update`
 
-The Mac desktop window reads this to decide whether to show an upgrade
-prompt. `?fresh=1` skips the six-hour memory cache (Check for updates).
+The macOS and Windows desktop windows use this to check for newer builds. `?fresh=1` skips the six-hour memory cache (Check for updates).
 The desktop checks at launch and every six hours. Focus, becoming visible,
 and going online trigger a due check; repeated events within a successful
 check's six-hour window do not poll again. Background errors stay quiet;
@@ -298,10 +297,16 @@ closable neutral notice. Other systems, and a build whose version is not
 ```
 
 `status` is `available`, `current`, `unsupported`, or `error`. `reason` is set
-to `development` when an unversioned macOS build returns `unsupported`.
-`message` is set for `error` and `unsupported`. Drafts and prereleases count as
-`current`. The asset must be named `zwai-<version>-darwin-<arch>.zip` for this
-machine's architecture.
+to `development` when an unversioned desktop build returns `unsupported`.
+`message` can explain an error or unsupported build. A newer latest release
+without a matching package triggers a search of public, stable releases for the
+newest compatible version. `current` means there is no newer matching package.
+
+macOS offers `zwai-<version>-darwin-<arch>.zip`. On Windows the offer has
+`download_only: true` and names `zwai-<version>-windows-<arch>.zip` for the
+running process (amd64 or arm64). The release tag, file name and GitHub
+download URL must agree. Only an explicit click opens that URL in the system
+browser. Windows does not request installation or poll installation progress.
 
 ### `POST /api/update`
 
@@ -309,7 +314,8 @@ machine's architecture.
 { "version": "1.2.4" }
 ```
 
-Downloads that asset, replaces the running `zwai.app`, opens the new app,
+Windows rejects this operation with `409` before network access or any install
+state change. On macOS it downloads the asset, replaces `zwai.app`, opens the new app,
 and asks registered old desktop windows to quit. The launch command creates
 a new instance with the same absolute data directory and offline mode. If
 that command fails, the previous app is restored and old windows stay open.

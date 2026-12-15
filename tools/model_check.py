@@ -659,7 +659,7 @@ MODELS = {
              "IdleCommitNonAtomic", "FinishUngated", "SummaryUsesWriteBudget", "ParkedNotCheckpointed", "IdleCountsOnlyManagers",
              "ParkedAdmissionNonAtomic", "ParkedOwnerCheckedLate", "RestoreOwnerCheckedLate", "SkipParkedIndexEntry", "IgnoreFailureRetry",
              "IgnoreHostUpdateHold", "HandoffIgnoresTransfer", "DropFollowupWhileUnavailable",
-             "HandoffAfterIdle", "IdleIgnoresTransfer"),
+             "HandoffAfterIdle", "IdleIgnoresTransfer", "OpenHandleMeansAlive"),
             ("TypeOK", "WorkHasLiveOwner", "CheckpointHasOwner", "StopIsFinal", "WindowHasEngine",
              "RegistryAlwaysAccounted", "RestoreLatestAttempt", "RestoreOwnsProject", "ParkedSuccessorOwnsProject", "SummaryLeavesWriteBudget",
              "ReadyHasNoPendingCheckpoint", "HostUpdateKeepsEngine", "HandoffRespectsTransfer", "FollowupDropRequiresReady",
@@ -2517,6 +2517,8 @@ CASES: tuple[Case, ...] = (
           ("DeadlineKillsChild", "RestoreBeforeListen"), "CheckpointHasOwner"),
     _case("deadline-kills-child", "historical part of d77e8d4: only the deadline kill",
           ("DeadlineKillsChild",), "CheckpointHasOwner"),
+    _case("windows-exited-handle", "a retained process handle causes Windows to abandon a checkpoint after handoff",
+          ("OpenHandleMeansAlive",), "CheckpointHasOwner"),
     _case("pre-f341e05", "historical, before f341e05: the window opened before holding presence "
           "and idle exit acted on an earlier sample",
           ("PresenceAfterWindow", "IdleCommitNonAtomic"), "WindowHasEngine"),

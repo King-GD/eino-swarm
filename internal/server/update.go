@@ -15,8 +15,7 @@ type updateRequest struct {
 func (s *Server) getUpdate(c *gin.Context) {
 	if s.updater == nil {
 		c.JSON(http.StatusOK, update.Result{
-			Status:  "unsupported",
-			Message: "desktop updates are published for macOS",
+			Status: "unsupported",
 		})
 		return
 	}
@@ -34,7 +33,7 @@ func (s *Server) getUpdateProgress(c *gin.Context) {
 func (s *Server) postUpdate(c *gin.Context) {
 	if s.updater == nil {
 		c.JSON(http.StatusNotImplemented, gin.H{
-			"error": "desktop updates are published for macOS",
+			"error": "desktop updates are unavailable on this host",
 		})
 		return
 	}

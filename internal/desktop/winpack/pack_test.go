@@ -179,7 +179,7 @@ func TestCompileWindowsUsesTheWindowsCrossCompile(t *testing.T) {
 	var got *exec.Cmd
 	runCommand = func(cmd *exec.Cmd) error {
 		got = cmd
-		return nil
+		return os.WriteFile(cmd.Args[len(cmd.Args)-2], rawPE(machineARM64), 0o755)
 	}
 	exe := filepath.Join(t.TempDir(), "zwai.exe")
 	if err := compileWindows("1.2.3")("arm64", exe); err != nil {
@@ -187,9 +187,10 @@ func TestCompileWindowsUsesTheWindowsCrossCompile(t *testing.T) {
 	}
 	joined := strings.Join(got.Args, " ")
 	env := strings.Join(got.Env, "\n")
-	if got.Dir == "" || !strings.Contains(joined, "-X main.version=1.2.3") || !strings.Contains(joined, exe) || !strings.Contains(joined, "./cmd/zwai") {
+	if got.Dir == "" || !strings.Contains(joined, "-H=windowsgui -X main.version=1.2.3") || !strings.Contains(joined, filepath.Dir(exe)) || !strings.Contains(joined, "./cmd/zwai") {
 		t.Fatalf("%s in %s", joined, got.Dir)
 	}
+	checkDesktopIcon(t, exe)
 	for _, needle := range []string{"CGO_ENABLED=0", "GOOS=windows", "GOARCH=arm64"} {
 		if !strings.Contains(env, needle) {
 			t.Fatalf("missing %s in %s", needle, env)
@@ -305,15 +306,6 @@ func failSecond(arch, exe string) error {
 		return os.WriteFile(exe, []byte("not a pe"), 0o755)
 	}
 	return fakeCompile(arch, exe)
-}
-
-func pe(machine uint16) []byte {
-	buf := make([]byte, 0x80)
-	copy(buf, "MZ")
-	binary.LittleEndian.PutUint32(buf[0x3C:], 0x40)
-	copy(buf[0x40:], "PE\x00\x00")
-	binary.LittleEndian.PutUint16(buf[0x44:], machine)
-	return buf
 }
 
 func writeZip(t *testing.T, path string, files map[string][]byte) {

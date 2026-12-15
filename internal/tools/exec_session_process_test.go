@@ -18,6 +18,17 @@ import (
 	"time"
 )
 
+func TestWorkspaceExecRetainsSystemBashWhenPathIsEmpty(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	cmd, timeout, err := workspaceCommand("exit 0", true, 1000)
+	if err != nil || cmd.Path != "/bin/bash" || timeout != 1000 {
+		t.Fatalf("system shell fallback: %v, %d, %v", cmd, timeout, err)
+	}
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestManagedExecReapsOwnedGroupWhenTheShellExits(t *testing.T) {
 	dir := t.TempDir()
 	var stdout, stderr bytes.Buffer
