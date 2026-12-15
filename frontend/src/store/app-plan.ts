@@ -51,6 +51,12 @@ export function planAskActions(
     ) => ThreadStatus
   },
 ): PlanAskSlice {
+  const planError = (e: unknown) => {
+    if (e instanceof ApiError && e.code === "plan_too_long" && typeof e.details?.limit === "number") {
+      return t(resolveLocale(get().locale), "plan.tooLong", { limit: e.details.limit })
+    }
+    return deps.fail(e)
+  }
   const patchThreads = (id: string, updated: Thread) =>
     set((s) => ({
       threads: s.threads.map((t) => (t.id === id ? { ...t, ...updated } : t)),
@@ -91,7 +97,7 @@ export function planAskActions(
         patchThreads(id, updated)
         return true
       } catch (e) {
-        if (ownsView()) set({ error: deps.fail(e) })
+        if (ownsView()) set({ error: planError(e) })
         return false
       }
     },
@@ -136,7 +142,7 @@ export function planAskActions(
       } catch (e) {
         if (!ownsView()) return
         if (!(e instanceof ApiError && e.code === "plan_changed")) {
-          set({ error: deps.fail(e) })
+          set({ error: planError(e) })
           return
         }
         // Refresh only the draft the click referred to. A newer update or a

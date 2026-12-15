@@ -2873,6 +2873,14 @@ leaves planning and keeps the draft without starting or approving any work.
 Only the turn admitted by the implementation endpoint carries the saved plan
 as an execution instruction. `plan_markdown` is a human edit of the
 plan body while `plan_mode` is true (file + column + `plan_updated` event).
+Human edits and `propose_plan` submissions must contain 1 to 100,000 Unicode
+code points after trimming outer whitespace. An overlong draft is rejected
+in full. The previous saved body stays intact. A plan saved by an earlier
+version above the limit must be edited before it can be implemented.
+Both HTTP paths return `400` with `code=plan_too_long` and the numeric
+`limit`. The Web editor retains the rejected edit for correction. The
+standalone terminal plan tool only makes a draft available for approval
+after a successful save and while planning is active.
 
 ### `POST /api/threads/:id/compact` → `200`
 

@@ -2,9 +2,9 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
@@ -125,20 +125,32 @@ func (p *PlanState) takeApproval() string {
 }
 
 func (p *PlanState) SetMarkdown(markdown string) error {
+	return p.saveMarkdown(markdown, false)
+}
+
+func (p *PlanState) saveMarkdown(markdown string, fromTool bool) error {
 	if p == nil {
 		return nil
 	}
-	markdown = strings.TrimSpace(markdown)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.markdown = markdown
-	if p.path == "" || markdown == "" {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
+	markdown, err := engine.PreparePlanMarkdown(markdown)
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(p.path, []byte(markdown), 0o600)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if fromTool && !p.on {
+		return errors.New("the conversation is not planning")
+	}
+	if p.path != "" {
+		if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p.path, []byte(markdown), 0o600); err != nil {
+			return err
+		}
+	}
+	p.markdown = markdown
+	return nil
 }
 
 func (p *PlanState) ManagerTools() []tool.BaseTool {
@@ -158,7 +170,7 @@ func (p *PlanState) ManagerTools() []tool.BaseTool {
 	if p.on {
 		ts = dropPlanMutating(ts)
 		ts = append(ts, engine.ProposePlanTool(func(md string) (string, error) {
-			if err := p.storeMarkdown(md); err != nil {
+			if err := p.saveMarkdown(md, true); err != nil {
 				return "", err
 			}
 			return `{"ok":true}`, nil
@@ -204,11 +216,6 @@ func (p *PlanState) instruction(approved string) string {
 	}
 	joined := engine.JoinPromptSections(extra, goal, engine.PlanPrompt(on, md))
 	return engine.TerminalManagerPrompt(set, joined)
-}
-
-func (p *PlanState) storeMarkdown(markdown string) error {
-	// propose_plan runs without the SetOn lock; SetMarkdown takes it.
-	return p.SetMarkdown(markdown)
 }
 
 func dropPlanMutating(ts []tool.BaseTool) []tool.BaseTool {

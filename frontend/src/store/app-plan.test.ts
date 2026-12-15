@@ -66,7 +66,8 @@ function startedPlan(): Turn {
   }
 }
 
-vi.mock("@/lib/api", () => {
+vi.mock("@/lib/api", async (importOriginal) => {
+  const { ApiError } = await importOriginal<typeof import("@/lib/api")>()
   const thread = (id: string) => ({
     id,
     title: "New conversation",
@@ -79,15 +80,7 @@ vi.mock("@/lib/api", () => {
     plan_markdown: fake.planMarkdown,
   })
   return {
-    ApiError: class ApiError extends Error {
-      constructor(
-        message: string,
-        readonly status: number,
-        readonly code?: string,
-      ) {
-        super(message)
-      }
-    },
+    ApiError,
     api: {
       meta: async () => ({ mode: "web", configured: true, capabilities: {} }),
       models: async () => ({ models: [], default: "default", mock: true }),
@@ -370,6 +363,22 @@ describe("plan and ask store", () => {
       id: "th_old",
       plan_markdown: "# Plan\n\nDo the work.\n",
     })
+  })
+
+  it("reports the server's length limit while keeping the full draft available", async () => {
+    fake.planMode = true
+    fake.planMarkdown = "# Pending"
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    fake.patchFailure = new ApiError("too long", 400, "plan_too_long", { limit: 850 })
+    expect(await useApp.getState().savePlan("x".repeat(851), "th_old")).toBe(false)
+    expect(useApp.getState().error).toContain("850")
+    expect(useApp.getState().threads[0]?.plan_markdown).toBe("# Pending")
+    fake.approvalFailure = fake.patchFailure
+    useApp.setState({ locale: "zh", error: undefined })
+    await useApp.getState().implementPlan({ id: "th_old", plan_markdown: fake.planMarkdown })
+    expect(useApp.getState().error).toContain("850 个字符")
+    expect(useApp.getState().status.running).toBe(false)
   })
 
   it("leaves planning without starting a turn", async () => {

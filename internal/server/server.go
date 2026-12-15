@@ -401,6 +401,8 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "ask_mismatch"})
 	case errors.Is(err, store.ErrPlanChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "plan_changed"})
+	case errors.Is(err, engine.ErrPlanTooLong):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "plan_too_long", "limit": engine.PlanMaxRunes})
 	case errors.Is(err, store.ErrGoalAdmissionChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "goal_changed"})
 	case errors.Is(err, engine.ErrNothingToCompact):

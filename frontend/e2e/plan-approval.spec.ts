@@ -90,3 +90,36 @@ test("an unsaved edit cannot approve either the old or pending draft", async ({ 
   await expect(implement).toBeVisible()
   await checkNoTurn(request, base)
 })
+
+test("an overlong plan must stay editable without publishing its prefix", async ({ page, request }) => {
+  await freshConversation(page)
+  const id = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+  expect(id).toBeTruthy()
+  const base = `/api/threads/${id}`
+  const saved = "# Check the table"
+  const original = await request.patch(base, { data: { plan_mode: true, plan_markdown: saved } })
+  expect(original.ok()).toBe(true)
+  await reloadOpenConversation(page)
+  await page.getByRole("button", { name: "Edit plan", exact: true }).click()
+  const editor = page.getByTestId("plan-edit")
+  // Exercise the length boundary without simulating thousands of line breaks.
+  const proposed = "Review this entry. ".repeat(5300) + "\nWait for final confirmation."
+  const patch = () => page.waitForResponse(r => r.request().method() === "PATCH" && r.url().endsWith(base))
+  await editor.fill(proposed)
+  const rejected = patch()
+  await editor.blur()
+  expect((await rejected).status()).toBe(400)
+  await expect(page.getByText(/Shorten the plan to 100000 characters/).first()).toBeVisible()
+  await expect(editor).toBeEnabled()
+  await expect(editor).toHaveValue(proposed)
+  await expect(page.getByTestId("plan-implement")).toHaveCount(0)
+  expect((await (await request.get(base)).json()).thread.plan_markdown).toBe(saved)
+  const shorter = "# Review on request"
+  await editor.fill(shorter)
+  const accepted = patch()
+  await editor.blur()
+  expect((await accepted).ok()).toBe(true)
+  await expect(page.getByTestId("plan-implement")).toBeVisible()
+  expect((await (await request.get(base)).json()).thread.plan_markdown).toBe(shorter)
+  await checkNoTurn(request, base)
+})
