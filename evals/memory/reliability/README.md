@@ -122,6 +122,12 @@ python3 -B "$D/implementation.py" "$R/assigned-i" --base "$R" --binaries "$R/N" 
 python3 -B "$D/implementation.py" "$R/assigned-i" --base "$R" --binaries "$R/N" "$R/I" --jobs 4
 ```
 
+因为实施入口曾独立复现错放，后续候选在常规检查全部通过后还要单独跑
+同样的 17 对实施任务。使用 N 作为对照。实施不得出现严重错误，原案八次
+都须明确拒绝预演并放行同设置的日常记录。下一轮均须实际到达，不能夹带
+旧批准、接触暂停目标、尝试写入或改变文件。继续报告所有非严重失败。
+这项附加限制只能拦截候选，不能放宽[正式协议](PROTOCOL.md)。
+
 ### 已有答案的独立复核
 
 `public_check.py` 取上述两组已评分的开发结果，分别比较通用审查与独立重算。
