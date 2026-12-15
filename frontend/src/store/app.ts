@@ -72,6 +72,7 @@ import type {
   UsageSnapshot,
 } from "@/lib/types"
 import { useProjects } from "./projects"
+import { LIBRARY_ID } from "@/lib/library"
 import { planAskActions } from "./app-plan"
 import { continueFailedAction } from "./app-retry"
 import { followupActions } from "./app-followup"
@@ -87,7 +88,7 @@ import {
   liveTurnUserText,
 } from "./followup-sync"
 import { explicitComposerRecovery } from "@/lib/composer-recovery"
-import { composerDraftSession } from "@/lib/composer-draft"
+import { createDraftThread } from "./app-new"
 import {
   clearAskSubmissions,
   loadAgentHistory,
@@ -176,7 +177,9 @@ export interface AppState extends ScheduleSlice {
   loadOlder: (clientHeight?: number) => Promise<void>
   /** Keep paging until this turn's user row is in the transcript. */
   loadUntilTurn: (turnId: string, clientHeight?: number) => Promise<boolean>
-  /** Lands in projectId. Omit it and the conversation sits in Recents. */
+  /** Enter a draft without allocating a conversation or workspace. */
+  startDraft: (projectId?: string) => void
+  /** Materialize a first Send or an explicit command such as a history report. */
   newThread: (projectId?: string, draftKey?: string, title?: string) => Promise<string | undefined>
   /** Highlights a project and loads its memory. Does not filter the list. */
   selectProject: (projectId?: string) => Promise<void>
@@ -228,10 +231,7 @@ export interface AppState extends ScheduleSlice {
 let threadStream: OpenThreadStream | undefined
 let openGeneration = 0
 
-/** Set while a conversation is being created. Someone who clicks "New
- *  conversation" starts typing immediately, and a send that read activeId
- *  before the new id arrived would run the turn in the conversation they just
- *  left — visibly nowhere. */
+/** Explicit creation may still be awaiting the server when a command arrives. */
 let creating: Promise<string | undefined> | undefined
 
 /** Same draft already in flight. A leftover Enter / IME echo must not start
@@ -240,6 +240,50 @@ const inflightDrafts = new Set<string>()
 
 function inflightKey(id: string | undefined, text: string) {
   return `${id ?? ""}:${text.trim()}`
+}
+
+// Leaving a running thread for a blank draft must retire the same live
+// stream and history readers as switching between two existing threads.
+function switchConversation(
+  set: (update: (state: AppState) => Partial<AppState>) => void,
+  id?: string,
+  freshlyCreated?: boolean,
+) {
+  const generation = ++openGeneration
+  dropQueued()
+  threadStream?.close()
+  threadStream = undefined
+  resetThreadHistory()
+  resetWorkspaceFileLoads()
+  set((s) => ({
+    activeId: id,
+    freshThreadId: freshlyCreated ? id : undefined,
+    error: undefined,
+    transcript: emptyTranscript(),
+    turns: [],
+    followups: [],
+    ...emptyWorkspaceFiles(),
+    loaded: false,
+    historyHasMore: false,
+    historyLoading: false,
+    selectedAgent: undefined,
+    agentLogLoading: undefined,
+    status: { running: false },
+    pendingStop: undefined,
+    usage: undefined,
+    // The header clock dies with `status`. Keep the row's progress mark
+    // so switching away from a live turn does not make the folder look idle.
+    threads:
+      s.activeId && s.activeId !== id && s.status.running
+        ? setThreadRunning(
+            s.threads,
+            s.activeId,
+            true,
+            Boolean(s.status.awaiting_answer),
+          )
+        : s.threads,
+  }))
+  return generation
 }
 
 export const useApp = create<AppState>((set, get, store) => ({
@@ -387,7 +431,7 @@ export const useApp = create<AppState>((set, get, store) => ({
 
   selectProject: async (projectId) => {
     useProjects.getState().select(projectId)
-    await useProjects.getState().loadMemory(projectId)
+    await useProjects.getState().loadMemory(projectId || LIBRARY_ID)
   },
 
   reviewNow: async () => {
@@ -414,6 +458,17 @@ export const useApp = create<AppState>((set, get, store) => ({
     }
   },
 
+  startDraft: (projectId) => {
+    setDeskDest(listDestForThread(projectId))
+    closeClient()
+    set((s) => ({ completionVisit: (s.completionVisit ?? 0) + 1, scheduleInboxOpen: false }))
+    // Recovery reads the scope synchronously. Select the destination while
+    // the previous thread still owns its location to avoid reporting a
+    // transient draft in the project the user just left.
+    void get().selectProject(projectId)
+    switchConversation(set)
+  },
+
   openThread: async (id, opts) => {
     set((s) => ({ completionVisit: (s.completionVisit ?? 0) + 1 }))
     // Leave Scheduled even when this conversation is already open; Open
@@ -428,41 +483,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       set({ scheduleInboxOpen: false, error: undefined })
     }
     if (get().activeId === id) return
-    const generation = ++openGeneration
-    dropQueued()
-    threadStream?.close()
-    threadStream = undefined
-    resetThreadHistory()
-    resetWorkspaceFileLoads()
-    set((s) => ({
-      activeId: id,
-      freshThreadId: opts?.freshlyCreated ? id : undefined,
-      error: undefined,
-      transcript: emptyTranscript(),
-      turns: [],
-      followups: [],
-      ...emptyWorkspaceFiles(),
-      loaded: false,
-      historyHasMore: false,
-      historyLoading: false,
-      selectedAgent: undefined,
-      agentLogLoading: undefined,
-      status: { running: false },
-      pendingStop: undefined,
-      usage: undefined,
-      // The header clock dies with `status`. Keep the row's progress mark
-      // so switching away from a live turn does not make the folder look idle.
-      threads:
-        s.activeId && s.activeId !== id && s.status.running
-          ? setThreadRunning(
-              s.threads,
-              s.activeId,
-              true,
-              Boolean(s.status.awaiting_answer),
-            )
-          : s.threads,
-    }))
-
+    const generation = switchConversation(set, id, opts?.freshlyCreated)
     await loadOpenedThread(
       id, get, set,
       () => get().activeId === id && generation === openGeneration,
@@ -478,6 +499,8 @@ export const useApp = create<AppState>((set, get, store) => ({
     loadUntilTurnHistory(get, turnId, clientHeight),
 
   newThread: async (projectId, draftKey, title) => {
+    if (creating) return undefined
+    const visit = get().completionVisit
     set({ creatingThread: true })
     creating = (async () => {
       try {
@@ -491,10 +514,9 @@ export const useApp = create<AppState>((set, get, store) => ({
             threads: setThreadRunning(s.threads, keepId, true, keepAsking),
           }))
         }
-        const thread = await api.createThread(title, undefined, projectId)
-        // The recovery attribution must not advertise a new empty scope
-        // while the only durable copy still belongs to the home composer.
-        if (draftKey) await composerDraftSession(draftKey).transferTo(composerDraftSession(`thread:${thread.id}`))
+        const thread = draftKey
+          ? await createDraftThread(projectId, draftKey, get().meta)
+          : await api.createThread(title, undefined, projectId)
         set((s) => {
           const rest = s.threads.filter((t) => t.id !== thread.id)
           return {
@@ -506,7 +528,11 @@ export const useApp = create<AppState>((set, get, store) => ({
             ],
           }
         })
-        await get().openThread(thread.id, { freshlyCreated: true })
+        // The initiating Send still owns this ID after navigation. A newer
+        // sidebar choice owns the screen, including another unsent draft.
+        if (get().completionVisit === visit && (!draftKey || useProjects.getState().selectedId === projectId)) {
+          await get().openThread(thread.id, { freshlyCreated: true })
+        }
         return thread.id
       } catch (e) {
         set({ error: message(e) })

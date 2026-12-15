@@ -311,6 +311,11 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 - 规划中的送出标记同时持久化 `planning_only`。明确拒绝后可继续编辑，丢失回执仍须先核对对话。重开、临时清空输入和旧窗口的保存均保留限制。客户端须在上传和投递前检查，退出规划后可返回规划或单独删除草稿。只有版本匹配的 DELETE 才能一起清除限制，服务端投递入口另行检查模式。证据见 `frontend/e2e/planning-draft.spec.ts`、`internal/store/composer_draft_test.go`、`internal/server/composer_draft_test.go` 和 `models/desktop/ComposerDraft.tla`。旧版本未记录的限制无法还原。
 
+- 从项目会话切换到新草稿时，原生恢复通知只指向这次选中的草稿。离开项目进入首页时，记忆面板对应共享技能库。
+
+- 桌面和 Web 在首次提交前只保存 `new:home` 或 `new:<project-id>` 草稿。新建操作、模型或思考强度选择均不创建会话和工作目录。首次提交使用该草稿的项目、模型和思考强度，校验失败不插入会话。发送时切换页面不得转投另一会话。已有空会话仍按原规则展示。
+- 新草稿的模型选择与规划限制共享版本。若首次发送前的保存回执带有 `planning_only`，保留草稿与选择，停止创建会话。仅已有会话提供返回规划操作。
+
 - 发送清理：发送准备开始时固定本地代次，仅预留本次 `sending` 变更。初始保存、标记保存或等待发送确认期间的后续编辑不属于该次清理；DELETE 在途发生的新编辑须以清理回执的 revision 重新保存，不得遗留无主的 `sending`。
 - 发送准备：正文已保存但 `sending` 写入未获确认时，尚未调用投递。当前窗口必须保留内容、原 revision、错误和冲突标志，退回未保存的 `editing`。重试保存不投递；若写入已提交但 ACK 丢失，旧 revision 重试须进入版本选择。其他窗口重开持久化 `sending` 仍视为未知。`models/desktop/ComposerDraft.tla` 检查单稿单次准备、重试、重开和发送确认，不证明附件或多稿迁移。
 - 状态：active；类型：data / consistency / lifecycle / security；作用范围：PC 输入框、草稿 API、SQLite 和首发迁移；关联功能：`F-145`, `F-140`, `F-180`。

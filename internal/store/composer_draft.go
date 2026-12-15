@@ -37,16 +37,25 @@ type DraftFile struct {
 	LastModified int64  `json:"last_modified"`
 }
 
+// ComposerSelection belongs to a new conversation draft until the first
+// send. Once the thread exists its own settings are authoritative.
+type ComposerSelection struct {
+	ProviderID      string `json:"provider_id,omitempty"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+}
+
 // ComposerDraft is one versioned snapshot, independent of the HTTP port.
 type ComposerDraft struct {
-	Key          string       `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
-	Revision     int64        `json:"revision"`
-	Text         string       `json:"text"`
-	Quotes       []DraftQuote `gorm:"serializer:json" json:"quotes"`
-	Files        []DraftFile  `gorm:"serializer:json" json:"files"`
-	State        string       `json:"state"`
-	PlanningOnly bool         `gorm:"not null;default:false" json:"planning_only,omitempty"`
-	UpdatedAt    time.Time    `json:"updated_at"`
+	Key          string             `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
+	Revision     int64              `json:"revision"`
+	Text         string             `json:"text"`
+	Quotes       []DraftQuote       `gorm:"serializer:json" json:"quotes"`
+	Files        []DraftFile        `gorm:"serializer:json" json:"files"`
+	Selection    *ComposerSelection `gorm:"serializer:json" json:"selection,omitempty"`
+	State        string             `json:"state"`
+	PlanningOnly bool               `gorm:"not null;default:false" json:"planning_only,omitempty"`
+	UpdatedAt    time.Time          `json:"updated_at"`
 }
 
 // ComposerDraftBlob is scoped to its draft so a foreign file ID grants no access.
@@ -148,7 +157,8 @@ func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 				return err
 			}
 		} else {
-			result := tx.Model(&ComposerDraft{}).Where("draft_key = ? AND revision = ?", in.Key, old.Revision).Select("revision", "text", "quotes", "files", "state", "planning_only", "updated_at").Updates(&in)
+			result := tx.Model(&ComposerDraft{}).Where("draft_key = ? AND revision = ?", in.Key, old.Revision).
+				Select("revision", "text", "quotes", "files", "selection", "state", "planning_only", "updated_at").Updates(&in)
 			if result.Error != nil {
 				return result.Error
 			}
@@ -224,6 +234,12 @@ func validateComposerDraft(d ComposerDraft, uploads map[string][]byte) error {
 		return invalid("draft exceeds the text or attachment limit")
 	}
 	totalText := len(d.Text)
+	if choice := d.Selection; choice != nil {
+		if !strings.HasPrefix(d.Key, "new:") {
+			return invalid("only a new conversation draft can store a model choice")
+		}
+		totalText += len(choice.ProviderID) + len(choice.Model) + len(choice.ReasoningEffort)
+	}
 	for _, quote := range d.Quotes {
 		totalText += len(quote.Text)
 		if quote.ID == "" || len(quote.ID) > 128 {

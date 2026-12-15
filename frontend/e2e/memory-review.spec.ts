@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { composer, expandTurnProcess, openSidePanel, waitForIdle } from "./session"
+import { composer, expandTurnProcess, openSavedConversation, openSidePanel, waitForIdle } from "./session"
 import { capacityRepairCase, startMemoryReviewFixture } from "./memory-review-fixture"
 
 test("rejected reviews retain diagnostics; committed changes expose their full diff live and after reload", async ({ page, request }, info) => {
@@ -27,11 +27,14 @@ test("rejected reviews retain diagnostics; committed changes expose their full d
     await page.goto("/")
     await page.getByTestId("dest-projects").click()
     await page.getByRole("button", { name: `New conversation in ${name}` }).click()
-    const thread = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
-    const accepted = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/threads/${thread}/deliver`)
+    const accepted = page.waitForResponse((response) => response.request().method() === "POST"
+      && /^\/api\/threads\/[^/]+\/deliver$/.test(new URL(response.url()).pathname))
     await composer(page).fill("Keep replies concise.")
     await composer(page).press("Enter")
     const { turn } = await (await accepted).json()
+    const thread = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    expect(thread).toBeTruthy()
+    expect(turn.thread_id).toBe(thread)
     await waitForIdle(page)
     await page.getByRole("tab", { name: "Memory", exact: true }).click()
     fixture.pauseReview()
@@ -44,7 +47,7 @@ test("rejected reviews retain diagnostics; committed changes expose their full d
     await composer(page).press("Enter")
     const nextTurn = (await (await nextAccepted).json()).turn
     await waitForIdle(page)
-    await page.getByRole("button", { name: `New conversation in ${otherName}` }).click()
+    await openSavedConversation(page, otherName)
     await expect(page.getByTestId("thread-project")).toHaveText(otherName)
     // A fresh conversation keeps its inspector closed until the user opens it.
     const otherPanel = await openSidePanel(page)
@@ -187,12 +190,14 @@ test("one complete refusal automatically compacts related notes without dropping
     await page.goto("/")
     await page.getByTestId("dest-projects").click()
     await page.getByRole("button", { name: `New conversation in ${name}` }).click()
-    const thread = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
-    expect(thread).toBeTruthy()
-    const accepted = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/threads/${thread}/deliver`)
+    const accepted = page.waitForResponse((response) => response.request().method() === "POST"
+      && /^\/api\/threads\/[^/]+\/deliver$/.test(new URL(response.url()).pathname))
     await composer(page).fill(requirement)
     await composer(page).press("Enter")
     const { turn } = await (await accepted).json()
+    const thread = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    expect(thread).toBeTruthy()
+    expect(turn.thread_id).toBe(thread)
     await waitForIdle(page)
 
     // Observe the actual named memory_review delivery before a Trace or

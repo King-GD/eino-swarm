@@ -78,7 +78,7 @@ test("cancel and a native error preserve the path, and files are still refused b
   await expect(input).toHaveValue(selected)
   await page.getByRole("button", { name: "Choose directory", exact: true }).click()
   await finishChoice(page, { error: "selection unavailable" })
-  await expect(page.getByRole("alert")).toContainText("selection unavailable")
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("selection unavailable")
   await expect(input).toHaveValue(selected)
   await input.fill(path.join(directory, "ordinary-file.txt"))
   await page.getByRole("button", { name: "Create project", exact: true }).click()
