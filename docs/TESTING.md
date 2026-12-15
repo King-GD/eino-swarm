@@ -2016,6 +2016,10 @@ acceptance for platform window, storage and export integration.
 
 ## Chat Completions reasoning fields (`F-170`, `F-230`, `C-009`)
 
+In the manager commentary case a disclosure opened during generation can
+stay open after the turn completes. Inspect its actual expanded state and
+verify the second thought's text when reopened, including after pagination.
+
 `internal/provider/reasoning_fields_test.go` runs both Generate and Stream through
 the configured Eino/SDK HTTP adapter against a keyless loopback fixture. It covers
 `reasoning_content`, newer vLLM `reasoning`, absent/empty/null fields and legacy
@@ -3014,6 +3018,12 @@ A targeted loopback/race run is useful while iterating; it does not replace the
 required final whole-repository race check or measured model evaluation. Tests
 must assert the actual recovery request's model, effort, output limit, original
 call IDs and request budget; synthetic helper calls alone do not prove them.
+
+The PC manager recovery case reloads with the normal message view. That view
+can keep the entire answer and its tool results on the first page even for
+a small event limit. The fresh client requests raw two-event pages and
+checks the original tool receipt is absent from the first page, appears on
+an older page, and still represents a single effect in the workspace.
 
 PC and phone generation reducer/component tests cover closure of old thinking,
 reason/recovery retention, an independent new stream, late deltas, reversed
