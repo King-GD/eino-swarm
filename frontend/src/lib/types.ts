@@ -207,7 +207,7 @@ export interface ReviewOutcome {
 export interface ReviewRefusal {
   index: number
   reason: string
-  code?: "evidence" | "stale_evidence" | "numeric" | "capacity" | "validation" | "conflict" | "storage"
+  code?: "evidence" | "stale_evidence" | "scope_changed" | "numeric" | "capacity" | "validation" | "conflict" | "storage"
   attempt?: number
   sources?: number[]
   usage?: string

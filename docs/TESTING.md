@@ -5311,6 +5311,14 @@ Concurrent runs follow the [E2E isolation rules](#end-to-end-tests).
 
 ## Memory review provenance and commit (F-420 / C-025 / C-012)
 
+`internal/engine/review_scope_test.go` pauses the HTTP reviewer and queues
+work behind a busy project. Cover current project membership, deleted sources,
+settings changes, automatic versus manual admission, skill folding and the
+shared catalog. Change policy between proposal validation and publication.
+The browser scenario in `frontend/e2e/memory-review.spec.ts` disables automatic
+review during a response, checks the refusal live and on reload, and compares
+the stored note text and revision. Exercise these with the review suite below.
+
 `TestAutomaticMemoryReviewRecoversAfterAccountDiscoveryOutage` interrupts the
 actual account bootstrap before a turn finishes. It observes a streamed
 reviewer request and a committed note after fresh authorization. Outage and

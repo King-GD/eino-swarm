@@ -1416,6 +1416,13 @@ Expand a review change to see the source event numbers for notes and skills.
 Where available, the same task's graph records that cite those events appear
 alongside them. Open Trace for the source turn to inspect the original events.
 
+If you turn off automatic review while a review is waiting, it won't send
+a new model request. If an automatic request is already running, its reply
+cannot save a new note or skill while that switch is off. You can still use
+**Review now**. Turning off the project's memory or all memory also blocks
+pending manual changes and automatic skill consolidation. Moving a conversation
+does not redirect an old review. Changes already saved stay in place.
+
 With memory and auto-review on, each successful turn is reviewed even if the
 manager already wrote memory. A failed project turn may retain explicit human
 requirements as notes, without learning skills from failed work. Cancellation

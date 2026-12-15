@@ -4340,8 +4340,8 @@ containing only target/action and up to 16 cited source seqs. The count can exce
 this bounded diagnostic list.
 
 A refusal has a zero-based operation `index`, or `-1` for the whole batch/commit,
-a controlled diagnostic `reason`, and optional `code` (`evidence`, `numeric`,
-`capacity`, `validation`, `conflict` or `storage`), one-based `attempt`, `sources`,
+a controlled diagnostic `reason`, and optional `code` (`evidence`, `stale_evidence`,
+`numeric`, `capacity`, `validation`, `conflict`, `scope_changed` or `storage`), one-based `attempt`, `sources`,
 `usage` and `over_by`. Terminal conflicts can instead have an error-status
 attempt and `err`. Legacy refusals may contain only index/reason. Raw rejected
 proposal bodies, exact quotes, old notes, skill names, current entries and matched
@@ -4372,6 +4372,12 @@ metadata keep the submitted action. Committed note diffs still use
 `replace`. Refusal code `stale_evidence` means every cited event preceded
 the latest source of the selected note's edit. Note snapshots do not include
 the private history ledger.
+
+A `scope_changed` refusal ends this turn review without another repair
+request. The conversation or its memory permissions no longer allow the
+pending change. Earlier committed changes retain their receipts. An automatic
+review that loses permission while still queued skips model invocation.
+A deleted conversation does not acquire a new outcome event.
 
 The reviewer submits one complete `apply_memory_review` proposal. Notes retain
 the existing agent checks in an in-memory draft and are committed once against
