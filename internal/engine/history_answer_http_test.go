@@ -10,13 +10,46 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
+func withBothHistoryGraphModes(t *testing.T, run func(*testing.T, bool)) {
+	t.Helper()
+	t.Run("graph_off", func(t *testing.T) { run(t, false) })
+	t.Run("graph_on", func(t *testing.T) { run(t, true) })
+}
+
+// A read used to change the answer contract in the tool description
+// even when System explicitly said to keep the ordinary answer.
+func checkHistoryAnswerContract(t *testing.T, req scheduleCompletionRequest, instruction string) {
+	t.Helper()
+	if len(req.Messages) == 0 || !strings.Contains(req.Messages[0].Content, instruction) {
+		t.Error("missing role-specific history instructions")
+	}
+	for _, offered := range req.Tools {
+		if offered.Function.Name != ToolQueryHistory {
+			continue
+		}
+		desc := strings.ToLower(offered.Function.Description)
+		if strings.Contains(desc, "after you or your workers read history") ||
+			!strings.Contains(desc, "source report only when") || !strings.Contains(desc, "system instructions") {
+			t.Error("history tool does not defer the report requirement to System")
+		}
+		return
+	}
+	t.Error("history tool missing from the actual model request")
+}
+
 // An operational task may consult history for leads. That read must not turn
 // its deliverable into a source report: the manager's ordinary answer is
 // published as written, with no correction round and no report protocol in
 // its System prompt.
 func TestIncidentalHistoryReadKeepsTheOrdinaryAnswerAtTheActualManagerBoundary(t *testing.T) {
+	withBothHistoryGraphModes(t, checkIncidentalHistoryAnswer)
+}
+
+func checkIncidentalHistoryAnswer(t *testing.T, graph bool) {
+	t.Helper()
 	const answer = "Service map: api runs from repository one; worker runs from repository two."
 	e, fixture := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
+		checkHistoryAnswerContract(t, request, historyIncidentalAnswer)
 		if strings.Contains(joinedContent(request.Messages), historyReportPrompt()) {
 			t.Error("an ordinary task was told to answer in the history report protocol")
 		}
@@ -26,6 +59,7 @@ func TestIncidentalHistoryReadKeepsTheOrdinaryAnswerAtTheActualManagerBoundary(t
 		}
 		writeContextFlowReply(w, request.Stream, map[string]any{"content": answer}, "stop")
 	})
+	e.cfg.Swarm.Graph = graph
 	project, err := e.CreateProject("Operational task", "", "", false)
 	if err != nil {
 		t.Fatal(err)
@@ -68,8 +102,14 @@ func TestIncidentalHistoryReadKeepsTheOrdinaryAnswerAtTheActualManagerBoundary(t
 // freely authored historical conclusions reaching either the final answer or
 // the durable public log.
 func TestHistoryReadWithholdsUnstructuredConclusionsAtTheActualManagerBoundary(t *testing.T) {
+	withBothHistoryGraphModes(t, checkExplicitHistoryAnswer)
+}
+
+func checkExplicitHistoryAnswer(t *testing.T, graph bool) {
+	t.Helper()
 	const unverified = "A freely invented historical decision must never be delivered."
 	e, fixture := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
+		checkHistoryAnswerContract(t, request, historyReportAnswer)
 		if !strings.Contains(joinedContent(request.Messages), historyReportPrompt()) {
 			t.Error("explicit report turn lost the report protocol")
 		}
@@ -82,6 +122,7 @@ func TestHistoryReadWithholdsUnstructuredConclusionsAtTheActualManagerBoundary(t
 		}
 		writeContextFlowReply(w, request.Stream, map[string]any{"content": unverified}, "stop")
 	})
+	e.cfg.Swarm.Graph = graph
 	project, err := e.CreateProject("History answer ownership", "", "", false)
 	if err != nil {
 		t.Fatal(err)
