@@ -344,8 +344,8 @@ func inputFromPuts(eng *engine.Engine, stage *Staging, req Request, selectModel 
 		}
 	}
 	prepared, err := preparePuts(stage, req.Puts, func() error {
-		if len(req.Puts) != 0 {
-			if _, err := eng.Store().GetThread(req.ThreadID); err != nil {
+		if len(req.Puts) != 0 || req.requirePlanning {
+			if err := req.observeInputMode(eng); err != nil {
 				return err
 			}
 		}
@@ -357,7 +357,9 @@ func inputFromPuts(eng *engine.Engine, stage *Staging, req Request, selectModel 
 	if err != nil {
 		return engine.UserInput{}, err
 	}
-	return prepared.materialize(eng, req.ThreadID)
+	in, err := prepared.materialize(eng, req.ThreadID)
+	in.RequirePlanning = req.requirePlanning
+	return in, err
 }
 
 type preparedPuts struct {
@@ -416,7 +418,7 @@ func deliverUser(eng *engine.Engine, threadID string, in engine.UserInput, runni
 	}
 	attached := len(in.Images) > 0 || len(in.Files) > 0
 	if running && !attached {
-		if _, err := eng.EnqueueFollowup(threadID, in.Text); err != nil {
+		if _, err := eng.EnqueueFollowupWithScope(threadID, in.Text, in.RequirePlanning); err != nil {
 			if !errors.Is(err, engine.ErrIdle) {
 				return err
 			}

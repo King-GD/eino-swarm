@@ -1422,7 +1422,7 @@ list when the page opens.
 Drops that phone. Further tickets fail at the hub.
 
 The slim RPC the phone sends over pairlink is not an HTTP API. Request ops:
-`hello` / `list` / `more` / `open` / `read` / `start` / `send` / `steer` / `stop` /
+`hello` / `list` / `more` / `open` / `read` / `start` / `send` / `steer` / `planning_input` / `stop` /
 `followup_drop` / `followup_steer` / `preempt` /
 `answer` / `continue` / `watch` / `unwatch` / `log` / `run_now` / `cancel_wait` /
 `resume_goal` / `project_get` / `project_create` / `project_update` / `catalog` / `refresh_catalog` / `get_timeouts` / `set_timeouts` / `get_completion_limit` / `set_completion_limit` / `set_product_mode` /
@@ -1649,6 +1649,19 @@ sequence numbers and the normal page size once visible content is found. A later
 bodies are stripped; `tool_delta` is one line; other text is capped by
 `event_chars` (default 4000). A frame over 64KiB is dropped rather than
 tearing the link.
+
+`planning_input` requires `thread_id` and `planning_action`. The action is
+one of `send`, `steer`, `deliver`, `followup_steer`, `answer`, or
+`edit_input` with a replacement. All other fields, including any turn and
+question IDs, belong to that action. Reading an old message still uses
+`edit_input` directly. The phone captures planning before requesting PC
+metadata or uploading files. An editor opened during planning also keeps
+that restriction. A stale submission returns `plan_changed` and cannot
+start an execution turn. If a PC returns `unknown_op`, keep the draft
+and require an update. Never retry this request as an unrestricted send.
+Both forms of input preserve planning once the receiving PC observes it.
+A refusal before staging consumes no upload IDs. A file already saved
+before a later refusal can remain in the workspace.
 
 `retry_failed {thread_id, expected_turn_id}` uses the same admission and
 saved context as `POST /api/threads/:id/retry`. Both IDs are required.

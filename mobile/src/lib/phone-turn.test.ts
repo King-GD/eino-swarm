@@ -14,6 +14,7 @@ describe("answerPhoneQuestion", () => {
     const setError = vi.fn()
     const setPending = vi.fn()
     await expect(answerPhoneQuestion({
+      view: emptyView,
       link: () => ({ alive: () => true, rpc }) as unknown as RemoteLink,
       setError,
       setPending,
@@ -33,6 +34,7 @@ describe("answerPhoneQuestion", () => {
     }))
     const setError = vi.fn()
     await expect(answerPhoneQuestion({
+      view: emptyView,
       link: () => ({ alive: () => true, rpc }) as unknown as RemoteLink,
       setError,
       setPending: vi.fn(),

@@ -397,6 +397,11 @@ refusal leaves the draft editable. Return to planning to send it.
 If the connection fails and the outcome is unknown, check the conversation
 before continuing to edit. A file uploaded before refusal can already be
 in the workspace even when no turn started.
+On a paired phone, sending from a planning screen and resending an edit
+opened there both require planning on the PC. If the PC has left planning,
+the phone keeps your draft. Return to planning on the PC before trying
+again. Update both devices to protect a change during upload. If the PC
+does not support this check, the phone asks you to update it.
 If a planning answer finishes before the manager reads your inserted
 message, it gets the next planning turn ahead of other queued requests.
 If you already left planning, it waits in the queue instead.

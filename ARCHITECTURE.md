@@ -170,6 +170,13 @@ That restriction and an explicit `planning_only` travel together through
 command dispatch, the second thread read and idle fallback. Check the
 mode against the active turn during live delivery. A queued row and the
 click that tries to send it can independently restrict delivery.
+The paired phone sends `planning_input` for submissions from a planning
+screen. A separate operation prevents an older PC from ignoring a new
+flag. The receiver checks work and startup admission, accepts only input
+operations, and carries the first observed restriction through attachment
+staging, model selection and engine admission. In-flight LAN writes use
+the original receipt ID even when the relay takes over. An older phone can
+only be protected from the first mode observation on the PC.
 Queue delivery also carries the planning restriction from the original
 request through an idle fallback. The PC persists it on each waiting row
 and rechecks the claimed revision for automatic delivery, manual start and

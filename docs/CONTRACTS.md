@@ -384,6 +384,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - PC 在按下发送时保留规划限制，保存草稿、上传附件和空闲回退都不能丢失限制。明确的规划拒绝只解锁本次发送的原草稿，不清空正文或文件。响应丢失保留原有的待确认状态。见 `frontend/e2e/plan-followup.spec.ts`、`frontend/src/lib/composer-draft.test.ts`。
 
 - 接收消息前已观察到规划，或发送者带有 `planning_only:true` 时，后续读取会话不能将其作为执行输入。普通发送、空闲回退、排队、编辑、插入、回答问题和转发原有队列行均保留该限制。测试见 `internal/server/plan_input_http_test.go`、`internal/engine/plan_input_test.go`。
+- 配对手机在读取电脑能力和上传前保留规划限制。规划中打开的历史编辑器也保留此限制。使用 `planning_input` 传递原动作，电脑不支持时不得降级重发。旧手机只能从电脑第一次观察到规划起受保护。测试见 `internal/remote/plan_input_relay_test.go`、`mobile/e2e/planning-input.spec.ts`。
 
 - 主管给出答案后尚未读取的人工补充，转入下一轮时保留规划权限。若此时已离开规划，消息留在队首，不能转入执行。验证见 `internal/engine/plan_unread_test.go` 和 `internal/engine/plan_unread_queue_test.go`。
 
