@@ -1416,6 +1416,12 @@ Expand a review change to see the source event numbers for notes and skills.
 Where available, the same task's graph records that cite those events appear
 alongside them. Open Trace for the source turn to inspect the original events.
 
+If you move a conversation while the assistant is responding, its pending
+note and skill edits cannot follow it to the new project or change the old
+one while the conversation is elsewhere. Turning off project or global
+memory also blocks these edits while the switch is off. This does not
+recall information already sent to the model.
+
 If you turn off automatic review while a review is waiting, it won't send
 a new model request. If an automatic request is already running, its reply
 cannot save a new note or skill while that switch is off. You can still use

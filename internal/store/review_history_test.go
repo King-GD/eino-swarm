@@ -109,7 +109,7 @@ func TestReviewTargetMustStillOwnTheConversationAndTurn(t *testing.T) {
 	}
 	check := func(threadID, turnID, projectID string, want bool) {
 		t.Helper()
-		got, err := s.ReviewTargetActive(t.Context(), threadID, turnID, projectID)
+		got, err := s.MemoryTargetActive(t.Context(), threadID, turnID, projectID)
 		if err != nil || got != want {
 			t.Fatalf("target active=%v, want %v, err=%v", got, want, err)
 		}
@@ -129,7 +129,7 @@ func TestReviewTargetMustStillOwnTheConversationAndTurn(t *testing.T) {
 	check(th.ID, turn.ID, "", true)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if ok, err := s.ReviewTargetActive(ctx, th.ID, turn.ID, ""); ok || err == nil {
+	if ok, err := s.MemoryTargetActive(ctx, th.ID, turn.ID, ""); ok || err == nil {
 		t.Fatalf("cancelled lookup authorized a review: %v %v", ok, err)
 	}
 	if err := s.DeleteThread(th.ID); err != nil {

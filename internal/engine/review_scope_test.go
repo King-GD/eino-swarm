@@ -266,7 +266,7 @@ func TestLibraryReviewCannotFollowAConversationIntoAnotherProject(t *testing.T) 
 func TestReviewGuardOrdersWritesWithOwnershipAndRechecksRepairs(t *testing.T) {
 	e := newTestEngine(t)
 	th, turn, pc := qualityReviewTurn(t, e, store.TurnDone, []store.Event{{Kind: KindUser, Text: "Remember the decision."}})
-	scope := e.turnReviewScope(th.ID, turn.ID, pc, true)
+	scope := e.turnMemoryScope(th.ID, turn.ID, pc, true)
 	if err := scope.check(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestReviewGuardOrdersWritesWithOwnershipAndRechecksRepairs(t *testing.T) {
 	if _, err := model.Stream(t.Context(), nil); !errors.Is(err, errReviewScopeChanged) {
 		t.Fatalf("Stream %v", err)
 	}
-	current := e.turnReviewScope(th.ID, turn.ID, pc, false)
+	current := e.turnMemoryScope(th.ID, turn.ID, pc, false)
 	if err := current.check(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestReviewGuardRejectsRevocationBetweenValidationAndPublication(t *testing.
 			citation := reviewProtocolCitation(t, e, turn.ID, text)
 			batch := testReviewBatch(t, map[int64]store.Event{citation.Seq: {Kind: KindUser, Text: text, Seq: citation.Seq}})
 			batch.store = pc.memory
-			batch.scope = e.turnReviewScope(th.ID, turn.ID, pc, true)
+			batch.scope = e.turnMemoryScope(th.ID, turn.ID, pc, true)
 			op := reviewOperation{Target: target, Action: "add", Content: text, Evidence: []reviewCitation{citation}}
 			if target == memory.ToolSkillManage {
 				op.Action, op.Name, op.Description = "create", "inspect", "Inspect a record."

@@ -891,6 +891,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-025 Memory review evidence and commit
 
+- 普通回合主管已挂载的 `memory` 和 `skill_manage` 绑定原会话、回合与项目。每次请求模型时按当前归属和记忆开关决定是否继续提供，实际调用在本地写入时再次检查。归属或权限不符返回 `scope_changed`，无法确认返回 `memory_scope_unavailable`，均为 `success: false`。自动复盘开关不控制主管直接写入。不得把旧调用改投新项目或共享库。
 - 回合复盘排队结束、请求模型和提交写入时，必须仍有原会话、原回合及匹配的记忆目标。每次技能写入、笔记提交和同类技能整理前重查归属与开关。关闭自动复盘后仍可手动复盘和整理已有技能。关闭项目或全局记忆时不再允许这些写入。已发出的请求可能返回，后续写入遭拒时记录 `scope_changed`，保留此前已完成的变更。移动会话不能将原提案改投另一项目或共享库。见 `internal/engine/review_scope_test.go`。
 
 - 自动复盘及项目提炼在草稿操作处绑定事件身份。补充和例外保留原文，重复的完整行不追加。引用均早于现版最新来源时拒绝修改或删除，诊断为 `stale_evidence`。草稿提交时校验笔记身份、更新时间、来源和人工保护状态，允许期间的阅读和激活。专题查阅的结果不能用作图谱、复盘或提炼的新证据。实现见 `internal/memory/note_history.go`、`internal/engine/review_validation.go` 和 `internal/engine/project_topic.go`。验证见 `internal/engine/review_lineage_test.go`、`internal/engine/project_topic_test.go`。

@@ -348,7 +348,7 @@ type reviewRun struct {
 	onText     func(full string)
 	sequential bool
 	completed  func() (string, bool)
-	scope      *reviewScope
+	scope      *memoryWriteScope
 }
 
 func collectReviewChange(outcome *reviewOutcome, c memory.Change) {
@@ -390,7 +390,7 @@ func (e *Engine) runReviewInput(threadID string, turn *store.Turn, pc *projectCo
 			outcome.Timing = &reviewTiming{QueueUS: started.Sub(history.queuedAt).Microseconds(), started: started}
 		}
 	}
-	scope := e.turnReviewScope(threadID, turn.ID, pc, automatic)
+	scope := e.turnMemoryScope(threadID, turn.ID, pc, automatic)
 	if err := scope.check(context.Background()); err != nil {
 		if automatic && errors.Is(err, errReviewScopeChanged) {
 			if turn.Status == store.TurnDone {
@@ -736,7 +736,7 @@ func (e *Engine) applySkillFold(threadID, turnID string, pc *projectContext, out
 		return
 	}
 	// Consolidation remains eligible when only automatic extraction is off.
-	scope := e.turnReviewScope(threadID, turnID, pc, false)
+	scope := e.turnMemoryScope(threadID, turnID, pc, false)
 	var changes []memory.Change
 	var err error
 	if denied := scope.publish(context.Background(), func() { changes, err = pc.memory.FoldSkillFamilies() }); denied != nil {
@@ -788,7 +788,7 @@ func (e *Engine) recordReview(threadID, turnID string, outcome reviewOutcome) {
 type reviewStreamModel struct {
 	inner     model.BaseChatModel
 	completed func() (string, bool)
-	scope     *reviewScope
+	scope     *memoryWriteScope
 }
 
 func (m *reviewStreamModel) Generate(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.Message, error) {

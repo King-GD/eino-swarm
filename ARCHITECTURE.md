@@ -3621,7 +3621,15 @@ of up to 64 KiB lets the ordinary decoder catch a refusal before truncation.
 If a possible object exceeds that fallback limit and cannot be parsed, skip
 the record. Returned evidence always uses the original bytes and offset.
 
-Once a turn review acquires its project gate, `reviewScope` checks that
+Each manager run binds its own `memory` and `skill_manage` tools to the
+original project, conversation and turn. Every new request checks whether
+to keep offering those writers. A late or guessed call passes a second
+check at the local write, using the same publication locks as turn review.
+Only the project tools in the manager's private list receive this wrapper.
+The settings read lock covers the local operation. Provider calls, event
+publication and adapter middleware remain outside it.
+
+Once a turn review acquires its project gate, `memoryWriteScope` checks that
 the conversation and source turn still exist, the conversation still belongs
 to the selected destination, and memory is enabled. This also runs before
 a repair request. Each skill mutation and the final note commit recheck
