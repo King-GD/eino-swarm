@@ -143,13 +143,16 @@ func TestCheckReportsAnUnreadablePlatformReleaseList(t *testing.T) {
 }
 
 func TestCheckSkipsOtherSystemsAndUntaggedBuilds(t *testing.T) {
-	linux := &Service{Current: "1.2.3", OS: "linux", Arch: "amd64"}
-	if got := linux.Check(context.Background(), true); got.Status != "unsupported" {
-		t.Fatalf("%+v", got)
-	}
-	dev := &Service{Current: "dev", OS: "darwin", Arch: "arm64"}
-	if got := dev.Check(context.Background(), true); got.Status != "error" {
-		t.Fatalf("%+v", got)
+	for _, tc := range []struct{ os, arch, version, status, reason string }{
+		{"linux", "amd64", "1.2.3", "unsupported", ""},
+		{"linux", "amd64", "dev", "unsupported", ""},
+		{"windows", "amd64", "dev", "unsupported", ""},
+		{"darwin", "arm64", "dev", "unsupported", "development"},
+	} {
+		svc := &Service{Current: tc.version, OS: tc.os, Arch: tc.arch}
+		if got := svc.Check(context.Background(), true); got.Status != tc.status || got.Reason != tc.reason {
+			t.Fatalf("%+v -> %+v", tc, got)
+		}
 	}
 }
 

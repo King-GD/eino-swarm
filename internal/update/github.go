@@ -36,6 +36,7 @@ type Offer struct {
 // unsupported, or error. Message is for the person reading the menu.
 type Result struct {
 	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
 	Current string `json:"current,omitempty"`
 	Message string `json:"message,omitempty"`
 	Offer   *Offer `json:"offer,omitempty"`
@@ -115,7 +116,7 @@ func (s *Service) Check(ctx context.Context, fresh bool) Result {
 		return Result{Status: "unsupported", Current: s.Current, Message: "desktop updates are published for macOS"}
 	}
 	if current == "" {
-		return Result{Status: "error", Current: s.Current, Message: "this build has no release version"}
+		return Result{Status: "unsupported", Reason: "development", Current: s.Current, Message: "development build"}
 	}
 	if !fresh {
 		if hit, ok := s.freshCache(current); ok {

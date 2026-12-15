@@ -19,6 +19,10 @@
     font-weight: 500;
     &:not(:disabled, [aria-disabled=true], [data-disabled=""], [data-disabled=true]) { cursor: pointer; }
     &:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 1px; box-shadow: none; }
+    &[data-update-trigger]:focus-visible {
+      outline: none;
+      box-shadow: none;
+    }
   }
 
   :is(.wb-idea, .composer-picker, .wb-menu-action, [data-button-variant=ghost], [data-button-variant=outline],

@@ -144,6 +144,16 @@ describe("desktop update checks", () => {
     expect(controller.phase).toEqual({ kind: "unsupported", message: "Use the packaged Mac app" })
     controller.close()
     expect(controller.phase.kind).toBe("hidden")
+    check.mockResolvedValueOnce({ status: "unsupported", reason: "development", message: "development build" })
+    controller.checkManually()
+    await settle()
+    expect(controller.phase).toEqual({
+      kind: "unsupported",
+      reason: "development",
+      message: "development build",
+    })
+    controller.close()
+    expect(controller.phase.kind).toBe("hidden")
     check.mockResolvedValueOnce({ status: "error", message: "GitHub request timed out" })
     controller.checkManually()
     await settle()

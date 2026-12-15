@@ -152,11 +152,11 @@ func TestLinuxReleaseFeedBoundsPaginationAndRejectsMalformedMetadata(t *testing.
 			}
 		})
 	}
-	for _, tc := range []struct{ arch, version, status string }{
-		{"i386", "1.2.3", "unsupported"}, {"amd64", "dev", "error"},
+	for _, tc := range []struct{ arch, version, status, reason string }{
+		{"i386", "1.2.3", "unsupported", ""}, {"amd64", "dev", "unsupported", "development"},
 	} {
 		feed := LinuxFeed{Current: tc.version, Arch: tc.arch}
-		if got := feed.Check(t.Context(), false); got.Status != tc.status {
+		if got := feed.Check(t.Context(), false); got.Status != tc.status || got.Reason != tc.reason {
 			t.Fatalf("%s %s = %+v", tc.arch, tc.version, got)
 		}
 	}

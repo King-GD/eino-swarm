@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { AlertCircle, ArrowDownToLine, CheckCircle2, Info, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { api } from "@/lib/api"
 import {
   DesktopUpdateController,
@@ -29,7 +30,8 @@ export function DesktopUpdateControl() {
   const [phase, setPhase] = useState<DesktopUpdatePhase>({ kind: "hidden" })
   const [open, setOpen] = useState(false)
   const container = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
+  const autoOpened = useRef(false)
+  const restoreFocus = useRef(true)
   const controller = useRef<DesktopUpdateController | null>(null)
 
   useEffect(() => {
@@ -43,11 +45,15 @@ export function DesktopUpdateControl() {
       onChange: (next) => {
         setPhase(next)
         if (next.kind === "hidden") setOpen(false)
-        else if (next.kind === "error") setOpen(true)
+        else if (next.kind === "error" && !hasBlockingOverlay(container.current)) {
+          autoOpened.current = true
+          setOpen(true)
+        }
       },
     })
     controller.current = updater
     const manual = () => {
+      autoOpened.current = false
       setOpen(true)
       void updater.checkManually()
     }
@@ -59,36 +65,6 @@ export function DesktopUpdateControl() {
       controller.current = null
     }
   }, [])
-
-  useEffect(() => {
-    if (!open) return
-    const suspendedByOverlay = () => {
-      const self = container.current
-      if (!self || self.closest("[inert]")) return true
-      for (const node of document.querySelectorAll(
-        '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"]',
-      )) {
-        if (!self.contains(node)) return true
-      }
-      return false
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || suspendedByOverlay()) return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      setOpen(false)
-      trigger.current?.focus()
-    }
-    const onPointerDown = (event: PointerEvent) => {
-      if (!container.current?.contains(event.target as Node)) setOpen(false)
-    }
-    window.addEventListener("keydown", onKeyDown, true)
-    document.addEventListener("pointerdown", onPointerDown)
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true)
-      document.removeEventListener("pointerdown", onPointerDown)
-    }
-  }, [open])
 
   if (phase.kind === "hidden") return null
 
@@ -117,63 +93,82 @@ export function DesktopUpdateControl() {
       {!open && phase.kind !== "error" ? (
         <span className="sr-only" role="status">{statusText}</span>
       ) : null}
-      <Button
-        ref={trigger}
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        data-testid="desktop-update-trigger"
-        data-tone={phase.kind === "error" ? "danger" : undefined}
-        aria-label={statusText}
-        title={statusText}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        style={{
-          width: "var(--sidebar-row-height)",
-          height: "var(--sidebar-row-height)",
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          if (next) autoOpened.current = false
+          setOpen(next)
         }}
-        className={cn(
-          "relative",
-          ringed && "[&_svg]:size-6",
-          (phase.kind === "available" || ringed) && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
-          phase.kind === "error" && "bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive",
-          (phase.kind === "current" || phase.kind === "unsupported") && "text-sidebar-foreground hover:bg-sidebar-accent",
-        )}
-        onClick={() => setOpen((shown) => !shown)}
       >
-        {downloading ? (
-          <IconProgressRing label={t("update.progressLabel")} percent={percent} />
-        ) : completed ? (
-          <IconCompleteRing />
-        ) : preparing ? (
-          <IconCheckingRing />
-        ) : phase.kind === "error" ? (
-          <AlertCircle className="size-4" aria-hidden />
-        ) : phase.kind === "current" ? (
-          <CheckCircle2 className="size-4" aria-hidden />
-        ) : phase.kind === "unsupported" ? (
-          <Info className="size-4" aria-hidden />
-        ) : (
-          <>
-            <ArrowDownToLine className="size-4" aria-hidden />
-            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
-          </>
-        )}
-      </Button>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            data-testid="desktop-update-trigger"
+            data-update-trigger=""
+            data-tone={phase.kind === "error" ? "danger" : undefined}
+            aria-label={statusText}
+            title={statusText}
+            style={{
+              width: "var(--sidebar-row-height)",
+              height: "var(--sidebar-row-height)",
+            }}
+            className={cn(
+              "relative",
+              ringed && "rounded-full [&_svg]:size-6 text-primary hover:bg-primary/10 hover:text-primary",
+              phase.kind === "available" && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
+              phase.kind === "error" && "bg-destructive/10 text-destructive hover:bg-destructive/15 hover:text-destructive",
+              (phase.kind === "current" || phase.kind === "unsupported") && "text-sidebar-foreground hover:bg-sidebar-accent",
+            )}
+          >
+            {downloading ? (
+              <IconProgressRing label={t("update.progressLabel")} percent={percent} />
+            ) : completed ? (
+              <IconCompleteRing />
+            ) : preparing ? (
+              <IconCheckingRing />
+            ) : phase.kind === "error" ? (
+              <AlertCircle className="size-4" aria-hidden />
+            ) : phase.kind === "current" ? (
+              <CheckCircle2 className="size-4" aria-hidden />
+            ) : phase.kind === "unsupported" ? (
+              <Info className="size-4" aria-hidden />
+            ) : (
+              <>
+                <ArrowDownToLine className="size-4" aria-hidden />
+                <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+              </>
+            )}
+          </Button>
+        </PopoverTrigger>
 
-      {open ? (
-        <div
+        <PopoverContent
           data-testid="desktop-update-popover"
-          data-state="open"
-          role="dialog"
+          side="top"
+          align="start"
+          sideOffset={6}
+          collisionPadding={8}
           aria-label={statusText}
+          onOpenAutoFocus={(event) => {
+            if (autoOpened.current) {
+              event.preventDefault()
+              autoOpened.current = false
+            }
+          }}
+          onEscapeKeyDown={() => { restoreFocus.current = true }}
+          onPointerDownOutside={() => { restoreFocus.current = false }}
+          onCloseAutoFocus={(event) => {
+            if (!restoreFocus.current) event.preventDefault()
+            restoreFocus.current = true
+          }}
           className={cn(
-            "absolute bottom-full left-0 z-30 mb-1.5 flex w-max max-w-[min(20rem,calc(100vw-24px))] items-center gap-2 border bg-popover text-popover-foreground shadow-[var(--wb-overlay-shadow,0_8px_24px_-8px_rgba(0,0,0,0.18))]",
+            "flex w-max max-w-[min(20rem,calc(100vw-16px))] items-center gap-2",
             mayWrap
               ? "rounded-2xl py-1.5 pr-1.5 pl-3"
               : "rounded-full py-1 pr-1.5 pl-3",
             !closable && phase.kind !== "available" && "pr-3",
-            phase.kind === "error" ? "border-destructive/40" : "border-border",
+            phase.kind === "error" && "border-destructive/40",
           )}
         >
           {phase.kind === "error" ? (
@@ -197,7 +192,8 @@ export function DesktopUpdateControl() {
                 size="sm"
                 className="h-6 shrink-0 rounded-full px-2.5 text-xs"
                 aria-label={t("update.upgrade")}
-                onClick={() => {
+                onClick={(event) => {
+                  restoreFocus.current = event.detail === 0
                   setOpen(false)
                   controller.current?.install()
                 }}
@@ -224,8 +220,11 @@ export function DesktopUpdateControl() {
               size="sm"
               className="h-6 shrink-0 rounded-full px-2.5 text-xs"
               aria-label={t(phase.version ? "update.retryInstallLabel" : "update.retryLabel")}
-              onClick={() => {
-                if (phase.version) setOpen(false)
+              onClick={(event) => {
+                if (phase.version) {
+                  restoreFocus.current = event.detail === 0
+                  setOpen(false)
+                }
                 controller.current?.retry()
               }}
             >
@@ -245,8 +244,8 @@ export function DesktopUpdateControl() {
               <X className="size-3.5" aria-hidden />
             </Button>
           ) : null}
-        </div>
-      ) : null}
+        </PopoverContent>
+      </Popover>
     </div>
   )
 }
@@ -370,9 +369,19 @@ function phaseText(phase: DesktopUpdatePhase, t: Translate): string {
       })
     }
     case "restarting": return t("update.restarting")
-    case "unsupported": return phase.message || t("update.unsupported")
+    case "unsupported":
+      if (phase.reason === "development") return t("update.unsupportedDev")
+      return phase.message || t("update.unsupported")
     case "error": return phase.message || t("update.failed")
   }
+}
+
+function hasBlockingOverlay(root: HTMLElement | null): boolean {
+  if (root?.closest("[inert]")) return true
+  for (const node of document.querySelectorAll('[data-settings-workbench], [role="dialog"][data-state="open"]')) {
+    if (node.getAttribute("data-testid") !== "desktop-update-popover") return true
+  }
+  return false
 }
 
 function formatBytes(bytes: number): string {

@@ -255,9 +255,9 @@ prompt. `?fresh=1` skips the six-hour memory cache (Check for updates).
 The desktop checks at launch and every six hours. Focus, becoming visible,
 and going online trigger a due check; repeated events within a successful
 check's six-hour window do not poll again. Background errors stay quiet;
-manual errors and unsupported systems are visible and can be retried.
-Other systems, and a build whose version is not `x.y.z`, do not call
-GitHub.
+manual errors are visible and can be retried, while unsupported builds show a
+closable neutral notice. Other systems, and a build whose version is not
+`x.y.z`, do not call GitHub.
 
 ```json
 {
@@ -272,10 +272,11 @@ GitHub.
 }
 ```
 
-`status` is `available`, `current`, `unsupported`, or `error`. `message`
-is set for `error` and `unsupported`. Drafts and prereleases count as
-`current`. The asset must be named `zwai-<version>-darwin-<arch>.zip` for
-this machine's architecture.
+`status` is `available`, `current`, `unsupported`, or `error`. `reason` is set
+to `development` when an unversioned macOS build returns `unsupported`.
+`message` is set for `error` and `unsupported`. Drafts and prereleases count as
+`current`. The asset must be named `zwai-<version>-darwin-<arch>.zip` for this
+machine's architecture.
 
 ### `POST /api/update`
 
