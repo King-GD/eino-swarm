@@ -256,6 +256,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-039 The PC composer can suggest up to three next messages
 
+- 建议优先覆盖本次回答明确给出的后续选项，按原序每项一条。推荐请求在 6,000 字上下文内优先保留当前输入摘要与回答末尾的分行。模型返回有效建议时，引擎优先放入结尾明确标出的下一步列表或选择问句中的选项，再用模型建议补足空位，最多三条。自由表述由模型判断。模型明确放弃或调用失败时仍只记录 Trace。
+
 - 空稿判定：建议插入或标签发送要求原正文长度为零、无引用且无文件或图片。空格、制表符和换行均属现有输入；此条件独立于普通消息是否可提交。手机收到 `compacted` 或 `failure_continued` 后也要撤销先前的建议。双端共用 `frontend/src/lib/composer-prediction-policy.ts`；`models/desktop/ComposerPrediction.tla` 检查两个建议代次的归属、草稿保护及插入不投递，不模拟模型请求和同一 turn 的事件投影。
 - 状态：active；类型：lifecycle / compatibility；作用范围：PC 和配对手机输入框、设置和可见回复结束后的一次辅助模型调用；关联功能：`F-146`。
 - 触发：一轮可见回复以完成结束，最终文本非空，不是安静的计划完成，且目标续跑、排队跟进或未读插话都没有立刻开始下一轮。使用作用域 `composer_prediction` 绑定模型、网关默认对话模型或 LOCAL 会话模型，不带工具，限时 30 秒。新安装默认关闭，旧配置缺这个字段时保持开启；显式 false 才关闭。设置保存若省略该字段，保留已存储的选择，不能把缺字段当成关闭。

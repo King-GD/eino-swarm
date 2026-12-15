@@ -278,7 +278,10 @@ appear in Chinese. Settings search matches the translated text and tool IDs
 such as `read`. MCP tool names and descriptions come from their servers.
 
 After a visible reply, up to three suggested next messages appear as chips
-under the latest idle answer. Click a chip to dispatch a slash command or send
+under the latest idle answer. When the answer ends with a list of next steps
+or a choice between actions, look for those options first, in the order
+offered. Other suggestions can fill the remaining places.
+Click a chip to dispatch a slash command or send
 a queued follow-up without overwriting an unsent draft; a lost acknowledgement
 preserves an uncertain draft in the composer. Older answers do not show chips,
 and the row disappears once you carry on or press Escape. A skeleton holds the

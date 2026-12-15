@@ -4257,7 +4257,8 @@ configured suggestion model for up to three next messages
 (`swarm.composer_predictions`, off on fresh installs). The result is one
 `composer_prediction` event on the same turn
 (`agent_id: "composer-prediction"`) whose `text` is a JSON array of one to
-three strings, in the model's order. Rows recorded before multiple
+three strings, in display order. Explicit next-step choices from the answer
+come first, followed by other suggestions in model order. Rows recorded before multiple
 suggestions existed hold plain text and read back as a one-item list. On PC,
 the latest idle answer shows those suggestions as clickable chips (cleared
 when the conversation moves on or dismissed with Escape); clicking dispatches

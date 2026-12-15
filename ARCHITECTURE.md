@@ -2727,7 +2727,12 @@ the turn, and tool results report the live write outcome. Regression coverage:
 10. **Next step** (`swarm.composer_predictions`, off on fresh installs): after a
    visible idle completion with non-empty final text, a goroutine asks the scoped
    suggestion model, the Gateway default conversation model, or the LOCAL
-   conversation model for up to three next human messages. It records one
+   conversation model for up to three next human messages. The 6,000-character
+   context reserves the latest request excerpt and the end of the final
+   answer, including line breaks, before older exchanges. The model is asked
+   to cover the offered choices first. On a nonempty prediction the engine
+   puts explicit choices from a closing next-step list or labelled alternative
+   question first, then fills spare slots from the model. It records one
    `composer_prediction` event (a JSON array of 1–3 strings; legacy rows hold
    plain text) and a `composer-prediction` call on that turn. PC renders up to
    three clickable chips under the latest idle answer (with a loading skeleton

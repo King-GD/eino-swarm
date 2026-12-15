@@ -7493,6 +7493,10 @@ flake. `go run --mock` and Playwright still generate it.
 `internal/engine/composer_prediction_test.go` is why a finished visible reply
 records up to three suggestions without putting them in the message history,
 why `NONE` and errors stay in Trace, and why a new turn drops a stale line.
+`internal/engine/composer_prediction_choices_test.go` sends a long answer
+through the loopback model adapter, checks the closing choices in the actual
+prediction request and verifies their order in the stored event even when
+the prediction model returns unrelated suggestions.
 The `composer-prediction` TLC group checks draft admission and stale offers.
 Both `composer-prediction.spec.ts` suites exercise whitespace followed by Tab;
 the PC also checks chip availability. Phone reducer tests replay compaction
