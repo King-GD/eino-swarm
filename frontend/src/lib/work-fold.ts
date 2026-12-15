@@ -321,9 +321,10 @@ export function cloudWorkSteps(blocks: Block[]): WorkStep[] {
     plain = []
   }
   for (const owner of blocks) {
-    if (owner.kind === "reasoning" && owner.streaming &&
-        plain.some(b => !b.quiet && b.kind !== "reasoning") && !plain.some(stepBlockPending)) {
+    if (owner.kind === "reasoning") {
       flush()
+      steps.push({ blocks: [owner] })
+      continue
     }
     const children = owner.gatewayChildren ?? []
     const starts: { from: number; note: Block }[] = []
@@ -338,18 +339,19 @@ export function cloudWorkSteps(blocks: Block[]): WorkStep[] {
       }
     }
     if (!starts.length) {
-      if (owner.cloudTool && plain.some(b => !b.quiet && b.kind === "tool") && !plain.some(stepBlockPending)) {
+      const prevHasCloud = plain.some(b => !b.quiet && Boolean(b.cloudTool))
+      const prevHasLocal = plain.some(b => !b.quiet && b.kind === "tool")
+      if (((owner.cloudTool && prevHasLocal) || (owner.kind === "tool" && prevHasCloud)) && !plain.some(stepBlockPending)) {
         flush()
       }
       plain.push(owner)
       continue
     }
-    if (plain.some(block => block.kind !== "reasoning")) flush()
+    if (plain.length) flush()
     for (const [index, start] of starts.entries()) {
       const next = starts[index + 1]
       const gatewayChildren = children.slice(index === 0 ? 0 : start.from, next?.from)
-      steps.push({ blocks: [...plain, { ...owner, gatewayChildren }], note: start.note, continued: Boolean(next) })
-      plain = []
+      steps.push({ blocks: [{ ...owner, gatewayChildren }], note: start.note, continued: Boolean(next) })
     }
   }
   flush()

@@ -238,11 +238,10 @@ describe("goal session answers", () => {
     const { rerender } = render(<Transcript state={live} loaded onSelectAgent={() => {}} />)
     expect(screen.queryByTestId("turn-process")).toBeNull()
     expect(screen.getByText("first result")).toBeVisible()
-    const groups = screen.getAllByTestId("work-fold")
-    expect(groups).toHaveLength(2)
+    const thoughts = screen.getAllByTestId("thought-toggle")
+    expect(thoughts).toHaveLength(2)
     if (inspecting) {
-      fireEvent.click(groups[0])
-      fireEvent.click(screen.getAllByTestId("thought-toggle")[0])
+      fireEvent.click(thoughts[0])
       expect(screen.getByText("first private reasoning")).toBeVisible()
     }
     rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
@@ -252,12 +251,6 @@ describe("goal session answers", () => {
     expect(screen.getByText("second result")).toBeVisible()
     expect(screen.queryByText("first result")).toBeNull()
     fireEvent.click(process)
-    const previous = screen.getAllByTestId("work-fold")
-    expect(previous).toHaveLength(2)
-    for (const group of previous) {
-      expect(group).toHaveAttribute("aria-expanded", "false")
-      fireEvent.click(group)
-    }
     expect(screen.getAllByTestId("thought-toggle")).toHaveLength(2)
     expect(screen.getByText("first result")).toBeVisible()
     expect(screen.queryByText("first tool output")).toBeNull()

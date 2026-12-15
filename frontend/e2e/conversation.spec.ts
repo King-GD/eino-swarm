@@ -13,7 +13,7 @@ test("shows response activity as soon as a turn starts", async ({ page }) => {
   const response = page.getByTestId("heartbeat").or(liveWorkFold(page)).or(page.getByTestId("planning-tail")).last()
   await expect(response).toBeVisible()
   await expect(response.locator(".animate-spin, [data-swap-key]")).toBeVisible()
-  await expect(statusBadge(page)).toHaveText("Working")
+  await expect(statusBadge(page)).toHaveText(/^Working(?: · .+)?$/)
   await expect(response).not.toContainText("Working for")
   await expect(page.getByTestId("turn-process")).toHaveCount(0)
   const transcriptColumn = page.getByTestId("transcript").locator(":scope > .content-column")

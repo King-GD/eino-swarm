@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { Block } from "./transcript"
 import { t } from "./i18n"
 import {
+  cloudWorkSteps,
   fileLeaf,
   foldTurnItems,
   formatWorkTicker,
@@ -544,5 +545,50 @@ describe("formatWorkTicker", () => {
     expect(formatWorkTicker(frame({ kind: "exec", detail: "printf x" }), en)).toBe(
       "Exec printf x",
     )
+  })
+})
+
+describe("cloudWorkSteps", () => {
+  it("keeps every reasoning block in its own step while streaming and after settling", () => {
+    const t1 = { ...tool, id: "t1", seq: 1 }
+    const rStreaming = { ...thought, id: "r2", seq: 2, streaming: true }
+    const rSettled = { ...thought, id: "r2", seq: 2, streaming: false }
+    const t2 = { ...tool, id: "t2", seq: 3 }
+    const t3 = { ...tool, id: "t3", seq: 4 }
+    const r3 = { ...thought, id: "r3", seq: 5, streaming: false }
+
+    expect(cloudWorkSteps([t1, rStreaming]).map((s) => s.blocks.map((b) => b.id))).toEqual([
+      ["t1"],
+      ["r2"],
+    ])
+    expect(cloudWorkSteps([t1, rSettled]).map((s) => s.blocks.map((b) => b.id))).toEqual([
+      ["t1"],
+      ["r2"],
+    ])
+    expect(cloudWorkSteps([rSettled, t2, t3, r3]).map((s) => s.blocks.map((b) => b.id))).toEqual([
+      ["r2"],
+      ["t2", "t3"],
+      ["r3"],
+    ])
+  })
+
+  it("separates completed cloud tools from a following local tool without mutating the cloud count", () => {
+    const c1 = block({
+      id: "c1",
+      kind: "notice",
+      seq: 1,
+      cloudTool: { type: "aigateway.tool", request_id: "r1", id: "h1", tool_name: "hosted_tool", status: "completed" },
+    })
+    const c2 = block({
+      id: "c2",
+      kind: "notice",
+      seq: 2,
+      cloudTool: { type: "aigateway.tool", request_id: "r1", id: "h2", tool_name: "hosted_tool", status: "completed" },
+    })
+    const localFetch = { ...tool, id: "local-fetch", seq: 3 }
+    expect(cloudWorkSteps([c1, c2, localFetch]).map((s) => s.blocks.map((b) => b.id))).toEqual([
+      ["c1", "c2"],
+      ["local-fetch"],
+    ])
   })
 })

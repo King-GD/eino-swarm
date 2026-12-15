@@ -156,10 +156,20 @@ describe("user transcript mode", () => {
       act(() => vi.advanceTimersByTime(2000))
       const manager = state.agents.manager
       const tool = mixedWorkState().agents.manager.blocks[1]!
+      const priorTool = {
+        ...tool,
+        id: "tool-0",
+        seq: 2,
+        tool: { ...tool.tool!, callId: "c0", args: '{"file_path":"index.md"}', pending: false },
+      }
       const next = { ...state, agents: { manager: { ...manager, blocks: [
-        { ...manager.blocks[0]!, streaming: false }, { ...tool, tool: { ...tool.tool!, pending: true } },
+        { ...manager.blocks[0]!, streaming: false },
+        priorTool,
+        { ...tool, id: "tool-1", seq: 3, tool: { ...tool.tool!, callId: "c1", pending: true } },
       ] } } }
       view.rerender(<Transcript state={next} loaded onSelectAgent={() => {}} />)
+      expect(screen.getByTestId("thought-toggle")).toHaveTextContent("Thought")
+      expect(screen.queryByTestId("thought-live-preview")).toBeNull()
       const fold = screen.getByTestId("work-fold")
       expect(fold).toHaveTextContent("notes.md")
       expect(fold).not.toHaveTextContent(/Working for|11s/)
@@ -168,7 +178,7 @@ describe("user transcript mode", () => {
       expect(screen.queryByTestId("heartbeat")).toBeNull()
       expect(fold).toHaveAttribute("aria-expanded", "false")
       fireEvent.click(fold)
-      expect(screen.getByRole("button", { name: /read/ })).toBeVisible()
+      expect(screen.getAllByRole("button", { name: /read/ })).toHaveLength(2)
     } finally {
       vi.useRealTimers()
     }

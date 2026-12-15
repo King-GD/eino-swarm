@@ -142,7 +142,7 @@ export function TurnBlockList({
         return renderSingle(only, activeOnly && selfLive ? activitySuffix : undefined)
       }
       const stepDeferred = stepVisible.length === 1 ? stepVisible[0].historyWork : undefined
-      const stepInline = inline || (turnFold && !running && !step.note && Boolean(stepDeferred && stepDeferred.tools + Number(stepDeferred.thinking) === 1))
+      const stepInline = inline || (turnFold && !running && !step.note && Boolean(stepDeferred && (onlyGroup || stepDeferred.tools + Number(stepDeferred.thinking) === 1)))
       const activeStep = index === active && live
       const activeInFold = activeStep && stepHasPendingTool(step)
       if (activeStep && !activeInFold) {
@@ -196,6 +196,9 @@ export function TurnBlockList({
           tailFrame.failed ? "text-destructive" : "text-muted-foreground",
         )}
       >
+        {tailFrame.failed
+          ? <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+          : <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />}
         <LiveTicker frame={tailFrame} />
         {activitySuffix}
       </div>

@@ -46,27 +46,27 @@ describe("WorkFold live ticker", () => {
   })
 
   it("keeps new groups closed independently of progress and earlier disclosure choices", () => {
-    const thought = block({ kind: "reasoning", text: "Checking" })
+    const prior = { ...completedTool, id: "prior-tool" }
     const mcp = block({
       kind: "tool",
       tool: { callId: "c", name: "mcp_local_check_012345abcdef", args: "{}", pending: true },
     })
-    const { rerender } = render(<TurnBlockList mode="user" running blocks={[thought, mcp]} renderBlock={paint} />)
+    const { rerender } = render(<TurnBlockList mode="user" running blocks={[prior, mcp]} renderBlock={paint} />)
     const fold = screen.getByTestId("work-fold")
     expect(fold).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByTestId("row-reasoning")).toBeNull()
+    expect(screen.queryByTestId("row-prior-tool")).toBeNull()
     expect(fold).toHaveTextContent("Waiting for MCP progress…")
-    rerender(<TurnBlockList mode="user" running blocks={[thought, {
+    rerender(<TurnBlockList mode="user" running blocks={[prior, {
       ...mcp, tool: { ...mcp.tool!, progress: "error: retrying one source" },
     }]} renderBlock={paint} />)
     expect(fold).toHaveTextContent("MCP progress · error: retrying one source")
     expect(fold).not.toHaveAttribute("aria-invalid")
     expect(fold).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(fold)
-    expect(screen.getByTestId("row-reasoning")).toBeVisible()
-    rerender(<TurnBlockList mode="user" running blocks={[thought, mcp,
+    expect(screen.getByTestId("row-prior-tool")).toBeVisible()
+    rerender(<TurnBlockList mode="user" running blocks={[prior, mcp,
       block({ id: "update", kind: "answer", text: "Progress" }),
-      { ...thought, id: "next-thought" }, { ...mcp, id: "next-tool" },
+      { ...prior, id: "next-prior" }, { ...mcp, id: "next-tool" },
     ]} renderBlock={paint} />)
     expect(screen.getAllByTestId("work-fold")).toHaveLength(2)
     expect(screen.getByTestId("row-update")).toBeVisible()
@@ -81,12 +81,12 @@ describe("WorkFold live ticker", () => {
     const question = block({ kind: "question", question: { callId: "ask", questions: [], pending: true } })
     const confirm = block({ kind: "confirm", confirm: { limit: 4, extendBy: 2, pending: true } })
     const visible = [block({ kind: "user" }), question, confirm, block({ kind: "error" })]
-    const work = [block({ kind: "reasoning" }), completedTool]
+    const work = [completedTool, { ...completedTool, id: "tool-2" }]
     const { rerender } = render(<TurnBlockList mode="user" running blocks={[...work, ...visible]} renderBlock={paint} />)
     expect(screen.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByTestId("swap-line")).toBeNull()
     for (const row of visible) expect(screen.getByTestId(`row-${row.id}`)).toBeVisible()
-    expect(screen.queryByTestId("row-reasoning")).toBeNull()
+    expect(screen.queryByTestId("row-tool")).toBeNull()
     rerender(<TurnBlockList mode="user" completedWithoutAnswer blocks={[...work,
       { ...question, question: { ...question.question!, pending: false } },
       { ...confirm, confirm: { ...confirm.confirm!, pending: false, continued: true } },
@@ -129,26 +129,48 @@ describe("WorkFold live ticker", () => {
     expect(screen.getByTestId("row-reasoning")).toBeVisible()
   })
 
-  it("keeps a trailing streaming thought out of the completed tool fold", () => {
-    render(
+  it("keeps a thought on its own row while streaming and after it finishes without swallowing it into tools", () => {
+    const t2 = { ...completedTool, id: "tool-2", seq: 2 }
+    const thoughtStreaming = block({
+      id: "r",
+      kind: "reasoning",
+      text: "first pass\nthen a closer look",
+      streaming: true,
+      seq: 3,
+    })
+    const { rerender } = render(
       <TurnBlockList mode="user"
         running
         renderBlock={paint}
-        blocks={[
-          block({ id: "r0", kind: "reasoning", text: "earlier thought" }),
-          completedTool,
-          block({
-            id: "r",
-            kind: "reasoning",
-            text: "first pass\nthen a closer look",
-            streaming: true,
-          }),
-        ]}
+        blocks={[completedTool, t2, thoughtStreaming]}
       />,
     )
-    expect(screen.getByTestId("work-fold")).toHaveTextContent("1 call completed")
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("2 calls completed")
     expect(screen.getByTestId("single-work")).toContainElement(screen.getByTestId("row-r"))
     expect(screen.queryByTestId("live-activity")).toBeNull()
+
+    rerender(
+      <TurnBlockList mode="user"
+        running
+        renderBlock={paint}
+        blocks={[completedTool, t2, { ...thoughtStreaming, streaming: false }]}
+      />,
+    )
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("2 calls completed")
+    expect(screen.getByTestId("single-work")).toContainElement(screen.getByTestId("row-r"))
+    expect(screen.getByTestId("live-activity")).toHaveTextContent("Planning next moves")
+
+    rerender(
+      <TurnBlockList mode="user"
+        running
+        renderBlock={paint}
+        blocks={[completedTool, { ...thoughtStreaming, streaming: false }]}
+      />,
+    )
+    expect(screen.queryByTestId("work-fold")).toBeNull()
+    expect(screen.getAllByTestId("single-work")).toHaveLength(2)
+    expect(screen.getByTestId("row-tool")).toBeVisible()
+    expect(screen.getByTestId("row-r")).toBeVisible()
   })
 
   it("separates completed local tools from a following cloud delegation", () => {
@@ -171,15 +193,15 @@ describe("WorkFold live ticker", () => {
         running
         renderBlock={paint}
         blocks={[
-          block({ id: "r0", kind: "reasoning", text: "earlier thought", seq: 1 }),
-          { ...completedTool, seq: 2 },
+          { ...completedTool, id: "tool-1", seq: 1 },
+          { ...completedTool, id: "tool-2", seq: 2 },
           cloudAgent,
         ]}
       />,
     )
     const folds = screen.getAllByTestId("work-fold")
     expect(folds).toHaveLength(2)
-    expect(folds[0]).toHaveTextContent("1 call completed")
+    expect(folds[0]).toHaveTextContent("2 calls completed")
     expect(folds[1]).toHaveTextContent("2 calls completed")
     expect(screen.getByTestId("live-activity")).toBeInTheDocument()
   })
@@ -231,7 +253,7 @@ describe("WorkFold live ticker", () => {
         running
         renderBlock={paint}
         blocks={[
-          block({ id: "before-edit", kind: "reasoning" }),
+          { ...completedTool, id: "before-edit" },
           block({
             id: "ed",
             kind: "tool",
@@ -252,7 +274,7 @@ describe("WorkFold live ticker", () => {
         running
         renderBlock={paint}
         blocks={[
-          block({ id: "before-read", kind: "reasoning" }),
+          { ...completedTool, id: "before-read" },
           block({
             id: "rd",
             kind: "tool",
@@ -273,7 +295,7 @@ describe("WorkFold live ticker", () => {
         running
         renderBlock={paint}
         blocks={[
-          block({ id: "before-exec", kind: "reasoning" }),
+          { ...completedTool, id: "before-exec" },
           block({
             id: "ex",
             kind: "tool",
@@ -419,10 +441,15 @@ describe("TurnBlockList live ticker", () => {
         renderBlock={paint}
         blocks={[
           block({
-            id: "r1",
-            kind: "reasoning",
-            text: "first pass",
+            id: "k0",
+            kind: "tool",
             seq: 1,
+            tool: {
+              callId: "c0",
+              name: "read",
+              args: `{"file_path":"index.md"}`,
+              pending: false,
+            },
           }),
           block({
             id: "k1",
@@ -458,7 +485,7 @@ describe("TurnBlockList live ticker", () => {
     const folds = screen.getAllByTestId("work-fold")
     expect(folds).toHaveLength(1)
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
-    expect(folds[0]).toHaveTextContent("1 call completed")
+    expect(folds[0]).toHaveTextContent("2 calls completed")
     expect(screen.getByTestId("row-n1")).toBeVisible()
     expect(screen.getByTestId("row-k2")).toBeInTheDocument()
   })
@@ -512,7 +539,17 @@ describe("TurnBlockList live ticker", () => {
         mode="user"
         renderBlock={paint}
         blocks={[
-          block({ id: "r1", kind: "reasoning", text: "first pass", seq: 1 }),
+          block({
+            id: "k0",
+            kind: "tool",
+            seq: 1,
+            tool: {
+              callId: "c0",
+              name: "read",
+              args: `{"file_path":"index.md"}`,
+              pending: false,
+            },
+          }),
           block({
             id: "k1",
             kind: "tool",

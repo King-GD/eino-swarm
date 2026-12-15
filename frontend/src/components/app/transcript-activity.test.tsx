@@ -275,6 +275,9 @@ describe("compact turn activity", () => {
     const view = render(transcript(events))
     const [first, next] = screen.getAllByTestId("work-fold")
     const progress = screen.getByText("Compare records")
+    const thought = screen.getByTestId("thought-toggle")
+    expect(thought).toHaveAttribute("aria-expanded", "false")
+    expect(thought.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(first).toHaveTextContent("5 calls completed")
     expect(first).toHaveAttribute("aria-invalid", "true")
     first.focus()
@@ -283,7 +286,7 @@ describe("compact turn activity", () => {
     expect(screen.getByText("Compare records")).toBe(progress)
     expect(progress.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getAllByTestId("cloud-tool-notice")).toHaveLength(5)
-    expect(screen.queryByTestId("thought-toggle")).toBeNull()
+    expect(screen.getAllByTestId("thought-toggle")).toHaveLength(1)
     expect(screen.queryByTestId("gateway-agent-activity")).toBeNull()
     expect(screen.queryByTestId("assistant-message")).toBeNull()
     expect(screen.getByText("Unavailable record")).toBeVisible()
@@ -513,7 +516,12 @@ describe("compact turn activity", () => {
     expect(first).toHaveAttribute("aria-invalid", "true")
     expect(first).toHaveTextContent("2 calls completed")
     const progress = screen.getByText("differences")
-    events.push(event(8, "reasoning", "second draft"), event(9, "tool_call", 'read({"file_path":"summary.csv"})', "read"))
+    events.push(
+      event(8, "reasoning", "second draft"),
+      event(9, "tool_call", 'grep({"pattern":"diff"})', "grep"),
+      event(10, "tool_result", "match", "grep"),
+      event(11, "tool_call", 'read({"file_path":"summary.csv"})', "read"),
+    )
     view.rerender(transcript(events))
     const groups = screen.getAllByTestId("work-fold")
     expect(groups).toHaveLength(2)
@@ -524,9 +532,9 @@ describe("compact turn activity", () => {
     fireEvent.click(first)
     expect(screen.getAllByTestId("cloud-tool-notice")).toHaveLength(2)
     expect(screen.getByText("Unavailable record")).toBeVisible()
-    events.push(event(10, "tool_result", "private body", "read"))
+    events.push(event(12, "tool_result", "private body", "read"))
     view.rerender(transcript(events))
-    expect(groups[1]).toHaveTextContent("1 call completed")
+    expect(groups[1]).toHaveTextContent("2 calls completed")
     expect(screen.getByTestId("live-activity")).toHaveTextContent(/read.*(returned|completed)/i)
     expect(first).toHaveAttribute("aria-expanded", "true")
     expect(view.container).not.toHaveTextContent(/second draft|private body/)
@@ -535,7 +543,7 @@ describe("compact turn activity", () => {
     expect(screen.getByText("differences")).toBe(progress)
     expect(screen.getByText("Final result")).toBeVisible()
     expect(screen.queryByTestId("turn-process")).toBeNull()
-    events.push(event(11, "agent_message", "Final result"), event(12, "done", "Final result"))
+    events.push(event(13, "agent_message", "Final result"), event(14, "done", "Final result"))
     view.rerender(transcript(events))
     const inspect = () => {
       const elapsed = screen.getByTestId("turn-process")
@@ -564,7 +572,10 @@ describe("compact turn activity", () => {
       event(1, "user_message", "Review"),
       receipt(2, "review", "running"), receipt(3, "lookup", "failed", "review"),
       event(4, "agent_message", "Checking totals"),
-      event(5, "reasoning", "draft"), event(6, "tool_call", "read({})", "read"),
+      event(5, "reasoning", "draft"),
+      event(6, "tool_call", 'grep({"pattern":"total"})', "grep"),
+      event(7, "tool_result", "ok", "grep"),
+      event(8, "tool_call", "read({})", "read"),
     ]
     const view = render(transcript(events, "unavailable record"))
     const [first, second] = screen.getAllByTestId("work-fold")

@@ -217,13 +217,17 @@ test("keeps the current activity and disclosure on one line without a running cl
     const events = [
       { ...base, seq: 1, kind: "user_message", text: "Check progress" },
       { ...base, seq: 2, kind: "reasoning", text: "Review the file" },
-      { ...base, seq: 3, kind: "tool_call", tool_call_id: "lookup", text: 'read({"file_path":"overview.txt"})' },
+      { ...base, seq: 3, kind: "tool_call", tool_call_id: "scan", text: 'grep({"pattern":"overview"})' },
+      { ...base, seq: 4, kind: "tool_result", tool_call_id: "scan", text: "overview.txt" },
+      { ...base, seq: 5, kind: "tool_call", tool_call_id: "lookup", text: 'read({"file_path":"overview.txt"})' },
       { ...base, seq: 0, kind: "progress", text: JSON.stringify({ elapsed_ms: 9000, agents: [] }) },
     ]
     await route.fulfill({ contentType: "text/event-stream", body: "retry: 600000\n\n" + events.map(ev =>
       `event: ${ev.kind}\ndata: ${JSON.stringify(ev)}\n\n`).join("") })
   })
   await freshConversation(page)
+  const thought = page.getByTestId("thought-toggle")
+  await expect(thought).toHaveAttribute("aria-expanded", "false")
   const row = page.getByTestId("work-fold")
   const activity = row.getByTestId("swap-line")
   for (const width of [1280, 760]) {
@@ -242,12 +246,12 @@ test("keeps the current activity and disclosure on one line without a running cl
     expect((await row.boundingBox())!.height).toBeLessThan(42)
   }
   await expect(row).toHaveAttribute("aria-expanded", "false")
-  await expect(page.getByTestId("thought-toggle")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^read\b/ })).toHaveCount(0)
   await row.click()
   await expect(row).toHaveAttribute("aria-expanded", "true")
-  await expect(page.getByTestId("thought-toggle")).toBeVisible()
+  await expect(page.getByRole("button", { name: /^read\b/ })).toBeVisible()
   await row.click()
-  await expect(page.getByTestId("thought-toggle")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^read\b/ })).toHaveCount(0)
 })
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
@@ -458,7 +462,8 @@ test("opening five calls preserves progress and shows the failed child without i
   await expect(calls).toHaveCount(5)
   for (const [index, name] of names.entries()) await expect(calls.nth(index)).toContainText(name)
   await expect(calls.nth(1)).toContainText("Record unavailable")
-  await expect(transcript.getByTestId("thought-toggle")).toHaveCount(0)
+  await expect(transcript.getByTestId("thought-toggle")).toHaveCount(1)
+  await expect(transcript.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
   await expect(transcript.getByTestId("gateway-agent-activity")).toHaveCount(0)
   await expect(progress).toHaveText(note)
   expect(Math.abs((await progress.boundingBox())!.y - top)).toBeLessThan(2)
@@ -596,8 +601,8 @@ for (const palette of ["zwai", "fofa"]) {
     const groups = transcript.getByTestId("work-fold")
     const note = transcript.getByText(progress)
     const process = transcript.getByTestId("turn-process")
-    await expect(groups).toHaveCount(2)
-    await expect(groups.last()).toContainText("补充说明.md")
+    await expect(groups).toHaveCount(1)
+    await expect(transcript.getByTestId("single-work").last()).toContainText("补充说明.md")
     await expect(transcript).not.toContainText("internal draft")
     await expect(page.getByTestId("composer-input")).toBeInViewport()
     await capture("live")
@@ -619,6 +624,7 @@ for (const palette of ["zwai", "fofa"]) {
       { seq: 10, kind: "tool_result", tool_call_id: "extra", text: "缺少补充说明", err: "missing" },
       { seq: 11, kind: "tool_call", tool_call_id: "check", text: 'read({"file_path":"变更记录.md"})' },
     )
+    await expect(groups).toHaveCount(2)
     await expect(groups.last()).toHaveAttribute("aria-invalid", "true")
     await expect(groups.last().getByTestId("swap-line")).toContainText("变更记录.md")
     await expect(transcript.getByTestId("swap-line")).toHaveCount(1)
