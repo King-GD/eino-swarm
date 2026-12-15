@@ -6075,6 +6075,9 @@ the whole registry, even when the same diff touches a specification.
 Embedded icons and Go test data also select the icon, slash and cron seed
 regressions. Changes under `evals` or to native helper sources select offline
 evaluation and native adapter tests, never a live provider or guest acceptance.
+The tools job installs the same pinned Go toolchain as the Go job before
+the native tests or the full manual suite. The Python recovery test compiles
+the actual desktop writer with `go test -c` on the tools job's own runner.
 Every TLA+ module must be registered, including new files changed alone.
 Every contract lists at least one group in the
 [contract coverage index](FORMAL_COVERAGE.md). Each group requires an

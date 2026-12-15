@@ -270,6 +270,11 @@ jobs:
         run: |
           python3 -B tools/docs_check.py
           PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable test_model_check.Config test_model_check.RunningCase
+      - name: Install Go for the native recovery writer
+        if: needs.scope.outputs.offline_inputs == 'true' || github.event_name == 'workflow_dispatch'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
       - name: Check offline evaluation fixtures and native adapters
         if: needs.scope.outputs.offline_inputs == 'true' && github.event_name != 'workflow_dispatch'
         run: |
