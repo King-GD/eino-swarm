@@ -11482,8 +11482,13 @@ In `./internal/tools`, run `TestWindowsWorkspace`, `TestBindExecOutput` and
 architectures. They check the workspace tool without Bash on PATH, UTF-8 text,
 console visibility, timeouts, output limits and live delivery before the
 command can continue. `TestWindowsManagerAndWorkerUseTheWorkspacePowerShellEvenWithComSpec`
-in `./internal/engine` checks both prompts. Keep a separate packaged-app check
-for the window, explorer icon and manual update offer.
+in `./internal/engine` checks both prompts. On both Windows architectures, run
+`TestWindowsManagerAndWorkerExecuteTheAdvertisedShellOverHTTP` with
+`TestMissingExecWorkDirReachesTheModelAsFeedbackNotATurnError`. The first
+checks the actual model requests, tool schemas, Unicode results and worker
+collection without Bash. The second checks the decoded error and verifies
+that a missing directory prevented execution. Keep a separate packaged-app
+check for the window, Explorer icon and manual update offer.
 
 For the Windows desktop, run `GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go vet ./...`
 and repeat with `GOARCH=amd64`. The startup polling helper is shared across

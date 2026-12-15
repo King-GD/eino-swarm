@@ -44,7 +44,7 @@ func TestMissingExecWorkDirReachesTheModelAsFeedbackNotATurnError(t *testing.T) 
 		}
 		switch managers.Add(1) {
 		case 1:
-			args, _ := json.Marshal(map[string]any{"command": "touch " + marker, "cwd": missing})
+			args, _ := json.Marshal(map[string]any{"command": `echo ran > "` + marker + `"`, "cwd": missing})
 			writeContextFlowReply(w, true, map[string]any{"tool_calls": []any{map[string]any{
 				"index": 0, "id": callID, "type": "function",
 				"function": map[string]any{"name": "exec", "arguments": string(args)},
@@ -80,15 +80,24 @@ func TestMissingExecWorkDirReachesTheModelAsFeedbackNotATurnError(t *testing.T) 
 		t.Fatalf("a missing cwd ended the turn: status=%s error=%q final=%q", got.Status, got.Error, got.Final)
 	}
 	result, _ := seen.Load().(string)
+	// The wire JSON escapes Windows path separators. Inspect the actual
+	// error field, independently of any extra graph passages in the result.
+	var receipt struct {
+		Failed bool
+		Error  string
+	}
+	if err := json.Unmarshal([]byte(result), &receipt); err != nil || !receipt.Failed {
+		t.Fatalf("missing failed exec receipt: %v\n%s", err, result)
+	}
 	for _, want := range []string{missing, "does not exist", "did not run", "Omit cwd"} {
-		if !strings.Contains(result, want) {
+		if !strings.Contains(receipt.Error, want) {
 			t.Fatalf("the model was not told %q:\n%s", want, result)
 		}
 	}
 	if strings.Contains(result, "fork/exec") {
 		t.Fatalf("the refusal blamed the shell instead of the directory:\n%s", result)
 	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("the command ran although its directory is missing")
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("could not confirm that the command did not run: %v", err)
 	}
 }
