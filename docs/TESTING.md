@@ -114,7 +114,10 @@ descriptor tests verify that optional display labels do not grant voices or
 change wire IDs. `frontend/e2e/gateway-speech-settings.spec.ts` exercises
 immediate preview, Stop, saved IDs and language hints. The phone case in
 `mobile/e2e/selection-actions.spec.ts` checks all three preview requests,
-including an omitted default, before replaying selections after reload.
+including an omitted default, before replaying selections after reload in
+Account and LOCAL modes. The Account case binds the PC to the current phone
+identity. `mobile/e2e/phone-account-mode.spec.ts` keeps these controls off
+sign-in, PC waiting and unauthorized account surfaces.
 
 The localized-voice regression in `frontend/e2e/speech.spec.ts` saves both
 voices in model settings, selects text and plays the fixture's WAV response.
