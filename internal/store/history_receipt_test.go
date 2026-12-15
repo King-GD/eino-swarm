@@ -48,7 +48,7 @@ func TestHistoryAdmissionKeepsTheOriginalInputWhenKeywordRepairFailsDuringAnEdit
 		t.Fatal(err)
 	}
 	edit := &RewindReplacement{
-		Turn: &Turn{ThreadID: thread, UserText: "edit"}, Message: Message{Role: "user", Content: "edit"},
+		Turn: &Turn{ThreadID: thread, UserText: "edit", PlanModeAtStart: new(bool)}, Message: Message{Role: "user", Content: "edit"},
 		BeforeUser: &Event{Kind: "history_report_requested"}, UserEvent: Event{Kind: "user_message", Text: "edit"},
 	}
 	if _, _, err := s.ReplaceFromEventSeq(cut.Seq, edit); err == nil || !strings.Contains(err.Error(), "index unavailable") {
@@ -114,7 +114,7 @@ func TestHistoryAdmissionRejectsAnAlteredReportOrParent(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				turn := &Turn{ThreadID: thread, UserText: "edit"}
+				turn := &Turn{ThreadID: thread, UserText: "edit", PlanModeAtStart: new(bool)}
 				if _, _, err := s.ReplaceFromEventSeq(cut.Seq, &RewindReplacement{Turn: turn, Message: Message{Role: "user", Content: turn.UserText}, BeforeUser: &Event{Kind: "history_report_requested"}, UserEvent: Event{Kind: "user_message", Text: turn.UserText}}); err == nil {
 					t.Fatal("edit lost explicit mode")
 				}

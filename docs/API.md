@@ -3102,7 +3102,11 @@ in an edit. If execution fails after the commit, the response still identifies
 the accepted replacement and its failure appears on that turn.
 
 `409 plan_changed` means planning mode changed while the turn was being
-prepared. The caller can keep the draft and send again with the current mode.
+prepared. For an edit the replacement's mode is checked inside the history
+transaction, even when leaving or entering planning after the last thread
+read. A refusal leaves the original messages and pending queue intact and
+emits no rewind. Keep the draft and any `planning_only` restriction when
+retrying. An edit begun in planning requires planning again.
 
 In this mode, the manager must query original history and submit the strict
 versioned source-report protocol. Only this flag (or a Registry the turn

@@ -1,5 +1,14 @@
 # Testing
 
+For a history edit, change planning after the last thread read in
+`internal/engine/rewind_mode_test.go` and `internal/server/rewind_mode_http_test.go`.
+Check both directions, the original rows, absence of a durable or live
+rewind, the parked owner, and a successful fresh edit. The store cases
+also reject an unbound replacement. In `frontend/e2e/planning-edit.spec.ts`,
+open the editor in planning, leave planning and submit twice. Both requests
+must preserve the restriction and draft. Restore planning before resending.
+Run `make model-check` to cover rejection and recovery in the stream models.
+
 For paired input, run `internal/remote/plan_input_relay_test.go` with
 the race detector. Exit planning after the first PC mode read and after
 a planning snapshot but before delivery over the encrypted relay. Check
@@ -6785,6 +6794,8 @@ it already issued, since a seq is the reader's dedupe key and resume cursor
 | `stream-marker-unstored`, `stream-marker-unstored-reuse` | an unstored marker alone | `ConvergedView`, `SeqIdentity` |
 | `stream-marker-after-unlock` | a stored marker broadcast after the lock | `ConvergedView` |
 | `stream-marker-write-failure` | the cut commits before storage rejects its marker | `ConvergedView` |
+| `stream-cut-after-mode-change` | a stale replacement removes messages despite a change in planning | `StaleEditPreservesHistory` |
+| `rewrite-admission-stale-mode` | the edit commits under a different mode from the one used to prepare it | `ReplacementMatchesMode` |
 | `stream-skipped-insert` | a zero-row insert publishes a sequence the database cannot replay | `ConvergedView` |
 | `stream-broadcast-after-unlock` | `Engine.record` broadcasting after `recordMu` | `ConvergedView` |
 | `stream-drop-when-slow` | a full subscriber dropping a stored row without the lag flag | `ConvergedView` |

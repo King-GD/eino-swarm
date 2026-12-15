@@ -259,6 +259,7 @@ export const en = {
   "plan.edit": "Edit plan",
   "plan.implement": "Implement plan",
   "plan.changed": "The draft changed. Review the current plan before starting.",
+  "plan.historyEditModeChanged": "Planning mode changed. To resend an edit you started in planning, return to planning first.",
   "plan.sendChanged": "Planning ended before this message arrived. Return to planning to send it.",
   "plan.editChanged": "The plan changed. Your edit was not saved. Copy the text you need, then press Esc to view the saved plan.",
   "plan.tooLong": "Shorten the plan to {limit} characters or fewer before saving or starting.",
