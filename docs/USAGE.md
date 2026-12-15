@@ -397,6 +397,11 @@ refusal leaves the draft editable. Return to planning to send it.
 If the connection fails and the outcome is unknown, check the conversation
 before continuing to edit. A file uploaded before refusal can already be
 in the workspace even when no turn started.
+If you open an earlier message for editing in planning, leaving planning
+does not convert the edit into an execution request. On a refusal the
+original conversation and queued messages stay in place. Return to planning
+to send the retained edit. Cancel the edit to discard it.
+
 On a paired phone, sending from a planning screen and resending an edit
 opened there both require planning on the PC. If the PC has left planning,
 the phone keeps your draft. Return to planning on the PC before trying

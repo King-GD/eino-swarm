@@ -1911,8 +1911,12 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    together. A history report commits its request marker with the admitted
    turn and input. Plan implementation commits its marker with the accepted
    draft and execution mode so recovery preserves the original implementation
-   identity. A rejected edit preserves the original timeline. The PC editor
-   reopens with the submitted text after a refusal. Ordinary Enter while running **queues a
+   identity. An edit carries the planning restriction from its editor and
+   the prepared replacement's mode. The cut transaction compares that mode
+   with the thread before deleting anything. A missing or different mode
+   rejects the edit with no rewind marker. The original history, queued rows
+   and parked owner survive. The PC editor reopens with its submitted text
+   and restriction after refusal. Ordinary Enter while running **queues a
    follow-up** with its attachments (`POST /api/threads/:id/deliver`, mode
    `queue`). The queued message starts as the next turn after completion or
    failure. Stop, cancellation and restart keep it queued.

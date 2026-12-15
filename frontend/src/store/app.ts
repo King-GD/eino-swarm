@@ -120,7 +120,7 @@ export interface AppState extends ScheduleSlice {
   threads: Thread[]
   activeId?: string
   freshThreadId?: string
-  rejectedEdit?: { threadId: string; seq: number; text: string; removeImageIds?: string[] }
+  rejectedEdit?: { threadId: string; seq: number; text: string; removeImageIds?: string[]; planningOnly?: boolean }
   creatingThread: boolean
   modelSettingsPending: boolean
   setModelSettingsPending: (pending: boolean) => void
@@ -582,6 +582,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       if (!id) return false
       const generation = openGeneration
       const from = opts.fromEventSeq
+      const planningOnly = planningAtSend(id)
       const cut = get().transcript.agents[MANAGER_ID]?.blocks.find(
         (b) => b.kind === "user" && b.seq === from,
       )
@@ -605,7 +606,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       }))
       try {
         const shown = shownComposerModel(get(), id)
-        await api.startTurn(id, text, images, opts.files, from, opts.historyReport || undefined, shown, opts.removeImageIds, planningAtSend(id))
+        await api.startTurn(id, text, images, opts.files, from, opts.historyReport || undefined, shown, opts.removeImageIds, planningOnly)
         void get().refreshFollowups()
         void get().refreshThreads()
         return true
@@ -616,7 +617,11 @@ export const useApp = create<AppState>((set, get, store) => ({
         const recoveryGeneration = openGeneration
         await recovery
         if (get().activeId === id && openGeneration === recoveryGeneration) {
-          set({ error: sendError(e, get().locale), rejectedEdit: { threadId: id, seq: from, text, removeImageIds: opts.removeImageIds } })
+          set({
+            error: e instanceof ApiError && e.code === "plan_changed"
+              ? t(resolveLocale(get().locale), "plan.historyEditModeChanged") : message(e),
+            rejectedEdit: { threadId: id, seq: from, text, removeImageIds: opts.removeImageIds, planningOnly },
+          })
           if (cut?.turnId) await get().loadUntilTurn(cut.turnId)
         }
         return false

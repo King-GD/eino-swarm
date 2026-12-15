@@ -574,6 +574,18 @@ it("keeps the terminal turns refresh when opening the already active conversatio
 })
 
 describe("rejected edited sends", () => {
+  it("keeps planning on a rejected edit after the conversation is reloaded in execution mode", async () => {
+    await useApp.getState().openThread("a")
+    vi.mocked(api.startTurn).mockRejectedValueOnce(new Error("Submission unavailable"))
+    const pending = useApp.getState().send("Edited input", undefined, {
+      fromEventSeq: 10, planningOnly: true, removeImageIds: ["one"],
+    })
+    expect(await pending).toBe(false)
+    expect(useApp.getState().rejectedEdit).toEqual({
+      threadId: "a", seq: 10, text: "Edited input", removeImageIds: ["one"], planningOnly: true,
+    })
+  })
+
   it("restores the recorded history before retaining the send error", async () => {
     const history = [event("a", 10, "user_message", "Original input"), {
       ...event("a", 11, "error", ""), err: "Recorded model failure",

@@ -81,7 +81,7 @@ func TestSkippedRewindInsertRollsBackTheEdit(t *testing.T) {
 				" WHEN " + target.when + " BEGIN SELECT RAISE(IGNORE); END").Error; err != nil {
 				t.Fatal(err)
 			}
-			turn := &Turn{ThreadID: th.ID, UserText: "edited input"}
+			turn := &Turn{ThreadID: th.ID, UserText: "edited input", PlanModeAtStart: &th.PlanMode}
 			if _, _, err := s.ReplaceFromEventSeq(cut.Seq, &RewindReplacement{
 				Turn: turn, Message: Message{Role: "user", Content: turn.UserText},
 				BeforeUser: &Event{Kind: "history_report_requested"}, UserEvent: Event{Kind: "user_message", Text: turn.UserText},
@@ -133,7 +133,7 @@ func TestReopenedStoreCommitsAnEditWithItsUploadAndTranscript(t *testing.T) {
 	const edited = "replace this input with evidence"
 	replace := func(attachment Attachment) (Event, *RewindReplacement, error) {
 		edit := &RewindReplacement{
-			Turn: &Turn{ThreadID: thread.ID, UserText: edited}, Message: Message{Role: "user", Content: edited},
+			Turn: &Turn{ThreadID: thread.ID, UserText: edited, PlanModeAtStart: &thread.PlanMode}, Message: Message{Role: "user", Content: edited},
 			Attachments: []Attachment{attachment}, BeforeUser: &Event{Kind: "history_report_requested"},
 			UserEvent: Event{Kind: "user_message", Text: edited},
 		}
