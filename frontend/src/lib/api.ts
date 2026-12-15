@@ -703,6 +703,7 @@ export const api = {
       goal_resume?: boolean
       plan_mode?: boolean
       plan_markdown?: string
+      expected_plan_markdown?: string
       pinned?: boolean
     },
   ) =>

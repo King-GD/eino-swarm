@@ -2,11 +2,11 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/memory"
@@ -31,6 +31,23 @@ const ToolProposePlan = "propose_plan"
 
 // PlanMaxRunes bounds a published plan, including a client approval snapshot.
 const PlanMaxRunes = 100_000
+
+// A plan can become an execution instruction. Shortening it can discard
+// conditions at the end, so the editor and proposer must retry explicitly.
+var ErrPlanTooLong = fmt.Errorf("plan exceeds %d characters. Shorten it before saving or approving it", PlanMaxRunes)
+
+// PreparePlanMarkdown validates the entire body before publishing a draft or
+// approving one persisted by a previous version.
+func PreparePlanMarkdown(markdown string) (string, error) {
+	markdown = strings.TrimSpace(markdown)
+	if markdown == "" {
+		return "", fmt.Errorf("engine: no plan content")
+	}
+	if utf8.RuneCountInString(markdown) > PlanMaxRunes {
+		return "", ErrPlanTooLong
+	}
+	return markdown, nil
+}
 
 const planImplementedNotice = "The human accepted the plan. Execute it."
 
@@ -148,6 +165,13 @@ func (e *Engine) SetPlanMode(id string, on bool) error {
 // SavePlanMarkdown stores a human edit of the plan. File is the on-disk copy;
 // the thread column is what GET returns.
 func (e *Engine) SavePlanMarkdown(id, markdown string) error {
+	return e.SavePlanMarkdownIfCurrent(id, markdown, nil)
+}
+
+// SavePlanMarkdownIfCurrent compares the edit's original draft under the
+// same lock as proposals, other editors and approval. An empty original
+// means the editor opened without a draft. Only legacy edits omit it.
+func (e *Engine) SavePlanMarkdownIfCurrent(id, markdown string, original *string) error {
 	rt := e.runtimeFor(id)
 	rt.planStateMu.Lock()
 	defer rt.planStateMu.Unlock()
@@ -155,13 +179,21 @@ func (e *Engine) SavePlanMarkdown(id, markdown string) error {
 	if err != nil {
 		return err
 	}
+	if original != nil && (!th.PlanMode || th.PlanMarkdown != *original) {
+		return store.ErrPlanChanged
+	}
 	if !th.PlanMode {
 		return fmt.Errorf("engine: the conversation is not planning")
 	}
-	markdown = clip(strings.TrimSpace(markdown), PlanMaxRunes)
-	if markdown == "" {
-		return fmt.Errorf("engine: a plan cannot be empty")
+	markdown, err = PreparePlanMarkdown(markdown)
+	if err != nil {
+		return err
 	}
+	return e.publishPlanLocked(id, markdown)
+}
+
+// The caller holds planStateMu from the comparison through publication.
+func (e *Engine) publishPlanLocked(id, markdown string) error {
 	if err := e.writePlanFile(id, markdown); err != nil {
 		return err
 	}
@@ -176,34 +208,33 @@ func (e *Engine) SavePlanMarkdown(id, markdown string) error {
 	return nil
 }
 
-func (e *Engine) proposePlanJSON(threadID, markdown string) (string, error) {
-	markdown = clip(strings.TrimSpace(markdown), PlanMaxRunes)
-	if markdown == "" {
-		return askToolFailure("propose_plan needs markdown"), nil
+// Bind proposals to the manager prompt. A manager may revise its own
+// successful drafts, but a delayed call must not discard an intervening edit.
+// The captured draft is also protected by planStateMu for parallel calls.
+func (rt *runtime) planProposer(original string) func(string) (string, error) {
+	return func(markdown string) (string, error) {
+		markdown, err := PreparePlanMarkdown(markdown)
+		if err != nil {
+			return askToolFailure("%s", err.Error()), nil
+		}
+		rt.planStateMu.Lock()
+		defer rt.planStateMu.Unlock()
+		th, err := rt.engine.store.GetThread(rt.threadID)
+		if err != nil {
+			return askToolFailure("%s", err.Error()), nil
+		}
+		if !th.PlanMode {
+			return askToolFailure("the conversation is not planning"), nil
+		}
+		if th.PlanMarkdown != original {
+			return `{"ok":false,"code":"plan_changed","error":"The saved plan changed while you were drafting. Your proposal was not saved. Leave the current draft intact and report the conflict. Do not retry in this turn."}`, nil
+		}
+		if err := rt.engine.publishPlanLocked(rt.threadID, markdown); err != nil {
+			return askToolFailure("%s", err.Error()), nil
+		}
+		original = markdown
+		return `{"ok":true}`, nil
 	}
-	rt := e.runtimeFor(threadID)
-	rt.planStateMu.Lock()
-	defer rt.planStateMu.Unlock()
-	th, err := e.store.GetThread(threadID)
-	if err != nil {
-		return askToolFailure("%s", err.Error()), nil
-	}
-	if !th.PlanMode {
-		return askToolFailure("the conversation is not planning"), nil
-	}
-	if err := e.writePlanFile(threadID, markdown); err != nil {
-		return askToolFailure("%s", err.Error()), nil
-	}
-	if err := e.store.UpdateThread(threadID, map[string]any{"plan_markdown": markdown}); err != nil {
-		return askToolFailure("%s", err.Error()), nil
-	}
-	e.record(store.Event{
-		ThreadID: threadID, TurnID: e.lastTurnID(threadID),
-		Kind: KindPlanUpdated, AgentID: swarm.DefaultManagerID,
-		Text: markdown,
-	})
-	body, _ := json.Marshal(map[string]any{"ok": true})
-	return string(body), nil
 }
 
 // ImplementPlan leaves planning and starts an execute turn with the current
@@ -231,9 +262,9 @@ func (e *Engine) ImplementPlanIfCurrent(id string, reviewed *string) (*store.Tur
 	}
 	// Only the thread row is published to the plan editor. The file can
 	// contain a pending or failed save that the user has never seen.
-	markdown := strings.TrimSpace(th.PlanMarkdown)
-	if markdown == "" {
-		return nil, fmt.Errorf("engine: there is no plan to implement")
+	markdown, err := PreparePlanMarkdown(th.PlanMarkdown)
+	if err != nil {
+		return nil, err
 	}
 	return e.StartTurnInput(id, UserInput{
 		Text: PlanImplementText(), ImplementPlan: true,

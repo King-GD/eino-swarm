@@ -27,6 +27,7 @@ test.beforeEach(async ({ page }) => {
 test("default Account mode blocks chat and QR until sign-in", async ({ page }, info) => {
   await page.goto("/")
   await expect(page.getByTestId("gateway-account")).toBeVisible()
+  await expect(page.getByTestId("speech-status")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "关闭", exact: true })).toHaveCount(0)
   await expect(page.getByRole("button", { name: "其他方式", exact: true })).toHaveCount(0)
@@ -51,6 +52,7 @@ test("signed-in avatar toggles Local menus and returns to Account without a conn
   await page.route(user.avatar_url, (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36"><rect width="36" height="36" fill="#457dcc"/></svg>' }))
   await page.goto("/")
   await expect(page.getByTestId("pc-wait")).toBeVisible()
+  await expect(page.getByTestId("speech-status")).toHaveCount(0)
   await expect(page.getByLabel("消息",{exact:true})).toHaveCount(0)
   await expect(page.getByRole("button",{name:"其他方式",exact:true})).toHaveCount(0)
   const portrait = page.getByTestId("account-portrait")
@@ -657,6 +659,7 @@ test("debug mode switch keeps User center open until Close and preserves PC sele
   for (const next of ["local", "account"]) {
     await page.getByRole("button", { name: "用户中心", exact: true }).click()
     const dialog = page.getByRole("dialog", { name: "用户中心", exact: true })
+    if (next === "local") await expect(dialog.getByTestId("speech-status")).toHaveCount(0)
     const portrait = dialog.getByTestId("account-portrait")
     await portrait.tap(); await portrait.tap(); await portrait.tap()
     await expect.poll(() => page.evaluate(() => localStorage.getItem("zwai.phone.mode"))).toBe(next)

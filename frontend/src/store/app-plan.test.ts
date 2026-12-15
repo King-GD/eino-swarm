@@ -32,6 +32,7 @@ const fake = vi.hoisted(() => ({
   acknowledgement: undefined as Promise<Turn> | undefined,
   implementationAck: undefined as Promise<void> | undefined,
   threadGate: undefined as Promise<void> | undefined,
+  patchGate: undefined as Promise<void> | undefined,
   probedThreads: [] as string[],
   threadStatuses: [] as ThreadStatus[],
 }))
@@ -66,7 +67,8 @@ function startedPlan(): Turn {
   }
 }
 
-vi.mock("@/lib/api", () => {
+vi.mock("@/lib/api", async (importOriginal) => {
+  const { ApiError } = await importOriginal<typeof import("@/lib/api")>()
   const thread = (id: string) => ({
     id,
     title: "New conversation",
@@ -79,15 +81,7 @@ vi.mock("@/lib/api", () => {
     plan_markdown: fake.planMarkdown,
   })
   return {
-    ApiError: class ApiError extends Error {
-      constructor(
-        message: string,
-        readonly status: number,
-        readonly code?: string,
-      ) {
-        super(message)
-      }
-    },
+    ApiError,
     api: {
       meta: async () => ({ mode: "web", configured: true, capabilities: {} }),
       models: async () => ({ models: [], default: "default", mock: true }),
@@ -110,7 +104,9 @@ vi.mock("@/lib/api", () => {
         if (fake.patchFailure) throw fake.patchFailure
         if (patch.plan_mode !== undefined) fake.planMode = Boolean(patch.plan_mode)
         if (typeof patch.plan_markdown === "string") fake.planMarkdown = patch.plan_markdown
-        return { ...thread(id), ...patch }
+        const receipt = { ...thread(id), ...patch }
+        if (fake.patchGate) await fake.patchGate
+        return receipt
       },
       steer: async (id: string, text: string) => {
         fake.steers.push({ id, text })
@@ -193,6 +189,7 @@ beforeEach(() => {
   fake.acknowledgement = undefined
   fake.implementationAck = undefined
   fake.threadGate = undefined
+  fake.patchGate = undefined
   fake.probedThreads.length = 0
   fake.threadStatuses.length = 0
   useApp.setState({
@@ -365,11 +362,56 @@ describe("plan and ask store", () => {
     fake.planMode = true
     await useApp.getState().boot()
     await useApp.getState().openThread("th_old")
-    expect(await useApp.getState().savePlan("# Plan\n\nDo the work.\n", "th_old")).toBe(true)
+    expect(await useApp.getState().savePlan("# Plan\n\nDo the work.\n", "th_old", "")).toBe(true)
     expect(fake.patches[0]).toMatchObject({
       id: "th_old",
       plan_markdown: "# Plan\n\nDo the work.\n",
+      expected_plan_markdown: "",
     })
+  })
+
+  it("does not roll back a newer live draft when a successful edit returns late", async () => {
+    fake.planMode = true
+    fake.planMarkdown = "# One"
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    let release!: () => void
+    fake.patchGate = new Promise<void>((resolve) => { release = resolve })
+    const pending = useApp.getState().savePlan("# Two", "th_old", "# One")
+    await waitFor(() => expect(fake.planMarkdown).toBe("# Two"))
+    useApp.setState((s) => ({ threads: s.threads.map((row) => ({ ...row, plan_markdown: "# Three" })) }))
+    release()
+    expect(await pending).toBe(true)
+    expect(useApp.getState().threads[0]?.plan_markdown).toBe("# Three")
+  })
+
+  it("refreshes a conflicting plan without silently retrying the rejected edit", async () => {
+    fake.planMode = true
+    fake.planMarkdown = "# Original"
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    fake.planMarkdown = "# New"
+    fake.patchFailure = new ApiError("stale", 409, "plan_changed")
+    expect(await useApp.getState().savePlan("# Edit", "th_old", "# Original")).toBe(false)
+    expect(fake.patches).toEqual([{ id: "th_old", plan_markdown: "# Edit", expected_plan_markdown: "# Original" }])
+    expect(useApp.getState().threads[0]?.plan_markdown).toBe("# New")
+    expect(fake.implements).toHaveLength(0)
+  })
+
+  it("reports the server's length limit while keeping the full draft available", async () => {
+    fake.planMode = true
+    fake.planMarkdown = "# Pending"
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    fake.patchFailure = new ApiError("too long", 400, "plan_too_long", { limit: 850 })
+    expect(await useApp.getState().savePlan("x".repeat(851), "th_old", "# Pending")).toBe(false)
+    expect(useApp.getState().error).toContain("850")
+    expect(useApp.getState().threads[0]?.plan_markdown).toBe("# Pending")
+    fake.approvalFailure = fake.patchFailure
+    useApp.setState({ locale: "zh", error: undefined })
+    await useApp.getState().implementPlan({ id: "th_old", plan_markdown: fake.planMarkdown })
+    expect(useApp.getState().error).toContain("850 个字符")
+    expect(useApp.getState().status.running).toBe(false)
   })
 
   it("leaves planning without starting a turn", async () => {
@@ -385,13 +427,13 @@ describe("plan and ask store", () => {
     await useApp.getState().boot()
     await useApp.getState().openThread("th_old")
     const { savePlan, implementPlan } = useApp.getState()
-    expect(await savePlan("# Edit", "th_other")).toBe(false)
+    expect(await savePlan("# Edit", "th_other", "")).toBe(false)
     await implementPlan({ id: "th_other", plan_markdown: "# Draft" })
     await implementPlan({ id: "th_old", plan_markdown: "  " })
     expect(fake.implements).toHaveLength(0)
     expect(fake.patches).toHaveLength(0)
     fake.patchFailure = new Error("save failed")
-    expect(await savePlan("# Edit", "th_old")).toBe(false)
+    expect(await savePlan("# Edit", "th_old", "")).toBe(false)
     expect(useApp.getState().error).toContain("save failed")
   })
 

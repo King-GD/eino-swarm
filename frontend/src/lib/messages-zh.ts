@@ -258,6 +258,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "plan.edit": "编辑计划",
   "plan.implement": "开始执行",
   "plan.changed": "草稿已变更，请核对当前计划后再执行。",
+  "plan.editChanged": "计划已更新，本次编辑未保存。请先复制要保留的内容，再按 Esc 查看已保存的计划。",
+  "plan.tooLong": "计划过长，请缩短到 {limit} 个字符以内再保存或执行。",
   "plan.refreshFailed": "草稿已变更，刷新失败。请重新打开会话核对计划。",
   "plan.leave": "退出规划",
 

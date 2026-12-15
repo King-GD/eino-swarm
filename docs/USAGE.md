@@ -781,6 +781,9 @@ editor keeps your text. Leave the editor again to retry the save or press
 Escape to discard the edit. If another window changes the draft before
 execution starts, the app stops and refreshes the plan. Review it before
 selecting **Implement** again.
+You can save changes while the assistant is drafting or waiting for your
+answer. A proposal based on the previous draft cannot replace your edit.
+Send a new planning request if you want the assistant to revise your version.
 Implement uses the saved conversation draft. A copy of `PLAN.md` alone
 cannot start work. To use a recovered file, save its text in the banner first.
 
@@ -1830,3 +1833,5 @@ as regular Markdown in the same section.
 语音输入与朗读各有一个入口，位于「设置 → 模型 → 可选 AI 功能」。托管账号可以在抽屉中启用语音并调整网关允许的参数，模型与凭据由网关管理。开关保存后服务仍不可用时才显示「待配置」，保存过程中不会闪现。
 
 在「语音朗读」中可分别设置中文和英文音色。选中文字后点「朗读」，会根据整段选区的主要语言选择音色。留空的语言音色跟随默认音色。
+
+使用网关时，打开「设置 → 模型 → 语音朗读」，展开设置后选择音色。列表显示网关提供的名称和声音类型，未标注的音色可按 ID 选择。点击一行旁的「试听」，用刚选的音色播放示例。默认行按界面语言读样句，始终使用默认音色。中文和英文行按对应语言朗读。点击「停止」或切换到另一行试听即可中止播放。试听会调用当前语音服务。

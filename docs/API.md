@@ -97,6 +97,14 @@ override and omitted fields preserve the saved value. For a Gateway model,
 language voices live in `speech.gateway_parameters` under the existing model
 scope. The upstream request receives the resolved `voice` field when applicable.
 
+A version 1 speech catalog may provide `parameters.voice.profiles` keyed by
+allowed voice ID. Each entry can supply a single-line `name` of up to 48
+Unicode characters and/or a `gender` (`male`, `female`, `neutral`). These
+optional display hints are scoped to this catalog. Unknown IDs and malformed
+profiles are ignored. They do not grant a voice, enter saved preferences or
+reach the upstream request. The PC preview uses the existing speech endpoint
+with `language` omitted for the default row, `zh` for Chinese or `en` for English.
+
 PC metadata and phone `speech_config`/catalog replies may report per-direction `user_disabled` to keep a paired phone from falling back to direct Gateway voice after a PC opt-out. They publish only a safe voice
 snapshot: `execution` (`gateway`/`pc_local`), verified `gateway_origin` when
 applicable, effective input/output `enabled`, `ready`, reason, model/label, parameters and
@@ -2839,7 +2847,7 @@ continues with the same page limits and event ordering.
 
 Body may contain `title`, `provider_id`, `model`, `reasoning_effort`, `archived`,
 `pinned`, `project_id`, `goal`, `goal_edit`, `goal_resume`, `plan_mode`,
-`plan_markdown`. An empty title is rejected; an unknown `provider_id` or
+`plan_markdown`, `expected_plan_markdown`. An empty title is rejected; an unknown `provider_id` or
 `project_id` is rejected. `model` is the name this conversation sends from the
 next turn. Empty follows a user-configured default (`models.account_model`, or
 the provider's own `model`). It does not follow a later change in account
@@ -2874,6 +2882,28 @@ leaves planning and keeps the draft without starting or approving any work.
 Only the turn admitted by the implementation endpoint carries the saved plan
 as an execution instruction. `plan_markdown` is a human edit of the
 plan body while `plan_mode` is true (file + column + `plan_updated` event).
+Human edits and `propose_plan` submissions must contain 1 to 100,000 Unicode
+code points after trimming outer whitespace. An overlong draft is rejected
+in full. The previous saved body stays intact. A plan saved by an earlier
+version above the limit must be edited before it can be implemented.
+Both HTTP paths return `400` with `code=plan_too_long` and the numeric
+`limit`. The Web editor retains the rejected edit for correction. The
+standalone terminal plan tool only makes a draft available for approval
+after a successful save and while planning is active.
+
+For a conditional edit, send just `plan_markdown` and `expected_plan_markdown`
+in the same PATCH request. Both must be single JSON strings. The latter is
+the exact saved text when the editor opened, including whitespace, or the
+empty string for a new draft. A different draft or closed planning session
+returns `409 plan_changed` before any file, thread or event update. Other
+thread changes must be submitted separately. Omitting the expectation
+preserves unconditional edits for older clients.
+
+The Web editor captures that original text when opened. Blurring an
+untouched draft does not send a save, even after a live update. On a conflict
+the editor keeps the local changes and requests the new saved version.
+Copy any text to retain, press Esc to discard the local edit, then start
+a new edit from the saved version. There is no automatic overwrite.
 
 ### `POST /api/threads/:id/compact` → `200`
 
