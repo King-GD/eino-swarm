@@ -5,8 +5,7 @@ target branch is `main` (opened, synchronize, reopened, ready_for_review, or
 edited), on `workflow_dispatch` with or without a pull request number, and on
 every push to `main`. Drafts still verify on their own `pull_request` events
 and when marked ready for review, while the `push:main` dispatcher skips drafts
-to avoid runner contention when `main` moves. The token is read-only (`contents: read`); no candidate test job receives a
-secret. Only **Sync gate** (which has no checkout and executes no PR code)
+to avoid runner contention when `main` moves. Candidate test jobs use read-only tokens. **Sync gate** (which has no checkout and executes no PR code)
 optionally receives `CI_DISPATCH_TOKEN` to trigger `sync-upstream.yml` on
 `King-GD/eino-swarm-ci` when a receipt is stale.
 
@@ -117,9 +116,26 @@ and selects Go and tooling for `go-race.py`. It runs the upstream inventory
 audit before selecting checks. Running the upstream script directly without
 this adapter still reports the two fork files.
 
-If the upstream workflow digest changes, compare all six jobs with the new
-workflow, port any changes, then update the SHA-256 in the scope step. Verify
-both a PR run and a full manual run before relying on the updated checks.
+## Reviewed upstream Quality
+
+```
+Quality SHA-256: 224a6a5eb4d6ea698bfea4849bbdd3a5cda2f1b54eb4912ff76c896bb098dc5c
+Quality revision: f234dc7c9ac43dd94f97d59357140ecdc3f0aff6
+```
+
+Every King main push compares `quality.yml` with this reviewed digest. On
+mismatch the independent `quality-drift` job proposes only these two lines on
+a branch named for the old and new digests. It links any existing PR (including closed PRs) or retries
+creation from the existing branch, preserving manual edits. The summary links
+the comparison and manual PR form. The scope gate still fails on drift.
+Changes to this document select the same checks as workflow edits.
+
+If Actions cannot create pull requests, configure `QUALITY_PR_TOKEN` for this
+repository with pull request write and contents read access. Only the trusted
+main job uses it for `gh`. Branch creation uses the job's contents token.
+Review the linked workflow changes, port affected jobs, and verify a PR run
+and a full manual run before merging. Never merge a digest bump unreviewed.
+
 For initial cutover, verify **Fork quality scope** and **Fork quality gate**
 on the migration PR. Its standalone Quality audit will report the two fork
 files once the Python edits are removed. Check branch rules first. If the old

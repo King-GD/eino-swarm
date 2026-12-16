@@ -71,6 +71,61 @@ concurrency:
           && github.event.changes.base == null) }}
 
 jobs:
+  quality-drift:
+    name: Review upstream Quality changes
+    if: github.repository == 'King-GD/eino-swarm' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: king-quality-drift
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Propose the new digest for review
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.QUALITY_PR_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          doc=.github/workflows/pr-verify.md
+          workflow=.github/workflows/quality.yml
+          expected=$(sed -n 's/^Quality SHA-256: //p' "$doc")
+          reviewed=$(sed -n 's/^Quality revision: //p' "$doc")
+          [[ "$expected" =~ ^[0-9a-f]{64}$ && "$reviewed" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          actual=$(sha256sum "$workflow" | cut -d ' ' -f1)
+          if [[ "$expected" == "$actual" ]]; then exit 0; fi
+          main_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then exit 0; fi
+
+          branch="fix/quality-${expected:0:12}-${actual:0:12}"
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          body="Review [upstream Quality changes]($repo/compare/$reviewed...$GITHUB_SHA) in $workflow.
+          Previous SHA-256: $expected
+          Proposed SHA-256: $actual
+
+          Port affected checks into pr-verify.yml and verify the candidate before marking ready."
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
+          existing=$(gh pr list --base main --head "$branch" --state all --json url,isCrossRepository --jq 'map(select(.isCrossRepository == false))[0].url // empty')
+          if [[ -n "$existing" ]]; then
+            echo "$existing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          remote=$(git ls-remote origin "refs/heads/$branch")
+          if [[ -z "$remote" ]]; then
+            sed -i.bak -e "s/^Quality SHA-256: .*/Quality SHA-256: $actual/" \
+              -e "s/^Quality revision: .*/Quality revision: $GITHUB_SHA/" "$doc"
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'ci: propose updated Quality digest for review' -- "$doc"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          echo "[Open the draft manually if needed]($repo/compare/main...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+          gh pr create --draft --base main --head "$branch" --title "ci: review Quality ${actual:0:12}" \
+            --body "$body" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # One read-only preflight. It resolves the live pull request, checks that the
   # newest upstream sync on the control repository produced a verified receipt
   # and that the live base/upstream refs still match it, then verifies the
@@ -1272,7 +1327,9 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           echo "candidate=$EXPECTED" >> "$GITHUB_OUTPUT"
-          if ! echo "284869d65213d97d6fece110dafe8d665e2e97161976f53b3c862a984c100214  .github/workflows/quality.yml" | sha256sum -c -; then
+          digest=$(sed -n 's/^Quality SHA-256: //p' .github/workflows/pr-verify.md)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          if ! echo "$digest  .github/workflows/quality.yml" | sha256sum -c -; then
             echo "::error::Upstream Quality changed. Review the fork jobs before updating the digest."
             exit 1
           fi
@@ -1294,14 +1351,15 @@ jobs:
           driver = ".github/ci/go-race.py"
 
           def fork_scope(paths, *, full=False):
-              if workflow in paths:
+              if workflow in paths or ".github/workflows/pr-verify.md" in paths:
                   paths = paths | {".github/workflows/quality.yml"}
               checks = upstream_scope(paths, full=full)
               if driver in paths:
                   checks.update(go=True, tools=True)
               return checks
 
-          if fork_scope({workflow}) != upstream_scope({".github/workflows/quality.yml"}):
+          if any(fork_scope({path}) != upstream_scope({".github/workflows/quality.yml"})
+                 for path in (workflow, ".github/workflows/pr-verify.md")):
               raise SystemExit("PR verification must select the upstream workflow checks")
           if not all(fork_scope({driver})[job] for job in ("go", "tools")):
               raise SystemExit("Missing Go race driver checks")
@@ -1456,15 +1514,23 @@ jobs:
         if: needs.scope.outputs.pc == 'true'
         working-directory: frontend
         env:
-          ZWAI_E2E_API_ERROR: '1'
-          ZWAI_E2E_PORT: '8800'
+          ZWAI_E2E_MODEL_API_ERROR: '1'
         shell: bash
         run: |
-          export ZWAI_E2E_DATA_DIR
+          export ZWAI_E2E_DATA_DIR ZWAI_E2E_PORT
           ZWAI_E2E_DATA_DIR=$(mktemp -d "$RUNNER_TEMP/zwai-pc-retry.XXXXXX")
+          ZWAI_E2E_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/quality-browser/pc-retry.json"
           npm run e2e -- transcript-error-retry.spec.ts --grep 'a late Retry reply' --retries=0 \
-            --output="$RUNNER_TEMP/quality-browser/pc-retry" \
+            --reporter=list,json --output="$RUNNER_TEMP/quality-browser/pc-retry" \
             2>&1 | tee "$RUNNER_TEMP/quality-browser/pc-retry.log"
+          python3 - <<'PY'
+          import json, os
+          with open(os.environ["PLAYWRIGHT_JSON_OUTPUT_FILE"]) as report:
+              stats = json.load(report)["stats"]
+          if not stats["expected"] or stats["skipped"] or stats["unexpected"] or stats["flaky"]:
+              raise SystemExit(f"Desktop Retry did not run cleanly {stats}")
+          PY
       - name: Verify project history with the keyless provider
         if: >-
           needs.scope.outputs.pc == 'true' &&
@@ -1545,6 +1611,11 @@ jobs:
         run: |
           python3 -B tools/docs_check.py
           PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable test_model_check.Config test_model_check.RunningCase
+      - name: Install Go for the native recovery writer
+        if: needs.scope.outputs.offline_inputs == 'true' || needs.scope.outputs.full == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.10'
       - name: Check offline evaluation fixtures and native adapters
         if: needs.scope.outputs.offline_inputs == 'true' && needs.scope.outputs.full != 'true'
         run: |
