@@ -515,6 +515,7 @@ func Default() *Config {
 			Enabled:               true,
 			AutoReview:            true,
 			AutoDream:             true,
+			RelevantContext:       true,
 			CharLimit:             DefaultMemoryCharLimit,
 			EntryMax:              DefaultMemoryEntryMax,
 			ReviewMaxIterations:   DefaultReviewMaxIterations,

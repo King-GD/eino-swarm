@@ -130,9 +130,10 @@ remaining work. `/goal --verify "<command>" <objective>` adds a visible
 completion check. `/plan` explores and writes a plan before changing files.
 Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use **Distill** in a project’s Memory panel to update notes and Skills in one run. Open **Note activity** in the same panel to sort notes by date or use.
 
-Keep longer facts under **Memory → Long-term knowledge**. To include matching
-paragraphs and supported findings from the project graph in a conversation,
-enable **Relevant project context** in Memory settings. This experiment starts off.
+Keep longer facts under **Memory → Long-term knowledge**. With project memory
+enabled, zwai sends matching paragraphs to the conversation model by default.
+If graph tools are on, it can also include supported findings from the project
+graph. Turn off **Relevant project context** in Memory settings to opt out.
 Give a section in Long-term knowledge a Markdown heading. Ask the agent to
 check that topic, including its exceptions. It can read the whole section
 and look up the current version of a previously reviewed note.

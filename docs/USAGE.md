@@ -1357,10 +1357,12 @@ exceptions together. Separate independent facts with a blank line. Save the
 document to keep it outside the notes budget. If another editor saves first,
 copy your draft before reloading. Automatic review leaves this file alone.
 
-**Settings → Memory → Relevant project context (experimental)** starts off.
-Turning it on sends selected paragraphs and matching project findings to the
-conversation model, including workers. Matching uses words and adjacent pairs
-of Chinese characters. An oversized paragraph is skipped whole. The last
+**Settings → Memory → Relevant project context (experimental)** is on by
+default. For projects with memory enabled, it sends selected paragraphs and
+matching project findings to the conversation model, including workers.
+Turn it off to stop these selections and topic lookups. If an older version
+saved your settings without the switch, check it again after upgrading.
+Matching uses words and adjacent pairs of Chinese characters. An oversized paragraph is skipped whole. The last
 few skill summaries may change with the request. Keep essential instructions
 in the always-included notes. To make a task finding eligible, confirm it
 with evidence and use **Merge into project**. Graph tools must also be on.

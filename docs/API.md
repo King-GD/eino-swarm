@@ -696,7 +696,7 @@ provider carries `has_api_key` and `ready` instead.
             "result_max_chars": 40000,
             "proxy": {"http": "", "https": "", "no_proxy": ""}},
   "memory": {"enabled": true, "auto_review": true, "auto_dream": true,
-             "relevant_context": false,
+             "relevant_context": true,
              "char_limit": 2200, "entry_max": 360, "review_max_iterations": 8,
              "review_reasoning_effort": "",
              "skills_index_max": 50, "notifications": "on"},
@@ -720,8 +720,8 @@ enabled and is omitted otherwise. A `PUT /api/settings` request that supplies
 `memory` replaces that section. Include the flag to keep the experiment on.
 `memory.auto_dream` defaults to `true`. An explicit `false` disables automatic
 skill verification. Omitting `auto_dream` from a `PUT` preserves the saved choice.
-`memory.relevant_context` defaults to `false` and also preserves the saved
-choice when omitted. See [Memory settings](CONFIG.md#memory) for prompt cost
+`memory.relevant_context` defaults to `true`. An explicit `false` persists
+across restarts. Omitting it from a `PUT` preserves the saved choice. See [Memory settings](CONFIG.md#memory) for prompt cost
 and the data selected when enabled.
 
 ### Legacy local agent task endpoints

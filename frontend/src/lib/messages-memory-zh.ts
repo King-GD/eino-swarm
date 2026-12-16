@@ -39,7 +39,7 @@ export const memoryZh: { [K in keyof typeof memoryEn]: string } = {
   "memory.off": "这个项目关掉了记忆。已有笔记和自动记录的技能会保留，已安装的技能仍可使用。",
   "memory.notes": "笔记",
   "settings.memory.relevantContext": "按任务召回项目知识（实验）",
-  "settings.memory.relevantContextHint": "按请求排列技能摘要，并选取相关的长期知识和有依据的项目图谱记录。选中的项目内容会发给对话模型。",
+  "settings.memory.relevantContextHint": "默认开启。根据当前任务排列技能摘要，选取相关的长期知识和有依据的项目图谱记录。选中的项目内容会发给对话模型。",
   "memory.knowledge": "长期知识",
   "memory.saveKnowledge": "保存长期知识",
   "memory.reloadKnowledge": "重新加载长期知识",
