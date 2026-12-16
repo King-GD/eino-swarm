@@ -446,6 +446,23 @@ describe("TurnBlockList live ticker", () => {
     expect(screen.getByTestId("live-activity")).not.toHaveTextContent("Planning next moves")
   })
 
+  it("keeps a pending multi-tool batch live when another slice owns standalone activity", () => {
+    render(
+      <TurnBlockList
+        running
+        mode="user"
+        shared={{ open: false, setOpen: () => {}, standaloneActivity: false }}
+        renderBlock={paint}
+        blocks={[
+          block({ id: "t1", kind: "tool", seq: 1, tool: { callId: "c1", name: "read", args: `{"file_path":"a.ts"}`, pending: false } }),
+          block({ id: "t2", kind: "tool", seq: 2, tool: { callId: "c2", name: "read", args: `{"file_path":"b.ts"}`, pending: true } }),
+        ]}
+      />,
+    )
+    expect(screen.getByTestId("work-fold")).toHaveTextContent("b.ts")
+    expect(screen.getByTestId("work-fold")).not.toHaveTextContent("2 calls completed")
+  })
+
   it("leaves a lone wait control after a notice and a settled group", () => {
     render(
       <TurnBlockList

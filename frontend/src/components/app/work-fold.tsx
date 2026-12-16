@@ -153,7 +153,8 @@ export function TurnBlockList({
       const stepDeferred = stepVisible.length === 1 ? stepVisible[0].historyWork : undefined
       const stepInline = inline || (turnFold && !running && !step.note && Boolean(stepDeferred && (onlyGroup || stepDeferred.tools + Number(stepDeferred.thinking) === 1)))
       const activeStep = index === active && live
-      const activeInFold = activeStep && stepHasPendingTool(step)
+      const pendingStep = Boolean(running && !step.continued && stepHasPendingTool(step))
+      const activeInFold = activeStep && pendingStep
       if (activeStep && !activeInFold) {
         tailFrame = workTickerFrames(step.blocks, running, t.locale)[0]
       }
@@ -164,7 +165,7 @@ export function TurnBlockList({
           note={step.note}
           continued={step.continued}
           completed={!running}
-          frame={activeInFold ? workTickerFrames(step.blocks, running, t.locale)[0] : undefined}
+          frame={pendingStep ? workTickerFrames(step.blocks, running, t.locale)[0] : undefined}
           activitySuffix={activeInFold ? activitySuffix : undefined}
           onInspect={shared?.onInspect}
           reveal={step.blocks.some(matches) || step.blocks.some((block) => revealIds.has(block.id))}
