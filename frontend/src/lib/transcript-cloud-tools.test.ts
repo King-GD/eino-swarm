@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents } from "./transcript"
+import { MANAGER_ID, collapseLiveEvents, emptyTranscript, reduceEvent, reduceEvents } from "./transcript"
 import { cloudToolSummary } from "./cloud-tool"
 import { projectGatewayDelegations, projectGatewayThoughts } from "./gateway-delegations"
 import type { SwarmEvent } from "./types"
@@ -27,6 +27,25 @@ describe("provider-executed tool events", () => {
     expect(projectGatewayThoughts([rows[0]])[0].text).toBe("Before After")
     const finished = reduceEvent(resumed, { ...base, kind: "delta", seq: 0, text: "Answer" })
     expect(projectGatewayThoughts(finished.agents.manager.blocks).some(row => row.kind === "reasoning" && row.streaming)).toBe(false)
+  })
+
+  it("keeps the pre-call thought snapshot when one animation-frame batch spans a cloud call", () => {
+    const base = { thread_id: "thread", turn_id: "turn", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
+    const thought = { ...base, kind: "reasoning_delta", message_id: "one", seq: 0, text: "First" }
+    const call = { ...base, kind: "builtin_tool", seq: 2, text: JSON.stringify({
+      type: "aigateway.tool", request_id: "batch", id: "lookup", status: "started",
+    }) }
+    const seeded = reduceEvents(emptyTranscript(), [thought])
+    // flushQueued collapses the burst before folding: the boundary delta must
+    // survive so the resumed split lands after "before call", not after "First".
+    const batched = reduceEvents(seeded, collapseLiveEvents([
+      { ...thought, text: "First before call" },
+      call,
+      { ...thought, text: "First before call after call" },
+    ]))
+    const projected = projectGatewayThoughts(batched.agents.manager.blocks)
+    expect(projected[0]).toMatchObject({ text: "First before call", streaming: false })
+    expect(projected.at(-1)).toMatchObject({ text: " after call" })
   })
 
   it("anchors resumed manager thinking to the delegation even after a child posts an update", () => {

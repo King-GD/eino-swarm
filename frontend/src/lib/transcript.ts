@@ -739,12 +739,24 @@ export function liveWorkers(state: TranscriptState): number {
  *  agent and kind. Deltas carry the accumulated string, so keeping only the
  *  last one of a burst is lossless and is what stops a 50-token burst from
  *  becoming fifty React renders. Tool deltas key on the call id so two
- *  parallel execs do not overwrite each other. Non-delta events keep their place. */
+ *  parallel execs do not overwrite each other. Non-delta events keep their place.
+ *
+ *  A `builtin_tool` event is a cloud-call boundary: a reasoning delta before
+ *  it and one after it belong to different thought segments. Resetting the
+ *  delta seen-set at that boundary keeps both so `replaceIdentified` records
+ *  the correct pre-call text length when it writes the `thoughtBreaks` offset. */
 export function collapseLiveEvents(events: SwarmEvent[]): SwarmEvent[] {
   const seen = new Set<string>()
   const out: SwarmEvent[] = []
   for (let i = events.length - 1; i >= 0; i--) {
     const ev = events[i]
+    if (ev.kind === "builtin_tool") {
+      // Clear delta keys so reasoning deltas from before this cloud-call
+      // boundary are not merged with those after it.
+      for (const key of seen) {
+        if (key.includes(":delta:") || key.includes(":reasoning_delta:")) seen.delete(key)
+      }
+    }
     if (ev.kind === "delta" || ev.kind === "reasoning_delta") {
       const key = `${ev.agent_id || MANAGER_ID}:${ev.kind}:${ev.message_id || ""}`
       if (seen.has(key)) continue
