@@ -307,6 +307,8 @@ Paste a screenshot into the box. It lands as a thumbnail you can remove before
 sending. The conversation model receives the original image and caption as
 visual input, including when a queued message starts its turn. Dragging images
 onto the box creates thumbnails. Other files become workspace attachments.
+The paperclip adds workspace files, including images. All pending items wrap
+inside the input box in selection order. Remove any item with its × button.
 Uploading a file again keeps both copies. The Files panel shows the saved
 name, including any suffix added to avoid a collision. If a group upload
 fails, check Uploads for files that finished before retrying.
