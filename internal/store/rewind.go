@@ -14,7 +14,8 @@ import (
 const KindRewound = "rewound"
 
 // RewindReplacement carries the input that must survive the same commit as
-// the cut. BeforeUser optionally persists the explicitly selected answer mode.
+// the cut. Turn.PlanModeAtStart binds the edit to its prepared mode.
+// BeforeUser optionally persists the explicitly selected answer mode.
 type RewindReplacement struct {
 	Turn        *Turn
 	Message     Message
@@ -38,6 +39,9 @@ func (s *Store) TruncateFromEventSeq(threadID string, fromSeq int64) (Event, []s
 // ReplaceFromEventSeq makes the edited input recoverable in the same
 // transaction that removes the original input and records the rewind.
 func (s *Store) ReplaceFromEventSeq(fromSeq int64, edit *RewindReplacement) (Event, []string, error) {
+	if edit == nil || edit.Turn == nil || edit.Turn.PlanModeAtStart == nil {
+		return Event{}, nil, ErrPlanChanged
+	}
 	s.initTurn(edit.Turn)
 	edit.Message.ThreadID, edit.Message.TurnID = edit.Turn.ThreadID, edit.Turn.ID
 	edit.Message.CreatedAt = edit.Turn.StartedAt
@@ -55,6 +59,15 @@ func (s *Store) truncateFromEventSeq(threadID string, fromSeq int64, edit *Rewin
 	marker := Event{ThreadID: threadID, Kind: KindRewound, AgentID: swarm.DefaultManagerID, Text: strconv.FormatInt(fromSeq, 10)}
 	var ids []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		// A different client can change planning after tool preparation.
+		// Check in the cut transaction before reserving a marker or deleting
+		// any history, parked work or pending follow-ups.
+		if edit != nil {
+			plan := PlanTurnAdmission{ExpectedMode: *edit.Turn.PlanModeAtStart}
+			if err := admitPlanTurn(tx, threadID, &plan); err != nil {
+				return err
+			}
+		}
 		var cut Event
 		if err := tx.Where("thread_id = ? AND seq = ?", threadID, fromSeq).First(&cut).Error; err != nil {
 			return err

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,20 +15,22 @@ import (
 // is already running does not see it; the next one does, unless someone
 // steers it in earlier.
 func (s *Store) EnqueueFollowup(threadID, text string) (*Followup, error) {
-	return s.EnqueueFollowupInput(threadID, text, nil, nil)
+	return s.EnqueueFollowupInput(threadID, text, nil, nil, false)
 }
 
-func (s *Store) EnqueueFollowupInput(threadID, text string, files []string, images []ImageRef) (*Followup, error) {
-	if _, err := s.GetThread(threadID); err != nil {
+func (s *Store) EnqueueFollowupInput(threadID, text string, files []string, images []ImageRef, planningOnly bool) (*Followup, error) {
+	th, err := s.GetThread(threadID)
+	if err != nil {
 		return nil, err
 	}
 	f := &Followup{
-		ID:        NewID("fu_"),
-		ThreadID:  threadID,
-		Text:      text,
-		Files:     files,
-		Images:    images,
-		CreatedAt: time.Now().UTC(),
+		ExecutionAllowed: !planningOnly && !th.PlanMode,
+		ID:               NewID("fu_"),
+		ThreadID:         threadID,
+		Text:             text,
+		Files:            files,
+		Images:           images,
+		CreatedAt:        time.Now().UTC(),
 		Seq: s.nextSeq(s.followupSeq, threadID, func() int64 {
 			return s.maxSeq(&Followup{}, "seq", threadID)
 		}),
@@ -63,12 +66,25 @@ func (s *Store) GetFollowup(threadID, id string) (*Followup, error) {
 // TakeFollowup claims a waiting message for manual delivery and returns the
 // deleted contents, including any edit that committed before the claim.
 func (s *Store) TakeFollowup(threadID, id string) (*Followup, error) {
+	return s.TakeFollowupRevision(threadID, id, nil)
+}
+
+// TakeFollowupRevision removes the exact queue version copied to a draft.
+// An ordinary deletion without a revision still targets the current row.
+func (s *Store) TakeFollowupRevision(threadID, id string, expected *int64) (*Followup, error) {
 	var f Followup
-	res := s.db.Clauses(clause.Returning{}).Where("id = ? AND thread_id = ?", id, threadID).Delete(&f)
+	query := s.db.Clauses(clause.Returning{}).Where("id = ? AND thread_id = ?", id, threadID)
+	if expected != nil {
+		query = query.Where("seq = ?", *expected)
+	}
+	res := query.Delete(&f)
 	if res.Error != nil {
 		return nil, fmt.Errorf("store: take follow-up: %w", res.Error)
 	}
 	if res.RowsAffected == 0 {
+		if expected != nil {
+			return nil, ErrDraftFollowupChanged
+		}
 		return nil, ErrNotFound
 	}
 	return &f, nil
@@ -149,6 +165,10 @@ func (s *Store) PopFollowup(threadID string) (*Followup, error) {
 // FIFO. Submitting an edit must not keep the old place in line: the user
 // just re-sent it.
 func (s *Store) RequeueFollowup(threadID, id, text string) (*Followup, error) {
+	planning, err := s.ThreadPlanMode(context.Background(), threadID)
+	if err != nil {
+		return nil, err
+	}
 	f, err := s.GetFollowup(threadID, id)
 	if err != nil {
 		return nil, err
@@ -157,8 +177,11 @@ func (s *Store) RequeueFollowup(threadID, id, text string) (*Followup, error) {
 	f.Seq = s.nextSeq(s.followupSeq, threadID, func() int64 {
 		return s.maxSeq(&Followup{}, "seq", threadID)
 	})
-	updated := s.db.Model(&Followup{}).Where("id = ? AND thread_id = ?", id, threadID).
-		Updates(map[string]any{"text": f.Text, "seq": f.Seq})
+	// Editing in planning can narrow the scope. An edit, including one
+	// based on an older snapshot, can never widen an existing restriction.
+	updated := s.db.Model(f).Clauses(clause.Returning{}).Where("id = ? AND thread_id = ?", id, threadID).
+		Updates(map[string]any{"text": f.Text, "seq": f.Seq, "execution_allowed": gorm.Expr(
+			"execution_allowed AND ? AND EXISTS (SELECT 1 FROM threads WHERE id = ? AND plan_mode = ?)", !planning, threadID, false)})
 	if updated.Error != nil {
 		return nil, fmt.Errorf("store: requeue follow-up: %w", updated.Error)
 	}

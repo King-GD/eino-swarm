@@ -22,6 +22,28 @@ function session() {
 }
 
 describe("Composer draft notices", () => {
+  it("offers an explicit return to planning until discard, without hiding an uncertain send", () => {
+    const draft = session()
+    const saved = { ...snapshot().draft, planning_only: true, text: "" }
+    const resume = vi.fn()
+    const { rerender } = render(<ComposerDraftStatus session={draft} snapshot={snapshot({ draft: saved })}
+      requiresPlanning onReturnToPlanning={resume} />)
+    fireEvent.click(screen.getByRole("button", { name: "Return to planning" }))
+    expect(resume).toHaveBeenCalledOnce()
+    expect(draft.discard).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Delete draft" }))
+    expect(draft.discard).toHaveBeenCalledOnce()
+    // A new draft has no thread to return to. The planning command would create one.
+    rerender(<ComposerDraftStatus session={draft} snapshot={snapshot({ draft: { ...saved, key: "new:home" } })}
+      requiresPlanning onReturnToPlanning={resume} />)
+    expect(screen.queryByRole("button", { name: "Return to planning" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Delete draft" })).toBeEnabled()
+    rerender(<ComposerDraftStatus session={draft} snapshot={snapshot({ draft: { ...saved, state: "uncertain" } })}
+      requiresPlanning onReturnToPlanning={resume} />)
+    expect(screen.queryByRole("button", { name: "Return to planning" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /continue editing/i })).toBeInTheDocument()
+  })
+
   // Routine persistence must not take space or present a destructive action
   // while someone is composing. Only a problem needs their attention.
   it.each([

@@ -151,3 +151,37 @@ func TestPhoneRetriesTheFailedTurnOverPairlink(t *testing.T) {
 		t.Fatalf("retry changed the turn or sent extra model requests: %+v, calls=%d, err=%v", turns, calls.Load(), err)
 	}
 }
+
+// A stale phone action goes straight to the same admission check even
+// if a later visible user event would otherwise qualify this turn.
+func TestPhoneRetryCannotReissueAnImplementationAsAHumanTurn(t *testing.T) {
+	e := testEngine(t)
+	th, err := e.CreateThread("Retry identity", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := &store.Turn{ThreadID: th.ID, UserText: engine.PlanImplementText()}
+	st := e.Store()
+	if err := st.CreateTurn(turn); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AppendMessages(th.ID, turn.ID, []store.Message{{Role: "user", Content: turn.UserText, Source: "plan"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AppendEvent(&store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: engine.KindUser, Text: "Later input."}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FinishTurn(turn.ID, store.TurnError, "", "original failure"); err != nil {
+		t.Fatal(err)
+	}
+	relay := newFollowupRelay(t, e)
+	if got := relay.rpc(t, Request{ID: "watch", Op: OpWatch, ThreadID: th.ID, IncludeDetail: true}); !got.OK || got.Status == nil || got.Status.RetryableTurnID != "" {
+		t.Errorf("implementation retry advertised: %+v", got.Status)
+	}
+	if got := relay.rpc(t, Request{ID: "retry", Op: OpRetryFailed, ThreadID: th.ID, ExpectedTurn: turn.ID}); got.OK || got.Code != "no_failed_turn" {
+		t.Fatalf("implementation retried: ok=%t code=%s", got.OK, got.Code)
+	}
+	if saved, err := st.GetTurn(turn.ID); err != nil || saved.Status != store.TurnError || saved.Error != "original failure" {
+		t.Fatal("reopened failure", err)
+	}
+}

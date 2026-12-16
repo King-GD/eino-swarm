@@ -30,6 +30,7 @@ type managerAnswerBuffer struct {
 	toolCommentary  []string
 	generated       []*schema.Message
 	reportFailure   *scheduleAnswerError
+	reports         scheduleReportSequence
 	historyReport   *pendingHistoryReport
 	historyScope    *string
 	delivery        scheduleAnswerDelivery
@@ -98,9 +99,12 @@ func markPendingAnswer(m *schema.Message, id string) *schema.Message {
 func (b *managerAnswerBuffer) AfterModelRewriteState(ctx context.Context, state *adk.ChatModelAgentState, _ *adk.ModelContext) (context.Context, *adk.ChatModelAgentState, error) {
 	if n := len(state.Messages); n > 0 {
 		m := state.Messages[n-1]
-		if m != nil && m.Role == schema.Assistant && m.Content != "" {
+		if m != nil && m.Role == schema.Assistant {
 			b.mu.Lock()
-			b.generated = append(b.generated, m)
+			b.reports.begin(m.ToolCalls)
+			if m.Content != "" {
+				b.generated = append(b.generated, m)
+			}
 			b.mu.Unlock()
 		}
 	}

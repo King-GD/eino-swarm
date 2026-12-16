@@ -1,7 +1,7 @@
 import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test"
 import { createServer } from "node:http"
 import { writeFile } from "node:fs/promises"
-import { readEarlierTranscript } from "./session"
+import { expandTurnProcess, readEarlierTranscript } from "./session"
 
 const failure = "The fixture rejected this request."
 const originalText = "Inspect the available workspace and report the findings."
@@ -129,6 +129,104 @@ test.afterEach(async ({ request }) => {
   await request.put("/api/settings", { data: { ui: { locale: "system" } } })
 })
 
+test("a failed plan cannot be retried with execution tools after leaving planning", async ({ page, request, loopback }) => {
+  const created = await request.post("/api/threads", { data: { title: "Planning retry" } })
+  expect(created.ok()).toBe(true)
+  const id = (await created.json()).thread.id as string
+  const base = `/api/threads/${id}`
+  const setMode = async (plan_mode: boolean) => {
+    const response = await request.patch(base, { data: { plan_mode } })
+    expect(response.ok()).toBe(true)
+    expect((await response.json()).thread.plan_mode).toBe(plan_mode)
+  }
+  await setMode(true)
+  const first = await request.post(`${base}/steer`, { data: { text: originalText } })
+  expect(first.ok()).toBe(true)
+  const turn = (await first.json()).turn as StoredTurn
+  const status = async () => (await turns(request, id)).find(row => row.id === turn.id)?.status
+  await expect.poll(status, { timeout: 60_000 }).toBe("error")
+  const before = loopback.calls.length
+  expect(before).toBeGreaterThan(0)
+  await setMode(false)
+  loopback.recover()
+  const refused = await request.post(`${base}/retry`, { data: { turn_id: turn.id } })
+  expect(refused.status()).toBe(409)
+  expect((await refused.json()).code).toBe("plan_changed")
+  expect(await status()).toBe("error")
+  expect(loopback.calls).toHaveLength(before)
+  await setMode(true)
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.locator(`[data-testid="thread-row"][data-id="${id}"]`).getByTestId("row-label").click()
+  await expect(page.getByTestId("plan-banner")).toBeVisible()
+  await page.getByTestId("transcript-error-retry").click()
+  await expect.poll(status, { timeout: 60_000 }).toBe("done")
+  expect((await turns(request, id)).map(row => row.id)).toEqual([turn.id])
+  expect(loopback.calls.length).toBeGreaterThan(before)
+  for (const call of loopback.calls) {
+    const names = (call.tools as { function: { name: string } }[]).map(tool => tool.function.name)
+    expect(names).toContain("propose_plan")
+    for (const name of ["write", "edit", "exec", "open_task_panel", "schedule_task"]) {
+      expect(names).not.toContain(name)
+    }
+  }
+  expect(loopback.faults).toEqual([])
+})
+
+test("a failed implementation cannot confer approval through ordinary Retry", async ({ page, request, loopback }) => {
+  const created = await request.post("/api/threads", { data: { title: "Implementation retry" } })
+  expect(created.ok()).toBe(true)
+  const id = (await created.json()).thread.id as string
+  const base = `/api/threads/${id}`
+  const heading = "Inspect current entries"
+  const first = `# ${heading}`
+  const next = "# Check recent updates"
+  const save = async (plan_markdown: string) => {
+    const response = await request.patch(base, { data: { plan_mode: true, plan_markdown } })
+    expect(response.ok()).toBe(true)
+    expect((await response.json()).thread.plan_markdown).toBe(plan_markdown)
+  }
+  await save(first)
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.locator(`[data-testid="thread-row"][data-id="${id}"]`).getByTestId("row-label").click()
+  await expect(page.getByTestId("plan-text").getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible()
+  await page.getByTestId("plan-implement").click()
+  const failed = page.getByTestId("transcript").locator("p.stream-text").filter({ hasText: failure })
+  await expect(failed).toBeVisible()
+  await expect.poll(async () => (await turns(request, id)).map(row => row.status)).toEqual(["error"])
+  const [turn] = await turns(request, id)
+  const retry = page.getByTestId("transcript-error-retry")
+  await expect(retry).toHaveCount(0)
+  await reopenFailure(page, id)
+  await expect(failed).toBeVisible()
+  await expect(retry).toHaveCount(0)
+  expect(loopback.calls).toHaveLength(1)
+  expect(loopback.calls[0].messages[0].content).toContain(first)
+  loopback.recover()
+  const refuse = async () => {
+    const refused = await request.post(`${base}/retry`, { data: { turn_id: turn.id } })
+    expect(refused.status()).toBe(409)
+    expect((await refused.json()).code).toBe("no_failed_turn")
+    expect((await turns(request, id)).map(row => [row.id, row.status])).toEqual([[turn.id, "error"]])
+    expect(loopback.calls).toHaveLength(1)
+  }
+  await refuse()
+  await save(next)
+  expect((await request.patch(base, { data: { plan_mode: false } })).ok()).toBe(true)
+  await refuse()
+  // The refusal must not prevent a new, explicit acceptance.
+  await save(next)
+  const approved = await request.post(`${base}/plan/implement`)
+  expect(approved.ok()).toBe(true)
+  const replacement = (await approved.json()).turn as StoredTurn
+  expect(replacement.id).not.toBe(turn.id)
+  await expect.poll(async () => (await turns(request, id)).find(row => row.id === replacement.id)?.status).toBe("done")
+  expect(loopback.calls).toHaveLength(2)
+  expect(loopback.calls[1].messages[0].content).toContain(next)
+  expect(loopback.calls[1].messages[0].content).not.toContain(first)
+})
+
 function observeWrites(page: Page, id: string) {
   const writes: string[] = []
   page.on("request", (incoming) => {
@@ -198,7 +296,13 @@ for (const locale of ["en", "zh"] as const) {
       expect(after.events.some((event: { kind: string }) => event.kind === "failure_continued")).toBe(true)
       await expect(transcript.getByTestId("user-message")).toHaveCount(1)
       await expect(transcript.getByTestId("user-message")).toHaveText(originalText)
-      await expect(transcript.getByText(locale === "zh" ? "从失败处的上下文继续。" : "Continuing from the failed step.")).toBeVisible()
+      // Completed turns fold ordinary notices. Observe the settled UI even
+      // when the live continuation arrives before the retry acknowledgement.
+      await expect(transcript.getByText(result, { exact: true })).toBeVisible()
+      const continuation = transcript.getByText(locale === "zh" ? "从失败处的上下文继续。" : "Continuing from the failed step.")
+      await expect(continuation).toHaveCount(0)
+      await expandTurnProcess(transcript.getByTestId("turn-process"))
+      await expect(continuation).toBeVisible()
       await expect(editor).toHaveCount(0)
       await expect(terminal).toHaveCount(0)
       await expect(retry).toHaveCount(0)
@@ -367,7 +471,10 @@ test("Retry continues the latest failed turn and leaves the earlier turn in plac
     await expect(status).toHaveText("Idle")
     await expect(transcript.getByTestId("user-message")).toHaveCount(2)
     await expect(transcript.locator("p.stream-text").filter({ hasText: failure })).toHaveCount(1)
-    await expect(transcript.getByText("Continuing from the failed step.")).toBeVisible()
+    const continuation = transcript.getByText("Continuing from the failed step.")
+    await expect(continuation).toHaveCount(0)
+    await expandTurnProcess(transcript.getByTestId("turn-process").last())
+    await expect(continuation).toBeVisible()
     await writeFile(info.outputPath("terminal-retry-ancestry-continued.png"), await page.screenshot(), { mode: 0o600 })
   } finally {
     release()

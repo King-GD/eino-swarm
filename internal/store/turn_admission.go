@@ -2,14 +2,19 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrFollowupChanged tells the sender to reload the queue before retrying.
 var ErrFollowupChanged = fmt.Errorf("waiting request changed: %w", ErrNotFound)
+
+// ErrFollowupPlanning keeps the row and its attachments available for planning.
+var ErrFollowupPlanning = errors.New("this request can only be delivered in planning mode. Return to planning or submit a new request")
 
 // ErrPlanChanged refuses a turn whose prepared tools refer to an old plan state.
 var ErrPlanChanged = errors.New("the plan changed while this turn was being prepared")
@@ -34,12 +39,24 @@ func deleteFollowupRevision(tx *gorm.DB, queued *Followup, oldest bool) error {
 			Select("id").Where("thread_id = ?", queued.ThreadID).Order("seq asc").Limit(1)
 		match = match.Where("id = (?)", first)
 	}
-	result := match.Delete(&Followup{})
+	// Both steering and starting a turn claim inside a transaction. Check
+	// the actual deleted row even if the caller had a different snapshot.
+	var claimed Followup
+	result := match.Clauses(clause.Returning{Columns: []clause.Column{{Name: "execution_allowed"}}}).Delete(&claimed)
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected != 1 {
 		return ErrFollowupChanged
+	}
+	if !claimed.ExecutionAllowed {
+		var th Thread
+		if err := tx.Select("plan_mode").First(&th, "id = ?", queued.ThreadID).Error; err != nil {
+			return err
+		}
+		if !th.PlanMode {
+			return ErrFollowupPlanning
+		}
 	}
 	return nil
 }
@@ -65,6 +82,16 @@ type PlanTurnAdmission struct {
 type PlanImplementation struct {
 	ExpectedMarkdown string
 	Markdown         string
+}
+
+func implementationDigest(markdown string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(markdown)))
+}
+
+// MatchesImplementation requires an actual stored binding. Older turns
+// cannot identify the original body from a later thread snapshot.
+func (t *Turn) MatchesImplementation(markdown string) bool {
+	return t.ImplementationDigest != "" && t.ImplementationDigest == implementationDigest(markdown)
 }
 
 func admitPlanTurn(tx *gorm.DB, threadID string, plan *PlanTurnAdmission) error {
@@ -135,9 +162,13 @@ func (s *Store) CreateAdmittedTurn(ctx context.Context, admission TurnAdmission)
 				return err
 			}
 		}
+		turn.ImplementationDigest = ""
 		if admission.Plan != nil {
 			if err := admitPlanTurn(tx, threadID, admission.Plan); err != nil {
 				return err
+			}
+			if impl := admission.Plan.Implementation; impl != nil && initial != nil && initial.Kind == KindPlanImplemented {
+				turn.ImplementationDigest = implementationDigest(impl.Markdown)
 			}
 		}
 		if admission.Followup != nil {

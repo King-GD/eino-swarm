@@ -32,6 +32,48 @@ function setup() {
 afterEach(() => vi.useRealTimers())
 
 describe("desktop update checks", () => {
+  const name = "zwai-1.2.4-windows-arm64.zip"
+  const root = "https://github.com/LubyRuffy/eino-swarm/releases/"
+  const windows = {
+    version: "1.2.4", download_only: true, asset_name: name,
+    page_url: root + "tag/v1.2.4", asset_url: root + "download/v1.2.4/" + name,
+  }
+
+  it("keeps a Windows offer out of installation and progress, including on retry", async () => {
+    const { controller, check, install, dismissVersion } = setup()
+    check.mockResolvedValue({ status: "available", offer: windows })
+    await controller.autoCheck()
+    expect(controller.phase).toEqual({ kind: "available", version: "1.2.4", downloadURL: windows.asset_url })
+    controller.install()
+    controller.retry()
+    expect(install).not.toHaveBeenCalled()
+    controller.dismiss()
+    expect(dismissVersion).toHaveBeenCalledWith("1.2.4")
+    await controller.checkManually()
+    expect(controller.phase).toMatchObject({ kind: "available", downloadURL: windows.asset_url })
+  })
+
+  it.each([
+    { asset_url: undefined }, { asset_url: "javascript:alert(1)" }, { asset_url: "not a URL" },
+    { asset_url: windows.asset_url.replace("github.com", "example.invalid") },
+    { asset_url: windows.asset_url.replace("https:", "http:") },
+    { asset_url: windows.asset_url.replace("LubyRuffy", "other") },
+    { asset_url: windows.asset_url + "?redirect=invalid" }, { version: "1.2.3" },
+    { asset_name: name.replace("arm64", "amd64") }, { asset_name: undefined },
+    { asset_name: name.replace("windows", "darwin") }, { download_only: false },
+  ])("refuses a malformed manual download %o", async (change) => {
+    const { controller, check, install } = setup()
+    check.mockResolvedValue({ status: "available", offer: { ...windows, ...change } })
+    await controller.autoCheck()
+    expect(controller.phase.kind).toBe("hidden")
+    await controller.checkManually()
+    expect(controller.phase).toMatchObject({ kind: "error" })
+    controller.install()
+    controller.retry()
+    await settle()
+    expect(install).not.toHaveBeenCalled()
+  })
+
   it("checks at startup and again after six hours without bypassing the backend cache", async () => {
     const { controller, check, advance } = setup()
     controller.autoCheck()
@@ -142,6 +184,16 @@ describe("desktop update checks", () => {
     controller.checkManually()
     await settle()
     expect(controller.phase).toEqual({ kind: "unsupported", message: "Use the packaged Mac app" })
+    controller.close()
+    expect(controller.phase.kind).toBe("hidden")
+    check.mockResolvedValueOnce({ status: "unsupported", reason: "development", message: "development build" })
+    controller.checkManually()
+    await settle()
+    expect(controller.phase).toEqual({
+      kind: "unsupported",
+      reason: "development",
+      message: "development build",
+    })
     controller.close()
     expect(controller.phase.kind).toBe("hidden")
     check.mockResolvedValueOnce({ status: "error", message: "GitHub request timed out" })

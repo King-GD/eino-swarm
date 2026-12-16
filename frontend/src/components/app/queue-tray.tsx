@@ -23,16 +23,16 @@ export function QueueTray({
   disabled,
 }: {
   items: Followup[]
-  onSteer: (id: string, mode?: InsertMode) => void
-  onDelete: (id: string) => void
-  onClear: () => void
+  onSteer: (item: Followup, mode?: InsertMode) => void
+  onDelete: (item: Followup) => void
+  onClear: (items: Followup[]) => void
   onEdit: (item: Followup) => void
   turnId?: string
   disabled?: boolean
 }) {
   const t = useT()
   const [doomed, setDoomed] = useState<Followup>()
-  const [clearing, setClearing] = useState(false)
+  const [clearing, setClearing] = useState<Followup[]>()
 
   if (items.length === 0) return null
   return (
@@ -49,7 +49,7 @@ export function QueueTray({
           variant="ghost"
           size="icon-sm"
           aria-label={t("queue.clear")}
-          onClick={() => setClearing(true)}
+          onClick={() => setClearing(items)}
         >
           <X />
         </Button>
@@ -76,11 +76,11 @@ export function QueueTray({
               className="h-7 px-2"
               aria-label={t("queue.steerNamed", { text })}
               disabled={disabled}
-              onClick={() => turnId ? onSteer(item.id, "steer") : onSteer(item.id)}
+              onClick={() => turnId ? onSteer(item, "steer") : onSteer(item)}
             >
               {turnId ? t("delivery.steer") : t("delivery.sendNow")}
             </Button>
-            {turnId ? <DeliveryMenu disabled={disabled} queuedText={text} onSelect={(mode) => onSteer(item.id, mode)} /> : null}
+            {turnId ? <DeliveryMenu disabled={disabled} queuedText={text} onSelect={(mode) => onSteer(item, mode)} /> : null}
             <Button
               type="button"
               variant="ghost"
@@ -104,17 +104,17 @@ export function QueueTray({
           if (!open) setDoomed(undefined)
         }}
         onConfirm={() => {
-          if (doomed) onDelete(doomed.id)
+          if (doomed) onDelete(doomed)
         }}
       />
       <ConfirmDeleteDialog
-        open={clearing}
+        open={Boolean(clearing)}
         title={t("queue.clearTitle")}
-        description={t("queue.clearDesc", { n: items.length })}
+        description={t("queue.clearDesc", { n: clearing?.length ?? 0 })}
         confirmLabel={t("queue.clearConfirm")}
         cancelLabel={t("confirm.cancel")}
-        onOpenChange={setClearing}
-        onConfirm={onClear}
+        onOpenChange={(open) => { if (!open) setClearing(undefined) }}
+        onConfirm={() => { if (clearing) onClear(clearing) }}
       />
     </div>
   )

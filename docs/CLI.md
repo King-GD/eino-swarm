@@ -246,14 +246,18 @@ require identical SHA-256 and are skipped. No published attachment is replaced.
 `make desktop-release` and `make mobile-android-release` remain local builders.
 `make windows-release VERSION=x.y.z` is the local Windows builder. It writes
 `bin/zwai-<version>-windows-amd64.zip` and `bin/zwai-<version>-windows-arm64.zip`.
-Each zip's only file is `zwai.exe` for that architecture. The command
+Each zip contains a single GUI executable with the desktop icon. Double-click
+`zwai.exe` to open the desktop without an extra console. Use `Start-Process`
+with `-Wait` and `-RedirectStandardOutput` to collect CLI output from the GUI
+executable in a script. The command
 cross-compiles from macOS or Linux with CGO disabled; it does not need a
 Windows SDK. Upload is still `tools/release.py --platform windows` through
 `make release` when the batch lists windows. The running Windows desktop
-needs the WebView2 runtime. The in-app updater does not install these zips.
+needs the WebView2 runtime. The in-app checker offers the matching ZIP for
+manual download. Quit the desktop before replacing its executable.
 Only the unified release entry uploads. AAB stays on the local Android builder;
-the GitHub channel uses APK. The desktop updater still installs its own host
-architecture. `make mobile-ios` continues to open Xcode for development.
+the GitHub channel uses APK. The macOS updater installs the package for the
+running app’s architecture. `make mobile-ios` continues to open Xcode for development.
 
 ## `zwai web`
 
@@ -360,13 +364,15 @@ not stop a turn the engine is still running. `ctrl+x` does. `--task` stores a tu
 this process can exit when that turn settles; the row stays in Recents.
 `--goal` alone sends `/goal`. `--goal` with a separate task sets the
 objective, then sends the task. `--plan` alone sends `/plan`. `--plan`
-with a task turns planning on, then sends the task. `--workspace` is a
+with a task turns planning on, then sends the task. With `--plan` and
+`--goal` together and no explicit task, the terminal records the objective
+and sends the planning request. Planning pauses the objective. `--workspace` is a
 project working directory, not a scratch folder.
 
 | flag | meaning |
 |---|---|
 | `--task "..."` | run this task immediately. The process can exit when the turn settles. Words after the flags also count as the task, so quoting is optional: `zwai tui summarise the notes`. Omit it to wait at the composer (`ctrl+c` leaves), unless `--goal` or `--plan` is set. |
-| `--goal "..."` | standing objective on the conversation. Omit `--task` and the terminal sends `/goal` with this text and keeps the composer. Pass `--task` (or leftover words) when the first line should differ from the objective; the objective is patched first. |
+| `--goal "..."` | standing objective on the conversation. Omit both `--task` and `--plan` and the terminal sends `/goal` with this text and keeps the composer. Pass `--task` (or leftover words) when the first line should differ from the objective; the objective is patched first. |
 | `--plan "..."` | enter planning. Omit `--task` and the text is sent as `/plan`. With `--task`, planning is turned on and the task is the first user line. |
 | `--model NAME` | model name patched onto the conversation before the first line. Default: the provider's configured model. |
 | `--reasoning LEVEL` | thinking level patched onto the conversation: empty/`default`, `low`, `medium`, or `high`. Empty sends no `reasoning_effort`. |

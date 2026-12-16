@@ -82,7 +82,10 @@ func (e *Engine) prepareScheduleReport(ctx context.Context, threadID, turnID, ar
 			if previous.State == "rejected" {
 				return nil, reportAdmissionFailure(buffer, &scheduleAnswerError{Code: "no_matching_schedule"})
 			}
-			return nil, saved.ToolResult
+			if previous.State != "pending" {
+				return nil, saved.ToolResult
+			}
+			return nil, buffer.submittedReport(saved.ToolResult, nil)
 		}
 		if !errors.Is(err, store.ErrNotFound) {
 			return nil, reportAdmissionFailure(buffer, &scheduleAnswerError{Code: "answer_storage_failed", Cause: err})
@@ -138,9 +141,22 @@ func (e *Engine) prepareScheduleReport(ctx context.Context, threadID, turnID, ar
 	if err != nil {
 		return nil, goalScheduleFailure(err)
 	}
+	cancel := a.Keep != nil && !*a.Keep
+	rearm := sch != nil && !cancel && a.NextInS != 0
+	// Repeating a cadence that this turn already armed must not slide the
+	// deadline. A different interval or a consumed one-shot still needs a write.
+	if rearm && sch.Status == store.ScheduleActive && sch.ArmedTurnID == turn.ID &&
+		sch.EveryS == a.NextInS && sch.DelayS == 0 && sch.Cron == "" && !sch.NextRunAt.IsZero() {
+		rearm = false
+	}
+	if buffer != nil && historyReport == nil && !rearm && (!cancel || sch == nil || sch.Status == store.ScheduleCancelled) {
+		if receipt := buffer.queuedReport(findings); receipt != "" {
+			return nil, buffer.submittedReport(receipt, nil)
+		}
+	}
 	actionCommitted := false
 	if sch != nil {
-		if a.Keep != nil && !*a.Keep {
+		if cancel {
 			var cancelErr error
 			var changed *store.Schedule
 			if a.NextInSPresent && sch.Kind == store.ScheduleThread {
@@ -158,7 +174,7 @@ func (e *Engine) prepareScheduleReport(ctx context.Context, threadID, turnID, ar
 				e.recordScheduleCancelled(changed)
 				e.continueGoalAfterWakeStop(changed)
 			}
-		} else if a.NextInS != 0 {
+		} else if rearm {
 			if msg, err := e.interruptedWakeRefusal(threadID); err != nil {
 				return nil, scheduleToolFailure("%s", err.Error())
 			} else if msg != "" {
@@ -175,7 +191,7 @@ func (e *Engine) prepareScheduleReport(ctx context.Context, threadID, turnID, ar
 		Quiet    bool   `json:"quiet"`
 	}{Findings: findings, Quiet: quiet})
 	var committedRearm []string
-	if sch != nil && a.NextInS > 0 && (a.Keep == nil || *a.Keep) {
+	if rearm {
 		committedRearm = append(committedRearm, sch.ID)
 	}
 
@@ -207,7 +223,7 @@ func (e *Engine) prepareScheduleReport(ctx context.Context, threadID, turnID, ar
 		}
 		return nil, reportSaveFailure(buffer, failure, actionCommitted, scheduleID)
 	}
-	return nil, string(receipt)
+	return nil, buffer.submittedReport(string(receipt), &candidate)
 }
 
 // Scheduling and private report storage are distinct commits. If the latter

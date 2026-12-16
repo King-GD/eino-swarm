@@ -1,5 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { useApp } from "@/store/app"
 
 import { DesktopUpdateControl, requestDesktopUpdateCheck } from "./desktop-update"
 
@@ -50,6 +54,26 @@ describe("DesktopUpdateControl", () => {
     expect(screen.queryByTestId("desktop-update-popover")).toBeNull()
     await waitFor(() => expect(installDesktopUpdate).toHaveBeenCalledWith("1.2.4"))
     expect(await screen.findByRole("status")).toHaveTextContent("Installing the update")
+  })
+
+  it("offers a browser download for Windows and explains how to replace the executable", async () => {
+    const name = "zwai-1.2.4-windows-amd64.zip"
+    const root = "https://github.com/LubyRuffy/eino-swarm/releases/"
+    desktopUpdate.mockResolvedValue({
+      status: "available",
+      offer: { version: "1.2.4", download_only: true, asset_name: name, asset_url: root + "download/v1.2.4/" + name, page_url: root + "tag/v1.2.4" },
+    })
+    render(<DesktopUpdateControl />)
+    fireEvent.click(await screen.findByTestId("desktop-update-trigger"))
+    expect(screen.getByRole("status")).toHaveTextContent(/Windows.*1\.2\.4.*zwai\.exe/)
+    const link = screen.getByRole("link", { name: "Download ZIP" })
+    expect(link).toHaveAttribute("href", root + "download/v1.2.4/" + name)
+    expect(link).not.toHaveAttribute("download")
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }))
+    expect(screen.queryByTestId("desktop-update-trigger")).toBeNull()
+    expect(installDesktopUpdate).not.toHaveBeenCalled()
+    expect(desktopUpdateProgress).not.toHaveBeenCalled()
   })
 
   it("hides a dismissed version until a manual check", async () => {
@@ -147,15 +171,18 @@ describe("DesktopUpdateControl", () => {
     // Clicking the icon lets the user peek at status text, and Escape/outside click closes it.
     fireEvent.click(screen.getByTestId("desktop-update-trigger"))
     expect(screen.getByTestId("desktop-update-popover")).toBeInTheDocument()
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
     fireEvent.pointerDown(document.body)
     expect(screen.queryByTestId("desktop-update-popover")).toBeNull()
     expect(screen.getByRole("progressbar", { name: "Update download progress" })).toBeInTheDocument()
-    fireEvent.click(screen.getByTestId("desktop-update-trigger"))
+    const trigger = screen.getByTestId("desktop-update-trigger")
+    trigger.focus()
+    fireEvent.click(trigger)
     const popover = screen.getByTestId("desktop-update-popover")
     expect(popover).toHaveAttribute("data-state", "open")
-    fireEvent.keyDown(window, { key: "Escape" })
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
     expect(screen.queryByTestId("desktop-update-popover")).toBeNull()
-    expect(screen.getByTestId("desktop-update-trigger")).toHaveFocus()
+    await waitFor(() => expect(trigger).toHaveFocus())
   })
 
   it("keeps the checking ring (not the complete ring) while preparing before download", async () => {
@@ -172,67 +199,120 @@ describe("DesktopUpdateControl", () => {
     expect(screen.getByTestId("desktop-update-trigger").querySelector('[data-ring="complete"]')).toBeNull()
   })
 
-  it("consumes Escape before earlier window listeners such as Scheduled", async () => {
-    const pageEscape = vi.fn((e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) e.preventDefault()
+  it("shows a short localized neutral notice for development builds instead of an error", async () => {
+    desktopUpdate.mockResolvedValue({
+      status: "unsupported",
+      reason: "development",
+      message: "development build",
     })
+    render(<DesktopUpdateControl />)
+    await act(async () => { await Promise.resolve() })
+    expect(screen.queryByTestId("desktop-update")).toBeNull()
+
+    await act(async () => { requestDesktopUpdateCheck() })
+    expect(await screen.findByRole("status")).toHaveTextContent("Development build; updates unavailable.")
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Retry/i })).toBeNull()
+    expect(screen.getByTestId("desktop-update-trigger")).not.toHaveAttribute("data-tone", "danger")
+
+    act(() => { useApp.setState({ locale: "zh" }) })
+    expect(screen.getByRole("status")).toHaveTextContent("开发版本，不支持自动更新")
+  })
+
+  it("consumes Escape before earlier window listeners such as Scheduled", async () => {
+    const handledByPage = vi.fn()
+    const pageEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      e.preventDefault()
+      handledByPage()
+    }
     window.addEventListener("keydown", pageEscape)
     try {
       desktopUpdate.mockResolvedValue({ status: "available", offer: { version: "1.2.4" } })
       render(<DesktopUpdateControl />)
-      fireEvent.click(await screen.findByTestId("desktop-update-trigger"))
+      const trigger = await screen.findByTestId("desktop-update-trigger")
+      trigger.focus()
+      fireEvent.click(trigger)
       expect(screen.getByTestId("desktop-update-popover")).toBeInTheDocument()
 
-      fireEvent.keyDown(window, { key: "Escape" })
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
 
       expect(screen.queryByTestId("desktop-update-popover")).toBeNull()
-      expect(screen.getByTestId("desktop-update-trigger")).toHaveFocus()
-      expect(pageEscape).not.toHaveBeenCalled()
+      await waitFor(() => expect(trigger).toHaveFocus())
+      expect(handledByPage).not.toHaveBeenCalled()
     } finally {
       window.removeEventListener("keydown", pageEscape)
     }
   })
 
-  it("yields Escape to a newer open dialog or when the rail is inert", async () => {
+  it("yields Escape to a newer non-modal Dialog and does not steal focus on async error", async () => {
     desktopUpdate.mockResolvedValue({ status: "available", offer: { version: "1.2.4" } })
-    const { container } = render(
-      <div data-testid="rail-host">
-        <DesktopUpdateControl />
-      </div>,
-    )
+    let rejectInstall!: (error: Error) => void
+    installDesktopUpdate.mockReturnValue(new Promise((_, reject) => { rejectInstall = reject }))
+    function Harness() {
+      const [dialogOpen, setDialogOpen] = useState(false)
+      return (
+        <>
+          <DesktopUpdateControl />
+          <button type="button" onClick={() => setDialogOpen(true)}>Open settings</button>
+          <Dialog modal={false} open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogContent data-settings-workbench="">
+              <DialogTitle>Settings</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </>
+      )
+    }
+    render(<Harness />)
     fireEvent.click(await screen.findByTestId("desktop-update-trigger"))
     expect(screen.getByTestId("desktop-update-popover")).toBeInTheDocument()
 
-    // Simulate a newer open dialog (e.g. Command Palette via ⌘K or Settings via ⌘,).
-    const dialog = document.createElement("div")
-    dialog.setAttribute("role", "dialog")
-    dialog.setAttribute("data-state", "open")
-    document.body.appendChild(dialog)
-    const dialogEscape = vi.fn()
-    window.addEventListener("keydown", dialogEscape)
-    try {
-      fireEvent.keyDown(window, { key: "Escape" })
-      expect(dialogEscape).toHaveBeenCalledTimes(1)
-      expect(dialogEscape.mock.calls[0]?.[0]?.defaultPrevented).toBe(false)
-      expect(screen.getByTestId("desktop-update-popover")).toBeInTheDocument()
-    } finally {
-      window.removeEventListener("keydown", dialogEscape)
-      dialog.remove()
-    }
+    // Opening a newer non-modal dialog while the update pill is open gives Escape to the dialog.
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }))
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument()
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull()
 
-    // Simulate SettingsIdleChrome marking the rail inert without unmounting it.
-    const host = container.querySelector('[data-testid="rail-host"]')!
-    host.setAttribute("inert", "")
-    const settingsEscape = vi.fn()
-    window.addEventListener("keydown", settingsEscape)
-    try {
-      fireEvent.keyDown(window, { key: "Escape" })
-      expect(settingsEscape).toHaveBeenCalledTimes(1)
-      expect(settingsEscape.mock.calls[0]?.[0]?.defaultPrevented).toBe(false)
-      expect(screen.getByTestId("desktop-update-popover")).toBeInTheDocument()
-    } finally {
-      window.removeEventListener("keydown", settingsEscape)
-      host.removeAttribute("inert")
-    }
+    // Start an install, open non-modal Settings, then fail the install asynchronously:
+    // Settings must stay open instead of losing focus to the update error popover.
+    fireEvent.click(screen.getByTestId("desktop-update-trigger"))
+    fireEvent.click(screen.getByRole("button", { name: "Update" }))
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }))
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument()
+
+    await act(async () => {
+      rejectInstall(new Error("download timed out"))
+      await Promise.resolve()
+    })
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument()
+    expect(screen.queryByTestId("desktop-update-popover")).toBeNull()
+    expect(screen.getByTestId("desktop-update-trigger")).toHaveAttribute("data-tone", "danger")
+  })
+
+  it("does not steal focus from an active composer input when an async install fails", async () => {
+    desktopUpdate.mockResolvedValue({ status: "available", offer: { version: "1.2.4" } })
+    let rejectInstall!: (error: Error) => void
+    installDesktopUpdate.mockReturnValue(new Promise((_, reject) => { rejectInstall = reject }))
+    render(
+      <>
+        <DesktopUpdateControl />
+        <input aria-label="Composer" />
+      </>,
+    )
+    fireEvent.click(await screen.findByTestId("desktop-update-trigger"))
+    fireEvent.click(screen.getByRole("button", { name: "Update" }), { detail: 1 })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    const composer = screen.getByRole("textbox", { name: "Composer" })
+    composer.focus()
+    expect(composer).toHaveFocus()
+
+    await act(async () => {
+      rejectInstall(new Error("download timed out"))
+      await Promise.resolve()
+    })
+    expect(screen.getByRole("alert")).toHaveTextContent("download timed out")
+    expect(composer).toHaveFocus()
+    fireEvent.keyDown(composer, { key: "Enter" })
+    expect(installDesktopUpdate).toHaveBeenCalledTimes(1)
   })
 })

@@ -301,26 +301,31 @@ func TestGraphFileIdentityRequiresTheExactOriginalWriteCall(t *testing.T) {
 }
 
 func TestGraphIncompleteOrFailedToolReceiptCannotSettleWork(t *testing.T) {
-	f := newGraphFixture(t, false)
-	caller := GraphCaller{ThreadID: f.owner, TurnID: f.turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true}
 	for name, text := range map[string]string{
-		"generic-ok":       "OK",
-		"text-error":       "Error: The report was not read",
-		"structured-error": `{"error":{"message":"The report was not read"}}`,
-		"mcp-error":        `{"isError":true,"text":"The report was not read"}`,
-		"ok-false":         `{"ok":false,"text":"The report was not read"}`,
-		"success-false":    `{"success":false,"text":"The report was not read"}`,
-		"pending":          `{"status":"pending","attempt":"in progress"}`,
-		"background":       `{"status":"running","session_id":"execution-1","stdout":"First invoice reviewed"}`,
-		"unknown":          `{"status":"unknown","session_id":"execution-2","stdout":""}`,
-		"failed":           `{"failed":true,"stdout":"First invoice reviewed"}`,
-		"nonzero-exit":     `{"status":"exited","exit_code":9,"stdout":"First invoice reviewed"}`,
+		"generic-ok":         "OK",
+		"text-error":         "Error: The report was not read",
+		"structured-error":   `{"error":{"message":"The report was not read"}}`,
+		"mcp-error":          `{"isError":true,"text":"The report was not read"}`,
+		"ok-false":           `{"ok":false,"text":"The report was not read"}`,
+		"mixed-types":        `{"ok":false,"status":409,"text":"The report was not read"}`,
+		"duplicate-status":   `{"success":false,"success":true,"text":"The report was not read"}`,
+		"conflicting-status": `{"ok":true,"status":"rejected","text":"The report was not read"}`,
+		"success-false":      `{"success":false,"text":"The report was not read"}`,
+		"pending":            `{"status":"pending","attempt":"in progress"}`,
+		"background":         `{"status":"running","session_id":"execution-1","stdout":"First invoice reviewed"}`,
+		"unknown":            `{"status":"unknown","session_id":"execution-2","stdout":""}`,
+		"failed":             `{"failed":true,"stdout":"First invoice reviewed"}`,
+		"nonzero-exit":       `{"status":"exited","exit_code":9,"stdout":"First invoice reviewed"}`,
 	} {
-		cites := f.toolCitation(name, text, text)
-		f.citedApply(caller, graph.Batch{Todos: []graph.TodoInput{{Title: "Review all invoices", Status: graph.TodoDone, Citations: cites}}}, graph.ErrInvalid)
-	}
-	if rows := f.read(GraphQuery{Todos: true}).Todos; len(rows) != 0 {
-		t.Fatalf("uncorroborated acknowledgement created settled work: %+v", rows)
+		t.Run(name, func(t *testing.T) {
+			f := newGraphFixture(t, false)
+			caller := GraphCaller{ThreadID: f.owner, TurnID: f.turn.ID, AgentID: "manager", CurrentToolCallID: "update", ToolEvidenceOnly: true}
+			cites := f.toolCitation(name, text, text)
+			f.citedApply(caller, graph.Batch{Todos: []graph.TodoInput{{Title: "Review all invoices", Status: graph.TodoDone, Citations: cites}}}, graph.ErrInvalid)
+			if rows := f.read(GraphQuery{Todos: true}).Todos; len(rows) != 0 {
+				t.Fatalf("uncorroborated acknowledgement created settled work: %+v", rows)
+			}
+		})
 	}
 }
 

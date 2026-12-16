@@ -20,7 +20,7 @@ import {
   phoneWorkTicker,
   type CompactBlock,
 } from "@/lib/transcript"
-import { scheduleToolNotice } from "@/lib/inbox-preview"
+import { PROJECT_TOPIC_TOOL, scheduleToolNotice } from "@/lib/inbox-preview"
 import {
   dropPackedJson,
   jsonPreview,
@@ -219,6 +219,7 @@ function ToolChip({ block }: { block: CompactBlock }) {
 }
 
 function toolChipSummary(b: CompactBlock): string {
+  if (b.toolName === PROJECT_TOPIC_TOOL) return ""
   if (b.pending && b.toolProgress) return clip(lastLine(b.toolProgress), 72)
   const roster = formatRoster(rosterCounts(b.text) || rosterCounts(b.args))
   if (roster) return roster
@@ -228,6 +229,9 @@ function toolChipSummary(b: CompactBlock): string {
 }
 
 function packedBody(block: CompactBlock): string {
+  if (block.toolName === PROJECT_TOPIC_TOOL) {
+    return block.pending || block.writing || block.text === block.toolName ? "" : clip(block.text, 400)
+  }
   if (block.pending && block.toolProgress) return clip(block.toolProgress, 400)
   const roster = rosterLines(block.text)
   if (roster.length) return roster.join("\n")
@@ -393,6 +397,7 @@ export function ThreadLog({
   historyWork = [],
   historyAgent = "manager",
   allowInputEdit,
+  planning,
   reasoningMarquee = false,
 }: {
   blocks: CompactBlock[]
@@ -409,10 +414,12 @@ export function ThreadLog({
   historyWork?: HistoryWork[]
   historyAgent?: string
   allowInputEdit?: boolean
+  planning?: boolean
   reasoningMarquee?: boolean
 }) {
-  const [editSeq, setEditSeq] = useState(0)
-  const closeEditor = useCallback((seq: number) => setEditSeq((current) => current === seq ? 0 : current), [])
+  const [edit, setEdit] = useState<{ seq: number; planning?: boolean }>()
+  const editSeq = edit?.seq ?? 0
+  const closeEditor = useCallback((seq: number) => setEdit((current) => current?.seq === seq ? undefined : current), [])
   const editing = allowInputEdit && blocks.some((block) => block.kind === "user" && block.sourceSeq === editSeq)
   const deferred = historyWork.filter((range) => !range.agent_ids || range.agent_ids.includes(historyAgent))
   const visible = visibleModelRequestNotices(blocks)
@@ -466,7 +473,7 @@ export function ThreadLog({
         const seq = item.block.sourceSeq ?? 0
         const canEdit = allowInputEdit && imageOwner && item.block.kind === "user" && seq > 0
         const node = canEdit && editing && seq === editSeq
-          ? <HistoryInputEditor owner={imageOwner} seq={seq} disabled={continueDisabled} onClose={closeEditor} />
+          ? <HistoryInputEditor owner={imageOwner} seq={seq} planning={edit?.planning || planning} disabled={continueDisabled} onClose={closeEditor} />
           : item.block.imageGeneration
           ? <PairedImageResult data={item.block.imageGeneration} link={imageOwner?.link} threadId={imageOwner?.threadId} />
           : pause ? <IterationLimitCard pause={pause} target={target}
@@ -482,7 +489,7 @@ export function ThreadLog({
             {canEdit && !editing ? (
               <button type="button" aria-label={t("editInput.title")} disabled={continueDisabled}
                 className="ml-auto flex size-11 items-center justify-center rounded-md text-muted-foreground active:bg-accent disabled:opacity-50"
-                onClick={() => setEditSeq(seq)}>
+                onClick={() => setEdit({ seq, planning })}>
                 <Pencil className="size-4" aria-hidden />
               </button>
             ) : null}

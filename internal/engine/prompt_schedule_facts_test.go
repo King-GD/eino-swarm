@@ -73,7 +73,7 @@ func TestScheduledListPreservesExactMatchingFields(t *testing.T) {
 		{ID: "sch_cron", Kind: store.ScheduleThread, Cron: "7 * * * *", NextRunAt: next},
 	} {
 		t.Run(row.ID, func(t *testing.T) {
-			section := scheduleSection([]store.Schedule{row})
+			section := scheduleSection([]store.Schedule{row}, false)
 			for _, fact := range []string{
 				"These ids may be quoted in an answer or passed to cancel_schedule, never to schedule_wake",
 				"id=" + row.ID,

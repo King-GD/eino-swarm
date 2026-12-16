@@ -293,6 +293,7 @@ type projectContext struct {
 	sections string
 	notes    []memory.NoteRecord
 	planning bool
+	hasTopic bool
 	// tools is the manager set. Workers get the read-only skill tools in
 	// viewTools alongside their workspace tools.
 	tools     []tool.BaseTool
@@ -416,8 +417,18 @@ func (e *Engine) projectContextForQuery(th *store.Thread, query string) (*projec
 		} else {
 			pc.memory = mem
 			pc.notes = snap.Records
-			pc.tools = memory.TaskTools(mem, p.ID, graphEnabled)
 			pc.viewTools = memory.TaskViewTools(mem, p.ID)
+			if pc.planning {
+				pc.tools = memory.TaskViewTools(mem, p.ID)
+			} else {
+				pc.tools = memory.TaskTools(mem, p.ID, graphEnabled)
+			}
+			if settings.RelevantContext {
+				pc.hasTopic = true
+				topic := memory.NewTopicTool(mem, e.topicHistory(p.ID))
+				pc.tools = append(pc.tools, topic)
+				pc.viewTools = append(pc.viewTools, topic)
+			}
 			// An unreadable skills directory costs the index, not the notes.
 			if skills, err = mem.ListSkills(); err != nil {
 				e.log.Warn("could not list a project's skills", "project", p.ID, "err", err)
@@ -432,11 +443,22 @@ func (e *Engine) projectContextForQuery(th *store.Thread, query string) (*projec
 					facts = e.projectRecallRecords(p.ID)
 				}
 				skills, related = memory.RelevantContext(query, skills, settings.IndexMax(), knowledge, facts, settings.Limit())
+				if strings.TrimSpace(knowledge.Text) != "" {
+					related = memory.WithReferenceChecks(related, settings.Limit())
+				}
 			}
-			pc.workerText = memory.WorkerPromptSections(snap, skills, settings.IndexMax(), graphEnabled) + related
 		}
 	}
-	pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, settings.IndexMax(), pc.memory != nil, graphEnabled) + related
+	if pc.planning && pc.memoryLive() {
+		pc.sections, pc.workerText = memory.PlanningPromptSections(p.SystemPrompt, snap, skills, settings.IndexMax())
+	} else {
+		pc.sections = memory.PromptSections(p.SystemPrompt, snap, skills, settings.IndexMax(), pc.memoryLive(), graphEnabled)
+		if pc.memoryLive() {
+			pc.workerText = memory.WorkerPromptSections(snap, skills, settings.IndexMax(), graphEnabled)
+		}
+	}
+	pc.sections += related
+	pc.workerText += related
 	e.attachExternalSkills(pc)
 	return pc, nil
 }

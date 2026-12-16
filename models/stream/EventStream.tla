@@ -24,6 +24,8 @@ CONSTANTS
     MarkerUnstored,       \* the rewind marker is broadcast with seq 0 and never stored
     MarkerAfterUnlock,    \* the rewind marker is broadcast after the record lock is released
     CommitOnMarkerFailure, \* a failed marker write leaves the earlier truncate committed
+    CutDespiteModeChange, \* a stale edit still cuts the stored suffix and publishes a marker
+    ReopenWithoutReceipt, \* the turn reopens even when failure_continued cannot be stored
     PublishSkippedInsert, \* a zero-row INSERT is reported as a stored event
     BroadcastAfterUnlock, \* a stored row is broadcast after the record lock is released
     DropWhenSlow,         \* a stored row that does not fit a slow reader is dropped unflagged
@@ -35,6 +37,7 @@ None == [seq |-> 0, cut |-> 0]
 Events == [seq : 0..MaxSeq, cut : 0..MaxSeq]
 
 VARIABLES
+    retrySeq,  \* failure_continued committed with a reopened turn, cleared by its rewind
     stored,    \* rows in the database
     next,      \* the engine's in-memory sequence counter
     outbox,    \* stored rows not yet broadcast (only with BroadcastAfterUnlock)
@@ -50,7 +53,7 @@ VARIABLES
     chatIdMixed, \* a panel cursor was used as Last-Event-ID
     ghost      \* scenario tags for the reachability witnesses
 
-vars == <<stored, next, outbox, pending, chan, lagged, up, view, highest, budget, top, ghost, panelCursor, chatIdMixed>>
+vars == <<retrySeq, stored, next, outbox, pending, chan, lagged, up, view, highest, budget, top, ghost, panelCursor, chatIdMixed>>
 
 Max(S) == IF S = {} THEN 0 ELSE CHOOSE x \in S : \A y \in S : y <= x
 Seqs(S) == {e.seq : e \in S}
@@ -78,6 +81,7 @@ CatchUpView(v, h) ==
        \cup {e.seq : e \in {x \in r : x.cut = 0 /\ \A m \in cuts : ~(m.seq > x.seq /\ x.seq >= m.cut)}}
 
 Init ==
+    /\ retrySeq = 0
     /\ stored = {}
     /\ next = 0
     /\ outbox = {}
@@ -96,6 +100,7 @@ Init ==
 Record ==
     /\ next < MaxSeq
     /\ LET ev == [seq |-> next + 1, cut |-> 0] IN
+       /\ retrySeq' \in (IF budget.restart > 0 THEN {retrySeq, ev.seq} ELSE {retrySeq})
        /\ stored' = stored \cup {ev}
        /\ next' = next + 1
        /\ top' = Max({top, next + 1})
@@ -111,6 +116,7 @@ Record ==
 RejectRecord ==
     /\ "recordRejected" \notin ghost /\ next < MaxSeq
     /\ next' = next + 1
+    /\ retrySeq' = IF ReopenWithoutReceipt THEN next + 1 ELSE retrySeq
     /\ IF PublishSkippedInsert
        THEN /\ top' = next + 1
             /\ Push([seq |-> next + 1, cut |-> 0])
@@ -124,8 +130,9 @@ Flush ==
         /\ outbox' = outbox \ {ev}
     /\ UNCHANGED <<stored, next, pending, up, view, highest, budget, top, ghost, panelCursor, chatIdMixed>>
 
-(* Engine.applyRewind: truncate from a stored row, then announce the cut. *)
-Rewind ==
+(* The cut and its stored marker are one transaction. RewriteAdmission
+   models the mode change between preparing the replacement and this cut. *)
+CommitCut ==
     /\ budget.rewind > 0
     /\ pending = None
     /\ \E from \in RowSeqs(stored) :
@@ -133,6 +140,7 @@ Rewind ==
             marker == IF MarkerUnstored THEN [seq |-> 0, cut |-> from]
                       ELSE [seq |-> next + 1, cut |-> from]
         IN /\ MarkerUnstored \/ next < MaxSeq
+           /\ retrySeq' = IF retrySeq >= from THEN 0 ELSE retrySeq
            /\ stored' = IF MarkerUnstored THEN kept ELSE kept \cup {marker}
            /\ next' = IF MarkerUnstored THEN next ELSE next + 1
            /\ top' = IF MarkerUnstored THEN top ELSE Max({top, next + 1})
@@ -140,7 +148,21 @@ Rewind ==
               THEN pending' = marker /\ UNCHANGED <<chan, lagged, panelCursor, chatIdMixed>>
               ELSE Push(marker) /\ UNCHANGED pending
     /\ budget' = [budget EXCEPT !.rewind = @ - 1]
-    /\ UNCHANGED <<outbox, up, view, highest, ghost, panelCursor, chatIdMixed>>
+    /\ UNCHANGED <<outbox, up, view, highest, panelCursor, chatIdMixed>>
+
+Rewind == CommitCut /\ UNCHANGED ghost
+
+(* Refusing an edit on a changed thread must leave durable and live
+   history intact even if the reader is behind or about to reconnect. *)
+history == <<stored, next, retrySeq, outbox, pending, chan, lagged, up,
+             view, highest, top, panelCursor, chatIdMixed>>
+StaleEdit ==
+    /\ budget.rewind > 0 /\ pending = None /\ RowSeqs(stored) # {}
+    /\ IF CutDespiteModeChange THEN CommitCut
+       ELSE /\ UNCHANGED history
+            /\ budget' = [budget EXCEPT !.rewind = @ - 1]
+    /\ ghost' = IF history' # history THEN ghost \cup {"staleCut"}
+                ELSE IF budget.restart > 0 THEN ghost \cup {"editRejected"} ELSE ghost
 
 (* A failed marker write rolls back the cut. The old two-transaction path
    had already deleted those rows, and its seq-zero notice could not replay. *)
@@ -220,9 +242,11 @@ InspectorFrame(mixID) ==
     /\ chatIdMixed' = (chatIdMixed \/ mixID)
     /\ UNCHANGED <<stored, next, outbox, pending, chan, lagged, up, view, budget, top, ghost>>
 
-Next == InspectorFrame(PanelCursorAsChatID) \/ InspectorFrame(WorkRevisionAsChatID)
-        \/ Record \/ RejectRecord \/ Flush \/ Rewind \/ RejectMarker \/ EmitMarker \/ Deliver \/ CatchUp
+OtherStep == InspectorFrame(PanelCursorAsChatID) \/ InspectorFrame(WorkRevisionAsChatID)
+        \/ Flush \/ RejectMarker \/ EmitMarker \/ Deliver \/ CatchUp
         \/ Drop \/ Reconnect \/ Restart
+
+Next == Record \/ RejectRecord \/ Rewind \/ StaleEdit \/ (OtherStep /\ UNCHANGED retrySeq)
 
 Spec == Init /\ [][Next]_vars
 
@@ -230,6 +254,7 @@ Spec == Init /\ [][Next]_vars
 (* Safety *)
 
 TypeOK ==
+    /\ retrySeq \in 0..MaxSeq
     /\ panelCursor \in 0..MaxSeq /\ chatIdMixed \in BOOLEAN
     /\ stored \subseteq Events /\ outbox \subseteq Events /\ pending \in Events
     /\ next \in 0..MaxSeq /\ highest \in 0..MaxSeq
@@ -241,16 +266,23 @@ ConvergedView ==
     (up /\ chan = <<>> /\ ~lagged /\ outbox = {} /\ pending = None)
         => view = RowSeqs(stored)
 
+(* A reopened turn must retain its same-transaction failure_continued. *)
+RetryHasReceipt == retrySeq = 0 \/ retrySeq \in RowSeqs(stored)
+
 (* A sequence number names one row for good: it is the reader's dedupe key *)
 (* and its resume cursor, so the counter never falls below one it issued.   *)
 SeqIdentity == next >= top
 
 PanelCursorIsIndependent == ~chatIdMixed
+StaleEditPreservesHistory == "staleCut" \notin ghost
 
 -----------------------------------------------------------------------------
 (* Witnesses: each must be violated, showing its scenario is reachable. *)
 
+NeverRestartedRetry == ~(retrySeq > 0 /\ budget.restart = 0 /\ up /\ retrySeq \in view)
 NeverPanelFrame == panelCursor = 0
+NeverRecoverAfterStaleEdit ==
+    ~("editRejected" \in ghost /\ budget.restart = 0 /\ up /\ view # {} /\ view = RowSeqs(stored))
 NeverCatchUpAcrossRewind == "catchUpAcrossRewind" \notin ghost
 NeverRecordAfterRestart == ~("recordAfterRestart" \in ghost /\ budget.rewind = 0 /\ up /\ chan = <<>>)
 NeverRecoverAfterMarkerRefusal ==

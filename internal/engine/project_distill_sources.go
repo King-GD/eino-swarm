@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -115,8 +114,7 @@ func distillOriginalEvents(events []store.Event) []store.Event {
 			}
 		}
 		if ev.Kind == swarm.NotifyToolResult.String() {
-			var receipt map[string]any
-			if derived[key] || (json.Unmarshal([]byte(ev.Text), &receipt) == nil && receipt["ok"] == false) {
+			if derived[key] || store.ToolResultCannotSettle(ev.Text) {
 				continue
 			}
 		}
@@ -126,7 +124,7 @@ func distillOriginalEvents(events []store.Event) []store.Event {
 }
 
 func derivedDistillationTool(name string) bool {
-	return memoryWriteTool(name) || isWorkRecordTool(name) ||
+	return derivedMemoryTool(name) || isWorkRecordTool(name) ||
 		name == reviewBatchToolName || name == distillBatchName || name == ToolQueryHistory
 }
 

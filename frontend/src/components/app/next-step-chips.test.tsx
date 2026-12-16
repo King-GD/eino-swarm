@@ -77,6 +77,57 @@ afterEach(() => {
 })
 
 describe("NextStepChips", () => {
+  it.each([
+    ["message", items[0]],
+    ["goal", "/goal process updates"],
+    ["plan", "/plan check dependencies"],
+    ["image", "/image a small icon"],
+  ])("carries the original planning restriction for %s suggestions across draft storage", async (kind, item) => {
+    const activeId = "th_suggestion_" + kind
+    const key = `thread:${activeId}`
+    const { records } = mockDraftStorage()
+    const setGoal = vi.fn()
+    const setPlan = vi.fn()
+    let saved: ComposerDraftRecord | undefined
+    const send = vi.fn(async (_text: string, _images: unknown, options?: { onPlanningRefused?: () => void }) => {
+      saved = records.get(key)
+      options?.onPlanningRefused?.()
+      return false
+    })
+    seed({ activeId, threads: [{ id: activeId, plan_mode: true }], send, setGoal, setPlan,
+      transcript: { ...emptyTranscript(), prediction: { items: [item], text: item, turnId: "tn_scope" } },
+    })
+    render(<NextStepChips turnId="tn_scope" />)
+    await waitFor(() => expect(screen.getByText(item).closest("button")).not.toBeDisabled())
+    fireEvent.click(screen.getByText(item))
+    await waitFor(() => expect(send).toHaveBeenCalledWith(item, undefined, expect.objectContaining({
+      threadId: activeId, planningOnly: true,
+      ...(kind === "goal" || kind === "plan" ? { command: kind } : {}),
+    })))
+    expect(saved).toMatchObject({ text: item, state: "sending", planning_only: true })
+    await waitFor(() => expect(records.get(key)).toMatchObject({ text: item, state: "editing", planning_only: true }))
+    expect(setGoal).not.toHaveBeenCalled()
+    expect(setPlan).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledOnce()
+  })
+
+  it("does not replace an emptied planning draft with a suggestion", async () => {
+    const activeId = "th_empty_protected"
+    const key = `thread:${activeId}`
+    const { records } = mockDraftStorage({ key, planning_only: true })
+    const send = vi.fn(async () => true)
+    seed({ activeId, transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } }, send })
+    render(<NextStepChips turnId="tn_1" />)
+    const draft = composerDraftSession(key)
+    await waitFor(() => expect(draft.getSnapshot().loaded).toBe(true))
+    const chip = screen.getByText(items[0]).closest("button")
+    expect(chip).toBeDisabled()
+    fireEvent.click(chip!)
+    await expect(draft.beginSendText(items[0])).rejects.toThrow()
+    expect(records.get(key)).toMatchObject({ text: "", revision: 0, planning_only: true })
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it("renders shared Button primitives and sends the clicked suggestion via queued delivery", async () => {
     const send = vi.fn(async () => true)
     seed({ transcript: { ...emptyTranscript(), prediction: { items, text: items[0], turnId: "tn_1" } }, send })

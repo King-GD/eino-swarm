@@ -10,6 +10,8 @@ type Viewport = { zoom: number; x: number; y: number }
 
 const captured = vi.hoisted(() => ({
   hover: (_node: { id: string }) => {},
+  nodeDrag: (_node: { id: string; fullLabel?: string; radius?: number; x?: number; y?: number }) => {},
+  engineTick: () => {},
   nodeLabel: (_node: { label: string }): string | HTMLElement => "unset",
   nodeVisibility: undefined as undefined | ((node: { hidden?: boolean }) => boolean),
   linkVisibility: undefined as undefined | ((link: { source: { hidden?: boolean }; target: { hidden?: boolean } }) => boolean),
@@ -57,6 +59,9 @@ vi.mock("force-graph", () => ({
           return proxy
         }
         if (prop === "onNodeHover") return (fn: typeof captured.hover) => { captured.hover = fn; return proxy }
+        if (prop === "onNodeDrag") return (fn: typeof captured.nodeDrag) => { captured.nodeDrag = fn; return proxy }
+        if (prop === "onEngineTick") return (fn: typeof captured.engineTick) => { captured.engineTick = fn; return proxy }
+        if (prop === "graph2ScreenCoords") return (x = 0, y = 0) => ({ x: x + 150, y: y + 140 })
         if (prop === "nodeLabel") return (fn: typeof captured.nodeLabel) => { captured.nodeLabel = fn; return proxy }
         if (prop === "nodeVisibility") return (fn?: typeof captured.nodeVisibility) => { if (fn) captured.nodeVisibility = fn; return fn ? proxy : captured.nodeVisibility }
         if (prop === "linkVisibility") return (fn?: typeof captured.linkVisibility) => { if (fn) captured.linkVisibility = fn; return fn ? proxy : captured.linkVisibility }
@@ -204,6 +209,12 @@ describe("the side-panel graph", () => {
     const tooltip = screen.getByTestId("graph-hover-name")
     expect(tooltip).toHaveTextContent(label)
     expect(tooltip).toHaveProperty("childElementCount", 0)
+    const anchor = screen.getByTestId("graph-hover-anchor")
+    expect(anchor).toHaveStyle({ left: "141px", top: "131px", width: "18px", height: "18px" })
+
+    // Reproject when the hovered node moves during dragging or layout ticks.
+    act(() => captured.nodeDrag({ id: "n", fullLabel: label, radius: 9, x: 40, y: 20 }))
+    expect(screen.getByTestId("graph-hover-anchor")).toHaveStyle({ left: "181px", top: "151px", width: "18px", height: "18px" })
   })
 
   it("keeps the enlarged graph free of duplicate tooltips", () => {

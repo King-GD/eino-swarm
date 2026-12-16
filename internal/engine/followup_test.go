@@ -210,7 +210,7 @@ func TestLateSteerBeatsAQueuedFollowup(t *testing.T) {
 	rt := e.runtimeFor(th.ID)
 	rt.runLateSteerMessages(store.TurnDone, []*schema.Message{
 		schema.UserMessage("[steer] keep it shorter"),
-	})
+	}, "")
 	rt.flushFollowup(store.TurnDone, "")
 	turns := waitForTurnCount(t, e, th.ID, 1)
 	if turns[0].UserText != "keep it shorter" {

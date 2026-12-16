@@ -1,4 +1,4 @@
-import type { DesktopUpdate, DesktopUpdateProgress } from "./api"
+import type { DesktopUpdate, DesktopUpdateOffer, DesktopUpdateProgress } from "./api"
 
 // Match the existing release cache so a long-lived window notices new builds
 // without repeatedly reaching GitHub when the user switches applications.
@@ -28,11 +28,22 @@ export type DesktopUpdatePhase =
   | { kind: "hidden" }
   | { kind: "checking" }
   | { kind: "current" }
-  | { kind: "available"; version: string }
+  | { kind: "available"; version: string; downloadURL?: string }
   | { kind: "working"; progress?: DesktopUpdateProgress }
   | { kind: "restarting" }
-  | { kind: "unsupported"; message: string }
+  | { kind: "unsupported"; message: string; reason?: string }
   | { kind: "error"; message: string; version?: string }
+
+// The service pins the repository. Require the same release and architecture
+// on the link handed to the browser, even for a partial or stale API reply.
+function windowsDownload(offer: DesktopUpdateOffer): string | undefined {
+  const { version, page_url: page, asset_url: link, asset_name: name } = offer
+  if (offer.download_only !== true || !page || !link || !name || !/^\d+\.\d+\.\d+$/.test(version)) return
+  if (name !== `zwai-${version}-windows-arm64.zip` && name !== `zwai-${version}-windows-amd64.zip`) return
+  const root = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\//.exec(page)?.[0]
+  if (!root || page !== root + "tag/v" + version || link !== root + "download/v" + version + "/" + name) return
+  return link
+}
 
 interface UpdateClient {
   check: (fresh: boolean) => Promise<DesktopUpdate>
@@ -80,18 +91,33 @@ export class DesktopUpdateController {
         if (this.disposed || id !== this.sequence) return
         this.active = null
         const version = result.status === "available" ? result.offer?.version : undefined
+        let downloadURL: string | undefined
+        const offer = result.offer
+        if (version && offer && (offer.download_only || offer.asset_name?.includes("-windows-"))) {
+          downloadURL = windowsDownload(offer)
+          if (!downloadURL) {
+            this.lastSuccess = null
+            if (manual) this.paint({ kind: "error", message: "" })
+            return
+          }
+        }
         if (version || result.status === "current" || result.status === "unsupported") {
           this.lastSuccess = this.client.now?.() ?? Date.now()
         } else this.lastSuccess = null
         if (version) {
           this.paint(!manual && this.client.dismissedVersion() === version
             ? { kind: "hidden" }
-            : { kind: "available", version })
+            : { kind: "available", version, downloadURL })
         } else if (result.status === "current") {
           this.paint({ kind: manual ? "current" : "hidden" })
         } else if (result.status === "unsupported") {
-          if (manual) this.paint({ kind: "unsupported", message: result.message ?? "" })
-          else if (this.phase.kind === "error") this.paint({ kind: "hidden" })
+          if (manual) {
+            this.paint({
+              kind: "unsupported",
+              message: result.message ?? "",
+              ...(result.reason ? { reason: result.reason } : {}),
+            })
+          } else if (this.phase.kind === "error") this.paint({ kind: "hidden" })
         } else if (manual) {
           this.paint({ kind: "error", message: result.message ?? "" })
         }
@@ -106,7 +132,7 @@ export class DesktopUpdateController {
   }
 
   install() {
-    if (this.disposed || this.phase.kind !== "available") return
+    if (this.disposed || this.phase.kind !== "available" || this.phase.downloadURL) return
     this.installVersion(this.phase.version)
   }
 

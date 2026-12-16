@@ -32,12 +32,14 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 		wantStatus           string
 		finalChecks          int32
 		corrections          int
+		duplicate            bool
 		refuseRejectionWrite bool
 	}{
 		{name: "findings-survive-final-refusal", reports: []string{finding}, final: falseFinal, wantReport: true, wantStatus: store.TurnError, finalChecks: 2, corrections: 1},
 		{name: "unsupported-report-cannot-discard-an-independent-safe-final", reports: []string{falseReportA}, final: safeFinal, wantStatus: store.TurnDone, finalChecks: 1},
 		{name: "unsupported-report-cannot-discard-a-final-supported-by-its-committed-action", reports: []string{falseReportA}, final: armedFinal, wantStatus: store.TurnDone, finalChecks: 1},
 		{name: "findings-survive-two-report-refusals", reports: []string{falseReportA, falseReportB, finding}, final: falseFinal, wantReport: true, wantStatus: store.TurnError, finalChecks: 2, corrections: 1},
+		{name: "duplicate-cannot-bypass-report-verification", reports: []string{falseReportA, falseReportA}, duplicate: true, final: safeFinal, wantStatus: store.TurnDone, finalChecks: 1, corrections: 1},
 		{name: "report-storage-failure-blocks-publication", reports: []string{falseReportA}, final: safeFinal, wantStatus: store.TurnError, refuseRejectionWrite: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -169,10 +171,17 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 			if got.Status != tc.wantStatus || tc.wantStatus == store.TurnError && (got.Final != "" || !strings.Contains(got.Error, wantError)) || tc.wantStatus == store.TurnDone && got.Final != tc.final {
 				t.Fatalf("wrong report/final admission: %+v", got)
 			}
-			if managers.Load() != int32(len(tc.reports)+1+tc.corrections) || scheduleAnswerRetryCount(t, e, turn.ID) != tc.corrections {
+			wantManagers, wantVerifications := len(tc.reports)+1+tc.corrections, len(tc.reports)
+			if tc.duplicate {
+				// No manager final precedes the correction, and the duplicate
+				// has no second private candidate to verify.
+				wantManagers--
+				wantVerifications--
+			}
+			if managers.Load() != int32(wantManagers) || scheduleAnswerRetryCount(t, e, turn.ID) != tc.corrections {
 				t.Fatalf("a distinct report changed the final's correction budget: managers=%d policy=%d", managers.Load(), policies.Load())
 			}
-			if finalChecks.Load() != tc.finalChecks || policies.Load() != int32(len(tc.reports))+tc.finalChecks {
+			if finalChecks.Load() != tc.finalChecks || policies.Load() != int32(wantVerifications)+tc.finalChecks {
 				t.Fatalf("the independent final was not verified exactly when expected: final=%d all=%d", finalChecks.Load(), policies.Load())
 			}
 			row, err := e.store.GetSchedule(sch.ID)
@@ -180,7 +189,8 @@ func TestScheduledReportsAreAdmittedIndependentlyOfOtherClaims(t *testing.T) {
 				t.Fatalf("report refusal changed committed scheduling: %+v %v", row, err)
 			}
 			var actions int64
-			if err := e.store.DB().Table("report_isolation_actions").Count(&actions).Error; err != nil || actions != int64(len(tc.reports)) {
+			// Different findings share the first committed interval in this turn.
+			if err := e.store.DB().Table("report_isolation_actions").Count(&actions).Error; err != nil || actions != 1 {
 				t.Fatalf("report admission repeated a schedule action: count=%d error=%v", actions, err)
 			}
 			owner, err := e.store.GetThread(th.ID)

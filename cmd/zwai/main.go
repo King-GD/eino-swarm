@@ -164,7 +164,7 @@ usage:
         the long-lived process shells attach to; started for you when none is running
 
   zwai tui [--task "..."] [--goal "..."] [--plan "..."] [--model NAME] [--reasoning LEVEL] [--workspace DIR] [--data-dir DIR] [--mock]
-        terminal swarm: omit --task for a composer; --goal / --plan start that work immediately
+        terminal swarm: omit --task for a composer. With both --plan and --goal, planning comes first.
 
   zwai trace <turn-id|conversation-id> [--data-dir DIR] [--full]
         print a turn's timeline and every model call it made

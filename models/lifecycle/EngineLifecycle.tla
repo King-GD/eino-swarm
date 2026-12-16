@@ -29,6 +29,7 @@ ModelModeAdmission(active, admissions, restoring, frozen) ==
 
 CONSTANTS
     DeadlineKillsChild,     \* the handoff deadline also bounds the replacement child
+    OpenHandleMeansAlive,  \* an exited Windows process still has an open handle
     RestoreBeforeListen,    \* the replacement restores before publishing its lease
     StopRacesRestore,       \* Stop is not serialized with one conversation's restoration
     HeadlessWaiterUnheld,   \* pre-170: web --no-open reports ready without a held client
@@ -46,6 +47,7 @@ CONSTANTS
     ParkedAdmissionNonAtomic, \* choose/take drops the parked runtime before successor occupancy
     ParkedOwnerCheckedLate, \* attach retained workers before validating their project
     RestoreOwnerCheckedLate, \* occupy before checking a tagged worker's project
+    IgnoreFailureRetry,     \* convergence uses a manager error superseded by human retry
     SkipParkedIndexEntry,   \* a terminal manager hides its live parked checkpoint
     MaxTurns
 
@@ -289,12 +291,16 @@ HandoffTimesOut ==
     /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
 
+(* A kernel handle may outlive the old process. Treating a successful     *)
+(* OpenProcess as liveness makes the launcher abandon a saved checkpoint *)
+(* after ACK even when the old engine has already released the lease.    *)
 OldExits ==
     /\ launcher = "acked" /\ eng["old"] = "frozen"
     /\ eng' = [eng EXCEPT !["old"] = "exited"]
+    /\ launcher' = IF OpenHandleMeansAlive THEN "failed" ELSE launcher
     /\ lease' = IF lease = "old" THEN "none" ELSE lease
     /\ updateHold' = FALSE
-    /\ UNCHANGED <<stopping, sampled, hold, launcher, target, deadline, work, owner,
+    /\ UNCHANGED <<stopping, sampled, hold, target, deadline, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, transfer>>
 
 Spawn ==
@@ -354,7 +360,9 @@ ReadCheckpoint ==
     /\ eng["new"] = RestoringHere /\ restorePhase = "pending"
     /\ checkpoint # "none"
     /\ IF stopped THEN snapshot' = "none"
-       ELSE snapshot' \in (IF checkpoint = "none" THEN {"none"} ELSE {checkpoint, "foreign"})
+       ELSE IF checkpoint = "running"
+            THEN snapshot' \in {"running", "foreign", "error_then_retry", "retry_then_terminal"}
+            ELSE snapshot' \in {checkpoint, "foreign"}
     /\ restorePhase' = "read"
     /\ UNCHANGED <<eng, lease, stopping, sampled, hold, launcher, target, deadline,
                    work, owner, checkpoint, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
@@ -380,11 +388,20 @@ RefusePanelRecovery ==
     /\ UNCHANGED <<lease, stopping, sampled, hold, launcher, target, deadline,
                    work, owner, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
 
+(* The two ordered histories abstract the last manager terminal and the
+   last failure_continued for the same turn. A terminal can reach the log
+   before FinishTurn writes the row. A Stop already yielded "none" above. *)
+WorkToRestore ==
+    CASE snapshot = "foreign" -> checkpoint
+      [] snapshot = "retry_then_terminal" -> "none"
+      [] snapshot = "error_then_retry" -> IF IgnoreFailureRetry THEN "none" ELSE "running"
+      [] OTHER -> snapshot
+
 OccupyRuntime ==
     /\ eng["new"] = RestoringHere /\ restorePhase = "read"
     /\ snapshot # "foreign" \/ RestoreOwnerCheckedLate
-    /\ work' = IF snapshot = "foreign" THEN checkpoint ELSE snapshot
-    /\ owner' = IF snapshot = "none" THEN owner ELSE "new"
+    /\ work' = WorkToRestore
+    /\ owner' = IF WorkToRestore = "none" THEN owner ELSE "new"
     /\ checkpoint' = "none" /\ snapshot' = "none"
     /\ restorePhase' = IF snapshot = "foreign" THEN "foreign_claimed" ELSE "done"
     /\ eng' = IF RestoreBeforeListen THEN eng ELSE [eng EXCEPT !["new"] = "serving"]
@@ -541,7 +558,7 @@ TypeOK ==
     /\ owner \in Engines
     /\ checkpoint \in {"none", "running", "parked"}
     /\ restorePhase \in {"pending", "read", "done", "owner_refused", "foreign_claimed", "panel_refused"}
-    /\ snapshot \in {"none", "running", "parked", "foreign"}
+    /\ snapshot \in {"none", "running", "parked", "foreign", "error_then_retry", "retry_then_terminal"}
     /\ stopped \in BOOLEAN
     /\ stopAcked \in BOOLEAN
     /\ gate \in BOOLEAN
@@ -568,6 +585,10 @@ ReadyHasNoPendingCheckpoint ==
 (* A privately held parked Registry must still be counted by its runtime. *)
 RegistryAlwaysAccounted == successor = "detached" => work # "none"
 
+RestoreLatestAttempt ==
+    /\ (snapshot = "error_then_retry" => WorkToRestore = "running")
+    /\ (snapshot = "retry_then_terminal" => WorkToRestore = "none")
+
 RestoreOwnsProject == restorePhase # "foreign_claimed"
 ParkedSuccessorOwnsProject == successor # "foreign_claimed"
 
@@ -592,6 +613,8 @@ SummaryLeavesWriteBudget == handoffPhase # "summary_exhausted"
 NeverAdmittedHostUpdate == ~updateHold
 NeverUnheldTransfer == ~(transfer /\ ~updateHold /\ ~hold)
 
+NeverResumableRetry == ~(snapshot = "error_then_retry" /\ WorkToRestore = "running")
+NeverSettledRetry == ~(snapshot = "retry_then_terminal" /\ WorkToRestore = "none")
 NeverRestoredIntoWindow ==
     ~(launcher = "opened" /\ target = "new" /\ owner = "new" /\ work # "none")
 NeverParkedCheckpoint == ~(checkpoint = "parked")

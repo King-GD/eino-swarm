@@ -68,6 +68,7 @@ class DriverTests(unittest.TestCase):
                                   'ios': 'not_required_by_behavior_change'}}})
             with patch.dict(os.environ, {'DELIVERY_STATE': str(ledger)}), \
                  patch.object(release, 'source_preflight', return_value='sha'), \
+                 patch.object(release, 'verify_latest_download', return_value=None), \
                  patch.object(release, 'github_platform', return_value={'status': 'published'}) as publish, \
                  patch.object(release, 'release_notes'):
                 self.assertEqual(release.execute(Path(directory), '1.2.3', 'all', path), 0)
@@ -83,6 +84,7 @@ class DriverTests(unittest.TestCase):
                            '2': {'macos': 'not_required', 'android': 'pending', 'ios': 'not_required'}}})
             with patch.dict(os.environ, {'DELIVERY_STATE': str(ledger)}), \
                  patch.object(release, 'source_preflight', return_value='sha'), \
+                 patch.object(release, 'verify_latest_download', return_value=None), \
                  patch.object(release, 'github_platform', return_value={'status': 'published'}) as publish, \
                  patch.object(release, 'release_notes'):
                 self.assertEqual(release.execute(Path(directory), '1.2.3', 'all', path), 1)
@@ -97,6 +99,7 @@ class DriverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'state.json'
             with patch.object(release, 'release_notes'), patch.object(release, 'source_preflight', return_value='sha'), \
+                 patch.object(release, 'verify_latest_download', return_value=None), \
                  patch.object(release, 'github_platform', side_effect=[RuntimeError('mac failed'), {'status': 'published'}]), \
                  patch.object(release_ios, 'IOSRelease') as ios:
                 ios.return_value.publish.return_value = {'status': 'waiting_beta_review'}

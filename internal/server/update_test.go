@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -107,6 +108,33 @@ func TestUpdateCheckAndInstall(t *testing.T) {
 	}
 }
 
+func TestWindowsUpdateAPIOffersADownloadButNoInPlaceInstall(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	name := update.WindowsAssetName("1.2.4", "arm64")
+	url := "https://github.com/" + update.ReleaseRepo + "/releases/download/v1.2.4/" + name
+	feed := &update.Service{Current: "1.2.3", OS: "windows", Arch: "arm64", Fetch: func(_ context.Context, u string) (*http.Response, error) {
+		if u != update.LatestURL() {
+			t.Fatalf("unexpected fetch %s", u)
+		}
+		body := fmt.Sprintf(`{"tag_name":"v1.2.4","assets":[{"name":%q,"browser_download_url":%q}]}`, name, url)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}}
+	s := &Server{presence: newPresence(), updater: feed}
+	r := gin.New()
+	r.GET("/api/update", s.getUpdate)
+	r.POST("/api/update", s.postUpdate)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/update?fresh=1", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), url) || !strings.Contains(rec.Body.String(), `"download_only":true`) {
+		t.Fatal(rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/update", strings.NewReader(`{"version":"1.2.4"}`)))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Windows") || feed.Progress().Stage != "idle" {
+		t.Fatal(rec.Body.String())
+	}
+}
+
 func TestUpdateWithoutAFeed(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	s := &Server{presence: newPresence()}
@@ -116,14 +144,14 @@ func TestUpdateWithoutAFeed(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/update", nil)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
-	if !strings.Contains(rec.Body.String(), "unsupported") {
+	if !strings.Contains(rec.Body.String(), "unsupported") || strings.Contains(rec.Body.String(), "macOS") {
 		t.Fatal(rec.Body.String())
 	}
 	req = httptest.NewRequest(http.MethodPost, "/api/update", strings.NewReader(`{"version":"1.2.4"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotImplemented {
+	if rec.Code != http.StatusNotImplemented || strings.Contains(rec.Body.String(), "macOS") {
 		t.Fatalf("status %d", rec.Code)
 	}
 	req = httptest.NewRequest(http.MethodPost, "/api/update", strings.NewReader(`{`))

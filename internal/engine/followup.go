@@ -14,18 +14,28 @@ import (
 // It is not steering: the manager will not see this text until a later turn.
 // Nothing running is idle, not a silent queue that never flushes.
 func (e *Engine) EnqueueFollowup(threadID, text string) (*store.Followup, error) {
-	return e.enqueueFollowupInput(threadID, UserInput{Text: text})
+	return e.EnqueueFollowupWithScope(threadID, text, false)
 }
 
-func (e *Engine) enqueueFollowupInput(threadID string, in UserInput) (*store.Followup, error) {
+// EnqueueFollowupWithScope retains the mode observed before reading the body.
+func (e *Engine) EnqueueFollowupWithScope(threadID, text string, requirePlanning bool) (*store.Followup, error) {
+	return e.enqueueFollowupInput(threadID, &UserInput{Text: text, RequirePlanning: requirePlanning})
+}
+
+func (e *Engine) enqueueFollowupInput(threadID string, in *UserInput) (*store.Followup, error) {
 	text := strings.TrimSpace(in.Text)
 	if IsImageCommand(text) {
 		return nil, ErrBusy
 	}
-	if _, err := e.store.GetThread(threadID); err != nil {
+	th, err := e.store.GetThread(threadID)
+	if err != nil {
 		return nil, err
 	}
-	if _, _, err := e.hydrateUserInput(threadID, in, "engine: an empty follow-up has nothing to wait for"); err != nil {
+	if in.RequirePlanning && !th.PlanMode {
+		return nil, store.ErrPlanChanged
+	}
+	in.planningOnly = in.planningOnly || th.PlanMode
+	if _, _, err := e.hydrateUserInput(threadID, *in, "engine: an empty follow-up has nothing to wait for"); err != nil {
 		return nil, err
 	}
 	rt := e.deliveryRuntime(threadID)
@@ -41,7 +51,7 @@ func (e *Engine) enqueueFollowupInput(threadID string, in UserInput) (*store.Fol
 	if err != nil {
 		return nil, err
 	}
-	item, err := e.store.EnqueueFollowupInput(threadID, text, in.Files, refs)
+	item, err := e.store.EnqueueFollowupInput(threadID, text, in.Files, refs, in.planningOnly)
 	if err != nil {
 		e.discardInputImageRefs(threadID, refs)
 	}
@@ -87,6 +97,12 @@ func (e *Engine) ReadFollowupSnapshot(threadID string) ([]store.Followup, Follow
 
 // DeleteFollowup drops one waiting message. Missing is not found.
 func (e *Engine) DeleteFollowup(threadID, id string) error {
+	return e.DeleteFollowupRevision(threadID, id, nil)
+}
+
+// DeleteFollowupRevision leaves a replacement untouched if the draft
+// copied a different version of this waiting message.
+func (e *Engine) DeleteFollowupRevision(threadID, id string, expected *int64) error {
 	release, err := e.beginAdmission()
 	if err != nil {
 		return err
@@ -95,7 +111,7 @@ func (e *Engine) DeleteFollowup(threadID, id string) error {
 	if _, err := e.store.GetThread(threadID); err != nil {
 		return err
 	}
-	item, err := e.store.TakeFollowup(threadID, id)
+	item, err := e.store.TakeFollowupRevision(threadID, id, expected)
 	if err == nil {
 		e.discardInputImageRefs(threadID, item.Images)
 	}
@@ -106,6 +122,12 @@ func (e *Engine) DeleteFollowup(threadID, id string) error {
 // The queue can outlive the turn that created it (Stop leaves rows), so this
 // does not require a running turn.
 func (e *Engine) RequeueFollowup(threadID, id, text string) (*store.Followup, error) {
+	return e.RequeueFollowupWithScope(threadID, id, text, false)
+}
+
+// RequeueFollowupWithScope protects the edit even when the original row
+// came from an execution turn and the editor is now planning.
+func (e *Engine) RequeueFollowupWithScope(threadID, id, text string, requirePlanning bool) (*store.Followup, error) {
 	if IsImageCommand(text) {
 		return nil, ErrBusy
 	}
@@ -113,8 +135,13 @@ func (e *Engine) RequeueFollowup(threadID, id, text string) (*store.Followup, er
 	if text == "" {
 		return nil, fmt.Errorf("engine: an empty follow-up has nothing to wait for")
 	}
-	if _, err := e.store.GetThread(threadID); err != nil {
-		return nil, err
+	if requirePlanning {
+		rt := e.runtimeFor(threadID)
+		rt.planStateMu.Lock()
+		defer rt.planStateMu.Unlock()
+		if err := rt.requirePlanning(); err != nil {
+			return nil, err
+		}
 	}
 	return e.store.RequeueFollowup(threadID, id, text)
 }
@@ -125,6 +152,18 @@ func (e *Engine) RequeueFollowup(threadID, id, text string) (*store.Followup, er
 // text as the next turn: Stop leaves the queue, and this button is the user
 // saying send it now. A delivery that loses its slot leaves the row waiting.
 func (e *Engine) SteerFollowup(threadID, id string) (*store.Turn, error) {
+	return e.SteerFollowupWithScope(threadID, id, false)
+}
+
+// SteerFollowupWithScope binds the click in addition to the row's own
+// restrictions. An execution-capable row can still have a planning click.
+func (e *Engine) SteerFollowupWithScope(threadID, id string, requirePlanning bool) (*store.Turn, error) {
+	return e.SteerFollowupRevision(threadID, id, requirePlanning, nil)
+}
+
+// SteerFollowupRevision keeps the displayed identity across retries. A
+// concurrent edit may change the request entirely without changing its ID.
+func (e *Engine) SteerFollowupRevision(threadID, id string, requirePlanning bool, expected *int64) (*store.Turn, error) {
 	done, err := e.beginAdmission()
 	if err != nil {
 		return nil, err
@@ -140,7 +179,7 @@ func (e *Engine) SteerFollowup(threadID, id string) (*store.Turn, error) {
 	}
 	for attempt := 0; attempt < 8; attempt++ {
 		if targetTurnID != "" {
-			_, err = e.deliverSteer(threadID, targetTurnID, id, UserInput{}, false)
+			_, err = e.deliverSteer(threadID, targetTurnID, id, UserInput{RequirePlanning: requirePlanning, ExpectedFollowupSeq: expected}, false)
 			if errors.Is(err, ErrDeliveryTurnChanged) {
 				return nil, ErrBusy
 			}
@@ -149,16 +188,26 @@ func (e *Engine) SteerFollowup(threadID, id string) (*store.Turn, error) {
 			}
 			continue
 		}
-		item, err := e.store.GetFollowup(threadID, id)
+		item, err := e.selectedFollowup(threadID, id, expected)
 		if err != nil {
 			return nil, err
 		}
-		turn, err := e.startQueuedTurn(item, false, "")
+		turn, err := e.startQueuedTurn(queuedTurnInput{item: item}, requirePlanning)
 		if !errors.Is(err, store.ErrFollowupChanged) {
 			return turn, err
 		}
 	}
 	return nil, store.ErrFollowupChanged
+}
+
+// The store checks this selected row's ID and sequence once more when
+// consuming it. That second check covers edits after this read.
+func (e *Engine) selectedFollowup(threadID, id string, expected *int64) (*store.Followup, error) {
+	item, err := e.store.GetFollowup(threadID, id)
+	if err == nil && expected != nil && item.Seq != *expected {
+		return nil, store.ErrDraftFollowupChanged
+	}
+	return item, err
 }
 
 type queuedTurnInput struct {
@@ -167,13 +216,14 @@ type queuedTurnInput struct {
 	predecessor string
 }
 
-func (e *Engine) startQueuedTurn(item *store.Followup, oldest bool, predecessor string) (*store.Turn, error) {
-	in, err := e.followupInput(item)
+func (e *Engine) startQueuedTurn(q queuedTurnInput, requirePlanning bool) (*store.Turn, error) {
+	in, err := e.followupInput(q.item)
 	if err != nil {
 		return nil, err
 	}
-	in.queuedTurn = &queuedTurnInput{item: item, oldest: oldest, predecessor: predecessor}
-	return e.startTurnInput(item.ThreadID, in)
+	in.queuedTurn = &q
+	in.RequirePlanning = requirePlanning
+	return e.startTurnInput(q.item.ThreadID, in)
 }
 
 // flushFollowup starts the oldest waiting message as the next turn after a
@@ -199,7 +249,7 @@ func (rt *runtime) flushFollowup(status, predecessor string) bool {
 		if item == nil {
 			return false
 		}
-		_, startErr = rt.engine.startQueuedTurn(item, true, predecessor)
+		_, startErr = rt.engine.startQueuedTurn(queuedTurnInput{item: item, oldest: true, predecessor: predecessor}, false)
 		if startErr == nil {
 			return true
 		}
@@ -215,7 +265,7 @@ func (rt *runtime) flushFollowup(status, predecessor string) bool {
 		}
 		time.Sleep(time.Duration(20*(attempt+1)) * time.Millisecond)
 	}
-	if !errors.Is(startErr, ErrBusy) {
+	if !errors.Is(startErr, ErrBusy) && !errors.Is(startErr, store.ErrFollowupPlanning) {
 		rt.engine.log.Warn("could not start the next follow-up",
 			"thread", rt.threadID, "err", startErr)
 	}

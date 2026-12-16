@@ -48,22 +48,43 @@ func (e *Engine) buildTurnRegistry(builder swarm.ModelBuilder, toolset *tools.Se
 			return e.workerConfigurationForTag(ctx, ownerTurn.ThreadID, tag)
 		}
 	}
-	e.installLiveToolOffer(reg)
+	e.installLiveToolOffer(reg, turn, pc)
 	return reg
 }
 
 // installLiveToolOffer gives every worker its own filter. Graph handlers stay
 // outside it; each spawn reads the switches again on its next model request.
-func (e *Engine) installLiveToolOffer(reg *swarm.Registry) {
+func (e *Engine) installLiveToolOffer(reg *swarm.Registry, turn *store.Turn, pc *projectContext) {
 	config := reg.WorkerConfiguration()
 	previous := config.WorkerMiddlewares
+	hasTopic := pc != nil && pc.hasTopic
+	var values []uint64
+	if hasTopic {
+		values = numberReferences(pc.notes)
+	}
+	var scope *memoryScope
+	if turn != nil && pc.memoryLive() {
+		scope = e.turnMemoryScope(turn.ThreadID, turn.ID, pc, false)
+	}
 	config.WorkerMiddlewares = func(id swarm.AgentIdentity) []adk.ChatModelAgentMiddleware {
 		var out []adk.ChatModelAgentMiddleware
 		if previous != nil {
 			out = append(out, previous(id)...)
 		}
+		if hasTopic {
+			// Different workers can be processing different tool batches.
+			out = append(out, &referenceOrder{target: scope, values: values})
+		}
 		offer := e.liveToolOffer()
 		offer.omitFromModel = isWorkerDenialTool
+		offer.taskMemory = scope
+		if turn != nil && turn.ThreadID != "" {
+			id := turn.ThreadID
+			offer.workerReadOnly = func(ctx context.Context) bool {
+				planning, err := e.store.ThreadPlanMode(ctx, id)
+				return err != nil || planning
+			}
+		}
 		return append(out, offer)
 	}
 	reg.ConfigureWorkers(config)

@@ -783,7 +783,7 @@ describe("ThreadScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send options for correction" }))
     fireEvent.click(screen.getByRole("menuitem", { name: "Interrupt and insert" }))
     expect(onSteerFollowup).toHaveBeenCalledTimes(1)
-    expect(onSteerFollowup).toHaveBeenCalledWith("f2", "interrupt", "turn-a")
+    expect(onSteerFollowup).toHaveBeenCalledWith({ id: "f2", seq: 2, text: "correction" }, "interrupt", "turn-a")
   })
 
   it("loads earlier rows when the finger pulls down at the top", () => {

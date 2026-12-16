@@ -18,7 +18,13 @@ import (
 // A manager can delegate the history survey. Inspect the real worker model
 // request/result, not merely the manager's tools or Registry spawn text.
 func TestDelegatedWorkerQueriesOriginalProjectHistoryAtItsHTTPBoundary(t *testing.T) {
+	withBothHistoryGraphModes(t, checkHistoryWorkerAnswer)
+}
+
+func checkHistoryWorkerAnswer(t *testing.T, graph bool) {
+	t.Helper()
 	e := newTestEngine(t)
+	e.cfg.Swarm.Graph = graph
 	project, err := e.CreateProject("Worker source project", "", "", false)
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +54,7 @@ func TestDelegatedWorkerQueriesOriginalProjectHistoryAtItsHTTPBoundary(t *testin
 		steps++
 		step := steps
 		mu.Unlock()
+		checkHistoryAnswerContract(t, request, historyWorkerFindings)
 		available := false
 		for _, tl := range request.Tools {
 			available = available || tl.Function.Name == ToolQueryHistory

@@ -15,7 +15,7 @@ evidence. A successful model run alone cannot establish production behavior.
 | C-006 | pairlink-lan, phone-watch-replay, phone-roster | Pairing, encrypted frames and real network loss |
 | C-007 | inbox-completion | Multi-row membership, page boundaries and cursor advancement |
 | C-008 | keyword-repair, stream, task-inbox, legacy-deletion | SQLite migrations, index contents, worker replay and actual crash recovery |
-| C-009 | scheduling, consent, wake-backfill, schedule-answer, schedule-fire-admission, one-shot-busy-boundary, schedule-report-final, scheduled-check-correction | Clock, durable writes and scheduler callbacks |
+| C-009 | scheduling, consent, wake-backfill, schedule-answer, schedule-fire-admission, one-shot-busy-boundary, schedule-report-final, scheduled-report-loop, scheduled-report-backlog, scheduled-check-correction | Clock, durable writes, parallel tool receipts, model requests and scheduler callbacks |
 | C-010 | linux-release | Actual artifacts, signatures and platform distribution |
 | C-011 | quoted-payload | Full Unicode strings, ambiguous legacy text and rendered references |
 | C-012 | trace-projection | SQLite read consistency, CLI formatting, Trace UI and actual request identity |

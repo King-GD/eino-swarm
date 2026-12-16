@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
 import { useComposerDraft } from "@/lib/use-composer-draft"
 import { composerDraftSession } from "@/lib/composer-draft"
+import { composerDelivery, filesForSend } from "@/lib/composer-delivery"
 
 import { ComposerAttachments } from "@/components/app/composer-attachments"
 import { ComposerDropOverlay } from "@/components/app/composer-drop-overlay"
@@ -185,11 +186,11 @@ export function Composer({
   quotes?: Quote[]
   onQuotesChange?: (quotes: Quote[]) => void
   followups?: Followup[]
-  onSteerFollowup?: (id: string, mode?: InsertMode) => void
-  onDeleteFollowup?: (id: string) => void
+  onSteerFollowup?: (item: Followup, mode?: InsertMode) => void
+  onDeleteFollowup?: (item: Followup) => void
   /** Pull this waiting row into the box. The caller removes it from the tray. */
   onEditFollowup?: (item: Followup) => void
-  onClearFollowups?: () => void
+  onClearFollowups?: (items: Followup[]) => void
   usage?: UsageSnapshot | null
   goal?: string
   goalComplete?: boolean
@@ -212,7 +213,7 @@ export function Composer({
   planMarkdown?: string
   awaitingAnswer?: boolean
   onSetPlan?: (text: string, threadId?: string) => void | boolean | Promise<boolean>
-  onSavePlan?: (text: string) => void
+  onSavePlan?: (text: string, original: string) => Promise<boolean>
   onImplementPlan?: () => void
   onLeavePlan?: () => void
 }) {
@@ -248,7 +249,8 @@ export function Composer({
   const [submitting, setSubmitting] = useState(false)
   const [slashRejected, setSlashRejected] = useState<"attachments" | "side">()
   const submittingRef = useRef(false)
-  const draftNeedsAttention = Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
+  const requiresPlanning = Boolean(durable.snapshot?.draft.planning_only && !planMode)
+  const draftNeedsAttention = requiresPlanning || Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
   const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
   const quoted = durable.snapshot?.draft.quotes ?? quotes ?? []
   // The eligible prediction object, gated on everything that makes a ghost
@@ -408,7 +410,7 @@ export function Composer({
     slashReady: sendReady,
     awaitingArgument,
   })
-  const sendUnavailable = Boolean(disabled) || speechInput.busy || uploading
+  const sendUnavailable = requiresPlanning || Boolean(disabled) || speechInput.busy || uploading
   const sendDisabled = sendUnavailable || !submittable || Boolean(modelSettingsPending) ||
     (unavailableEffort && !waitingForAnswer && slash?.id !== "side" && slash?.id !== "compact")
   const restoreStop = Boolean(restoring && canStopWhileRestoring)
@@ -449,14 +451,12 @@ export function Composer({
   }
 
   const submit = async (mode: DeliveryMode = "queue") => {
-    if (submittingRef.current || disabled || speechInput.busy || modelSettingsPending) return
+    if (submittingRef.current || requiresPlanning || disabled || speechInput.busy || modelSettingsPending) return
     if (slash?.id === "side") {
       openSideQuestion(slash.arg)
       return
     }
-    // A glued `/goal…` argument must not be eaten as a menu pick. Codex
-    // dispatches inline args the same way: the rest is the objective, not
-    // another keystroke of command name.
+    // A glued argument belongs to the command, even while the picker is open.
     if (slashOpen && !slash?.arg) {
       const cmd = slashItems[Math.min(slashIndex, slashItems.length - 1)]
       if (cmd) pickCommand(cmd)
@@ -484,6 +484,7 @@ export function Composer({
     submittingRef.current = true
     setSubmitting(true)
     const sourceSession = durable.session
+    const delivery = composerDelivery(planMode)
     const releaseSource = sourceSession?.retain()
     let session = sourceSession
     let receipt: Awaited<ReturnType<NonNullable<typeof session>["beginSend"]>> | undefined
@@ -494,22 +495,18 @@ export function Composer({
       if (session && threadId && session.key !== `thread:${threadId}`) {
         session = composerDraftSession(`thread:${threadId}`)
       }
-      if (session) receipt = await session.beginSend()
-      if (sourceSession && sourceSession !== session) sourceReceipt = await sourceSession.beginSend()
+      if (session) receipt = await session.beginSend(planMode)
+      if (sourceSession && sourceSession !== session) sourceReceipt = await sourceSession.beginSend(planMode)
       let accepted: void | boolean
       if (slash?.id === "image") {
-        accepted = await onSend(payload, undefined, threadId ? { threadId } : undefined)
+        accepted = await onSend(payload, undefined, planMode ? { threadId, ...delivery.options } : threadId ? { threadId } : undefined)
       } else if (slash?.arg) {
         const action = slash.id === "plan" ? onSetPlan : onSetGoal
         const result = threadId ? action?.(slash.arg, threadId) : action?.(slash.arg)
         accepted = result instanceof Promise ? await result : result
       } else {
         let uploaded: Attachment[] = []
-        const owned = session?.getSnapshot().draft.files
-        const uploadList = owned ? owned.filter((file) => file.kind === "file").map((file) => file.file) : pending
-        const imageList = owned ? owned.filter((file) => file.kind === "image").map((file) => ({
-          id: file.id, name: file.name, mime: file.mime, file: file.file, previewUrl: file.previewUrl || "",
-        })) : pasted
+        const { uploadList, imageList } = filesForSend(session, pending, pasted)
         if (uploadList.length > 0) {
           setUploading(true)
           uploaded = (await (threadId ? onUpload(uploadList, threadId) : onUpload(uploadList))) ?? []
@@ -518,6 +515,7 @@ export function Composer({
         const images = imageList.length > 0 ? await toSendImages(imageList) : undefined
         const files = uploaded.map((a) => a.rel_path).filter(Boolean)
         const result = onSend(payload, images, {
+          ...delivery.options,
           deliveryMode: mode, expectedTurnId: mode === "queue" ? undefined : activeTurnId,
           files: files.length > 0 ? files : undefined,
           ...(threadId ? { threadId } : {}),
@@ -530,8 +528,8 @@ export function Composer({
       else { setText(""); changeQuotes([]); revokePasteImages(pasted); setPasted([]); setPending([]) }
       if (sourceSession && sourceReceipt) await sourceSession.completeSend(sourceReceipt)
     } catch {
-      if (session && receipt) await session.markUncertain().catch(() => undefined)
-      if (sourceSession && sourceReceipt) await sourceSession.markUncertain().catch(() => undefined)
+      await delivery.failed(session, receipt)
+      await delivery.failed(sourceSession, sourceReceipt)
     } finally { releaseSource?.(); submittingRef.current = false; setSubmitting(false); setUploading(false) }
   }
 
@@ -662,10 +660,10 @@ export function Composer({
             items={followups ?? []}
             turnId={activeTurnId}
             disabled={disabled || waitingForAnswer || (running && !activeTurnId)}
-            onSteer={(id, mode) => onSteerFollowup?.(id, mode)}
-            onDelete={(id) => onDeleteFollowup?.(id)}
+            onSteer={(item, mode) => onSteerFollowup?.(item, mode)}
+            onDelete={(item) => onDeleteFollowup?.(item)}
             onEdit={(item) => onEditFollowup?.(item)}
-            onClear={() => onClearFollowups?.()}
+            onClear={(items) => onClearFollowups?.(items)}
           />
           {compressing ? (
             <p
@@ -699,7 +697,7 @@ export function Composer({
             }
           >
           {armed || adding ? <ComposerDropOverlay busy={adding} /> : null}
-          {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread} /> : null}
+          {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread || restoring} requiresPlanning={requiresPlanning} onReturnToPlanning={onSetPlan && (() => void onSetPlan(""))} /> : null}
           {slashRejected ? (
             <p role="alert" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-destructive">
               {t(slashRejected === "side" ? "sideChat.openUnavailable" : "draft.slashTextOnly")}
@@ -919,7 +917,7 @@ export function Composer({
 
             {availableEfforts.length > 0 || unavailableEffort ? (
               <ThinkingPicker levels={availableEfforts} value={reasoning ?? ""} onChange={onReasoningChange}
-                unverified={declaredEfforts === undefined} unavailable={unavailableEffort} disabled={modelSettingsPending}
+                unverified={declaredEfforts === undefined} unavailable={unavailableEffort} disabled={modelSettingsPending || disabled}
                 open={composerMenu === "thinking"} onOpenChange={(next) => {
                   showComposerMenu("thinking", next)
                   if (next && selectedModel?.source === "account") void refreshCapabilities().catch(() => undefined)
@@ -953,7 +951,7 @@ export function Composer({
                   providerId={provider}
                   model={model}
                   onChange={onModelChange}
-                  disabled={modelSettingsPending}
+                  disabled={modelSettingsPending || disabled}
                   onRefresh={onRefreshModels}
                   onEdit={onEditProviders}
                 />

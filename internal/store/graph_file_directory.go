@@ -80,7 +80,7 @@ func graphDirectoryListing(quote, directory, member string) bool {
 				return false
 			}
 		case "success", "ok", "error", "iserror", "failed", "status", "exit_code":
-			if graphResultCannotSettle("{" + strconv.Quote(status) + ":" + string(value) + "}") {
+			if ToolResultCannotSettle("{" + strconv.Quote(status) + ":" + string(value) + "}") {
 				return false
 			}
 		}

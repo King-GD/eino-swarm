@@ -336,6 +336,34 @@ class Config(unittest.TestCase):
         self.assertIn("  MaxSeq = 5\n", cfg)
         self.assertNotIn("MaxTurns", cfg)
 
+    def test_refused_planning_draft_cannot_resume_as_execution(self):
+        cases = {case.name: case for case in mc.CASES}
+        cfg = mc.render_config(cases["draft-current"])
+        self.assertIn("NoWiderRetry", cfg)
+        for key, switch in (("draft-refusal", "DropRefusedScope"), ("draft-reopen-mode", "IgnoreStoredScope"),
+                            ("draft-empty-edit", "ResetOnEdit")):
+            self.assertIn(switch + " = FALSE", cfg)
+            self.assertEqual(cases[key].switches, {switch})
+            self.assertEqual(cases[key].violates, "NoWiderRetry")
+        self.assertEqual(cases["draft-reach-saved-edit"].witness, "NeverResavedScope")
+        self.assertEqual(cases["draft-reach-block"].witness, "NeverProtectedRetry")
+        self.assertEqual(cases["draft-reach-return"].witness, "NeverReturnToPlan")
+
+    def test_mode_change_during_edit_keeps_both_history_guards(self):
+        cases = {case.name: case for case in mc.CASES}
+        for model, switch, failure, invariant, reach, witness in (
+            ("rewrite-admission", "ReplaceDespiteModeChange", "rewrite-admission-stale-mode",
+             "ReplacementMatchesMode", "rewrite-admission-reach-mode-refusal", "NeverRejectChangedMode"),
+            ("stream", "CutDespiteModeChange", "stream-cut-after-mode-change",
+             "StaleEditPreservesHistory", "stream-reach-restored-stale-edit", "NeverRecoverAfterStaleEdit"),
+        ):
+            current = mc.render_config(cases[model + "-current"])
+            self.assertIn(switch + " = FALSE", current)
+            self.assertIn(invariant, current)
+            self.assertEqual(cases[failure].switches, {switch})
+            self.assertEqual(cases[failure].violates, invariant)
+            self.assertEqual(cases[reach].witness, witness)
+
     def test_scheduling_config_freezes_all_authority_guards(self):
         cases = {case.name: case for case in mc.CASES}
         cfg = mc.render_config(cases["schedule-claimed-cancel-ignored"])

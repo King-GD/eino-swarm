@@ -193,7 +193,7 @@ type Turn struct {
 	UserText  string `json:"user_text"`
 	Final     string `json:"final"`
 	Error     string `json:"error,omitempty"`
-	// The edit transaction may have already written the user event of this run.
+	// Edits and retries reuse an already stored user event.
 	UserEventStored bool   `gorm:"-" json:"-"`
 	ProviderID      string `gorm:"size:64" json:"provider_id"`
 	Model           string `gorm:"size:128" json:"model"`
@@ -206,6 +206,14 @@ type Turn struct {
 	// WebExecution is the preference captured when this turn started, so a
 	// later conversation/config edit cannot change its restart behavior.
 	WebExecution string `gorm:"size:16" json:"web_execution,omitempty"`
+	// PlanModeAtStart is the admitted mode, including for graph-free turns.
+	// NULL denotes older rows. A later change to the conversation cannot
+	// authorize execution of a planning request.
+	PlanModeAtStart *bool `json:"-"`
+	// ImplementationDigest binds the approved draft without copying the
+	// plan into every turn, the transcript or public API responses.
+	// It cannot authorize execution in place of the implementation event.
+	ImplementationDigest string `gorm:"size:64" json:"-"`
 	// NuwaEnabled only identifies turns recorded by the removed collaboration
 	// mode so recovery can end them with a clear cause instead of running them
 	// as ordinary turns. Nothing sets it any more.
@@ -358,13 +366,16 @@ type Attachment struct {
 // Followup is a message typed while a turn was already running. It waits for
 // that turn to finish; Steer pulls it into the current turn instead.
 type Followup struct {
-	ID        string     `gorm:"primaryKey;size:64" json:"id"`
-	ThreadID  string     `gorm:"index;size:64" json:"thread_id"`
-	Seq       int64      `json:"seq"`
-	Text      string     `json:"text"`
-	Files     []string   `gorm:"serializer:json" json:"files,omitempty"`
-	Images    []ImageRef `gorm:"serializer:json" json:"images,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
+	// Only requests known to have been queued outside planning may enter
+	// a write-capable turn. Pre-upgrade rows have no such evidence.
+	ExecutionAllowed bool       `gorm:"not null;default:false" json:"-"`
+	ID               string     `gorm:"primaryKey;size:64" json:"id"`
+	ThreadID         string     `gorm:"index;size:64" json:"thread_id"`
+	Seq              int64      `json:"seq"`
+	Text             string     `json:"text"`
+	Files            []string   `gorm:"serializer:json" json:"files,omitempty"`
+	Images           []ImageRef `gorm:"serializer:json" json:"images,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 // NewID returns a short, filesystem- and URL-safe identifier. Thread ids name

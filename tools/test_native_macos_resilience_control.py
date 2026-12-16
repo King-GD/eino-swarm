@@ -95,6 +95,16 @@ class ControlTests(unittest.TestCase):
                 control.cancel(self.root)
             kill.assert_not_called()
 
+    def test_same_birth_but_changed_command_cannot_authorize_a_signal(self):
+        for name in ("launch.json", "owner.json"):
+            control.write_json(self.root / name, dict(launch_id="mine", process=self.process))
+            changed = dict(self.process, command_sha256="different process image")
+            with self.subTest(receipt=name), mock.patch.object(control, "identity", return_value=changed), \
+                    mock.patch.object(control.os, "kill") as kill:
+                with self.assertRaisesRegex(RuntimeError, "identity changed"):
+                    control.cancel(self.root)
+                kill.assert_not_called()
+
     def test_cancel_file_is_session_bound_and_interrupts_long_wait(self):
         control.write_json(self.root / "cancel.request.json", dict(launch_id="old"))
         process = mock.Mock()
@@ -170,19 +180,45 @@ class ControlTests(unittest.TestCase):
         self.assertTrue(control.cleanup_complete(self.root))
 
     def test_real_detached_child_survives_launcher_and_cancel_waits_for_receipt(self):
+        # A Python launcher can exec a different command before control.execute.
+        # Hold the first image through launch.json to force that interleaving.
         script = self.root / "detached-fixture.py"
-        script.write_text("import json,pathlib,signal,sys,time\n"
-                          "root=pathlib.Path(sys.argv[sys.argv.index('--evidence')+1])\n"
-                          "launch=sys.argv[sys.argv.index('--launch-id')+1]\n"
-                          "def stop(*args):\n"
-                          " (root/'driver-exit.json').write_text(json.dumps(dict(launch_id=launch,cleanup_complete=True,exit_code=130)))\n"
-                          " sys.exit(130)\n"
-                          "signal.signal(signal.SIGTERM,stop)\n(root/'fixture.ready').touch()\nwhile True: time.sleep(.01)\n")
-        args = argparse.Namespace(evidence=self.root, zip=self.root / "candidate.zip", source="a" * 40,
-                                  soak_seconds=64800, sleep_cycles=3, interval=60, stage_timeout=180)
-        code = "import sys,argparse;from pathlib import Path;sys.path.insert(0," + repr(str(SPEC.origin and Path(SPEC.origin).parent)) + ")\n"
-        code += "import native_macos_resilience_control as c\n"
-        code += "c.launch(argparse.Namespace(evidence=Path(" + repr(str(self.root)) + "),zip=Path('/unused.zip'),source='" + "a" * 40 + "',soak_seconds=64800,sleep_cycles=3,interval=60,stage_timeout=180),Path(" + repr(str(script)) + "))\n"
+        tools = str(Path(SPEC.origin).parent)
+        script.write_text(f"import sys\nsys.path.insert(0, {tools!r})\n" + """
+import argparse, os, pathlib, signal, time
+import native_macos_resilience_control as control
+root = pathlib.Path(sys.argv[sys.argv.index('--evidence') + 1])
+launch = sys.argv[sys.argv.index('--launch-id') + 1]
+end = time.monotonic() + 10
+if '--fixture-driver' not in sys.argv:
+    while not (root / 'launch.json').exists():
+        if time.monotonic() >= end:
+            sys.exit(2)
+        time.sleep(.01)
+    os.execv(sys.executable, [sys.executable, *sys.argv, '--fixture-driver'])
+
+def stop(*args):
+    raise KeyboardInterrupt
+
+def action(args):
+    (root / 'fixture.ready').touch()
+    while not (root / 'fixture.release').exists() and time.monotonic() < end:
+        time.sleep(.01)
+    return 2
+
+signal.signal(signal.SIGTERM, stop)
+try:
+    control.execute(argparse.Namespace(evidence=root, launch_id=launch), action)
+except KeyboardInterrupt:
+    sys.exit(130)
+""")
+        code = f"""import sys,argparse
+from pathlib import Path
+sys.path.insert(0, {tools!r})
+import native_macos_resilience_control as c
+c.launch(argparse.Namespace(evidence=Path({str(self.root)!r}),zip=Path('/unused.zip'),source='a'*40,
+    soak_seconds=64800,sleep_cycles=3,interval=60,stage_timeout=180),Path({str(script)!r}))
+"""
         subprocess.run([sys.executable, "-Wignore::ResourceWarning", "-c", code], check=True, capture_output=True, timeout=10)
         row = json.loads((self.root / "launch.json").read_text())
         pid = row["process"]["pid"]
@@ -190,13 +226,28 @@ class ControlTests(unittest.TestCase):
             deadline = time.monotonic() + 5
             while not (self.root / "fixture.ready").exists() and time.monotonic() < deadline:
                 time.sleep(.01)
-            self.assertTrue((self.root / "fixture.ready").exists())
+            self.assertTrue((self.root / "fixture.ready").exists(), (self.root / "driver.stderr.log").read_text())
             self.assertEqual(os.getsid(pid), pid)
-            self.assertEqual(control.identity(pid), row["process"])
-            self.assertTrue(control.cancel(self.root, timeout=5)["cleanup_complete"])
+            owner = json.loads((self.root / "owner.json").read_text())
+            self.assertEqual(owner["launch_id"], row["launch_id"])
+            self.assertEqual(owner["process"]["pid"], pid)
+            self.assertEqual(owner["process"]["birth_time"], row["process"]["birth_time"])
+            self.assertNotEqual(owner["process"]["command_sha256"], row["process"]["command_sha256"])
+            self.assertEqual(control.identity(pid), owner["process"])
+            self.assertEqual(control.status(self.root)["state"], "running")
+            receipt = control.cancel(self.root, timeout=5)
+            self.assertEqual(receipt["launch_id"], row["launch_id"])
+            self.assertEqual(receipt["exit_code"], 130)
+            self.assertTrue(receipt["cleanup_complete"])
         finally:
-            if control.identity(pid) == row["process"]:
-                os.kill(pid, signal.SIGTERM)
+            (self.root / "fixture.release").touch()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if control.identity(pid) is None:
+                    break
+                time.sleep(.02)
+            else:
+                self.fail("detached fixture did not exit")
 
 
 if __name__ == "__main__":

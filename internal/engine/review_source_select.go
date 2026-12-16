@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
+	"github.com/LubyRuffy/eino-swarm/internal/memory"
 	"github.com/LubyRuffy/eino-swarm/internal/skills"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
@@ -171,8 +172,12 @@ func collectReviewSources(events []store.Event, sessionMemory, final string) ([]
 			priority = 0
 		case swarm.NotifyToolCall.String(), swarm.NotifyToolResult.String():
 			priority = 1
-			if ev.Kind == swarm.NotifyToolCall.String() && toolCallName(ev.Text) == skills.ToolLoad {
-				// External instructions are available to the live agent. Their
+			var name string
+			if ev.Kind == swarm.NotifyToolCall.String() {
+				name = toolCallName(ev.Text)
+			}
+			if name == skills.ToolLoad || name == memory.ToolProjectTopic {
+				// External instructions and project topics are derived data. Their
 				// load receipt is neither review context nor learned evidence.
 				if ev.ToolCallID != "" {
 					calls[key] = excludedToolGroup
@@ -211,7 +216,13 @@ func prepareReviewSourceItem(item *reviewSourceItem, groupSize int) {
 				pair = " paired"
 			}
 		}
-		item.prefix = fmt.Sprintf("[seq=%d kind=%s agent=%q role=%q call=%q%s%s] %s: ", item.event.Seq, item.event.Kind, item.event.AgentID, item.event.Role, item.event.ToolCallID, pair, item.reference, item.role)
+		role := item.role
+		// Pairing identifies the call, not its outcome. Check the complete
+		// receipt before clipping and keep the hint outside the source text.
+		if item.event.Kind == swarm.NotifyToolResult.String() && (item.event.Err != "" || store.ToolResultCannotSettle(item.event.Text)) {
+			role = "[diagnostic only, do not cite] " + role
+		}
+		item.prefix = fmt.Sprintf("[seq=%d kind=%s agent=%q role=%q call=%q%s%s] %s: ", item.event.Seq, item.event.Kind, item.event.AgentID, item.event.Role, item.event.ToolCallID, pair, item.reference, role)
 	}
 	// Omitted groups never need framing or a clipped copy of their body.
 	framing := utf8.RuneCountInString(item.prefix) + 2

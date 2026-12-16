@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -79,9 +80,9 @@ func TestMissingExecWorkDirResolvesLikeExec(t *testing.T) {
 	}{
 		{"no cwd", `{"command":"true"}`, ""},
 		{"malformed arguments are exec's to report", `{`, ""},
-		{"relative under base_dir", `{"command":"true","cwd":"inside","base_dir":"` + other + `"}`, ""},
+		{"relative under base_dir", execArgs(t, map[string]string{"command": "true", "cwd": "inside", "base_dir": other}), ""},
 		{"relative missing under workspace", `{"command":"true","cwd":"inside"}`, "does not exist"},
-		{"a file is not a directory", `{"command":"true","cwd":"` + file + `"}`, "not a directory"},
+		{"a file is not a directory", execArgs(t, map[string]string{"command": "true", "cwd": file}), "not a directory"},
 	}
 	for _, tc := range cases {
 		err := missingExecWorkDir(tc.args, ws)
@@ -92,7 +93,7 @@ func TestMissingExecWorkDirResolvesLikeExec(t *testing.T) {
 			t.Fatalf("%s: err=%v want %q", tc.name, err, tc.wantErr)
 		}
 	}
-	if os.Geteuid() != 0 {
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		locked := filepath.Join(t.TempDir(), "locked")
 		if err := os.Mkdir(locked, 0o700); err != nil {
 			t.Fatal(err)

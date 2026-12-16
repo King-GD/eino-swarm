@@ -17,7 +17,7 @@ import { generateIdentity, respond } from "./crypto"
 import { bytesToB64url, bytesToHex, utf8 } from "./bytes"
 import { marshalFrame, TYPE_DATA, TYPE_HANDSHAKE, TYPE_LABEL, TYPE_PUNCH_PING, unmarshalFrame } from "./frame"
 import { hubDeviceFields } from "./device"
-import { OpAnswer, OpClients, OpFileChunk, OpHello, OpHostUpdateCheck, OpList, OpRefreshCatalog, OpSearchThreads, OpSend, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
+import { OpAnswer, OpClients, OpFileChunk, OpFollowupDrop, OpFollowupSelection, OpHello, OpHostUpdateCheck, OpList, OpPlanningInput, OpRefreshCatalog, OpSearchThreads, OpSend, OpSideChat, OpSideChatDelta, PROTOCOL_V } from "./rpc"
 import type { LANAdapter } from "./lan-stream"
 import type { LANControl } from "./lan-transport"
 
@@ -625,7 +625,7 @@ describe("reliable LAN route", () => {
     } finally { pair.link.close(); vi.useRealTimers() }
   })
 
-  it("uses only the admitted stream for task responses and fences before restoring reads or checking exact write receipts", async () => {
+  it.each([OpAnswer, OpPlanningInput, OpFollowupSelection])("uses only the admitted stream and checks exact %s receipts before resuming writes", async (op) => {
     const pair = await admitLAN()
     const paths = vi.fn()
     const pushed = vi.fn()
@@ -651,7 +651,9 @@ describe("reliable LAN route", () => {
       const requestSearch = pair.native.sent.at(-1)!
       const write = pair.link.rpc({ op: OpSend, thread_id: "t", text: "send once" })
       const requestWrite = pair.native.sent.at(-1)!
-      const unconfirmed = pair.link.rpc({ op: OpAnswer, thread_id: "t", call_id: "c", text: "answer once" })
+      const unconfirmed = pair.link.rpc(op === OpFollowupSelection
+        ? { op, thread_id: "t", followup_id: "row", selection: { action: OpFollowupDrop, seq: 2 } }
+        : { op, planning_action: op === OpPlanningInput ? OpAnswer : undefined, thread_id: "t", call_id: "c", text: "answer once" })
       const requestAnswer = pair.native.sent.at(-1)!
       const noAnswerProof = expect(unconfirmed).rejects.toMatchObject({ message: "rpc outcome unknown" })
       pair.native.drop()
@@ -683,9 +685,9 @@ describe("reliable LAN route", () => {
       await expect(search).resolves.toMatchObject({ ok: true, search_hits: [] })
       await expect(write).resolves.toMatchObject({ ok: true })
       await noAnswerProof
-      expect(unconfirmedNotice).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ op: OpAnswer, id: requestAnswer.id }))
+      expect(unconfirmedNotice).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ op, id: requestAnswer.id }))
       expect(pair.link.path).toBe("relay")
-      expect(pair.native.sent.filter(x => x.op === OpSend || x.op === OpAnswer)).toHaveLength(2)
+      expect(pair.native.sent.filter(x => x.op === OpSend || x.op === op)).toHaveLength(2)
       expect(pushed).not.toHaveBeenCalled()
     } finally { pair.link.close() }
   })

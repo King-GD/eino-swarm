@@ -62,7 +62,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-148 Voice input and spoken answers
 
-- Read aloud settings offer a default voice and separate Chinese and English voices when the model supports voice selection. Playback uses one detected language across all segments of a selection. Unset language choices use the default voice. The same choices apply to answer playback and settings previews.
+- Read aloud settings offer a default voice and separate Chinese and English voices when the model supports voice selection. Playback uses one detected language across all segments of a selection. Unset language choices use the default voice. The same choices apply to answer playback and settings previews. Editable Gateway rows show any declared voice name and type. Preview and Stop work independently of the custom text field.
 
 - PC/Web 和配对手机的会话朗读与听写跟随所选主模型的来源，解析该来源公布的语音模型和参数。第三方预置仍通过其付费确认，网关直供遵守网关限额。`frontend/e2e/auxiliary-model-source.spec.ts` 验证同一会话切换两种来源。
 
@@ -153,6 +153,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-130 Agent runs, tools, and live control
 
+- 规划中排队的消息及规划中保存的修改只允许在规划模式发送。退出或实施其他计划后保留原队列，回到规划可继续。旧版未保存模式的行同样保留。关联 `C-002`。回归见 `frontend/e2e/plan-followup.spec.ts`、`mobile/e2e/api-error.spec.ts` 和 `internal/engine/plan_followup_test.go`。
+
 - 桌面／Web 点击停止立即显示「正在停止…」。如果停止回执先于界面收到终态，重新订阅会话事件以同步状态，同时保留草稿。关联 `C-002`。证据：`frontend/e2e/stop-response.spec.ts`。
 
 - 桌面／Web 和手机按当前模型显示思考档位。旧目录中的「关闭思考」标为未验证。路由变化导致已保存档位不可用时，保留原选择及草稿，等用户重新选择。终端仍使用 `/reason none`。显式关闭后的实际响应只要报告推理内容或非零推理 token，就显示错误。关联 `C-009`、`F-220`、`F-230`。证据：`frontend/e2e/model-reasoning.spec.ts`、`internal/server/account_models_http_test.go`、`internal/provider/reasoning_efforts_test.go`、`mobile/e2e/model-refresh.spec.ts`。
@@ -160,6 +162,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 桌面/Web 输入框的「工具」把内置目录收成一组，默认展开；每个已启用的 MCP 连接单独成组，默认折叠。组标题可以折叠。筛选框按工具标题、工具名或连接名缩小列表，并展开有匹配的组。工具名和说明默认不占行，指针停在说明图标上才显示。菜单开在输入框上方，不盖住正在输入的文字，小号开关留在滚动条左侧。打开思考强度菜单会关掉工具菜单，打开工具菜单会关掉思考强度菜单。默认开启的目录项开关打开，`python_runner` 与 `screenshot` 默认关闭；远端工具默认打开。内置开关立即写入与设置页相同的 `tools.disabled`／`tools.enabled`。远端开关写入该服务器的 `disabled_tools`，不改 `enabled`。下一次主管或 worker 的模型请求按内置选择发送，正在进行的回合也一样。直接挂载的远端函数会从下一次请求撤下；渐进披露时该名字会从 `list_tools` 消失，对应 `call_tool` 返回 `tool_switched_off`。两种情况下调用都不执行。本回合已经挂载的内置工具或直接远端工具重新打开后，下一次请求恢复。本回合开始时未挂载的内置工具、服务器或单个远端工具，要到下一回合重建工具表才出现。当前回合的系统提示仍可能提到刚关掉的工具。Settings 里关掉的服务器不出现在这个菜单。菜单底部的「工具设置」打开 Settings → Tools。这一页用「内置工具」和 MCP 两个标签分开目录和连接，搜索只命中一侧时打开对应标签；编辑 MCP JSON 时右侧整栏仍是文档。inspect 失败只显示读取失败，不编造工具，也不关掉服务器。手机没有这个菜单，主机配置仍作用于之后的模型请求。提供商云端 `builtin_tools` 不在此菜单。关联 `C-009`、`C-041`、`F-176`。证据：`internal/engine/tool_offer.go`、`internal/engine/tool_offer_test.go`、`internal/engine/tool_offer_http_test.go`、`internal/engine/mcp_remote_switch_test.go`、`frontend/src/components/app/composer-tools.tsx`、`frontend/src/lib/tool-toggle.ts`、`frontend/src/lib/composer-menu.ts`、`frontend/src/components/app/composer-tools.test.tsx`、`frontend/src/components/app/composer.test.tsx`、`frontend/src/components/app/settings-tools.tsx`、`frontend/src/components/app/settings-tool-tabs.test.tsx`、`frontend/e2e/composer-tools.spec.ts`。
 
 - 目录列举、按文件名查找和内容搜索使用 `exec`。设置不显示 `ls`、`tree`、`glob`、`grep`，工具表也不注册这四项；已保存配置里的同名 `enabled`／`disabled` 不再生效。关联 `C-009`。证据：`internal/tools/tools.go`、`internal/tools/schema.go`、`internal/engine/prompt.go`、`internal/engine/turn.go`。
+
+- Windows 的主智能体和子智能体使用系统自带的 PowerShell 执行前台命令，支持中文输入输出、工作目录和实时回显。需要命令提示符的内置命令时可调用 `cmd.exe /c`。关联 `C-009`。证据见 `internal/tools/exec_windows_test.go`、`internal/engine/env_test.go` 和 `internal/engine/exec_windows_test.go`。
 
 - 命令托管通过 `tools.enabled: [exec_session]` 显式开启。在 macOS／Linux 的新建普通轮次中，主管通过原 `exec` 启动命令。短等后的原进程继续在后台执行，主管可先处理独立工作。引擎推送增量输出并在下一次模型请求交付已就绪的终态。主管可以按会话 ID 查询最近输出和终态，也可等待指定命令。 可另行开启 `exec_adaptive_observation`，让引擎依据同一轮次的短命令等待证据，减少后续单独命令的额外模型往返。新输出续期观察窗口，观察到期仍在运行的进程继续执行。简单的等待型 `sleep` 由引擎挂起，任一命令退出后唤醒主管，显式延时按原时长执行。相同命令连续产生相同错误时，工具拦截重试并交回原错误，供主管调整做法。Stop 和内核确认的持续进程组停滞按所有权清理。关联契约：`C-009`。证据：`internal/engine/exec_session.go`、`internal/tools/exec_session_process_unix.go`；验证：`internal/engine/exec_session_http_test.go`。
 
@@ -316,6 +320,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-145 Durable composer drafts
 
+- 桌面和 Web 的「新对话」、快捷键、命令面板和项目内新建都打开对应草稿。重复进入不会增加会话。模型和思考强度随草稿保存，首次发送时与项目归属一起写入会话。切换到其他会话后，迟到的创建回执仍投递到原目标，保持用户当前的选择。见 `frontend/e2e/new-conversation.spec.ts`。
+
 - 目的：在刷新、窗口恢复及引擎换端口后保留未发送内容；使用者：PC 桌面和 Web 用户；入口：输入框、附件／粘贴图片／引用，以及 `/api/composer/drafts/:key`；输入：正文、引用、原始文件与图片；输出：按会话或新会话项目隔离的完整草稿，异常时显示恢复指引；前置条件：本机 SQLite 可写；失败表现：保留当前输入并显示恢复／保存失败、发送未确认或版本冲突，不自动重发；关联契约：`C-033`, `C-028`, `C-011`；实现证据：`frontend/src/lib/composer-draft.ts`, `frontend/src/lib/use-composer-draft.ts`, `frontend/src/components/app/composer-draft-status.tsx`, `internal/store/composer_draft.go`, `internal/server/composer_draft.go`, `internal/store/composer_draft_test.go`, `internal/server/composer_draft_test.go`, `frontend/src/components/app/composer-draft.test.tsx`, `frontend/src/components/app/composer-draft-status.test.tsx`。
 - 正常加载、保存中、已保存及发送中隐藏草稿状态区和“删除草稿”，不占输入框空间；仅恢复／保存失败、冲突或发送状态未知时显示提示及现有处理按钮，异常解决后自动隐藏。
 - 正文、引用、附件引用在同一事务中保存；原始 bytes 只在新增附件时写入，后续键入仅更新快照。保存 ACK 前不能标记为已保存；发送 ACK 后才清理对应版本，旧页面迟到保存不能复活已清草稿。首发迁移保留来源副本至发送确认。
@@ -326,6 +332,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 桌面选择或拖入的文件会在当时读入内存，再保存草稿并上传到工作区。WebKit 放进 multipart 头的原始控制字符不再让整份草稿无法保存；文件内容仍按原字节保存。读不出来时提示重新选择，其余草稿保留。
 
 ### F-146 Next-step composer suggestions
+
+- 回答结尾给出多个下一步选项时，建议按原顺序优先展示这些选项，剩余位置再补充相关建议。长回答保留结尾供建议模型参考。见 `internal/engine/composer_prediction_choices.go` 和 `internal/engine/composer_prediction_choices_test.go`。
 
 - PC「设置 → 模型 → 可选 AI 功能」提供自动命名和下一步建议的行内开关。自动命名默认开启，网关会话使用本轮来源的标题模型，个人 LOCAL 会话使用默认对话模型。下一步建议在新安装时默认关闭，启用后可在开关下选择独立模型。验收：`frontend/e2e/settings-speech.spec.ts`、`frontend/e2e/settings.spec.ts`、`internal/engine/title_test.go`、`internal/engine/composer_prediction_test.go`。
 
@@ -503,6 +511,10 @@ This is the current user-facing capability map. The code and tests named below a
 - PC desktop, Web, paired phone and phone-direct chat support a natural-language image request through `generate_image` or a text-only `/image` command. The selected account source needs an authorized image model and the `images` endpoint. A generation card shows pending, completed, stopped or failed state. A completed result supports preview, export and history. 入口：聊天输入框。关联契约：`C-051`。实现证据：`internal/engine/image_generation_http_test.go`、`frontend/e2e/generated-image.spec.ts`、`mobile/e2e/direct-image-generation.spec.ts`。
 
 ### F-190 Desktop updates
+
+- Windows 换版交接以实际进程退出为准。仍有其他程序保留已退出引擎的句柄时，新引擎也能接替。关联 `C-027`，验证见 `internal/lease/lease_windows_test.go` 和 `cmd/zwai/engine_startup_forward_test.go`。
+
+- Windows 桌面启动、每六小时及菜单检查更新时，按正在运行的架构查找较新的 ZIP。点击下载后由系统浏览器打开该版本的地址，退出应用后手动替换程序。契约见 `C-024`，验证见 `internal/update/windows_feed_test.go` 和 `frontend/e2e/desktop-update.spec.ts`。
 
 - 目的：在 Mac 桌面应用里自动发现并确认安装新版本；使用者：Mac 桌面用户；入口：启动、每六小时、到期后的恢复前台／联网检查，以及菜单 Check for updates；输入：本仓库最近一个含同架构 `zwai-<version>-darwin-<arch>.zip` 的 Release；输出：确认后替换当前应用，以同一数据目录和离线模式打开新实例，关闭已登记的旧窗口，解压后 Finder 显示与 Dock 一致的 ZWAI 图标；前置条件：运行的是带数字版本号的 `zwai.app`；失败表现：自动检查保持安静，手动检查与安装显示可重试错误，启动命令失败恢复旧应用；关联契约：`C-010`, `C-024`；实现证据：`internal/update`, `frontend/src/lib/desktop-update.ts`, `frontend/src/components/app/desktop-update.tsx`, `frontend/e2e/desktop-update.spec.ts`, `internal/desktop/pack`, `internal/desktop/bundle_darwin.go`。
 
@@ -717,6 +729,8 @@ This is the current user-facing capability map. The code and tests named below a
 - 目的：持久保存对话、事件与检索索引；使用者：PC 用户；入口：对话列表和搜索；输入：事件与查询；输出：可恢复历史和结果；前置条件：数据目录可写；失败表现：存储或索引错误；关联契约：`C-003`, `C-008`；实现证据：`internal/store`, `internal/search`, `docs/DATA_MODEL.md`。
 
 ### F-420 Configuration and project memory
+
+- 开启相关项目上下文后，主智能体与子智能体可按需读取专题、通过完整旧笔记定位当前版本，并核对最近两次编辑的来源。复盘区分新增、补充、例外和替换。关联契约 `C-025`。实现见 `internal/memory/topic.go`、`internal/engine/project_topic.go`，验证见 `internal/memory/topic_test.go`、`internal/engine/project_topic_test.go`。
 
 - 本机 Skill 质量评估可通过只读审计复核复盘节奏、历史使用口径和当前索引覆盖，通过静态体检定位一份 Skill 的适用条件、步骤、验证、失败分支和重叠线索。配对评测分别验证任务产物、Skill 发现和误触发。成功的任务读取在原 tool result 记录目录、名称和实际返回的内容修订，维护读取不计入任务用量。入口、证据与验收口径见[质量评测](../evals/skills/README.md)，关联 `C-025`。
 

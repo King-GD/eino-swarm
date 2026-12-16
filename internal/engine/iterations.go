@@ -76,7 +76,8 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	paused := rt.restartCap
 	rt.restartCap = nil
 	rt.mu.Unlock()
-	pending, restoredAnswer, restoreFailure := e.restorePendingScheduleAnswer(turn)
+	var reports scheduleReportSequence
+	pending, restoredAnswer, restoreFailure := e.restorePendingScheduleAnswer(turn, &reports)
 	if restoreFailure != nil {
 		return swarm.RunResult{}, restoreFailure
 	}
@@ -242,6 +243,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		repairFinal = false
 		var modelRounds atomic.Int32
 		answer := newManagerAnswerBuffer(acc)
+		answer.reports, reports = reports, scheduleReportSequence{}
 		answer.historyScope = historyScopeFromTools(toolset)
 		answer.delivery = delivery
 		var candidate *pendingScheduleAnswer
@@ -280,9 +282,13 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 			}
 			offer := e.liveToolOffer()
 			offer.recovery = recovery
+			offer.taskMemory = setup.taskMemory
 			if graphRetry != nil {
 				middlewares = append(middlewares, graphRetry)
 				offer.omitFromModel = graphRetry.omitFromModel
+			}
+			if pc != nil && pc.hasTopic {
+				middlewares = append(middlewares, &referenceOrder{target: setup.taskMemory, values: numberReferences(pc.notes)})
 			}
 			// Last, so a switch flipped during this turn still reaches this request.
 			middlewares = append(middlewares, offer)
@@ -326,6 +332,11 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				answer.onNotify(n)
 			}))
 			endRewrite()
+			// ADK checks its iteration budget before calling BeforeModel.
+			// A report that reached both boundaries still goes to verification.
+			if errors.Is(runErr, errScheduleReportsReady) || errors.Is(runErr, adk.ErrExceedMaxIterations) && answer.reportsReady() {
+				runErr = nil
+			}
 		}
 		recoveryModel = nil
 		completeRecoveryInput = false

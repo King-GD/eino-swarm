@@ -581,14 +581,14 @@ func TestPredictionInputUsesTheVisibleExchange(t *testing.T) {
 		{Kind: KindUser, Text: "<user_request>\nkeep going\n</user_request>"},
 		{Kind: "done", Text: "finished the step"},
 	}
-	got := predictionInput(events, "", "")
+	got := predictionInput(events, "current", "", "")
 	if strings.Contains(got, "secret") || strings.Contains(got, "old suggestion") {
 		t.Fatalf("input kept non-visible text: %s", got)
 	}
 	if !strings.Contains(got, "Human: keep going") || !strings.Contains(got, "Assistant: finished the step") {
 		t.Fatalf("input: %s", got)
 	}
-	fallback := predictionInput(nil, "hello", "done now")
+	fallback := predictionInput(nil, "current", "hello", "done now")
 	if !strings.Contains(fallback, "Human: hello") || !strings.Contains(fallback, "Assistant: done now") {
 		t.Fatalf("fallback: %s", fallback)
 	}
@@ -597,7 +597,7 @@ func TestPredictionInputUsesTheVisibleExchange(t *testing.T) {
 		long = append(long, store.Event{Kind: KindUser, Text: strings.Repeat("a", 180)})
 	}
 	long = append(long, store.Event{Kind: "done", Text: "LASTMARKER"})
-	bounded := predictionInput(long, "", "")
+	bounded := predictionInput(long, "current", "", "")
 	if len([]rune(bounded)) > predictionContextRunes {
 		t.Fatalf("context %d runes", len([]rune(bounded)))
 	}

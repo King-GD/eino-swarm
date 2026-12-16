@@ -32,10 +32,11 @@ type reviewOperation struct {
 }
 
 type reviewBatchTool struct {
+	scope *memoryScope
 	store *memory.Store
 	// Fixed before the first model call; a repair must not silently rebase
 	// onto notes the reviewer has never seen.
-	notesRev           string
+	notesBase          *memory.Snapshot
 	sources            map[int64]store.Event
 	humanOnly          bool
 	library            bool
@@ -59,9 +60,9 @@ func reviewChangesParameter() *schema.ParameterInfo {
 	}}
 	op := &schema.ParameterInfo{Type: schema.Object, SubParams: map[string]*schema.ParameterInfo{
 		"target":      {Type: schema.String, Required: true, Enum: []string{memory.ToolMemory, memory.ToolSkillManage}},
-		"action":      {Type: schema.String, Required: true, Enum: []string{"add", "replace", "remove", "create", "patch", "merge", "delete"}},
-		"content":     {Type: schema.String, Desc: "The note, or skill body for create/merge. No unstated details."},
-		"old_text":    {Type: schema.String, Desc: "Unique existing text for note replace/remove or skill patch."},
+		"action":      {Type: schema.String, Required: true, Enum: []string{"add", "replace", "remove", "supplement", "exception", "create", "patch", "merge", "delete"}},
+		"content":     {Type: schema.String, Desc: "For supplement or exception supply only the new sentence with its scope. Otherwise the note or skill body. No unstated details."},
+		"old_text":    {Type: schema.String, Desc: "Unique existing text for note replace/remove/supplement/exception or skill patch."},
 		"new_text":    {Type: schema.String, Desc: "Replacement text for a skill patch, or an alias for note content on add/replace; conflicting text fields are refused."},
 		"name":        {Type: schema.String, Desc: "Existing skill name, or a new subject name for create."},
 		"description": {Type: schema.String, Desc: "One-line skill description for create/merge."},
@@ -103,6 +104,9 @@ func (t *reviewBatchTool) InvokableRun(ctx context.Context, args string, _ ...to
 		return reviewBatchResult(true, "review already completed"), nil
 	}
 	number := t.beginAttempt()
+	if err := t.scope.check(ctx); err != nil {
+		return "", t.terminalError(number, err, nil)
+	}
 	// A second batch from the same model response cannot reuse a refused decision.
 	offered := t.dream != nil && t.dream.offered.Swap(false)
 	var input struct {
@@ -148,12 +152,12 @@ func (t *reviewBatchTool) InvokableRun(ctx context.Context, args string, _ ...to
 	for _, op := range operations {
 		hasNotes = hasNotes || op.Target == memory.ToolMemory
 	}
-	if hasNotes && t.notesRev != "" {
+	if hasNotes && t.notesBase != nil {
 		current, err := t.store.Read()
 		if err != nil {
 			return "", t.terminalError(number, err, operations)
 		}
-		if current.Rev != t.notesRev {
+		if !current.SameReviewBase(*t.notesBase) {
 			return "", t.terminalError(number, &memory.ConflictError{Current: current}, operations)
 		}
 	}
@@ -169,7 +173,7 @@ func (t *reviewBatchTool) InvokableRun(ctx context.Context, args string, _ ...to
 	if err != nil {
 		return t.refuse(number, -1, "storage", err, operations), nil
 	}
-	if hasNotes && t.notesRev != "" && before.Rev != t.notesRev {
+	if hasNotes && t.notesBase != nil && !before.SameReviewBase(*t.notesBase) {
 		return "", t.terminalError(number, &memory.ConflictError{Current: before}, operations)
 	}
 	evidence, issues := t.validateProposal(ctx, operations, draft)
@@ -183,8 +187,12 @@ func (t *reviewBatchTool) InvokableRun(ctx context.Context, args string, _ ...to
 		if op.Target != memory.ToolSkillManage {
 			continue
 		}
-		if err := invokeReviewOperation(ctx, skillTool, op); err != nil {
-			return t.refuse(number, i, "storage", err, operations), nil
+		var writeErr error
+		if err := t.scope.publish(ctx, func() { writeErr = invokeReviewOperation(ctx, skillTool, op) }); err != nil {
+			return "", t.terminalError(number, err, operations)
+		}
+		if writeErr != nil {
+			return t.refuse(number, i, "storage", writeErr, operations), nil
 		}
 	}
 	proposed, err := draft.Store.Read()
@@ -196,7 +204,11 @@ func (t *reviewBatchTool) InvokableRun(ctx context.Context, args string, _ ...to
 	if len(reviewNoteDiff(before, proposed)) == 0 {
 		return complete(evidence)
 	}
-	after, changed, err := draft.Commit()
+	var after memory.Snapshot
+	var changed bool
+	if denied := t.scope.publish(ctx, func() { after, changed, err = draft.Commit() }); denied != nil {
+		return "", t.terminalError(number, denied, operations)
+	}
 	if err != nil {
 		return t.refuse(number, -1, "storage", err, operations), nil
 	}
@@ -216,7 +228,7 @@ func (t *reviewBatchTool) validateOperation(op reviewOperation) error {
 			return errors.New("the shared library has no project notes")
 		}
 		switch op.Action {
-		case "add", "replace", "remove":
+		case "add", "replace", "remove", "supplement", "exception":
 			return nil
 		}
 	} else if op.Target == memory.ToolSkillManage {

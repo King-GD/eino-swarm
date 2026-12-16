@@ -550,6 +550,11 @@ system prompt, so it knows how wide it may fan out.
 
 ## `tools`
 
+Windows `exec` runs `powershell.exe` in non-interactive mode with UTF-8 input
+and output. `timeout_ms` includes PowerShell startup and defaults to 30,000
+when absent or zero. Positive values apply immediately, up to 300,000.
+Windows does not offer `exec_session` or Bash `pipefail`.
+
 To enable managed execution on macOS or Linux, add `exec_session` to
 `tools.enabled`. This opt-in switches the existing `exec` tool on fresh
 ordinary manager turns. The engine starts the command once. `yield_after_ms` can set the initial
@@ -885,10 +890,26 @@ data directory) and `skill_view` opens one. With `auto_review` on, a finished
 turn there can record another procedure in that library. Copying a file into
 a project is how that project's own agent follows it.
 
+The manager and workers check `enabled` and applicable project switches
+again before opening a skill. With `relevant_context` off, they can no
+longer call `read_project_topic`. That switch alone does not disable
+`skill_view`, the external skill loader or `query_history`.
+
+Direct note and skill writes by the manager require `enabled` and the
+original project's memory switch at the time of the call. They remain
+available independently of `auto_review`. Re-enabling both switches can
+restore originally mounted tools on the next model request in that project.
+
+Turn reviews check the current switches when leaving the queue and before
+each write. Disabling `auto_review` blocks pending automatic extraction.
+Explicit **Review now** and consolidation of existing skill families still
+require `enabled` and, for a project, the project's memory switch. A request
+already sent may finish. A change already saved remains in place.
+
 | key | default | meaning |
 |---|---|---|
 | `enabled` | `true` | the master switch. Off means no project carries notes or skills, no review runs, and a conversation outside a project does not add to the shared skill library, whatever a project's own switch says. What is already stored stays readable in the Memory panel. Settings → Memory then shows only this switch. |
-| `relevant_context` | `false` | **Relevant project context (experimental)** selects complete paragraphs from project knowledge and, with graph tools enabled, cited records from the project graph. The combined extra prompt section uses at most another `char_limit` characters including references. With an overflowing skill catalog the final tenth of the index (at least one slot) can change with the request. Requires project memory. An older Settings client that omits this key preserves the saved choice. |
+| `relevant_context` | `false` | **Relevant project context (experimental)** selects complete paragraphs from project knowledge and, with graph tools enabled, cited records from the project graph. The combined extra prompt section uses at most another `char_limit` characters including references, coverage notes and any reading aids. When a single named heading was selected, complete paragraphs from that section may fill unused space without displacing earlier results. With an overflowing skill catalog the final tenth of the index (at least one slot) can change with the request. Requires project memory. Implementing a plan selects references using its approved text. The same switch offers the manager and workers `read_project_topic` on demand. Its paged results consume additional context when called. It uses local project data and adds no separate model service. An older Settings client that omits this key preserves the saved choice. |
 | `auto_review` | `true` | read a turn's event log when it finishes and keep what is worth carrying forward. Off leaves note extraction to the agents' own tools and the "Review now" button. Settings hides this switch while memory is off, and hides review notifications, review thinking, review rounds and skill verification while this is off. Successful turns receive a full review even if the manager already wrote memory. A failed project turn may retain explicit human requirements as notes only, without task-tool/derived evidence, skill edits or skill folding; cancellation starts no automatic review. "Review now" still runs against the latest successful turn. Leftover skill families are folded after successful turns, including when auto-review is off; this is catalog hygiene, not extraction. The Memory panel's **Tidy memory** control still folds leftover stems, then asks the reviewer to curate the live catalog by content (a model call, not a filename scan). A catalog tidy uses at least 24 tool rounds (`DefaultTidyMaxIterations`), or `review_max_iterations` when that is higher, so a large index can actually be merged. |
 | `auto_dream` | `true` | **Settings → Memory → Verify and correct project skills**, shown only while memory and automatic review are both on. Verify an existing project skill patch against later tool observations after a successful ordinary conversation. Requires project memory and automatic review. Set `false` to disable verification. Existing config files with no value use the default. An older Settings client that omits this field preserves the selected value. Hiding the switch does not change the saved value. |
 | `auto_prune_notes` | `false` | Enable periodic archival of inactive, low-use generated notes in projects with memory enabled. The engine checks after startup recovery, when the policy changes, and daily while running. A project busy with settings, project management or backup can wait for a later check. Human-authored and older notes with unknown provenance are protected. The complete archived text is available in the project's memory directory. |
@@ -1131,6 +1152,8 @@ This signing configuration is managed outside the application Settings; see
 语音页面只显示网关声明可编辑的音色、识别语言、音频格式、流式格式、朗读语速等参数。网关固定值和上限继续用于请求和校验。已失效的个人参数仍有警告和恢复网关默认值入口。录音格式、最长录音、超时和客户端资源限制位于默认折叠的「高级设置」。
 
 个人模型在「语音朗读」设置中可填写中文、英文和默认音色 ID。语言音色留空时使用默认音色。网关模型声明音色可编辑时，中文和英文音色可从该模型的音色列表分别选择。
+
+网关可为音色附加名称和声音类型。客户端仅显示所选模型授权的音色，缺少说明时显示原 ID。切换显示语言或更新说明不会重置选择。个人服务仍直接填写 ID。
 
 试录和试听使用已保存的配置，需先开启对应的语音输入或语音朗读；试听还需填写文字。按钮不可用时，设置行说明对应开关关闭、录音环境不支持、服务未就绪或文字为空。已有播放期间保留“停止朗读”操作，即使开关关闭或试听文字清空。
 

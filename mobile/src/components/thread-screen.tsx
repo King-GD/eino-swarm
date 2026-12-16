@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button"
 import { agentRosterText } from "@/lib/agent-label"
 import { installAndroidBack } from "@/lib/android-back"
 import { scrollBehavior } from "@/lib/motion"
+import { createPhoneDraft } from "@/lib/planning-draft"
 import { pairedSlashCommands } from "@/lib/composer-commands"
 import { t } from "@/lib/i18n"
 import { continuePauseTarget, pendingIterationLimit, type ContinuePauseDecision } from "@/lib/iteration-limit"
@@ -106,8 +107,8 @@ export function ThreadScreen({
   followups?: FollowupView[]
   onSend: (text: string, extra?: ComposerExtra) => void
   onInsert?: (mode: InsertMode, turnId: string, text: string, extra?: ComposerExtra) => void | Promise<void>
-  onSteerFollowup?: (id: string, mode?: InsertMode, turnId?: string) => void
-  onDropFollowup?: (id: string) => void
+  onSteerFollowup?: (item: FollowupView, mode?: InsertMode, turnId?: string) => void
+  onDropFollowup?: (item: FollowupView) => void
   composerPending?: boolean
   restoring?: boolean
   models?: ModelChoice[]
@@ -185,6 +186,7 @@ export function ThreadScreen({
   const [quoteActionPosition, setQuoteActionPosition] = useState<{ top: number; left: number } | null>(null)
   const [quoteActionDocked, setQuoteActionDocked] = useState(false)
   const [quotes, setQuotes] = useState<string[]>([])
+  const [threadDraft] = useState(createPhoneDraft)
   const stick = useRef(true)
   const pinHeight = useRef<number | null>(null)
   const [historyJump, setHistoryJump] = useState<{ thread: string; turnId?: string; seq?: number }>()
@@ -573,6 +575,7 @@ export function ThreadScreen({
                 <PhoneFileLinkContext.Provider value={fileLink ? openLinkedFile : undefined}>
                 <ThreadLog key={`${panelOwnerKey}:${agentPage}`} blocks={selectedAgent ? selectedAgent.blocks : manager}
                   allowInputEdit={agentPage === "chat"}
+                  planning={detail.plan_on}
                   historyWork={selectedAgent ? historyWork : scheduleHistoryWork(historyWork, blocks, quietChecks)}
                   historyAgent={selectedAgent?.id}
                   providerId={detail.provider_id}
@@ -665,6 +668,8 @@ export function ThreadScreen({
         />
       ) : null}
       {agentPage === "chat" ? <Composer
+        threadDraft={threadDraft}
+        planning={detail.plan_on}
         above={fileLink || agents.length > 0 ? (
           <div data-testid="thread-composer-links" className="mb-1.5 flex min-w-0 flex-wrap justify-center gap-2">
             {agents.length > 0 ? (
@@ -740,8 +745,8 @@ function QueueTray({
   disabled,
 }: {
   items: FollowupView[]
-  onSteer?: (id: string, mode?: InsertMode, turnId?: string) => void
-  onDrop?: (id: string) => void
+  onSteer?: (item: FollowupView, mode?: InsertMode, turnId?: string) => void
+  onDrop?: (item: FollowupView) => void
   turnId?: string
   disabled?: boolean
 }) {
@@ -754,22 +759,22 @@ function QueueTray({
         {items.map((item) => {
           const text = item.text || t("delivery.attachments", { n: item.attachments ?? 0 })
           return (
-          <li key={item.id} className="flex items-center gap-2">
+          <li key={JSON.stringify([item.id, item.seq])} className="flex items-center gap-2">
             <p className="min-w-0 flex-1 truncate text-sm">{text}</p>
             <Button
               variant="ghost"
               className="h-8 shrink-0 px-2"
               disabled={disabled}
-              onClick={() => turnId ? onSteer?.(item.id, "steer", turnId) : onSteer?.(item.id)}
+              onClick={() => turnId ? onSteer?.(item, "steer", turnId) : onSteer?.(item)}
             >
               {turnId ? t("delivery.steer") : t("delivery.sendNow")}
             </Button>
-            {turnId ? <DeliveryMenu disabled={disabled} queuedText={text} onSelect={(mode) => onSteer?.(item.id, mode, turnId)} /> : null}
+            {turnId ? <DeliveryMenu disabled={disabled} queuedText={text} onSelect={(mode) => onSteer?.(item, mode, turnId)} /> : null}
             <Button
               variant="ghost"
               className="h-8 shrink-0 px-2 text-muted-foreground"
               aria-label={t("queue.remove")}
-              onClick={() => onDrop?.(item.id)}
+              onClick={() => onDrop?.(item)}
             >
               {t("queue.remove")}
             </Button>

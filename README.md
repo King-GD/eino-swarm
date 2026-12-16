@@ -9,6 +9,9 @@ back — while you watch every agent, every tool call and every file it produced
 One Go binary. The native window, the browser and the terminal are clients of the
 same engine, so uploads, downloads and the live event stream have one implementation.
 
+Choose **New conversation** to start a draft. The desktop and web apps add
+it to the sidebar when you send your first message.
+
 **Work records** updates the current task's graph and ordered to-dos as
 agents record findings and outcomes. Select text in a saved message and choose **Update work records** to
 use it as the source for a relationship. A project task can merge its
@@ -50,7 +53,7 @@ go run ./cmd/zwai desktop
 # or the same app in your browser
 go run ./cmd/zwai web
 
-# Windows amd64 and arm64 zips, cross-compiled. See docs/CLI.md.
+# Windows amd64 and arm64 zips. Extract and double-click zwai.exe. See docs/CLI.md.
 make windows-release VERSION=x.y.z
 
 # Linux amd64 + arm64 Web/CLI archives (no native window)
@@ -130,6 +133,9 @@ Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use 
 Keep longer facts under **Memory → Long-term knowledge**. To include matching
 paragraphs and supported findings from the project graph in a conversation,
 enable **Relevant project context** in Memory settings. This experiment starts off.
+Give a section in Long-term knowledge a Markdown heading. Ask the agent to
+check that topic, including its exceptions. It can read the whole section
+and look up the current version of a previously reviewed note.
 
 ## Common commands
 

@@ -24,7 +24,7 @@ import { generationHistory, modelFailureHistory } from "./mock-generation"
 import { backoffHistory, invalidAnswerHistory, recoveredAnswerHistory } from "./mock-backoff"
 import { longAgentRosterHistory } from "./mock-agent-roster"
 import { workerCollectionHistory, workerCollectionStopHistory, workerCollectionPaged } from "./mock-worker-collection"
-import { mockTurnEvent, predictionTurn, reasoningOnlyTurn, scriptedTurn, type Step } from "./mock-turn"
+import { hiddenSpawnTurn, mockTurnEvent, predictionTurn, reasoningOnlyTurn, scriptedTurn, streamedAgentsTurn, topicPreviewTurn, type Step } from "./mock-turn"
 import { advanceMockGoalVerification, mockGoalDetail, mockGoalFixture, resumeMockGoal } from "./mock-goal"
 import {
   OpAnswer,
@@ -79,6 +79,7 @@ import {
   type ThreadDetail,
   type ThreadView,
 } from "./rpc"
+import { mockInput } from "./mock-planning-input"
 import { stopReplayEnd, stopReplayStart } from "./mock-stop-replay"
 
 /** A phone with no PC in reach. The walkthrough host answers the same ops
@@ -154,6 +155,8 @@ export class MockHost {
       if (compactHistoryFixture(live.id)) {
         this.seed(live, compactHistorySteps(), compactHistoryRunning())
         live.readSeq = live.completedSeq
+      } else if (new URLSearchParams(location.search).get("history") === "topic-preview") {
+        this.seed(live, topicPreviewTurn(live), true)
       } else if (new URLSearchParams(location.search).get("history") === "reasoning-only") {
         this.seed(live, reasoningOnlyTurn(true), true)
       } else if (new URLSearchParams(location.search).get("history") === "restart-ask") {
@@ -178,17 +181,10 @@ export class MockHost {
       } else if (new URLSearchParams(location.search).get("history") === "file-links") {
         this.seed(live, transcriptFileLinksSeed(), true)
       } else if (new URLSearchParams(location.search).get("history") === "streamed-agents") {
-        this.seed(live, [
-          { kind: "agent_message", agentID: "manager", text: "Older manager answer" },
-          { kind: "user_message", agentID: "manager", text: "Check the current workspace" },
-        ], true)
+        this.seed(live, streamedAgentsTurn(), true)
       } else if (new URLSearchParams(location.search).get("history") === "hidden") {
         const waiting = new URLSearchParams(location.search).get("waiting") === "1"
-        this.seed(live, [
-          { kind: "agent_message", agentID: "manager", text: "Earlier answer" },
-          { kind: "tool_call", agentID: "manager", callID: "hidden-spawn", text: "spawn_agent({})" },
-          waiting ? { kind: "done", text: "" } : { kind: "tool_result", agentID: "manager", callID: "hidden-spawn", text: "started" },
-        ], !waiting)
+        this.seed(live, hiddenSpawnTurn(waiting), !waiting)
         live.waiting = waiting
       } else if (new URLSearchParams(location.search).get("ask") === "1") {
         live.askUser = true
@@ -504,6 +500,7 @@ export class MockHost {
 
   detail(th: MockThread): ThreadDetail {
     return {
+      plan_on: new URLSearchParams(location.search).has("planningInput") || undefined,
       ...(compactHistoryFixture(th.id) ? { turns: compactTurnSummaries() } : {}),
       ...(new URLSearchParams(location.search).get("history") === "restore-pending" && !th.running ? { turns: [{ id: "stored-before-restart", status: "running" }] } : {}),
       id: th.id, project_id: th.projectID || undefined,
@@ -756,11 +753,13 @@ export class MockLink {
   }
 
   async rpc(
-    req: Omit<RemoteRequest, "v" | "id"> & { id?: string },
+    request: Omit<RemoteRequest, "v" | "id"> & { id?: string },
     _opts?: { dropOnTimeout?: boolean; timeoutMs?: number },
   ): Promise<RemoteResponse> {
     if (this.closed) throw new Error("offline")
-    const id = req.id ?? ""
+    const id = request.id ?? ""
+    const { req, reply } = mockInput(request, this.host)
+    if (reply) return this.ok({ id, ...reply })
     const mode = this.host.productMode.handle(req)
     if (mode) return this.ok({ id, ...mode })
     if (this.speech.accepts(req)) return this.ok({ id, ...await this.speech.handle(req) })

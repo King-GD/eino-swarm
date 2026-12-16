@@ -130,3 +130,28 @@ describe("persisted notes after a tidy failure", () => {
     expect(reviewNotice(got)).not.toContain("Notes were not saved")
   })
 })
+
+it("preserves late review diagnostics and additive intents without quoting old evidence", () => {
+  const outcome = parseReview(event({
+    ...failure,
+    refused: [{ index: 0, code: "stale_evidence", reason: "private content" }],
+    attempts: [{ number: 1, status: "refused", operations: ["supplement", "exception"].map(action => ({ target: "memory", action })) }],
+  }))
+  expect(reviewPanelHint(outcome)).toContain("predate")
+  expect(reviewPanelHint(outcome, "zh")).toContain("已保留现有内容")
+  const trace = reviewTraceMetadata(outcome!)
+  for (const key of ["supplement", "exception", "stale_evidence"]) expect(trace).toContain(key)
+  expect(trace).not.toContain("private content")
+})
+
+it("names a revoked review without revealing the previous conversation", () => {
+  const outcome = parseReview(event({
+    ...failure, stop_reason: "error", attempt_count: 1,
+    refused: [{ index: -1, code: "scope_changed", reason: "private project name" }],
+  }))
+  expect(reviewPanelHint(outcome)).toContain("conversation or memory settings changed")
+  expect(reviewPanelHint(outcome, "zh")).toContain("会话归属或记忆设置已改变")
+  const trace = reviewTraceMetadata(outcome!)
+  expect(trace).toContain("scope_changed")
+  expect(trace).not.toContain("private project name")
+})

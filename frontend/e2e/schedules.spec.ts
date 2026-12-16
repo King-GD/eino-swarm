@@ -1,15 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
 import { writeFile } from "node:fs/promises"
-import { reloadOpenConversation } from "./session"
-
-/** Every spec starts on its own conversation, so one failing run cannot leave
- *  state that breaks the next. */
-async function freshConversation(page: Page) {
-  await page.goto("/")
-  await page.getByTestId("dest-chats").click()
-  await page.getByRole("button", { name: "New conversation", exact: true }).click()
-  await expect(page.getByTestId("composer-input")).toBeVisible()
-}
+import { freshConversation, reloadOpenConversation } from "./session"
 
 const statusBadge = (page: Page) => page.getByTestId("status-badge")
 
@@ -133,17 +124,9 @@ test("a thread wake from REST shows a banner that cancel removes", async ({
 }) => {
   await freshConversation(page)
 
-  const listed = (await (await request.get("/api/threads")).json()) as {
-    threads: { id: string; last_active_at?: string }[]
-  }
-  const activeId = await page
+  const threadId = await page
     .locator('[data-testid="thread-row"][aria-current="true"]')
     .getAttribute("data-id")
-  const newest = [...(listed.threads ?? [])].sort(
-    (a, b) =>
-      Date.parse(b.last_active_at ?? "") - Date.parse(a.last_active_at ?? ""),
-  )[0]
-  const threadId = listed.threads.find((th) => th.id === activeId)?.id ?? newest?.id
   expect(threadId).toBeTruthy()
 
   const created = await request.post("/api/schedules", {
@@ -185,17 +168,9 @@ test("a thread wake banner can run now instead of waiting", async ({
   test.setTimeout(120_000)
   await freshConversation(page)
 
-  const listed = (await (await request.get("/api/threads")).json()) as {
-    threads: { id: string; last_active_at?: string }[]
-  }
-  const activeId = await page
+  const threadId = await page
     .locator('[data-testid="thread-row"][aria-current="true"]')
     .getAttribute("data-id")
-  const newest = [...(listed.threads ?? [])].sort(
-    (a, b) =>
-      Date.parse(b.last_active_at ?? "") - Date.parse(a.last_active_at ?? ""),
-  )[0]
-  const threadId = listed.threads.find((th) => th.id === activeId)?.id ?? newest?.id
   expect(threadId).toBeTruthy()
 
   const created = await request.post("/api/schedules", {

@@ -69,6 +69,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 			return nil, err
 		}
 	}
+	if in.RequirePlanning && !th.PlanMode {
+		return nil, store.ErrPlanChanged
+	}
 
 	var keep []store.ImageRef
 	if in.FromEventSeq > 0 {
@@ -97,10 +100,14 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	}
 
 	admitAtClaim := in.FromEventSeq == 0 && in.peerDelegation == nil && !in.ExtractGraph
-	var requiresPlanning bool
 	// Decide from the original input: a command's argument is never another
 	// command, and a leading /plan owns any trailing /goal in its argument.
 	if in.peerDelegation == nil && !in.queuedFollowup && in.newScheduleThread == nil {
+		// A normal send reads the thread again after command dispatch.
+		// Retain the first observation across that read and idle fallback.
+		if !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule {
+			in.RequirePlanning = in.RequirePlanning || th.PlanMode
+		}
 		_, goalCommand := slash.Lookup(in.Text, "goal")
 		_, planCommand := slash.Lookup(in.Text, "plan")
 		admitAtClaim = admitAtClaim && (!goalCommand || planCommand)
@@ -120,7 +127,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 			} else if done {
 				return turn, nil
 			}
-			requiresPlanning = planCommand && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule
+			if planCommand && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule {
+				in.RequirePlanning = true
+			}
 		}
 		th, err = e.store.GetThread(threadID)
 		if err != nil {
@@ -129,10 +138,13 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	}
 	admitAtClaim = admitAtClaim || in.planImplementation != nil
 	planMode := th.PlanMode
+	if in.planningOnly && !planMode {
+		return nil, store.ErrFollowupPlanning
+	}
 	if in.oneShotFire != nil && planMode {
 		return nil, ErrBusy
 	}
-	if requiresPlanning && !planMode {
+	if in.RequirePlanning && !planMode {
 		return nil, store.ErrPlanChanged
 	}
 	if implement := in.planImplementation; implement != nil {
@@ -146,7 +158,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	var admissionBaseline string
 	if in.FromEventSeq == 0 {
 		if in.peerDelegation == nil && !in.HistoryReport && !in.ContinueGoal && !in.ImplementPlan && !in.ContinueSchedule && !in.ExtractGraph && !in.queuedFollowup && rt.awaitingAnswer() {
-			if err := e.AnswerTurnText(threadID, in.Text); err != nil {
+			if err := e.AnswerTurnInput(threadID, AskInput{Text: in.Text, RequirePlanning: in.RequirePlanning}); err != nil {
 				return nil, err
 			}
 			id := rt.currentTurnID()
@@ -232,7 +244,13 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 				return nil, err
 			}
 		}
-		pc, err = e.projectContextForQuery(th, text)
+		query := text
+		if accepted := in.planImplementation; accepted != nil {
+			// The public input is a generic execution cue. Match the same
+			// body that admission checks, without relabeling it as human.
+			query = accepted.Markdown
+		}
+		pc, err = e.projectContextForQuery(th, query)
 		if err != nil {
 			return nil, err
 		}
@@ -240,9 +258,6 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		toolset, err = e.conversationToolsForExecution(context.Background(), th, webExecution)
 		if err != nil {
 			return nil, err
-		}
-		if th.PlanMode {
-			toolset = tools.ExploreOnly(toolset)
 		}
 	}
 	modelImages := in.Images
@@ -281,6 +296,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		Model:            prov.Model,
 		ReasoningEffort:  effort,
 		WebExecution:     webExecution,
+		PlanModeAtStart:  &th.PlanMode,
 		GoalContinue:     in.ContinueGoal,
 		ScheduleContinue: in.ContinueSchedule,
 		ScheduleRunID:    in.ScheduleRunID,
@@ -453,7 +469,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 			resetGoalBudget(e, th)
 		}
 	}
-	if in.ImplementPlan {
+	if in.planImplementation != nil {
 		rt.mu.Lock()
 		rt.planImplement = true
 		rt.mu.Unlock()

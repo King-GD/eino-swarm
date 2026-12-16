@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { composer, freshConversation, reloadOpenConversation, statusBadge, waitForDraftSaved, waitForIdle } from "./session"
+import { composer, freshConversation, openSavedConversation, reloadOpenConversation, statusBadge, waitForDraftSaved, waitForIdle } from "./session"
 
 test("conversation changes notify native location without a paint probe or draft contents", async ({ page }, info) => {
   await page.addInitScript(() => {
@@ -27,8 +27,10 @@ test("conversation changes notify native location without a paint probe or draft
   expect(await notices()).toHaveLength(beforeDraft)
 
   await page.getByRole("button", { name: "New conversation", exact: true }).click()
-  await expect(selected).not.toHaveAttribute("data-id", first)
-  const second = (await selected.getAttribute("data-id"))!
+  await expect(selected).toHaveCount(0)
+  await expect.poll(async () => (await notices()).at(-1)?.draft).toBe("new:home")
+  const second = await openSavedConversation(page)
+  expect(second).not.toBe(first)
   await expect.poll(async () => (await notices()).at(-1)?.thread).toBe(second)
   const beforeReturn = (await notices()).length
   await page.locator(`[data-testid="thread-row"][data-id="${first}"]`).getByTestId("row-label").click()

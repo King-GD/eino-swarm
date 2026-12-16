@@ -10,9 +10,10 @@ import (
 )
 
 type Enum struct {
-	Values       []string `json:"values"`
-	Default      *string  `json:"default,omitempty"`
-	Configurable bool     `json:"configurable"`
+	Profiles     VoiceProfiles `json:"profiles,omitempty"`
+	Values       []string      `json:"values"`
+	Default      *string       `json:"default,omitempty"`
+	Configurable bool          `json:"configurable"`
 }
 type Number struct {
 	Min          float64 `json:"min"`
@@ -83,6 +84,11 @@ func Parse(raw json.RawMessage, role string) Descriptor {
 				return unknown
 			}
 			seen[v] = true
+		}
+		for id := range e.Profiles {
+			if e != p.Voice || !seen[id] {
+				delete(e.Profiles, id)
+			}
 		}
 		if e.Default != nil && !slices.Contains(e.Values, *e.Default) || !e.Configurable && e.Default == nil {
 			return unknown
