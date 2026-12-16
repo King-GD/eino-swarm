@@ -3546,8 +3546,9 @@ and selects `PlanningPromptSections`. Both roles keep the notes and skill
 index. Only the manager sees the project's instructions. A separate
 post-turn review remains subject to its normal configuration.
 
-The optional retrieval path runs separately from distillation. When a project
-turn builds its context, `internal/memory` selects complete paragraphs from
+Retrieval runs separately from distillation. It defaults on when both global
+and project memory are enabled. An explicit `memory.relevant_context: false`
+disables it. When a project turn builds its context, `internal/memory` selects complete paragraphs from
 the human-edited knowledge file and ranks the tail of the skill index.
 `internal/engine/project_recall.go` admits only versioned project records with
 resolvable sources in the recent explicit merges. A 250 ms database deadline
@@ -3575,7 +3576,7 @@ complete reference can fit there too. Concatenating the pieces of each group
 reproduces its paragraph with every delimiter. The split has no authority
 and establishes no semantic boundary. No view replaces or truncates a hit.
 
-The same opt-in switch offers a read-only `read_project_topic` tool to manager and workers. Each
+The same switch offers the read-only `read_project_topic` tool to the manager and workers. Each
 lookup reads current project knowledge, notes and skill descriptions.
 For an enabled project with up to eight distinct standalone unsigned
 integer literals in its notes, the manager and workers may also receive a

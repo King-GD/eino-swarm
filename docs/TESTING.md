@@ -838,6 +838,13 @@ For topic guidance, the [development comparison](../evals/memory/acceptance/FOLL
 rechecks the failures and successful controls with both executable versions.
 Keep those results separate from confirmation on new tasks.
 
+Run `TestRelevantContextDefaultsOnAndPreservesAnExplicitOptOut` and
+`TestMemorySettingsRoundTrip` for fresh and older configurations, including
+a reload after an unrelated save. Exercise the manager and worker topic
+HTTP tests without forcing the switch on. Check opt-out, reload and re-enable
+in `e2e/auto-dream-settings.spec.ts` and the default topic tool in
+`e2e/memory-review.spec.ts` with `ZWAI_E2E_MEMORY_REVIEW=1`.
+
 Run `TestProjectReferenceNumbers` and `TestProjectReferenceLabels` with
 the topic and planning suites. When the table has no applicable project
 number, check that adjacent values keep their own headings, including

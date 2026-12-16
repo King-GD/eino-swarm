@@ -27,11 +27,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
-- Desktop and Web omit the direct-chat badge from drafts and saved conversations outside projects.
-
-- 开启相关项目上下文后，智能体阅读小型 CSV 时可逐条核对表中整数与项目笔记中的数值。没有适用的整数对照时，三列及以上的表格可逐行显示每个值对应的列名，减少相邻字段混淆。原始文件、读取记录和默认设置保持不变。
+- 启用记忆的项目现在默认按任务召回知识。选中的内容会发送给对话模型，可在「设置 → 记忆」关闭。配置中明确保存的关闭选择继续生效。旧版可能省略关闭值，缺少该项时升级后需重新关闭。
+- 开启相关项目上下文后，智能体阅读小型 CSV 时可逐条核对表中整数与项目笔记中的数值。没有适用的整数对照时，三列及以上的表格可逐行显示每个值对应的列名，减少相邻字段混淆。原始文件和读取记录保持不变。
 - 实验性项目上下文标明原文覆盖范围，按原文排列完整文档和位置明确且包含标题的选段。在剩余空间中提示先核对适用对象，分开判断不同结果。代码块里的同名标题不会带入其他章节的条件。
 - 相关项目上下文在检索预算不足时保留首条结果，其余同分记录优先放入较短的完整内容。
+
+- Desktop and Web omit the direct-chat badge from drafts and saved conversations outside projects.
 
 - 专题查阅工具提示智能体对每项决定分别核对触发条件、前提和例外，依据充分后停止搜索。
 
@@ -291,8 +292,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   clears the guard if `keyup` was lost).
 
 - A project can keep long-term knowledge separately from prompt notes.
-  **Relevant project context** optionally selects whole paragraphs, skill
-  summaries and cited, confirmed records from manual graph merges. It starts off.
+  **Relevant project context** selects whole paragraphs, skill summaries and
+  cited, confirmed records from manual graph merges by default.
 - Work records show confirmed subjects, leads and to-do progress on desktop and
   phone. Review details on desktop identify source events shared with the task
   graph. Automatic review receipts include queue and execution times.

@@ -730,7 +730,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-420 Configuration and project memory
 
-- 开启相关项目上下文后，主智能体与子智能体可按需读取专题、通过完整旧笔记定位当前版本，并核对最近两次编辑的来源。复盘区分新增、补充、例外和替换。关联契约 `C-025`。实现见 `internal/memory/topic.go`、`internal/engine/project_topic.go`，验证见 `internal/memory/topic_test.go`、`internal/engine/project_topic_test.go`。
+- 启用记忆的项目默认按任务召回相关知识，可在记忆设置中关闭。主智能体与子智能体可按需读取专题、通过完整旧笔记定位当前版本，并核对最近两次编辑的来源。复盘区分新增、补充、例外和替换。关联契约 `C-025`。实现见 `internal/memory/topic.go`、`internal/engine/project_topic.go`，验证见 `internal/memory/topic_test.go`、`internal/engine/project_topic_test.go`。
 
 - 本机 Skill 质量评估可通过只读审计复核复盘节奏、历史使用口径和当前索引覆盖，通过静态体检定位一份 Skill 的适用条件、步骤、验证、失败分支和重叠线索。配对评测分别验证任务产物、Skill 发现和误触发。成功的任务读取在原 tool result 记录目录、名称和实际返回的内容修订，维护读取不计入任务用量。入口、证据与验收口径见[质量评测](../evals/skills/README.md)，关联 `C-025`。
 
