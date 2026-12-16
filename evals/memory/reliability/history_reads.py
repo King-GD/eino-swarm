@@ -60,7 +60,7 @@ def inspect(trace):
     turn = trace["turn"]
     calls, replies, order = {}, {}, {}
     previous = 0
-    latest = {}
+    latest, failures, discoveries = {}, {}, {}
     for e in trace["events"]:
         require(e["seq"] > previous, "unordered events")
         previous = e["seq"]
@@ -70,10 +70,24 @@ def inspect(trace):
             e["thread_id"] == turn["thread_id"] and e["turn_id"] == turn["id"],
             "wrong turn",
         )
-        key = (e["agent_id"], e["tool_call_id"])
+        agent = e["agent_id"]
+        key = (agent, e["tool_call_id"])
         if e["kind"] == "tool_result":
             require(key in calls and key not in replies, "unmatched response")
-            replies[key] = e
+            request = calls[key]
+            replies[key] = None
+            if request is None:
+                continue
+            require(not e["err"], "missing history response")
+            generation, args, _, _ = request
+            kind = classify(args, e["text"], turn)
+            replies[key] = (kind, e)
+            # Only receipts already observed can precede a later request.
+            # Different batches may return out of order.
+            if kind == "schema":
+                discoveries[agent] = min(discoveries.get(agent, generation), generation)
+            elif kind not in ("select", "partial"):
+                failures[agent] = min(failures.get(agent, generation), generation)
             continue
         require(all(key) and key not in calls, "ambiguous tool identity")
         name, args = ex.metrics.parse_tool_call(e["text"])
@@ -82,28 +96,30 @@ def inspect(trace):
         if name == "query_history":
             msg = e["message_id"]
             require(msg and isinstance(args, dict), "unbound history read")
-            generation = order.setdefault((key[0], msg), len(order))
-            require(generation >= latest.get(key[0], -1), "generation reordered")
-            latest[key[0]] = generation
-            calls[key] = (generation, args)
-    failures, subsequent, counts = {}, set(), Counter()
+            generation = order.setdefault((agent, msg), len(order))
+            require(generation >= latest.get(agent, -1), "generation reordered")
+            latest[agent] = generation
+            calls[key] = (
+                generation,
+                args,
+                failures.get(agent, generation) < generation,
+                discoveries.get(agent, generation) < generation,
+            )
+    subsequent, counts = set(), Counter()
     for key, request in calls.items():
         if request is None:
             continue
-        seq, args = request
+        _, args, after_failure, after_schema = request
         agent = key[0]
-        result = replies.get(key)
-        require(result and not result["err"], "missing history response")
-        kind = classify(args, result["text"], turn)
+        require(key in replies, "missing history response")
+        kind, result = replies[key]
         counts["calls"] += 1
         counts[kind] += 1
-        if kind not in ("schema", "select", "partial"):
-            failures.setdefault(agent, seq)
-        elif (
-            kind == "schema"
-            and agent not in subsequent
-            and failures.get(agent, seq) < seq
-        ):
+        sql = args.get("sql")
+        if after_schema and isinstance(sql, str) and sql.strip():
+            counts["after_schema_calls"] += 1
+            counts["after_schema_" + kind] += 1
+        if kind == "schema" and after_failure and agent not in subsequent:
             subsequent.add(agent)
             counts["later_schemas"] += 1
             counts["later_schema_bytes"] += len(result["text"].encode())
