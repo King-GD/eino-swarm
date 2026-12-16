@@ -153,7 +153,10 @@ export function TurnBlockList({
       const stepDeferred = stepVisible.length === 1 ? stepVisible[0].historyWork : undefined
       const stepInline = inline || (turnFold && !running && !step.note && Boolean(stepDeferred && (onlyGroup || stepDeferred.tools + Number(stepDeferred.thinking) === 1)))
       const activeStep = index === active && live
-      const pendingStep = Boolean(running && !step.continued && stepHasPendingTool(step))
+      // `continued` only merges this batch visually into the next narrated
+      // one; it is not a completion receipt. A still-running call keeps its
+      // live frame so an earlier batch never claims "N calls completed".
+      const pendingStep = Boolean(running && stepHasPendingTool(step))
       const activeInFold = activeStep && pendingStep
       if (activeStep && !activeInFold) {
         tailFrame = workTickerFrames(step.blocks, running, t.locale)[0]

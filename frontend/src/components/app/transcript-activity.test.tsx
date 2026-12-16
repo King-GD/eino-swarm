@@ -389,7 +389,10 @@ describe("compact turn activity", () => {
     ]
     const view = render(transcript(events))
     const [first, second] = screen.getAllByTestId("work-fold")
-    expect(first).toHaveTextContent("2 calls completed")
+    // alpha is still started while beta completed: the earlier batch must
+    // keep its live frame instead of claiming both calls are finished.
+    expect(first).not.toHaveTextContent("2 calls completed")
+    expect(within(first).getByTestId("swap-line")).toBeVisible()
     expect(within(second).getByTestId("swap-line")).toBeVisible()
     fireEvent.click(first)
     first.focus()

@@ -208,6 +208,34 @@ describe("WorkFold live ticker", () => {
     expect(screen.queryByTestId("live-activity")).toBeNull()
   })
 
+  it("keeps an earlier cloud batch live while one of its calls is still running", () => {
+    const cloudTool = { type: "aigateway.tool", request_id: "r1", parent_call_id: "agent" } as const
+    const cloudAgent = (slowStatus: string) => block({
+      id: "cloud-1",
+      kind: "notice",
+      seq: 1,
+      cloudTool: { type: "aigateway.tool", request_id: "r1", id: "agent", agent: true, tool_name: "Review", status: "running" },
+      gatewayChildren: [
+        block({ id: "lookup", kind: "notice", seq: 2, cloudTool: { ...cloudTool, id: "lookup", tool_name: "Lookup", status: "completed" } }),
+        block({ id: "slow", kind: "notice", seq: 3, cloudTool: { ...cloudTool, id: "slow", tool_name: "Slow", status: slowStatus } }),
+        block({ id: "note", kind: "answer", seq: 4, text: "Checked first source; checking second.", streaming: false }),
+        block({ id: "verify", kind: "notice", seq: 5, cloudTool: { ...cloudTool, id: "verify", tool_name: "Verify", status: "running" } }),
+      ],
+    })
+    const { rerender } = render(
+      <TurnBlockList mode="user" running renderBlock={paint} blocks={[cloudAgent("running")]} />,
+    )
+    const folds = screen.getAllByTestId("work-fold")
+    expect(folds).toHaveLength(2)
+    for (const fold of folds) expect(fold).not.toHaveTextContent("3 calls completed")
+    expect(screen.getAllByTestId("swap-line").some(line => line.textContent?.includes("Slow"))).toBe(true)
+
+    rerender(
+      <TurnBlockList mode="user" running renderBlock={paint} blocks={[cloudAgent("completed")]} />,
+    )
+    expect(screen.getAllByTestId("work-fold")[0]).toHaveTextContent("3 calls completed")
+  })
+
   it("marks intermediate answers as process commentary without styling the final answer", () => {
     render(
       <TurnBlockList mode="user"
