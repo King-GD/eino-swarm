@@ -163,7 +163,7 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
   [data-slot=composer-selection],
   [data-slot=composer-quotes]
 ) .wb-ideas {
-  opacity: 0; visibility: hidden; pointer-events: none;
+  display: none; opacity: 0; visibility: hidden; pointer-events: none;
 }
 [data-composer-stage]:has(.wb-welcome):has(.wb-home-earth):has(
   [data-slot=composer-input]:not(:placeholder-shown),
@@ -192,7 +192,13 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 .wb-ideas { grid-row: 3; align-self: start; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin-block: 12px 0; padding-bottom: 16px; }
 @media (prefers-reduced-motion: no-preference) {
   .wb-home-earth { transition: opacity var(--duration-base) var(--ease-out); }
-  .wb-ideas { transition: opacity var(--duration-fast) var(--ease-out), visibility var(--duration-fast) var(--ease-out); }
+  .wb-ideas {
+    transition: opacity var(--duration-fast) var(--ease-out), visibility var(--duration-fast) var(--ease-out),
+      display var(--duration-fast) allow-discrete;
+  }
+  @starting-style {
+    .wb-ideas { opacity: 0; }
+  }
 }
 .wb-idea { display: inline-flex; align-items: center; gap: 6px; min-height: var(--wb-control); padding: 0 8px; border-radius: var(--wb-control-radius); color: hsl(var(--muted-foreground)); }
 .wb-idea-icon { display: inline-flex; }

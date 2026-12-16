@@ -373,6 +373,12 @@ test("FOFA home earth keeps a stable size while typing multiline text, attaching
     // while overflow scrolls inside the stage rather than shrinking Row 1.
     await page.setViewportSize({ width: 820, height: 480 })
     const shortCombined = await snapshot()
+    const scroll = await stage.evaluate(element => {
+      const composer = element.querySelector("[data-slot=composer]")!
+      const bottom = composer.getBoundingClientRect().bottom - element.getBoundingClientRect().top + element.scrollTop
+      return { height: element.scrollHeight, limit: Math.max(element.clientHeight, Math.ceil(bottom) + 16) }
+    })
+    expect(scroll.height).toBeLessThanOrEqual(scroll.limit)
     await page.setViewportSize({ width: 1440, height: 900 })
 
     // Clear text and remove all files/images; suggestions and earth opacity restore.
