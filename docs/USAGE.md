@@ -1400,7 +1400,11 @@ range. Each record keeps its own comparisons, including when several
 records share the same first field. The first row provides possible column
 names. The comparison skips numbers with a sign, a decimal point or
 leading zeros. The agent still has to check whether the units and rules
-match. The original file and its recorded read result stay unchanged.
+match. When there is no applicable number to compare, a table of three
+or more columns may instead show each value beside its column name.
+This helps distinguish adjacent fields with similar values. The first
+row still needs to be checked as a possible header. The original file
+and its recorded read result stay unchanged.
 
 When an agent looks up a project topic and tries to write or edit a file
 in the same response, the lookup runs first and the file stays unchanged.

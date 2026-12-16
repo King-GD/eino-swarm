@@ -3589,6 +3589,10 @@ Each group preserves row order and separates the cells below, at and above
 the reference with exact integer arithmetic. A repeated first field cannot
 merge two records. The byte limit for the extra content is the smaller of
 2,048 and the configured note limit.
+If there is no applicable numeric comparison and the table has at least
+three columns, each model-only line instead pairs every value with the
+corresponding heading. Labels are candidates from the first record. Pairs
+preserve column order, empty values and repeated first fields.
 A view that would overflow is omitted in full. It never changes the trace,
 file, memory catalog or available tools.
 Heading pages include nested sections. The cursor binds the exact query
