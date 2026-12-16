@@ -838,7 +838,12 @@ For topic guidance, the [development comparison](../evals/memory/acceptance/FOLL
 rechecks the failures and successful controls with both executable versions.
 Keep those results separate from confirmation on new tasks.
 
-Run `TestProjectReferenceNumbers` with the topic and planning suites.
+Run `TestProjectReferenceNumbers` and `TestProjectReferenceLabels` with
+the topic and planning suites. When the table has no applicable project
+number, check that adjacent values keep their own headings, including
+swapped and empty fields, quoted commas, leading zeros and repeated keys.
+Keep the entire view out if it cannot fit. Confirm that an applicable
+integer comparison keeps priority.
 Compare the actual manager and delegated worker HTTP requests against the
 original numbered file result. Exercise absent and withdrawn access, row and
 column identity, opposing comparisons in the same record, repeated first
