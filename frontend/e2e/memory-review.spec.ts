@@ -241,8 +241,9 @@ test("one complete refusal automatically compacts related notes without dropping
     // A different conversation has only the previous wording. Exercise the
     // actual tool on the just-reviewed note and compare the UI with model input.
     const current = (await (await request.get("/api/settings")).json()).settings
+    expect(current.memory.relevant_context).toBe(true)
     expect((await request.put("/api/settings", { data: {
-      memory: { ...current.memory, auto_review: false, relevant_context: true },
+      memory: { ...current.memory, auto_review: false },
     } })).ok()).toBe(true)
     fixture.lookup(related)
     await page.getByRole("button", { name: `New conversation in ${name}` }).click()

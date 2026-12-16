@@ -40,7 +40,7 @@ export const memoryEn = {
     "Memory is switched off for this project. Recorded notes and skills stay here. Installed skills are still available.",
   "memory.notes": "Notes",
   "settings.memory.relevantContext": "Relevant project context (experimental)",
-  "settings.memory.relevantContextHint": "Rank skill summaries by request and include matching knowledge and cited project records. This sends selected project data to the conversation model.",
+  "settings.memory.relevantContextHint": "On by default. Ranks skill summaries by request and sends matching knowledge and cited project records to the conversation model.",
   "memory.knowledge": "Long-term knowledge",
   "memory.saveKnowledge": "Save knowledge",
   "memory.reloadKnowledge": "Reload knowledge",

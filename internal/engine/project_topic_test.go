@@ -67,11 +67,13 @@ func TestTopicAtManagerHTTPHasSourcesAndCannotCiteItself(t *testing.T) {
 	e.cfg.Memory.AutoReview = false
 	e.cfg.Swarm.Graph = true
 	p, th := projectThread(t, e)
+	defaultRecall := e.cfg.Memory.RelevantContext
+	e.cfg.Memory.RelevantContext = false
 	before, err := e.projectContextFor(th)
 	if err != nil || toolNames(t, before.tools)[memory.ToolProjectTopic] {
-		t.Fatal("default changed")
+		t.Fatal("project topic tool offered after opt-out")
 	}
-	e.cfg.Memory.RelevantContext = true
+	e.cfg.Memory.RelevantContext = defaultRecall
 	_, ev := distillEvent(t, e, th, store.TurnDone, KindUser, "original-private")
 	batch := testReviewBatch(t, map[int64]store.Event{1: ev})
 	batch.store = e.ProjectMemory(p.ID)
@@ -208,7 +210,6 @@ func TestTopicReadThroughWorkerHTTP(t *testing.T) {
 		}
 		writeContextFlowReply(w, req.Stream, map[string]any{"content": "topic received"}, "stop")
 	})
-	e.cfg.Memory.RelevantContext = true
 	p, th := projectThread(t, e)
 	k, err := e.ProjectMemory(p.ID).Knowledge()
 	if err != nil {
