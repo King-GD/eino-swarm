@@ -344,6 +344,20 @@ describe("workTickerFrames", () => {
     expect(frame({ ...parent, gatewayChildren: [{ ...child, quiet: true }] })?.detail).toMatch(/^Review · /)
   })
 
+  it("restarts the cloud wait hint from the latest delegation stage receipt", () => {
+    const gateway = { type: "aigateway.tool", status: "running" }
+    const child = block({ id: "child", seq: 4, at: "2026-01-01T00:00:02Z", kind: "notice", cloudTool: {
+      ...gateway, tool_name: "data_005", status: "completed",
+    } })
+    const frame = (receiptAt?: string) => workTickerFrames([block({
+      id: "parent", seq: 1, kind: "notice", gatewayChildren: [child], receiptAt, cloudTool: {
+        ...gateway, tool_name: "Review", stage: "using_tools",
+      },
+    })], true, "zh")[0]
+    expect(frame(undefined)).toMatchObject({ waitingSince: "2026-01-01T00:00:02Z" })
+    expect(frame("2026-01-01T00:00:10Z")).toMatchObject({ waitingSince: "2026-01-01T00:00:10Z" })
+  })
+
   it("keeps streaming cloud reasoning ahead of an older child completion when chunks coalesce", () => {
     const base = { thread_id: "th", turn_id: "t1", agent_id: MANAGER_ID, kind: "builtin_tool" } as const
     const gateway = { type: "aigateway.tool", request_id: "req-1" }

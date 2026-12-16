@@ -286,7 +286,10 @@ function activeCloudCall(block: Block): CloudActivity {
   if (!active && latest?.kind === "reasoning" && latest.streaming) return { block: latest }
   if (latest?.cloudTool && !cloudPending(latest)) {
     const stage = block.cloudTool?.stage
-    const waitingSince = !active ? latest.receiptAt ?? latest.at : undefined
+    // A stage receipt on the delegation itself is fresh cloud activity: the
+    // wait hint must restart from it, not from the child it last received.
+    const candidates = [block.receiptAt ?? block.at, latest.receiptAt ?? latest.at]
+    const waitingSince = !active ? candidates.filter(Boolean).sort().at(-1) : undefined
     if (latest.cloudTool.status === "failed" && active) return active
     if (!active && stage === "using_tools") return { block: latest, waitingSince }
     if ((!stage || stage === "using_tools") && activitySeq(latest) > activitySeq(block) &&
