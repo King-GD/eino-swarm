@@ -126,3 +126,61 @@ func TestRecoveryReporterLongASCIICJKReasonsReachTheActualTraceHTTPAdapter(t *te
 		}
 	}
 }
+
+// An unverifiable probe on a live renderer is journal evidence. It must not
+// become a durable Trace row, and the next real phase still reaches the adapter.
+func TestRecoveryReporterKeepsUnverifiedProbesInTheJournalOnly(t *testing.T) {
+	a, err := app.New(app.Options{DataDir: t.TempDir(), Mock: true, Mode: server.ModeEngine, Version: "fixture", NoAssets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if a.Search != nil {
+			a.Search.Stop()
+		}
+		a.Engine.Shutdown()
+		_ = a.Store.Close()
+	}()
+	phases := make(chan string, 4)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var event desktop.RecoveryDiagnostic
+		_ = json.Unmarshal(body, &event)
+		recorder := httptest.NewRecorder()
+		a.Server.Handler().ServeHTTP(recorder, r)
+		w.WriteHeader(recorder.Code)
+		phases <- event.Phase + ":" + http.StatusText(recorder.Code)
+	}))
+	defer ts.Close()
+	spec := desktopRecoverySpec{SessionID: "session", Engine: lease.Record{PID: os.Getpid(), URL: ts.URL}, Journal: filepath.Join(t.TempDir(), "recovery.jsonl")}
+	report, finish := desktopRecoveryReporter(spec)
+	defer finish()
+	report(desktop.RecoveryDiagnostic{SessionID: "session", ShellPID: os.Getpid(), Phase: desktop.RecoveryPhaseUnverified, Reason: "snapshot_mismatch", At: time.Now(),
+		Probe: &desktop.RecoveryProbe{MatchedCells: 7, DevicePixelRatio: 2, TopLayer: true}})
+	report(desktop.RecoveryDiagnostic{SessionID: "session", ShellPID: os.Getpid(), Phase: "ready", At: time.Now()})
+	select {
+	case got := <-phases:
+		if got != "ready:OK" {
+			t.Fatalf("Trace adapter received %s before ready", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ready never reached the actual Trace adapter")
+	}
+	finish()
+	select {
+	case got := <-phases:
+		t.Fatalf("journal-only probe reached the Trace adapter: %s", got)
+	default:
+	}
+	body, err := os.ReadFile(spec.Journal)
+	rows := bytes.Split(bytes.TrimSpace(body), []byte{'\n'})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("journal lost a row: %q %v", body, err)
+	}
+	var unverified desktop.RecoveryDiagnostic
+	if json.Unmarshal(rows[0], &unverified) != nil || unverified.Phase != desktop.RecoveryPhaseUnverified || unverified.Probe == nil ||
+		unverified.Probe.MatchedCells != 7 || !unverified.Probe.TopLayer || unverified.EnginePID != spec.Engine.PID {
+		t.Fatalf("journal lost the unverified probe evidence: %s", rows[0])
+	}
+}

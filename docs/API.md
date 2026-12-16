@@ -245,12 +245,22 @@ This endpoint reports interface recovery; it never restarts or completes work.
 
 Before reload or replacement, `probe_failed` reports the last observed boundary:
 `callback_missing`, `location_pending`, `snapshot_pending`, `snapshot_error`,
-`snapshot_mismatch`, `presentation_blank`, or no pending probe. `presentation_blank`
+`snapshot_stale`, `presentation_blank`, or no pending probe. `presentation_blank`
 means the visible window's own image is one flat colour below its top control
 band. A missed, hidden, or refused capture stays on the WebKit result and is
-not this reason. These are observations, not proof of a
+not this reason. `snapshot_error` includes an empty image. `snapshot_stale`
+means a fresh acknowledgement arrived but the snapshot still showed the last
+verified challenge's complete pattern. These are observations, not proof of a
 JavaScript/GPU cause. `duration_ms` is the age of the latest dispatched probe
 when known, not a completed recovery duration. Native error text is excluded.
+A snapshot that is fresh but lacks the current pattern (`snapshot_mismatch`)
+comes from a live renderer: it counts as healthy and never reloads or replaces
+the window. The local journal records it once per streak as
+`probe_unverified` with an optional `probe` object: `matched_cells` (best
+count of the 64 ordered cells), and, when the page could measure them,
+`device_pixel_ratio`, `viewport_scale`, `probe_css_width`, `root_zoom` and
+`top_layer`. It carries no pixels. This journal-only phase is never posted to
+this endpoint and is not part of the accepted phase list.
 A successor waiting for its first paint sends bounded `probe_failed` records
 for unresolved probes during the existing wait. These use the successor's own
 PID and generation in the shared journal. A retry from the original window

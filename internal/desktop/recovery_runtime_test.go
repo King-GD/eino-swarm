@@ -245,11 +245,11 @@ func TestRecoveryDropsTheTickQueuedDuringAThirtySecondSuccessorTimeout(t *testin
 	default:
 	}
 	h.advance(2)
-	if event := h.phase(t, "probe_failed"); event.Reason != "snapshot_mismatch" {
+	if event := h.phase(t, "probe_failed"); event.Reason != "snapshot_error" {
 		t.Fatalf("fresh retry did not inspect its own pixels: %+v", event)
 	}
 	h.advance(20)
-	if event := h.phase(t, "replacing"); event.Attempt != 2 || event.Reason != "snapshot_mismatch" || event.At.Sub(failed.At) < recoveryRetryDelay+recoveryHealthTimeout {
+	if event := h.phase(t, "replacing"); event.Attempt != 2 || event.Reason != "snapshot_error" || event.At.Sub(failed.At) < recoveryRetryDelay+recoveryHealthTimeout {
 		t.Fatalf("second launch lost its fresh probe boundary: %+v", event)
 	}
 	h.action(t, "replace")
@@ -608,29 +608,6 @@ func TestFocusAndUnminimizeDoNotOverrideTheOtherHiddenState(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCurrentJavaScriptAckWithPreviousNoncePixelsDoesNotMarkTheRendererHealthy(t *testing.T) {
-	h := newRecoveryHarness(t, 0)
-	capture := h.c.capture
-	h.c.capture = func(ctx context.Context) ([]byte, error) {
-		pixels, err := capture(ctx)
-		// Flipping one whole cell is the preceding nonce with the current palette.
-		for y := 0; y < 2; y++ {
-			for x := 0; x < 2; x++ {
-				i := (y*recoverySnapshotSide + x) * 4
-				for channel := 0; channel < 3; channel++ {
-					pixels[i+channel] = 255 - pixels[i+channel]
-				}
-			}
-		}
-		return pixels, err
-	}
-	h.advance(1)
-	h.phase(t, "probe_failed")
-	h.advance(30)
-	h.phase(t, "reloading")
-	h.action(t, "reload")
 }
 
 func TestAnInitiallyBackgroundOrMinimizedWindowNeedsNoLostFocusEventToStaySuspended(t *testing.T) {

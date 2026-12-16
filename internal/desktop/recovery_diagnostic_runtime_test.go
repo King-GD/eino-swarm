@@ -47,18 +47,16 @@ func TestRecoveryReportsThePendingProbeBeforeReload(t *testing.T) {
 }
 
 func TestSnapshotFailureKeepsItsCategoryWithoutLoggingNativeErrorContent(t *testing.T) {
-	for _, category := range []string{"snapshot_error", "snapshot_mismatch"} {
-		t.Run(category, func(t *testing.T) {
+	// An empty image is a failed capture, not an unverifiable pattern.
+	for name, fail := range map[string]error{"native_error": errors.New("private native error content"), "empty_image": nil} {
+		t.Run(name, func(t *testing.T) {
 			h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
 				h.c.capture = func(context.Context) ([]byte, error) {
-					if category == "snapshot_error" {
-						return nil, errors.New("private native error content")
-					}
-					return nil, nil
+					return nil, fail
 				}
 			})
 			h.advance(1)
-			if event := h.phase(t, "probe_failed"); event.Reason != category {
+			if event := h.phase(t, "probe_failed"); event.Reason != "snapshot_error" {
 				t.Fatalf("snapshot failure was conflated or leaked content: %+v", event)
 			}
 		})

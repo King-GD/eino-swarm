@@ -4073,6 +4073,21 @@ reload; a missing capture is not blank. The decision is the sampled image, not
 a downscaled average. `models/desktop/RendererRecovery.tla` checks that
 acknowledgement and its foreground budget; see "Renderer recovery decision"
 below.
+`recovery_unverified_test.go` keeps a live renderer whose fresh snapshot hides
+the current pattern (top-layer cover, a page zoom that resamples the cells, one
+changed cell) out of reload and replacement for 90 virtual seconds. Each probe
+waits for its capture and for the actor to consume it, so virtual time cannot
+outrun the acknowledgement. It requires one `probe_unverified` journal row per
+streak, a new row after a verified probe ends the streak, a successor that still
+commits, and bounded page geometry. A frame that keeps the last verified
+challenge's pattern must fail as `snapshot_stale` and reload. Against the code
+shipped through v0.2.13 the cover case reloads after 30 seconds through
+`snapshot_mismatch`, as in the 2026-12-16 user journal
+([investigation](diagnostics/desktop-probe-mismatch-20261216.md)).
+`recovery_location_script_test.go` executes the emitted script and checks that
+page geometry is optional and cannot override the challenge fields. The real
+Trace adapter regression in `cmd/zwai/desktop_recovery_http_test.go` keeps
+`probe_unverified` in the local journal only.
 The retry regressions check that a timed-out successor leaves the second
 attempt available until a new foreground probe fails. Exercise both focus
 changes and ticks queued during the blocked launch, and require the next
@@ -6856,8 +6871,10 @@ python3 tools/model_check.py --fetch phone-roster-current phone-roster-ignore-ti
 
 `models/desktop/RendererRecovery.tla` checks the paint acknowledgement, not
 pixel thresholds, ScreenCaptureKit or the wall-clock grace. A WebKit match is
-healthy only when the visible body is not flat. A missed, hidden or refused
-capture stays with the WebKit result. The first foreground failure reloads
+healthy only when the visible body is not flat. A fresh snapshot without the
+current pattern is a live renderer and stays healthy unless the body is flat; a
+snapshot that still shows the last verified challenge is stale and fails. A
+missed, hidden or refused capture stays with the WebKit result. The first foreground failure reloads
 once; a later failure opens a successor on the same engine, and the second
 successor exhausts the budget. Leaving the foreground starts a new grace and
 does not spend it. The five-minute stable reset is outside this model.
@@ -6869,12 +6886,17 @@ and must break `UnknownMatchStaysHealthy`. `renderer-recovery-skip-reload`
 opens a successor without the one reload and must break
 `ReplacementFollowsReload`. `renderer-recovery-background-spends` spends the
 budget while the window is away and must break `RecoveryStaysInForeground`.
+`renderer-recovery-mismatch-spends` restores the decision shipped through
+v0.2.13 (a live snapshot without the current pattern failed) and must break
+`UnverifiedLiveStaysHealthy`. `renderer-recovery-stale-as-live` accepts a frame
+that still shows the last verified challenge and must break `StaleIsNotHealthy`.
 The reach witnesses keep a readable body, a flat body, the reload, the
-successor and a healthy unknown capture reachable. `make model-check` includes
+successor, a healthy unknown capture, a healthy unverified snapshot and a stale
+frame reachable. `make model-check` includes
 these cases. The Go tests still own the sampled image and the real controller.
 
 ```bash
-python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends
+python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends renderer-recovery-mismatch-spends renderer-recovery-stale-as-live
 ```
 
 ## Diagram paint admission (`C-005`)

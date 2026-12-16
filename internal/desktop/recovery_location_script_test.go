@@ -67,7 +67,8 @@ function receiver(options = {}) {
   const makeElement = () => ({
     style: {}, children: [], setAttribute() {},
     appendChild(child) { this.children.push(child); },
-    replaceChildren() { calls.replace++; this.children = []; }
+    replaceChildren() { calls.replace++; this.children = []; },
+    ...(options.layout ? { getBoundingClientRect() { return { width: 17.6 }; } } : {})
   });
   let root = options.root === "missing" ? null : { firstElementChild: options.root === "empty" ? null : {} };
   const document = {
@@ -75,6 +76,12 @@ function receiver(options = {}) {
     createElement() { calls.created++; return makeElement(); },
     documentElement: { appendChild(child) { nodes.set(child.id, child); } }
   };
+  if (options.layout) {
+    window.devicePixelRatio = 2;
+    window.visualViewport = { scale: 1 };
+    window.getComputedStyle = () => ({ zoom: "1.1" });
+    document.querySelector = (selector) => { assert.equal(selector, ":modal,:popover-open"); return {}; };
+  }
   window.addEventListener = (name, callback) => { assert.equal(name, locationType); calls.add++; listeners.add(callback); };
   window.removeEventListener = (name, callback) => { assert.equal(name, locationType); calls.remove++; listeners.delete(callback); };
   const install = (kind) => {
@@ -192,6 +199,17 @@ check("paint repair remains independent of listener replacement", () => {
   r.nodes.get("zwai-native-render-probe").children.pop(); r.run();
   assert.equal(r.nodes.get("zwai-native-render-probe").children.length, 64);
   assert.equal(r.calls.replace, 2); assert.equal(r.calls.add, 1);
+});
+check("page geometry is optional and cannot override the challenge", () => {
+  const bare = receiver(); bare.run(); bare.frame(); bare.frame();
+  const plain = bare.health()[0];
+  for (const key of ["dpr", "viewport_scale", "probe_width", "root_zoom", "top_layer"]) assert.equal(key in plain, false, key);
+  assert.equal(plain.challenge, "a53c9e1172d4b608");
+  const measured = receiver({ layout: true }); measured.run(); measured.frame(); measured.frame();
+  const health = measured.health()[0];
+  assert.equal(health.dpr, 2); assert.equal(health.viewport_scale, 1); assert.equal(health.probe_width, 17.6);
+  assert.equal(health.root_zoom, 1.1); assert.equal(health.top_layer, true);
+  assert.equal(health.type, healthType); assert.equal(health.challenge, "a53c9e1172d4b608"); assert.equal(health.session, "session-a");
 });
 console.log(JSON.stringify({ tests: results.length, failed: results.filter((result) => !result.passed).length, results }));
 if (results.some((result) => !result.passed)) process.exitCode = 1;

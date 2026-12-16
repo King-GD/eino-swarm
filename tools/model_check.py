@@ -33,9 +33,10 @@ is a selectable row, and that official presentation starts on the server
 without listing own providers (C-040, C-046).
 models/provider/RouteRecovery.tla checks that confirmed route refusals stop
 after a consecutive cap instead of waiting forever or buying model retries (C-029).
-models/desktop/RendererRecovery.tla checks that a flat visible body is not
-healthy paint, an unknown capture does not become a blank frame, and the one
-reload precedes a bounded successor only in the foreground (C-034).
+models/desktop/RendererRecovery.tla checks that a flat visible body or a stale
+frame is not healthy paint, an unknown capture does not become a blank frame,
+a live snapshot without the current pattern does not spend recovery, and the
+one reload precedes a bounded successor only in the foreground (C-034).
 models/skills/InstalledSkills.tla checks project-scoped skill publication,
 lookup, removal and separation from learned memory.
 models/sidechat/SideChat.tla checks that temporary replies stay within their
@@ -481,9 +482,10 @@ MODELS = {
         Model(
             "renderer-recovery", ROOT / "models" / "desktop" / "RendererRecovery.tla",
             ("IgnorePresentedFrame", "UnknownCountsAsFlat", "BlankSkipsReload",
-             "BackgroundSpendsRecovery"),
+             "BackgroundSpendsRecovery", "MismatchSpendsRecovery", "StaleCountsAsLive"),
             ("TypeOK", "VisibleFlatIsNotHealthy", "UnknownMatchStaysHealthy",
-             "ReplacementFollowsReload", "RecoveryStaysInForeground"),
+             "ReplacementFollowsReload", "RecoveryStaysInForeground",
+             "UnverifiedLiveStaysHealthy", "StaleIsNotHealthy"),
             (("MaxProbes", 3), ("MaxReplacements", 2)),
         ),
         Model(
@@ -2188,7 +2190,7 @@ CASES: tuple[Case, ...] = (
         ("conflict-ignored", "NeverConflictIgnored"),
     )),
     _case("renderer-recovery-current",
-          "a flat visible body fails paint; an unknown capture does not; one foreground reload precedes a successor",
+          "a flat visible body or stale frame fails paint; an unknown capture or a live snapshot without the pattern does not; one foreground reload precedes a successor",
           model="renderer-recovery"),
     _case("renderer-recovery-ignore-presented",
           "historical, shipped through v0.1.77: a matching WebKit snapshot counted as healthy paint while the visible body stayed flat",
@@ -2202,12 +2204,20 @@ CASES: tuple[Case, ...] = (
     _case("renderer-recovery-background-spends",
           "seeded: a failure spends the recovery budget while the window is away",
           ("BackgroundSpendsRecovery",), "RecoveryStaysInForeground", model="renderer-recovery"),
+    _case("renderer-recovery-mismatch-spends",
+          "historical, shipped through v0.2.13: a live snapshot without the current pattern reloaded and replaced the window",
+          ("MismatchSpendsRecovery",), "UnverifiedLiveStaysHealthy", model="renderer-recovery"),
+    _case("renderer-recovery-stale-as-live",
+          "seeded: a frame that still shows the last verified challenge counts as a live renderer",
+          ("StaleCountsAsLive",), "StaleIsNotHealthy", model="renderer-recovery"),
     *(_case(name, "witness", witness=witness, model="renderer-recovery") for name, witness in (
         ("renderer-recovery-reach-content", "NeverHealthyContent"),
         ("renderer-recovery-reach-blank", "NeverBlank"),
         ("renderer-recovery-reach-reload", "NeverReloaded"),
         ("renderer-recovery-reach-replace", "NeverReplaced"),
         ("renderer-recovery-reach-unknown", "NeverUnknownHealthy"),
+        ("renderer-recovery-reach-unverified", "NeverUnverifiedHealthy"),
+        ("renderer-recovery-reach-stale", "NeverStale"),
     )),
     _case("diagram-paint-current",
           "a Mermaid SVG becomes an image only when every paint axis is inside its budget",

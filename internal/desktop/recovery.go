@@ -38,6 +38,28 @@ type RecoveryDiagnostic struct {
 	DurationMS int64              `json:"duration_ms,omitempty"`
 	Navigation string             `json:"navigation,omitempty"`
 	Resources  *RecoveryResources `json:"resources,omitempty"`
+	Probe      *RecoveryProbe     `json:"probe,omitempty"`
+}
+
+// RecoveryPhaseUnverified marks a live renderer whose snapshot did not show
+// the probe pattern. It is evidence for diagnosis, never a recovery step.
+const RecoveryPhaseUnverified = "probe_unverified"
+
+// RecoveryProbe explains an unverified probe with counts and layout scalars.
+// It never carries pixels or page content.
+type RecoveryProbe struct {
+	MatchedCells     int     `json:"matched_cells"`
+	DevicePixelRatio float64 `json:"device_pixel_ratio,omitempty"`
+	ViewportScale    float64 `json:"viewport_scale,omitempty"`
+	ProbeWidth       float64 `json:"probe_css_width,omitempty"`
+	RootZoom         float64 `json:"root_zoom,omitempty"`
+	TopLayer         bool    `json:"top_layer,omitempty"`
+}
+
+// JournalOnly reports whether the event stays in the local diagnostic journal
+// instead of the turn Trace. An unverified probe did not change recovery.
+func (d RecoveryDiagnostic) JournalOnly() bool {
+	return d.Phase == RecoveryPhaseUnverified
 }
 
 type RecoveryResources struct {
@@ -212,6 +234,14 @@ func (c *recoveryController) run(ctx context.Context) {
 	probeStage := "probe_not_started"
 	var probeStarted time.Time
 	var first, second color.NRGBA
+	// The last challenge whose complete pattern was seen. A later snapshot that
+	// still shows it after newer acknowledgements is a stale frame.
+	var verified struct {
+		challenge     string
+		first, second color.NRGBA
+	}
+	var geometry recoveryProbeGeometry
+	unverified := false
 	location := recoveryLocationFromURL(c.windowURL)
 	expected := location
 	awaitingLocation := expected != (recoveryLocation{})
@@ -229,7 +259,7 @@ func (c *recoveryController) run(ctx context.Context) {
 	state.active = foreground && !minimized
 	snapshotPending := false
 	probeReported := false
-	report := func(phase, reason string) {
+	reportProbe := func(phase, reason string, probe *RecoveryProbe) {
 		if c.opts.Diagnostic != nil {
 			observed := c.now()
 			var elapsed int64
@@ -240,9 +270,10 @@ func (c *recoveryController) run(ctx context.Context) {
 			if phase == "probe_failed" || phase == "reloading" {
 				navigation = [...]string{"not_observed", "provisional", "committed", "finished"}[c.navigation.Load()]
 			}
-			c.opts.Diagnostic(RecoveryDiagnostic{SessionID: c.opts.SessionID, Generation: c.opts.Generation, Attempt: state.attempts, ShellPID: os.Getpid(), ThreadID: location.ThreadID, TurnID: location.TurnID, Phase: phase, Reason: reason, At: observed.UTC(), DurationMS: elapsed, Navigation: navigation})
+			c.opts.Diagnostic(RecoveryDiagnostic{SessionID: c.opts.SessionID, Generation: c.opts.Generation, Attempt: state.attempts, ShellPID: os.Getpid(), ThreadID: location.ThreadID, TurnID: location.TurnID, Phase: phase, Reason: reason, At: observed.UTC(), DurationMS: elapsed, Navigation: navigation, Probe: probe})
 		}
 	}
+	report := func(phase, reason string) { reportProbe(phase, reason, nil) }
 	clearProbe := func() {
 		challenge = ""
 		if snapshotCancel != nil {
@@ -311,21 +342,35 @@ func (c *recoveryController) run(ctx context.Context) {
 					continue
 				}
 				clearProbe()
-				// WebKit can acknowledge the covered probe while the window
-				// the user sees is one flat colour. That is a failed paint.
+				// A live renderer acknowledged this challenge after two frames and
+				// WebKit rendered a fresh snapshot. A flat visible window, a failed
+				// capture or the last verified challenge's complete pattern is a
+				// failed paint. A missing current pattern alone is unverifiable: zoom,
+				// top-layer content or colour handling can hide it while the page works.
 				probeStage = ""
+				current := false
 				switch {
 				case errors.Is(input.err, errPresentedFrameBlank):
 					probeStage = "presentation_blank"
-				case input.err != nil:
+				case input.err != nil || len(input.pixels) != recoverySnapshotSide*recoverySnapshotSide*4:
 					probeStage = "snapshot_error"
-				case !snapshotMatchesProbe(input.pixels, first, second, input.probe):
-					probeStage = "snapshot_mismatch"
+				case snapshotMatchesProbe(input.pixels, first, second, input.probe):
+					current = true
+					verified.challenge, verified.first, verified.second = input.probe, first, second
+				case verified.challenge != "" && snapshotMatchesProbe(input.pixels, verified.first, verified.second, verified.challenge):
+					probeStage = "snapshot_stale"
 				}
 				if probeStage != "" {
 					state.failed(now)
 					report("probe_failed", probeStage)
 					continue
+				}
+				if current {
+					unverified = false
+				} else if !unverified {
+					// One row per streak: a lasting zoom must not fill the journal.
+					unverified = true
+					reportProbe(RecoveryPhaseUnverified, "snapshot_mismatch", geometry.diagnostic(probeMatchedCells(input.pixels, first, second, input.probe)))
 				}
 				state.healthy(now)
 				probeStage = "probe_not_pending"
@@ -349,6 +394,7 @@ func (c *recoveryController) run(ctx context.Context) {
 			if attribution, valid := readRecoveryLocation(input.message); valid && !independentLocation {
 				location = attribution
 			}
+			geometry = readRecoveryProbeGeometry(input.message)
 			snapshotPending = true
 			probeStage = "snapshot_pending"
 			snapshotCtx, cancelSnapshot := context.WithDeadline(ctx, state.pendingUntil)
