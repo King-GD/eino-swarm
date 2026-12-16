@@ -274,8 +274,9 @@ class MCPStartupFixture(unittest.TestCase):
                 startup.ready_record(self.journal_bytes(dict(unverified, probe=probe), row), self.session, self.binding, start)
         with self.assertRaises(ValueError):
             startup.ready_record(self.journal_bytes(dict(row, probe=unverified["probe"])), self.session, self.binding, start)
-        with self.assertRaisesRegex(ValueError, "verified pixels"):
-            startup.ready_record(self.journal_bytes(dict(row, reason="pattern_unverified")), self.session, self.binding, start)
+        for reason in ("pattern_unverified", ""):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, "verified pixels"):
+                startup.ready_record(self.journal_bytes(dict(row, reason=reason)), self.session, self.binding, start)
         self.assertEqual(startup.utc_nanoseconds("1970-01-01T00:00:01.123456789Z"), 1123456789)
         with self.assertRaises(ValueError):
             startup.utc_nanoseconds("1970-01-01T00:00:01+00:00")

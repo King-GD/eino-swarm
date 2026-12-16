@@ -229,7 +229,7 @@ def journal_rows(context):
 def pixel_ready(row):
     """A product ready proves the current nonce pixels only without a reason.
     `pattern_unverified` admits a live window but is not acceptance evidence."""
-    return row.get("phase") == "ready" and not row.get("reason")
+    return row.get("phase") == "ready" and "reason" not in row
 
 
 def ready_session(context, harness):

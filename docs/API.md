@@ -265,7 +265,8 @@ than the current pattern admitted the window, `ready` carries the reason
 `pattern_unverified`; a successor still commits on it, but native acceptance
 treats only a `ready` without a reason as current-pixel evidence.
 `snapshot_stale` compares against the last verified challenge and the 16 most
-recently drawn ones, including a drawn challenge whose own capture failed.
+recently dispatched ones, including one whose capture failed or whose receipt
+was discarded by location restore.
 A successor waiting for its first paint sends bounded `probe_failed` records
 for unresolved probes during the existing wait. These use the successor's own
 PID and generation in the shared journal. A retry from the original window

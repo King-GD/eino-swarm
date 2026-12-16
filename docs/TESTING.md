@@ -3376,7 +3376,8 @@ foreground, child kernel birth/executable/native identity and cancellation. On
 macOS 14 and later it yields permission then requests cooperative activation;
 older systems make one targeted request from the parent. App switches, hidden or
 minimized windows, a separate native modal window and late queued work refuse
-activation. Genuine pixel readiness, child exit or caller cancellation cancels
+activation. Successor readiness (verified or `pattern_unverified`), child exit
+or caller cancellation cancels
 and joins the observation owner without blocking the original Ready receipt.
 `internal/desktop/recovery_focus_test.go` tests the actual coordinator and
 `tools/test_native_macos_recovery_focus.py` compiles its Objective-C entry with
@@ -4084,8 +4085,9 @@ outrun the acknowledgement. It requires one `probe_unverified` journal row per
 streak, a new row after a verified probe ends the streak, a successor that still
 commits with `ready` reason `pattern_unverified`, and bounded page geometry.
 A frame that keeps the last verified challenge's pattern, or one frozen on a
-drawn challenge whose own capture failed, must fail as `snapshot_stale` and
-reload. A failure or reload ends the unverified streak. The probe waits use the
+dispatched challenge whose own capture failed or whose receipt location
+restore discarded, must fail as `snapshot_stale`; the restore case must not
+commit its successor. A failure or reload ends the unverified streak. The probe waits use the
 capture context, which ends only after the result is queued, then a same-time
 actor barrier; no polling guess advances virtual time. Against the code
 shipped through v0.2.13 the cover case reloads after 30 seconds through

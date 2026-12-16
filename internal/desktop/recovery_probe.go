@@ -137,9 +137,9 @@ type recoveryChallenge struct {
 	first, second color.NRGBA
 }
 
-// recoveryChallengeHistory holds the last verified challenge and the recent
-// challenges the page drew. A fresh snapshot that still shows one of them is a
-// stale frame, even when the drawn challenge's own capture failed.
+// recoveryChallengeHistory holds the last verified challenge and the recently
+// dispatched ones. A fresh snapshot that still shows one of them is a stale
+// frame, even when that challenge's own receipt or capture was discarded.
 type recoveryChallengeHistory struct {
 	verified recoveryChallenge
 	recent   [recoveryStaleHistory]recoveryChallenge

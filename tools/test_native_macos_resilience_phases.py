@@ -263,6 +263,9 @@ class FaultEvidenceTests(unittest.TestCase):
         self.assertTrue(phases.pixel_ready(row));self.assertTrue(match(row))
         unverified=dict(row,reason="pattern_unverified")
         self.assertFalse(phases.pixel_ready(unverified));self.assertFalse(match(unverified))
+        for malformed in (None,"",False,0,[]):
+            with self.subTest(reason=malformed):
+                self.assertFalse(phases.pixel_ready(dict(row,reason=malformed)))
         data=self.root/"liveness-only";(data/"diagnostics").mkdir(parents=True)
         context=dict(data=data,app_pid=300,engine_pid=9)
         (data/"diagnostics"/"desktop-live.jsonl").write_text(json.dumps(unverified)+"\n")

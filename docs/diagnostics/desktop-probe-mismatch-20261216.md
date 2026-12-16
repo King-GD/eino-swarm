@@ -57,7 +57,8 @@ depend on the pattern match.
   scale, probe CSS width, root zoom and top-layer state. The row has no pixels
   and does not enter the Trace.
 - A snapshot that still shows the last verified challenge, or one of the 16
-  most recently drawn challenges (including one whose own capture failed), is a
+  most recently dispatched challenges (including one whose capture failed or
+  whose receipt location restore discarded), is a
   stale frame (`snapshot_stale`) and keeps the existing reload/successor path.
 - A liveness-only `ready` carries the reason `pattern_unverified`. The product
   still commits the successor; native acceptance requires a `ready` without a

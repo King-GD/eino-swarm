@@ -828,7 +828,8 @@ activation request. On macOS 14 and later the parent yields activation to that
 child before requesting cooperative activation; older systems use the parent's
 targeted activation request. User app switches, hidden/minimized windows and
 cancellation prevent the request. Focus observation is cancelled and joined
-on genuine pixel readiness, child exit or caller cancellation; it does not
+on successor readiness (verified pixels or a `pattern_unverified` live ready),
+child exit or caller cancellation; it does not
 acknowledge health or extend
 the deadline. Bounded native guard and activation diagnostics neither add
 journal phases nor establish that the OS actually activated the window. An
@@ -894,7 +895,8 @@ the origin, PID/presence and other query fields and fragment. An explicit
 initial/reload recovery scope remains expected until the page publishes its
 matching selection; bootstrap Home or another scope cannot replace it. Once
 matched, deliberate user navigation to Home is valid again. Matching invalidates
-any previous challenge/capture and requires fresh challenge pixels. Location
+any previous challenge/capture and requires a fresh challenge receipt and
+snapshot (the discarded challenge stays in stale-frame history). Location
 notifications neither acknowledge health nor renew startup, reload or replacement
 deadlines. Browser URL-routing and injected-script tests exercise these boundaries;
 they do not accept the formal installer's native fault recovery (Issue #110).

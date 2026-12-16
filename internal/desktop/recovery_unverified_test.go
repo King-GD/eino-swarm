@@ -420,3 +420,50 @@ func TestUnverifiedStreakEndsOnFailureAndReload(t *testing.T) {
 	h.advance(int(recoveryProbeInterval / time.Second))
 	h.phase(t, RecoveryPhaseUnverified)
 }
+
+// Location restore discards the first challenge's receipt after the page drew
+// it. A successor whose next snapshot is frozen on that challenge must fail as
+// stale and must not commit on liveness.
+func TestFrameFrozenOnAChallengeDiscardedByLocationRestoreIsStale(t *testing.T) {
+	want := recoveryLocation{ThreadID: "th_selected", ProjectID: "pr_selected", DraftKey: "thread:th_selected"}
+	var mu sync.Mutex
+	var frozen []byte
+	h := newRecoveryHarness(t, 1, func(h *recoveryHarness) {
+		h.c.windowURL = want.windowURL(h.c.origin + "?shell=desktop&pid=42")
+		h.c.opts.Ready = func(context.Context) error { h.actions <- "commit"; return nil }
+		probe := h.c.probe
+		h.c.probe = func(script string) {
+			probe(script) // paints this challenge into h.pixels and acknowledges it
+			mu.Lock()
+			defer mu.Unlock()
+			if frozen == nil {
+				h.mu.Lock()
+				frozen = append([]byte(nil), h.pixels...)
+				h.mu.Unlock()
+			}
+		}
+		h.c.capture = func(context.Context) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]byte(nil), frozen...), nil
+		}
+	})
+	h.advance(1) // challenge A: drawn, receipt discarded while the scope is pending
+	h.c.raw(h.c.window, recoveryLocationBody(t, want), &application.OriginInfo{Origin: h.c.origin, IsMainFrame: true})
+	flushRecoveryLocations(t, h)
+	h.advance(1) // challenge B: acknowledged, but the snapshot still shows A
+	if failure := h.phase(t, "probe_failed"); failure.Reason != "snapshot_stale" {
+		t.Fatalf("frame frozen on the restore-discarded challenge passed: %+v", failure)
+	}
+	h.advance(10)
+	select {
+	case action := <-h.actions:
+		t.Fatalf("successor committed on a stale frame: %s", action)
+	default:
+	}
+	for _, event := range drainRecoveryPhases(h) {
+		if event.Phase == "ready" || event.Phase == RecoveryPhaseUnverified {
+			t.Fatalf("stale frame reached readiness: %+v", event)
+		}
+	}
+}

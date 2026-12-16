@@ -400,9 +400,6 @@ func (c *recoveryController) run(ctx context.Context) {
 				location = attribution
 			}
 			geometry = readRecoveryProbeGeometry(input.message)
-			// The page drew this challenge before acknowledging it, even if its
-			// snapshot later fails or never returns.
-			history.drawn(recoveryChallenge{token: challenge, first: first, second: second})
 			snapshotPending = true
 			probeStage = "snapshot_pending"
 			snapshotCtx, cancelSnapshot := context.WithDeadline(ctx, state.pendingUntil)
@@ -465,6 +462,10 @@ func (c *recoveryController) run(ctx context.Context) {
 				}
 				first = color.NRGBA{R: 40 + random[0]%64, G: 40 + random[1]%64, B: 40 + random[2]%64, A: 255}
 				second = color.NRGBA{R: 255 - first.R, G: 255 - first.G, B: 255 - first.B, A: 255}
+				// Remember every dispatched challenge for stale-frame recognition.
+				// The page may draw it even when its receipt is later discarded
+				// (location restore, a failed capture). An undrawn one never matches.
+				history.drawn(recoveryChallenge{token: challenge, first: first, second: second})
 				c.probe(recoveryProbeScript(c.origin, c.opts.SessionID, c.opts.Generation, challenge, first, second, document))
 			case recoveryReload:
 				// Report the last probe's missing boundary before reload removes
