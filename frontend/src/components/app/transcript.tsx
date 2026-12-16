@@ -115,7 +115,8 @@ export function Transcript({
   const scrollerRef = useRef<HTMLDivElement>(null)
   const apiTurns = useApp((s) => s.turns)
   const collapseProcess = useApp((s) => s.transcriptMode === "user")
-  const blocks = useTranscriptBlocks(manager?.blocks, collapseProcess)
+  const rawBlocks = manager?.blocks
+  const blocks = useTranscriptBlocks(rawBlocks, collapseProcess)
   const navItems = useMemo(
     () => resolveTurnNavItems(blocks, apiTurns),
     [blocks, apiTurns],
@@ -178,15 +179,16 @@ export function Transcript({
     () => new Set(revealBlockIds(blocks, findQuery)),
     [blocks, findQuery],
   )
-  const blockCount = blocks.length
-  const lastText = blocks.at(-1)?.text.length ?? 0
+  const blockCount = rawBlocks?.length ?? 0
+  const rawLast = rawBlocks?.at(-1)
+  const lastText = rawLast?.text.length ?? 0
   const lastUserId = useMemo(() => {
     for (let i = blocks.length - 1; i >= 0; i--) {
       if (blocks[i]?.kind === "user") return blocks[i].id
     }
     return undefined
   }, [blocks])
-  const growthKey = `${threadId}:${blockCount}:${lastText}`
+  const growthKey = `${threadId}:${blockCount}:${lastText}:${rawLast?.receiptSeq ?? 0}`
   const { showJump, jumpToLatest, unpin, pinned } = useTranscriptFollow({
     scrollerRef,
     loaded,

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { StatusDot, Transcript, WaitProgress, waitAgentIds } from "./transcript"
 import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
-import { emptyTranscript } from "@/lib/transcript"
+import { emptyTranscript, reduceEvents } from "@/lib/transcript"
 import { QUOTE_SELECTION_EVENT } from "@/lib/selection"
 import { useApp } from "@/store/app"
 
@@ -413,6 +413,23 @@ describe("Transcript follow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }))
     expect(el.scrollTop).toBe(400)
     expect(screen.queryByTestId("jump-to-latest")).toBeNull()
+  })
+
+  it("offers jump to latest when nested cloud delegation output arrives while scrolled up", async () => {
+    const gateway = { type: "aigateway.tool", request_id: "r1", id: "p", agent: true, tool_name: "Review", status: "running" }
+    const common = { thread_id: "th", turn_id: "t1", agent_id: "manager", created_at: "2026-01-01T00:00:00Z" }
+    const base = [
+      { ...common, seq: 1, kind: "user_message", text: "hi" },
+      { ...common, seq: 2, kind: "builtin_tool", text: JSON.stringify(gateway) },
+    ]
+    const next = [...base, { ...common, seq: 3, kind: "builtin_tool", text: JSON.stringify({ ...gateway, schema: "agent_output.v2", text: "Found 3 hosts.", event_index: 1 }) }]
+    const { rerender } = render(<Transcript state={reduceEvents(emptyTranscript(), base)} loaded onSelectAgent={() => {}} />)
+    const el = screen.getByTestId("transcript")
+    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
+    unpinScroller(el)
+    rerender(<Transcript state={reduceEvents(emptyTranscript(), next)} loaded onSelectAgent={() => {}} />)
+    await flushFollow()
+    expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
   })
 
   // Opening a conversation paints a skeleton first; the scroller does not
