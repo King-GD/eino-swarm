@@ -1393,6 +1393,15 @@ The tool guidance asks the agent to check the trigger, prerequisites and
 exceptions for each decision. It cannot enforce that a model applies the
 retrieved evidence correctly.
 
+When **Relevant project context** is on, the agent can see a second view
+of numbers in a small CSV it reads. It compares whole numbers in a column
+with standalone numbers from your project notes that fall in the same
+range. Each record keeps its own comparisons, including when several
+records share the same first field. The first row provides possible column
+names. The comparison skips numbers with a sign, a decimal point or
+leading zeros. The agent still has to check whether the units and rules
+match. The original file and its recorded read result stay unchanged.
+
 When an agent looks up a project topic and tries to write or edit a file
 in the same response, the lookup runs first and the file stays unchanged.
 The same rule covers submitting a plan and updating notes or skills.

@@ -288,7 +288,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				offer.omitFromModel = graphRetry.omitFromModel
 			}
 			if pc != nil && pc.hasTopic {
-				middlewares = append(middlewares, &referenceOrder{})
+				middlewares = append(middlewares, &referenceOrder{target: setup.taskMemory, values: numberReferences(pc.notes)})
 			}
 			// Last, so a switch flipped during this turn still reaches this request.
 			middlewares = append(middlewares, offer)

@@ -58,6 +58,10 @@ func (e *Engine) installLiveToolOffer(reg *swarm.Registry, turn *store.Turn, pc 
 	config := reg.WorkerConfiguration()
 	previous := config.WorkerMiddlewares
 	hasTopic := pc != nil && pc.hasTopic
+	var values []uint64
+	if hasTopic {
+		values = numberReferences(pc.notes)
+	}
 	var scope *memoryScope
 	if turn != nil && pc.memoryLive() {
 		scope = e.turnMemoryScope(turn.ThreadID, turn.ID, pc, false)
@@ -69,7 +73,7 @@ func (e *Engine) installLiveToolOffer(reg *swarm.Registry, turn *store.Turn, pc 
 		}
 		if hasTopic {
 			// Different workers can be processing different tool batches.
-			out = append(out, &referenceOrder{})
+			out = append(out, &referenceOrder{target: scope, values: values})
 		}
 		offer := e.liveToolOffer()
 		offer.omitFromModel = isWorkerDenialTool

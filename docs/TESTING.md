@@ -838,6 +838,14 @@ For topic guidance, the [development comparison](../evals/memory/acceptance/FOLL
 rechecks the failures and successful controls with both executable versions.
 Keep those results separate from confirmation on new tasks.
 
+Run `TestProjectReferenceNumbers` with the topic and planning suites.
+Compare the actual manager and delegated worker HTTP requests against the
+original numbered file result. Exercise absent and withdrawn access, row and
+column identity, opposing comparisons in the same record, repeated first
+fields, incomplete batches, clipping, subsequent topic reads and history
+replay. The comparison can help check an integer boundary, but its
+presence alone earns no credit for a decision.
+
 The [named-section replay](../evals/memory/acceptance/SECTION.md) also
 checks whether a condition that shares no terms with the question reaches
 the first manager request. Include `TestNamedKnowledge` when filtering the
