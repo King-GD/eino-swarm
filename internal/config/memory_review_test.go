@@ -210,3 +210,29 @@ func TestToolResultLimitIsRepairedAndRoundTrips(t *testing.T) {
 		t.Fatalf("an unset cap must use the default, got %d", got)
 	}
 }
+
+// Disabling memory must take effect before the next local review write.
+// A settings save cannot slip between the check and the filesystem callback.
+func TestReviewWriteOrdersLiveSettingsAndPreservesManualExtraction(t *testing.T) {
+	c := Default()
+	for _, tc := range []struct{ enabled, auto, automatic, allow bool }{
+		{true, true, true, true}, {true, false, true, false}, {true, false, false, true}, {false, true, false, false}, {false, true, true, false},
+	} {
+		c.Memory.Enabled, c.Memory.AutoReview = tc.enabled, tc.auto
+		ran := false
+		allowed := c.WithMemoryWrite(tc.automatic, func() {
+			ran = true
+			if c.mutex().TryLock() {
+				c.mutex().Unlock()
+				t.Error("settings could be replaced during a permitted write")
+			}
+		})
+		if allowed != tc.allow || ran != tc.allow {
+			t.Fatalf("settings=%+v allowed=%v ran=%v", tc, allowed, ran)
+		}
+		if !c.mutex().TryLock() {
+			t.Fatal("review kept the settings lock")
+		}
+		c.mutex().Unlock()
+	}
+}

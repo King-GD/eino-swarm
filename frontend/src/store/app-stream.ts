@@ -137,7 +137,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
   let threads = state.threads
   let usage = state.usage
   let followups = state.followups ?? []
-  let droppedFollowups: Followup[] = []
+  const droppedFollowups: Followup[] = []
   let closed = false
   let schedules = state.schedules ?? []
   let schedulesDirty = false
@@ -166,10 +166,11 @@ function flushQueued(set: StreamSet, get: StreamGet) {
         continue_pause_id: ev.kind === "user_message" && status.turn_id === ev.turn_id ? status.continue_pause_id : undefined,
       })
     }
-    if (ev.kind === "user_message") {
+    if (ev.kind === "user_message" && !ev.images?.length && followups.length &&
+      threads.find((t) => t.id === threadId)?.plan_mode === false) {
       const next = dropMatchingFollowups(followups, ev.text ?? "")
       if (next.length !== followups.length) {
-        droppedFollowups = followups.filter((f) => !next.includes(f))
+        droppedFollowups.push(...followups.filter((f) => !next.includes(f)))
         followups = next
       }
     }
@@ -300,7 +301,7 @@ function flushQueued(set: StreamSet, get: StreamGet) {
     bumpFollowups()
     const id = threadId
     void Promise.all(
-      droppedFollowups.map((f) => api.deleteFollowup(id, f.id).catch(() => undefined)),
+      droppedFollowups.map((f) => api.deleteFollowup(id, f.id, f.seq).catch(() => undefined)),
     ).then(() => get().refreshFollowups())
   }
   if (schedulesDirty) void get().refreshSchedules()

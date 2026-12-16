@@ -186,7 +186,7 @@ func buildTools(ctx context.Context, cfg *config.Config, workspaceDir, execution
 		write.ToolName: func() (tool.BaseTool, error) { return write.New(write.Config{DefaultBaseDir: workspaceDir}) },
 		edit.ToolName:  func() (tool.BaseTool, error) { return edit.New(edit.Config{DefaultBaseDir: workspaceDir}) },
 		einoexec.ToolName: func() (tool.BaseTool, error) {
-			inner, err := einoexec.New(einoexec.Config{DefaultBaseDir: workspaceDir})
+			inner, err := platformExec(workspaceDir)
 			if err != nil {
 				return nil, err
 			}

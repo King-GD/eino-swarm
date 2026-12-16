@@ -79,6 +79,7 @@ import {
   type ThreadDetail,
   type ThreadView,
 } from "./rpc"
+import { mockInput } from "./mock-planning-input"
 import { stopReplayEnd, stopReplayStart } from "./mock-stop-replay"
 
 /** A phone with no PC in reach. The walkthrough host answers the same ops
@@ -499,6 +500,7 @@ export class MockHost {
 
   detail(th: MockThread): ThreadDetail {
     return {
+      plan_on: new URLSearchParams(location.search).has("planningInput") || undefined,
       ...(compactHistoryFixture(th.id) ? { turns: compactTurnSummaries() } : {}),
       ...(new URLSearchParams(location.search).get("history") === "restore-pending" && !th.running ? { turns: [{ id: "stored-before-restart", status: "running" }] } : {}),
       id: th.id, project_id: th.projectID || undefined,
@@ -751,11 +753,13 @@ export class MockLink {
   }
 
   async rpc(
-    req: Omit<RemoteRequest, "v" | "id"> & { id?: string },
+    request: Omit<RemoteRequest, "v" | "id"> & { id?: string },
     _opts?: { dropOnTimeout?: boolean; timeoutMs?: number },
   ): Promise<RemoteResponse> {
     if (this.closed) throw new Error("offline")
-    const id = req.id ?? ""
+    const id = request.id ?? ""
+    const { req, reply } = mockInput(request, this.host)
+    if (reply) return this.ok({ id, ...reply })
     const mode = this.host.productMode.handle(req)
     if (mode) return this.ok({ id, ...mode })
     if (this.speech.accepts(req)) return this.ok({ id, ...await this.speech.handle(req) })

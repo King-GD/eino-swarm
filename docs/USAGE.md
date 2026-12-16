@@ -77,7 +77,14 @@ leaves the rail where you left it. The saved language and palette take effect
 when settings arrive. The Projects sidebar shows its empty hint once the
 project list has loaded and has no entries.
 
-New conversation is the first sidebar action, also available in the collapsed rail. The composer’s model, tools and thinking menus open over the draft next to the toolbar button, one at a time. Select a model or thinking level to close the menu. Tool switches stay open for additional changes. Press Escape to dismiss.
+**New conversation** opens a draft. Use the first sidebar action, the collapsed
+rail, the command palette or `⌘N` / `Ctrl+N`. Use the button on a project row
+for a draft in that project. Each project and the home screen keep separate
+drafts. Reopen the same draft after a refresh to resume with your text, files,
+images, model and thinking level. The first Send creates one conversation
+and its working directory. Earlier untitled conversations remain available.
+
+The composer’s model, tools and thinking menus open over the draft next to the toolbar button, one at a time. Select a model or thinking level to close the menu. Tool switches stay open for additional changes. Press Escape to dismiss.
 
 On the home screen, choose a suggested task to fill the composer, or type your own. The FOFA home composer has a gradient search rim and a magnifier send button. Other palettes keep their own composer and arrow send button. The inspector starts folded on home. It stays folded in a newly created empty conversation and opens beside the first turn on wide windows. Opening or closing it by hand takes precedence in that conversation; another conversation follows these rules again. On compact windows, the title-bar control opens it over the conversation. Its title-bar toggle still works in either view. During a turn the live activity sits beside the conversation, and a completed turn ends with a check mark and its local completion time.
 
@@ -290,6 +297,9 @@ the placeholder of an empty input: the input grows to show a wrapped
 suggestion, up to the same height limit as a typed draft. Tab inserts it into
 the draft. Enter sends the draft. Suggestions cannot replace a draft with
 even a single space, a quote, or an attachment.
+Clicking a suggestion during planning keeps the planning restriction
+while the draft is saved. If planning ends first, the refused suggestion
+stays editable. Return to planning and send it from the composer.
 Enable **Suggest a next step** under **Settings → Models → Optional AI
 features**.
 
@@ -379,11 +389,62 @@ also starts the next queued message and keeps the failed result. Stop,
 cancellation, and an engine restart keep the queue waiting. Paired phones use
 the PC queue. Click a waiting row to pull it into the composer; Enter queues
 that draft at the back. **Steer** on that row, or ⌘Enter, injects into the
-current turn at the next model boundary. It does not kill an in-flight tool,
-and it drops a queued copy of the same text. After Stop, Steer on a leftover
+current turn at the next model boundary. It does not kill an in-flight tool.
+The Web client can remove a waiting copy when an ordinary message with the
+same text starts a turn. Messages restricted to planning, messages with
+attachments and entries of unknown scope stay in the queue. A concurrent
+edit keeps the newer version. After Stop, Steer on a leftover
 row starts that text as the next turn. Repeated Steer clicks while that
 request is pending send it once. If the row has already left the queue, the
 app refreshes it and does not send the old text again.
+If someone edits the row before a send or removal reaches the computer,
+review the new text before choosing again. **Clear queue** applies to
+the entries and versions shown when you opened the confirmation.
+Later edits and additions stay in the queue. On the paired phone, sending,
+inserting and removing check the selected version too. Update both clients.
+If the PC cannot check the version, the phone leaves the message in place.
+
+Messages queued or edited during planning stay in the queue when you
+leave planning. This also applies to older entries whose original mode
+is unknown. Automatic delivery pauses at the first such entry. Return
+to planning and select **Steer** to use it with read-only tools.
+Moving the message into the composer for editing keeps this restriction.
+If another window updates it while you edit, the newer queued version
+stays in place. Check the conversation and queue before sending a saved
+copy whose removal could not be confirmed. To send
+a new execution request, remove the entry and submit the new request.
+Approving a plan only approves its reviewed content.
+The computer remembers planning when you press Send, including during
+attachment uploads. If planning ends before the message arrives, a
+refusal leaves the draft editable. Refreshing or editing it, even down
+to an empty text box, keeps the restriction. Select **Return to planning**
+to reenter planning, then review and send. **Delete draft** removes the
+saved input and lets you start a separate request in the current mode.
+Previously saved drafts without a recorded restriction cannot recover it.
+If the connection fails and the outcome is unknown, check the conversation
+before continuing to edit. A file uploaded before refusal can already be
+in the workspace even when no turn started.
+If you open an earlier message for editing in planning, leaving planning
+does not convert the edit into an execution request. On a refusal the
+original conversation and queued messages stay in place. Return to planning
+to send the retained edit. Cancel the edit to discard it.
+
+On a paired phone, sending from a planning screen and resending an edit
+opened there both require planning on the PC. If the PC has left planning,
+a refused message stays in the composer. Editing it or opening the agent
+list does not turn it into an execution request. Return to planning on the
+PC to send it, or choose **Discard draft** to start over. This phone draft
+lasts only while the conversation is open.
+Update both devices to protect a change during upload. If the PC
+does not support this check, the phone asks you to update it.
+Editing an unread message under the working line also keeps its original
+planning restriction. Stopping the turn and leaving planning do not remove
+it. When the message may already have been read, check the conversation
+before deciding whether to send your copy.
+
+If a planning answer finishes before the manager reads your inserted
+message, it gets the next planning turn ahead of other queued requests.
+If you already left planning, it waits in the queue instead.
 
 Unread steering sits under the working line. **Interrupt** aborts the current
 manager tool so those nudges land now; workers stay up. The pencil pulls one
@@ -553,9 +614,9 @@ timeouts.
 
 ### Tools in the transcript
 
-File read/write/edit, shell `exec` (also directory listings and filename and
-content search), web search and fetch come from
-[eino-tools](https://github.com/LubyRuffy/eino-tools). The transcript shows the
+File read/write/edit, web search and fetch come from
+[eino-tools](https://github.com/LubyRuffy/eino-tools). Agents use `exec` to run
+commands, list directories and search files. The transcript shows the
 command or query. A failed `exec` is a red error. A running `exec` stays one
 line; open the row to watch the stream. A `\r` overwrites the current line.
 The output box follows the tail; wheel-up unpins. The body does not stay open
@@ -569,7 +630,11 @@ A `skill_manage patch` row shows added and deleted line counts. Click it to
 compare the original text with its replacement. The same diff remains after
 reload, and a failed patch keeps its error beside the attempted change.
 
-Agents are told which OS, shell, and date they are on.
+Agents are told which OS, shell, and date they are on. On a Windows computer,
+`exec` uses Windows PowerShell without a profile or console window. No Bash
+installation is needed. Use PowerShell syntax, or `cmd.exe /c` for commands
+built into Command Prompt. The command runs in the foreground. When it exits
+or you stop it, its child processes are stopped too.
 
 ### Answers
 
@@ -781,6 +846,9 @@ editor keeps your text. Leave the editor again to retry the save or press
 Escape to discard the edit. If another window changes the draft before
 execution starts, the app stops and refreshes the plan. Review it before
 selecting **Implement** again.
+You can save changes while the assistant is drafting or waiting for your
+answer. A proposal based on the previous draft cannot replace your edit.
+Send a new planning request if you want the assistant to revise your version.
 Implement uses the saved conversation draft. A copy of `PLAN.md` alone
 cannot start work. To use a recovered file, save its text in the banner first.
 
@@ -1014,21 +1082,23 @@ the playback controls to pause or seek. M4A opens in the audio player.
 In Web mode, **Download** saves the original file. In the native desktop app,
 **Show in file manager** opens the location of the local file.
 
-The title-bar terminal (⌘J, and every click on the icon) starts a real shell
+On macOS and Linux the title-bar terminal (⌘J, and every click on the icon)
+starts a real shell
 in the task's `work/` directory, matching the agents. The project terminal
 still opens the project root. Changing the Files view does not change either
 working directory. The integrated terminal follows the app's light, dark, and color
 theme, including a hidden tab. Appearance **System** follows the system while
-it is running. Explicit Light or Dark stays fixed.
+it is running. Explicit Light or Dark stays fixed. On Windows, agents can run
+PowerShell commands through `exec`. The interactive terminal is unavailable.
 
 ## Projects
 
 Work that comes back belongs in a project. The title bar shows the conversation
 name followed by the project name, when present. A draft outside a project
 leaves the title area clear. The project list
-follows last use. Drag a row to pin it. **New conversation** is on
-**Conversations**, not on the project list. Hover a project for a
-new-conversation control on the row itself. Click a folder to collapse its
+follows last use. Drag a row to pin it. The sidebar's **New conversation**
+opens the home draft in **Conversations**. Hover a project and use the
+new-conversation control on its row for a project draft. Click a folder to collapse its
 topics. On **Projects**, click **Pinned** or **Projects** to fold that
 section. Pin a topic from the row menu to keep it in **Pinned**.
 
@@ -1072,8 +1142,9 @@ keeps your existing composer draft in its original conversation. You can also
 ask an existing conversation about earlier discussions. The manager and its
 workers choose their own read-only SQL through `query_history`. Memory can be
 off. Only the menu entry produces the host-rendered source-backed report.
-An ordinary history request gets an ordinary answer. The SQL appears in that
-tool's row and the Trace tab.
+An ordinary history request gets an ordinary answer, including when a
+worker checks a source or the project graph is off. The SQL appears in
+that tool's row and the Trace tab.
 
 In a project conversation, the SQL views expose only that project's retained
 records. Query predicates cannot switch projects. After moving a conversation,
@@ -1255,8 +1326,12 @@ the read limit. The panel shows those counts separately. Choose
 eligible long records in segments. This can require more model requests.
 The panel tracks the current record's segment progress and counts the
 record as processed when its last segment commits. Resuming keeps the saved
-reading mode and segment position. Unavailable or ineligible sources can
-still be skipped.
+reading mode and segment position. A failed or unfinished tool result
+is skipped as a whole, even if the failure appears outside the segment
+being read. This check also applies when you resume. A malformed tool
+response that looks like a JSON object and exceeds 64 KiB may be skipped
+when its status cannot be checked. Successful observations from the same
+conversation remain eligible.
 If a citation remains invalid or a temporary model failure ends a batch
 before a write is attempted, the reviewer retries that batch once. For a
 failure that needs a settings change, follow the message in the panel,
@@ -1318,6 +1393,15 @@ The tool guidance asks the agent to check the trigger, prerequisites and
 exceptions for each decision. It cannot enforce that a model applies the
 retrieved evidence correctly.
 
+When **Relevant project context** is on, the agent can see a second view
+of numbers in a small CSV it reads. It compares whole numbers in a column
+with standalone numbers from your project notes that fall in the same
+range. Each record keeps its own comparisons, including when several
+records share the same first field. The first row provides possible column
+names. The comparison skips numbers with a sign, a decimal point or
+leading zeros. The agent still has to check whether the units and rules
+match. The original file and its recorded read result stay unchanged.
+
 When an agent looks up a project topic and tries to write or edit a file
 in the same response, the lookup runs first and the file stays unchanged.
 The same rule covers submitting a plan and updating notes or skills.
@@ -1332,9 +1416,33 @@ including a deletion. A delayed supplement can also be refused. Check the
 sources before editing a note yourself. The reviewer still decides whether
 an assertion is a correction or a supplement.
 
+A tool can return a refusal even when the call reaches the service.
+Failed and unfinished requests stay in Trace. The reviewer sees them
+marked for diagnosis only. They cannot support a memory change or mark
+a task complete. A later successful check can support a correction.
+
 Expand a review change to see the source event numbers for notes and skills.
 Where available, the same task's graph records that cite those events appear
 alongside them. Open Trace for the source turn to inspect the original events.
+
+Turning off memory blocks new skill and topic lookups in an active task,
+including workers and planning. Switching off **Relevant project context**
+alone leaves recorded skills available. If you move the conversation, a
+pending read stays with the original catalog while both projects allow
+memory. A later turn uses the new project.
+
+If you move a conversation while the assistant is responding, its pending
+note and skill edits cannot follow it to the new project or change the old
+one while the conversation is elsewhere. Turning off project or global
+memory also blocks these edits while the switch is off. This does not
+recall information already sent to the model.
+
+If you turn off automatic review while a review is waiting, it won't send
+a new model request. If an automatic request is already running, its reply
+cannot save a new note or skill while that switch is off. You can still use
+**Review now**. Turning off the project's memory or all memory also blocks
+pending manual changes and automatic skill consolidation. Moving a conversation
+does not redirect an old review. Changes already saved stay in place.
 
 With memory and auto-review on, each successful turn is reviewed even if the
 manager already wrote memory. A failed project turn may retain explicit human
@@ -1619,7 +1727,7 @@ center shows them only after sign-in. See
 
 ## Updates
 
-Released macOS apps check for updates at launch and every six hours while
+Released macOS and Windows apps check for updates at launch and every six hours while
 open. Returning to the window or reconnecting the network checks again when
 due. Background failures stay quiet. A newer Mac installer shows a compact
 update icon with a dot in the bottom-left navigation rail. Clicking it opens a
@@ -1638,10 +1746,19 @@ app and leaves its window open. Two engines using different data directories
 still share one installer lock for this app. A competing install reports busy.
 Separate app bundles can update independently. Installation requires
 confirmation. Windows amd64 and arm64 builds are separate downloads,
-`zwai-<version>-windows-<arch>.zip`, each containing `zwai.exe`. Replace the
-old program with that file yourself. The desktop window needs the WebView2
-runtime. The in-app updater does not install Windows or Linux builds, and an
-unversioned development build has no installer in this channel.
+`zwai-<version>-windows-<arch>.zip`. Extract the ZIP and double-click
+`zwai.exe` with the app icon to open the desktop without an extra console.
+The window needs the WebView2 runtime.
+
+You can use the desktop app menu to check for updates before signing in,
+even when the conversation list is collapsed. Chat still requires sign-in in
+gateway mode.
+
+On Windows, **Menu → Check for updates** looks for the ZIP that matches the
+running application. **Download ZIP** opens it in the system browser. Extract
+the download, quit the app, then replace the old `zwai.exe` with the extracted
+file. Windows and Linux builds do not use the macOS installer. An unversioned
+development build shows a short neutral notice on manual check.
 
 Android sideload builds offer **Update** on the phone and install from GitHub
 Releases. iOS beta builds update through TestFlight. The app does not show

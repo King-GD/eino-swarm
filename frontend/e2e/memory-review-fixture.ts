@@ -23,7 +23,8 @@ const managerAnswer = "The requested check is complete."
 export async function startMemoryReviewFixture(port = 0) {
   const errors: string[] = []
   const calls: { review: boolean; attempt: number; authorization: boolean }[] = []
-  let mode: "reject" | "repair" | "compact" = "reject"
+  type ReviewMode = "reject" | "repair" | "compact" | "accept"
+  let mode: ReviewMode = "reject"
   const repairReceipts: ReviewIssue[][] = []
   const topicResults: string[] = []
   let topicQuery = ""
@@ -99,7 +100,7 @@ export async function startMemoryReviewFixture(port = 0) {
             repairReceipts.push(issues)
             changes = [{ target: "memory", action: "replace", old_text: capacity.current_entries[0], content: capacityRepairCase.compacted, evidence }]
           }
-        } else if (attempt === 1) {
+        } else if (attempt === 1 && mode !== "accept") {
           changes = [{ target: "memory", action: "add", content: match[2], evidence: [{ seq: Number(match[1]), quote: "A quote absent from the source." }] }]
         } else if (mode === "repair") {
           changes = [{ target: "memory", action: "replace", old_text: "Saved convention:", content: match[2], evidence }]
@@ -126,7 +127,7 @@ export async function startMemoryReviewFixture(port = 0) {
     url: `http://127.0.0.1:${address.port}`, errors, calls, repairReceipts,
     topicResults,
     lookup: (query: string) => { topicQuery = query },
-    setMode: (next: "reject" | "repair" | "compact") => { mode = next },
+    setMode: (next: ReviewMode) => { mode = next },
     pauseReview: () => { held = new Promise<void>((resolve) => { release = resolve }) },
     resumeReview: () => { release?.(); held = undefined; release = undefined },
     close: () => new Promise<void>((resolve, reject) => {

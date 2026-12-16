@@ -62,7 +62,7 @@ func TestTaskMessagesSurviveIdleClosedRegistryAndDoNotBecomeHumanTurns(t *testin
 	if got, _ := keepHumanSteers(pending); len(got) != 0 {
 		t.Fatalf("peer notice became a human turn: %+v", got)
 	}
-	rt.runLateSteerMessages(store.TurnDone, pending)
+	rt.runLateSteerMessages(store.TurnDone, pending, "")
 	turns, _ := e.Store().ListTurns(b.ID)
 	if len(turns) != 0 {
 		t.Fatal("peer message auto-started an idle conversation")

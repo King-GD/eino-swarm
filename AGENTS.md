@@ -94,6 +94,12 @@ Do not `cap add` those platforms again.
 
 ## Testing rules
 
+- Desktop/Web New enters a draft. Regress every entry point against actual
+  thread creation requests and persisted IDs, including an existing untitled
+  row. Verify the first submission's project, model, effort and attachment
+  bytes after reload and navigation during a delayed create. Seed a saved
+  conversation explicitly when a fixture needs an ID before sending.
+
 - Memory reclassification deletes a source only after preserving its full text
   (whitespace normalization is allowed); token overlap cannot prove that negation,
   numbers or conditions survived. Regress partial filesystem deletion and report
@@ -699,6 +705,11 @@ Do not `cap add` those platforms again.
   stays in git so `go:embed` still compiles before the first build.
 
 ## Backend rules
+
+- For Responses call mismatches, compare each streamed slot through its done
+  event and the completed output. Check the actual next HTTP input, including
+  previous_response_id and full replay. Matching a local preview alone cannot
+  prove the provider received one correctly paired result per executed call.
 
 - A human prohibition on parking the current conversation is persisted state,
   attributed to that human message's seq and exact source text. Extract its

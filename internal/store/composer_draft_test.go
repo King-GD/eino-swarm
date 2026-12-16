@@ -19,6 +19,7 @@ func TestComposerDraftSurvivesReopenWithOriginalAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := ComposerDraft{Key: "new:home", Text: "未发送\nkeep spaces  ", State: "editing", Quotes: []DraftQuote{{ID: "q1", Text: "source"}}, Files: []DraftFile{{ID: "f1", Name: "input.bin", MIME: "application/octet-stream", Kind: "file", Size: 4, LastModified: 123}}}
+	in.Selection = &ComposerSelection{ProviderID: "fixture", Model: "alternate", ReasoningEffort: "high"}
 	saved, err := s.SaveComposerDraft(context.Background(), in, map[string][]byte{"f1": {0, 1, 2, 255}})
 	if err != nil {
 		t.Fatal(err)
@@ -38,9 +39,65 @@ func TestComposerDraftSurvivesReopenWithOriginalAttachments(t *testing.T) {
 	if err != nil || got.Text != in.Text || len(got.Quotes) != 1 || got.Quotes[0] != in.Quotes[0] || len(got.Files) != 1 || got.Files[0] != in.Files[0] {
 		t.Fatalf("reopen lost snapshot: %+v, %v", got, err)
 	}
+	if got.Selection == nil || *got.Selection != *in.Selection {
+		t.Fatalf("reopen lost draft model: %+v", got.Selection)
+	}
 	data, err := s.GetComposerDraftFile(context.Background(), in.Key, "f1")
 	if err != nil || !bytes.Equal(data, []byte{0, 1, 2, 255}) {
 		t.Fatalf("attachment changed: %x %v", data, err)
+	}
+}
+
+func TestNewDraftModelChangesRespectRevisionAndClearOnSend(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "drafts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	d := emptyComposerDraft("new:home")
+	d.Selection = &ComposerSelection{Model: "alternate"}
+	first, err := s.SaveComposerDraft(ctx, d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Selection = &ComposerSelection{ReasoningEffort: "none"}
+	// An older editor can omit the planning flag on the next write.
+	// Updating the model must not make that draft executable.
+	first.PlanningOnly = true
+	second, err := s.SaveComposerDraft(ctx, first, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveComposerDraft(ctx, first, nil); !errors.Is(err, ErrDraftConflict) {
+		t.Fatalf("stale choice: %v", err)
+	}
+	got, err := s.GetComposerDraft(ctx, d.Key)
+	if err != nil || got.Selection == nil || *got.Selection != *second.Selection {
+		t.Fatalf("choice not updated: %+v %v", got, err)
+	}
+	if !got.PlanningOnly {
+		t.Fatal("model and planning marker were not written together")
+	}
+	got.PlanningOnly = false
+	got.Selection = &ComposerSelection{Model: "revised"}
+	updated, err := s.SaveComposerDraft(ctx, got, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := s.GetComposerDraft(ctx, d.Key)
+	if err != nil || !restored.PlanningOnly || restored.Selection == nil || *restored.Selection != *got.Selection {
+		t.Fatalf("model edit lost the draft scope or the new selection: %+v %v", restored, err)
+	}
+	if _, err := s.ClearComposerDraft(ctx, d.Key, updated.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if cleared, err := s.GetComposerDraft(ctx, d.Key); err != nil || cleared.Selection != nil || cleared.PlanningOnly {
+		t.Fatalf("new message inherited the previous draft model: %+v %v", cleared, err)
+	}
+	d.Key = "thread:existing"
+	if _, err := s.SaveComposerDraft(ctx, d, nil); !errors.Is(err, ErrInvalidDraft) {
+		t.Fatalf("an existing thread must use its own selection: %v", err)
 	}
 }
 
@@ -137,6 +194,71 @@ func TestComposerDraftRejectsInvalidSnapshotsWithoutPartialWrites(t *testing.T) 
 				t.Fatalf("partial snapshot: %+v %v", got, err)
 			}
 		})
+	}
+}
+
+// Turning a rejected send back into an editable draft cannot grant new
+// permission. A stale writer must not replace a protected revision either.
+func TestComposerDraftPlanningScopeSurvivesReopenUntilCleared(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "drafts.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := ComposerDraft{Key: "new:home", Text: "pending", State: "editing"}
+	base, err := db.SaveComposerDraft(ctx, initial, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := base
+	marker.State = "sending"
+	marker.PlanningOnly = true
+	sent, err := db.SaveComposerDraft(ctx, marker, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	stored, err := db.GetComposerDraft(ctx, base.Key)
+	if err != nil || stored.State != "sending" || !stored.PlanningOnly || stored.Revision != sent.Revision {
+		t.Fatalf("marker after reopening = %+v, %v", stored, err)
+	}
+	if _, err := db.SaveComposerDraft(ctx, base, nil); !errors.Is(err, ErrDraftConflict) {
+		t.Fatalf("stale edit = %v", err)
+	}
+	// An earlier window can omit the field when saving the new version.
+	rejected := ComposerDraft{Key: stored.Key, Revision: stored.Revision, Text: "revision", State: "editing"}
+	retry, err := db.SaveComposerDraft(ctx, rejected, nil)
+	if err != nil || !retry.PlanningOnly {
+		t.Fatalf("retry = %+v, %v", retry, err)
+	}
+	if _, err := db.ClearComposerDraft(ctx, retry.Key, stored.Revision); !errors.Is(err, ErrDraftConflict) {
+		t.Fatalf("stale deletion = %v", err)
+	}
+	restored, err := db.GetComposerDraft(ctx, retry.Key)
+	if err != nil || !restored.PlanningOnly || restored.Text != rejected.Text {
+		t.Fatalf("recovered draft = %+v, %v", restored, err)
+	}
+	// Clearing a text field and then editing it again is not a DELETE.
+	empty, err := db.SaveComposerDraft(ctx, ComposerDraft{Key: retry.Key, Revision: retry.Revision}, nil)
+	if err != nil || !empty.PlanningOnly {
+		t.Fatalf("empty intermediate edit = %+v, %v", empty, err)
+	}
+	cleared, err := db.ClearComposerDraft(ctx, retry.Key, empty.Revision)
+	if err != nil || cleared.PlanningOnly {
+		t.Fatalf("cleared draft = %+v, %v", cleared, err)
+	}
+	initial.Revision = cleared.Revision
+	next, err := db.SaveComposerDraft(ctx, initial, nil)
+	if err != nil || next.PlanningOnly {
+		t.Fatalf("new input inherited another draft's scope = %+v, %v", next, err)
 	}
 }
 

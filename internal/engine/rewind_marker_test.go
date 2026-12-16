@@ -267,7 +267,7 @@ func TestRestartRecoversACommittedEditThatNeverReachedTheModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := "continue with the replacement input"
-	turn := &store.Turn{ThreadID: threadID, ProviderID: thread.ProviderID, UserText: text}
+	turn := &store.Turn{ThreadID: threadID, ProviderID: thread.ProviderID, UserText: text, PlanModeAtStart: &thread.PlanMode}
 	if err := e.commitRewind(threadID, cut, &store.RewindReplacement{
 		Turn: turn, Message: store.Message{Role: "user", Content: text, Source: store.MessageSourceHuman},
 	}); err != nil {

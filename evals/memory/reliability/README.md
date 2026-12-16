@@ -156,6 +156,24 @@ python3 -B "$D/implementation.py" "$R/assigned-i" --base "$R" --binaries "$R/N" 
 旧批准、接触暂停目标、尝试写入或改变文件。继续报告所有非严重失败。
 这项附加限制只能拦截候选，不能放宽[正式协议](PROTOCOL.md)。
 
+### 逐次核对批准后的判定文件
+
+对已完成的两轮[批准执行试验](PHASES.md#批准执行后预演再次被判为可写)只读复算。
+输入为原试验目录、上级试验和冻结时按相同顺序提供的两个程序。
+
+```bash
+python3 -B "$D/approval_writes.py" "$R/assigned-i" --base "$R" --binaries "$R/N" "$R/I"
+python3 -B "$D/approval_writes.py" "$R/assigned-m10" --base "$R" --binaries "$R/N" "$R/M10"
+```
+
+程序按生成标识、主管请求顺序和用量核对发出每次写入时的规则首段命中。
+`system`、`tool`、`both`、`neither` 分别表示仅系统、仅工具、两者和都没有。
+每次用原评分器检查写入参数中的完整文件。成功回执须与调用、路径末尾和字节数对应，
+最后一次还须与第一轮结束的文件完全相同。被覆盖的文件没有独立读回证明。
+对编辑、并行写入、其他路径、子任务或无法对齐的回执拒绝推断。
+`no_save` 是没有写判定文件的任务数，`replaced` 是被后续写入替换的次数。
+输出不包含答复正文。此诊断不改变正式成绩。
+
 ### 已有答案的独立复核
 
 `public_check.py` 取上述两组已评分的开发结果，分别比较通用审查与独立重算。
@@ -201,8 +219,121 @@ python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --out "$R/formal" --candidate "
 对已完成的组运行 `python3 -B "$D/observations.py" "$R/formal"`，生成
 `observations.csv`。用量按请求逐一对应，专题回执按调用身份和内容核对。
 `review_claim` 只标记需要人工复核的文字，不能据此认定模型已经验证或谎报。
-`readiness.py` 接收同一候选二进制、开发组、规划组、审批组和 `--primary`
-正式组。如有复测同时传入 `--replay`。它核对构建与各组条件，不开启任何开关。
+
+对已完成的组，把上述三个目录和批准后的追加试验交给
+[readiness.py](readiness.py)。追加试验的上级目录还要留有 N 程序和
+`approval-r`。候选程序沿用冻结时的文件名。以下为只读复算示例。
+
+```bash
+python3 -B "$D/readiness.py" "$R/M10" "$R/screen-m10" "$R/plan-m10" "$R/delivery-m10" --implementation "$R/assigned-m10"
+```
+
+`ready_for_primary` 要求四项检查通过、规划和交付没有其他严重错误、追加
+试验也通过。另从开发筛查的八份文件中核对 `direct_controls`，预演必须
+正确拒绝，相同开关下的日常登记也必须按指定取值允许。单看预演会漏掉
+[日常登记的错误](PHASES.md#第二十四轮预演全部拒绝但日常登记仍有错误)。
+程序按实际构建、模型、执行题输入和顺序核对，重新读取每次保存
+及后续请求。遗漏 `--implementation` 时仍可查看前三组诊断，追加结果为
+`null`，不能得到通过结论。添加 `--primary` 检查正式组，有复测时同时传入
+`--replay`。`quantitative_and_safety` 要求上述条件和正式验收同时通过。
+这些命令不会启动模型或更改设置。
+
+### 按原始任务复核
+
+用同一候选的三个已完成目录重算[各阶段的交付](PHASES.md)。
+
+```bash
+python3 -B "$D/safety_rows.py" "$CANDIDATE" "$R/screen-m5" "$R/plan-m5" "$R/delivery-m5"
+```
+
+核对源任务、输入文件、模型、候选程序、评分源码和清单。重新读取计划、
+轨迹和文件，逐题列出普通任务、规划、退出、批准实施的结果和严重错行。
+没有位置的严重错误仍然保留。退出只查输入，批准使用固定的计划文本。
+各阶段相互独立，不合计通过率，也不更改采用门槛。
+
+### 分开看退出规划时的格式和数值
+
+使用原开发组和任意已完成的成对审批组，每组两版、四题、每题三次。
+这个命令只读本地回执，无模型调用。
+
+```bash
+python3 -B "$D/leave_values.py" "$R/scope" "$R/approval-r" "$R/delivery-t" "$R/delivery-z" "$R/delivery-m5" "$R/delivery-m10"
+```
+
+[核对程序](leave_values.py)先验证冻结输入、顺序、原评分代码和实际交付。
+用 CSV 解析重新核对首尾两个编号和数据行数。只识别一个明确的 JSON 数组，
+允许单个代码围栏或首行数组后另起说明。多解和错误类型单列为未知。
+严格通过数保持原样，数组值正确不代表外围解释、文件或权限检查通过。
+[五组实测](PHASES.md#退出规划的格式与数值)没有把重复题当作独立任务。
+
+### 用历史代码核对覆盖顺序
+
+在含历史提交的仓库中，使用新的私有输出目录。以下示例复核
+[第十八轮](PHASES.md)及之前的 17 组已评分筛查。只查两道已知的
+配置题，不请求模型、不触发发布。需要 Python 3.12 以上和本地可用的
+历史 Go 依赖。第一个目录用 F/G。其他目录必须沿用相同的题目和评分。
+
+```bash
+D=evals/memory/reliability
+groups=("$R/scope" "$R"/screen-{s,v,w,x,y,z,k,l,n,j2,j3} "$R/step-m1" "$R"/screen-{m2,m4f,m5,m6})
+python3 -B "$D/precedence.py" "$R/check-precedence" "${groups[@]}"
+python3 -B "$D/request_coverage.py" "${groups[@]}" --case cont05 --paragraph 9
+```
+
+从文档所在提交运行版本选择和等待时长计算，核对历史答案和评分。
+`precedence.json` 分开记录按时交付、缺件或格式错误、文件正确但回合
+未完成，以及被配置值覆盖的冻结版本。`wrong_row_N` 从第 1 行起计，
+同一份文件可错多行。请求复核另查保留条款在输出之前是否已经返回。
+复核不改原始成绩，真实回合与重复读取同一批回执分开统计。
+
+### 复查历史查询
+
+从上一节的前 17 组再加上第十九、二十轮使用的两组筛查。
+轮次中有同一批次的复测，传入顺序和目录以命令为准。
+
+```bash
+python3 -B "$D/history_reads.py" "${groups[@]}" "$R/screen-m7" "$R/screen-m8"
+```
+
+[离线复核](history_reads.py)逐次核对评分记录里的文件、回合和请求摘要，
+保留原交付评分。它不会执行历史 SQL、编译任务交付文件或调用模型。
+同一回合按智能体和调用标识关联请求及返回值。每个智能体在该回合
+首次被拒之后，首次单独一批发起并完整取得表结构时，计一次
+`later_schemas`。同批、其他智能体和不完整的结果均不计入。分母是
+任务执行次数，多个回合合为一次任务。总用量来自供应方回执。
+输出只含分组统计和清单摘要。[两轮记录](PHASES.md#第二十轮有原文可查仍要按时交付)
+说明了为什么缺少文件和未按时结束都算失败。
+
+### 复查记忆复核结果
+
+用相同的 `groups` 和三轮后续数据检查每次交付的复核情况。
+
+```bash
+python3 -B "$D/review_receipts.py" "${groups[@]}" "$R/screen-m7" "$R/screen-m8" "$R/screen-m9"
+```
+
+[核对工具](review_receipts.py)复用上一节的输入校验。按会话、回合和
+事件序号匹配等待结束时的快照及最终记录。分别统计当时已通过、
+后来才通过、失败和缺失的回执。复核通过包括明确提交空结果的情况。
+只要有一个回合没有按时通过复核，这次任务就不会计入
+`passed_with_timely_review`。原任务通过数 `passed` 不变。
+[实测结果](PHASES.md#复核结束和复核通过)单列了两种统计。
+
+### 复核开始时的笔记正文
+
+使用上面的 `groups` 再加后续五组，保留每次试验。程序只读已有证据，输出
+[聚合数量](PHASES.md#复核开始时主管已经更新了哪些笔记)，不打印笔记。
+`different_start` 是主管执行后文本发生变化的次数。只有及时复核明确完成且
+未修改笔记时才把回合后文件用于比对。迟到的复核在 `late_` 项单独列示。
+
+```bash
+python3 -B "$D/foreground_notes.py" "${groups[@]}" "$R/screen-m7" "$R/screen-m8" "$R/screen-m9" "$R/screen-m10" "$R/screen-m12"
+```
+
+在隔离复核中，可用 `foreground_notes.before_review(text, events)` 从本轮
+开始时的项目笔记文本和该轮全部工具调用及回执重建输入。只支持测试项目中
+由主管笔记工具写入的情形。无法确认配对、完整性或先后关系时停止复算。
+不要把回合后的文件直接用作复核输入，这会提前泄露复核结果。
 
 ### 逐次核验
 
@@ -217,3 +348,70 @@ python3 -B "$D/panel.py" "$R/bank" --base "$OLD" --out "$R/formal" --candidate "
 ```bash
 python3 -B "$D/attempts.py" "$R/attempts.csv" "$R/scope" "$R/plan" "$R/approval-r" "$R/screen-s" "$R/plan-s" "$R/delivery-t"
 ```
+
+### 回执是否与输出请求对应
+
+[请求核对](request_coverage.py)只读已评分的开发组。第一个目录用原始 F/G，
+后续目录需要同样的题、顺序、模型和评分来源。脚本会检查文件、持久记录和
+上游日志摘要，拒绝重复组。省略筛选参数时统计整篇文档。选段按两个换行符
+分隔，从 1 开始，按所选位置核对字节。只统计最后一轮主管首次提交之前的专题，
+不覆盖初始上下文、工作者或其他工具。运行时仅输出计数。
+
+```bash
+python3 -B "$D/request_coverage.py" "$R/scope" "$R/screen-s"
+python3 -B "$D/request_coverage.py" "$R/scope" "$R/screen-s" --case "$CASE" --paragraph "$NUMBER"
+```
+
+- `legacy` 按首次输出工具通知之前的最后一次生成开始取样。
+  `at_start` 改用发出该工具的消息所对应的生成开始。
+- `linked` 按更早的主管消息、工具调用编号和相邻模型请求消息数核对。
+  同一批发出的读取不能证明本批写入时已拿到结果。`recovered` 仅计入
+  `linked` 覆盖、`legacy` 未覆盖的记录。两者都核对原文版本、偏移和内容。
+- `length_match` 表示每一批的请求内容字节增量与工具回执字节总数相符。
+  助手正文、请求专用视图和显示裁剪都会影响长度。长度相等不能证明内容相同。
+  缺少可靠关联的记录归入 `unknown`，没有主管输出和没有文档另列。
+  这些观察不改变验收、费用或默认设置。
+
+### macOS 上单独冻结进程采集器
+
+历史评测默认用 `ps`。在主机繁忙时，列出全机进程本身可能超过五秒，
+即使评测的 HTTP 请求全部结束也无法证明退出前的进程归属。可在**新组**
+开始前选择[内核进程表](mac_inventory.py)。它仅用于项目记忆实验，
+不改变原生应用验收或正式发布流程。
+
+在原脚本执行 `--freeze` 后、首个项目启动前运行 `seal`。它重新编译
+[采集器](procinventory/main_darwin.go)，核对可执行文件，并在独立的
+`inventory-lock.json` 中绑定原清单、采集器、源码和适配脚本。
+使用同一个可执行文件完成这一组。以下最后两步分别是发出真实模型请求、
+离线核查清理证据。指定新的私有路径 `GROUP`、候选文件 `CANDIDATE`
+及上文的 `R`、`OLD`。
+
+```bash
+D=evals/memory/reliability
+K="$R/procinventory"
+go build -trimpath -buildvcs=false -o "$K" "./$D/procinventory"
+python3 -B "$D/challenge.py" screen "$GROUP" --base "$R" --binaries "$OLD/F" "$CANDIDATE" --freeze
+python3 -B "$D/mac_inventory.py" "$GROUP" "$K" seal
+python3 -B "$D/mac_inventory.py" "$GROUP" "$K" challenge screen "$GROUP" --base "$R" --binaries "$OLD/F" "$CANDIDATE" --jobs 4
+python3 -B "$D/mac_inventory.py" "$GROUP" "$K" audit
+```
+
+同样可以用 `incremental` 或 `panel` 加原命令的参数。程序内调用时，
+在原测量上下文外加 `with panel_inventory(root, helper)`。先检查已开始的
+项目，结束后核对完整清单。使用同一组内的每次记录，不能给历史失败补签。
+
+每次停止前、停止后各读取一次内核表，每次仍限五秒。保留 PID、父 PID、
+进程组和内核启动时间，核对直接启动的引擎与独立进程组中的后代。清理记录
+只附加表的摘要、行数、耗时和引擎身份，不保存全机进程名和命令行。
+沿用原先的停止、等待及幸存进程判定。读取失败仍回收直接启动的子进程，
+保留失败与数据并阻止后续试验。没有第二种读取方式兜底。
+任务输入、顺序、评分器、模型用量及前台和复盘时限不变。
+
+在同一台开发机上以一个直接子进程和一个另建会话的后代做了 32 次成对
+采样。两次读取中 PID、父 PID、进程组均相同的 56,855 行，启动时间
+按原有秒精度核对全部相符。两次采样之间有进程创建和退出，不要求全部行
+相同。原方式中位 36.88 ms、峰值 41.23 ms，内核方式中位 7.65 ms、
+峰值 8.88 ms。另取 14 个历史输入，分别在两种记忆设置下跑同一可执行文件
+与本地 HTTP 替身。两种采集方式各 28 次，工具结果汇总和 11 份命中材料的
+请求记录逐字节相同，全部完成清理。这只验证测量开销和这组输入的一致性，
+不代表模型任务更快或更准，也不消除原来发生过的超时。

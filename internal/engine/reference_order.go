@@ -19,6 +19,8 @@ import (
 type referenceOrder struct {
 	adk.BaseChatModelAgentMiddleware
 	reading atomic.Bool
+	target  *memoryScope
+	values  []uint64
 }
 
 const pendingReferenceResult = `{"ok":false,"code":"project_evidence_pending","error":"This change was not applied. A project lookup in the same batch cannot inform it yet. Inspect the returned evidence before submitting changes separately."}`

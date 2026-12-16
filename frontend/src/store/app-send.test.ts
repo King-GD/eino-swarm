@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { SwarmEvent, Thread, Turn } from "@/lib/types"
+import { api, ApiError } from "@/lib/api"
 import { useApp } from "@/store/app"
 import { useProjects } from "@/store/projects"
 
@@ -30,7 +31,8 @@ function turn(id = "tn_new"): Turn {
   }
 }
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ApiError: (await importOriginal<typeof import("@/lib/api")>()).ApiError,
   api: {
     thread: async (id: string) => ({ thread: thread(id), status: { running: false } }),
     turns: async () => [],
@@ -257,6 +259,26 @@ describe("send acknowledgement ordering", () => {
     await useApp.getState().send("perform a check")
     expect(useApp.getState().status.running).toBe(false)
     expect(useApp.getState().error).toBe("the request was not accepted")
+  })
+
+  it("keeps the planning restriction when the queue reports idle after another client leaves", async () => {
+    const row = thread("th_old")
+    useApp.setState({ threads: [{ ...row, plan_mode: true }], status: { running: true }, locale: "en" })
+    const queued = vi.spyOn(api, "enqueueFollowup").mockImplementationOnce(async () => {
+      useApp.setState({ threads: [row], status: { running: false } })
+      throw new ApiError("ended", 409, "idle")
+    })
+    const fallback = vi.spyOn(api, "steer").mockRejectedValueOnce(new ApiError("stale", 409, "plan_changed"))
+    try {
+      expect(await useApp.getState().send("Review the next record")).toBe(false)
+      expect(queued.mock.calls[0][2]).toBe(true)
+      expect(fallback.mock.calls[0][5]).toBe(true)
+      expect(useApp.getState().error).toMatch(/Return to planning/)
+      expect(useApp.getState().status.running).toBe(false)
+    } finally {
+      queued.mockRestore()
+      fallback.mockRestore()
+    }
   })
 })
 

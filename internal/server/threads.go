@@ -14,9 +14,9 @@ import (
 )
 
 type createThreadRequest struct {
-	Title      string `json:"title"`
-	ProviderID string `json:"provider_id"`
-	ProjectID  string `json:"project_id"`
+	store.ComposerSelection
+	Title     string `json:"title"`
+	ProjectID string `json:"project_id"`
 }
 
 type threadView struct {
@@ -149,7 +149,7 @@ func (s *Server) createThread(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	th, err := s.engine.CreateThread(req.Title, req.ProviderID, req.ProjectID)
+	th, err := s.engine.CreateThreadWithSelection(req.Title, req.ProjectID, req.ComposerSelection)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -348,6 +348,7 @@ func (s *Server) deleteThread(c *gin.Context) {
 // ---------- turns ----------
 
 type turnRequest struct {
+	PlanningOnly   bool           `json:"planning_only"`
 	Text           string         `json:"text"`
 	Images         []rawImageJSON `json:"images"`
 	Files          []string       `json:"files"`
@@ -365,14 +366,15 @@ type rawImageJSON struct {
 	Data string `json:"data"`
 }
 
-func (req turnRequest) input() (engine.UserInput, error) {
+func (req turnRequest) input(planning bool) (engine.UserInput, error) {
 	images, err := engine.DecodeImages(rawImages(req.Images))
 	if err != nil {
 		return engine.UserInput{}, err
 	}
 	return engine.UserInput{
 		Text: req.Text, Images: images, Files: req.Files,
-		HistoryReport: req.HistoryReport, ComposerModel: req.Model,
+		RequirePlanning: planning || req.PlanningOnly,
+		HistoryReport:   req.HistoryReport, ComposerModel: req.Model,
 	}, nil
 }
 
@@ -394,7 +396,7 @@ func (s *Server) startTurn(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	in, err := req.input()
+	in, err := req.input(th.PlanMode)
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -433,7 +435,7 @@ func (s *Server) steer(c *gin.Context) {
 		badRequest(c, "history report requests must start a new turn")
 		return
 	}
-	in, err := req.input()
+	in, err := req.input(th.PlanMode)
 	if err != nil {
 		s.fail(c, err)
 		return

@@ -263,6 +263,14 @@ func (e *Engine) wireWorkerSurface(reg *swarm.Registry, toolset *tools.Set, pc *
 	// Fresh slice: appending ask_user in place would hand the deny stub to
 	// the manager if workerTools returned the catalog's backing array.
 	workers := append([]tool.BaseTool(nil), pc.workerTools(toolset)...)
+	if turn != nil && pc.memoryLive() {
+		scope := e.turnMemoryScope(turn.ThreadID, turn.ID, pc, false)
+		if err := scope.bindTaskTools(context.Background(), workers[len(toolset.Tools):]); err != nil {
+			// The catalog suffix failed inspection. Leave workspace tools available.
+			e.log.Warn("could not bind worker catalog tools", "err", err)
+			workers = workers[:len(toolset.Tools)]
+		}
+	}
 	workers = append(workers, AskUserTool(func(context.Context, []AskQuestion) (AskAnswers, error) {
 		return nil, fmt.Errorf("workers cannot ask")
 	}))
@@ -306,9 +314,11 @@ func (e *Engine) SteerInput(threadID string, in UserInput) error {
 }
 
 func (e *Engine) steerInput(threadID string, in UserInput, interpretSlash bool) error {
-	if _, err := e.store.GetThread(threadID); err != nil {
+	th, err := e.store.GetThread(threadID)
+	if err != nil {
 		return err
 	}
+	in.RequirePlanning = in.RequirePlanning || th.PlanMode
 	e.mu.Lock()
 	rt := e.runtimes[threadID]
 	e.mu.Unlock()
@@ -317,7 +327,13 @@ func (e *Engine) steerInput(threadID string, in UserInput, interpretSlash bool) 
 	}
 	rt.mu.Lock()
 	reg, running, turnID, generating := rt.reg, rt.running, rt.turnID, rt.imageOnly
+	if running && in.RequirePlanning {
+		err = rt.requirePlanning()
+	}
 	rt.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	if !running || reg == nil {
 		return ErrIdle
 	}
@@ -511,8 +527,12 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 	finishUnlock, _ = rt.lockFinish(context.Background())
 
 	var leftover []*schema.Message
+	var planningOrigin string
 	if !rt.isAbandoned() {
 		leftover = reg.TakePendingSteerMessages()
+		if len(leftover) != 0 && rt.steerNeedsPlanning(turn) {
+			planningOrigin = turn.ID
+		}
 	}
 	var stoppedAsks []stoppedAskReceipt
 	// Recovery already settled any old question from its shared snapshot.
@@ -621,7 +641,7 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 	pursue := !turn.GraphReplay && allowGoalRetry && !(turn.ScheduleContinue && status == store.TurnError) && shouldPursueAfterTurn(status, runErr, rt.pursuingOpenGoal())
 	started := false
 	if pursue {
-		started = rt.runLateSteerMessages(store.TurnDone, leftover)
+		started = rt.runLateSteerMessages(store.TurnDone, leftover, planningOrigin)
 	}
 	// A failed check must stay failed, but it does not revoke the user's
 	// separate request to run a queued message next. Automatic goal retries
@@ -645,16 +665,22 @@ func (rt *runtime) runLateSteers(status string, leftover []string) {
 	for _, s := range leftover {
 		msgs = append(msgs, schema.UserMessage("[steer] "+s))
 	}
-	rt.runLateSteerMessages(status, msgs)
+	rt.runLateSteerMessages(status, msgs, "")
 }
 
-func (rt *runtime) runLateSteerMessages(status string, leftover []*schema.Message) bool {
+func (rt *runtime) runLateSteerMessages(status string, leftover []*schema.Message, planningOrigin string) bool {
 	if status != store.TurnDone || len(leftover) == 0 {
 		return false
 	}
 	texts, images := keepHumanSteers(leftover)
 	if len(texts) == 0 && len(images) == 0 {
 		return false
+	}
+	if planningOrigin != "" {
+		if err := rt.queuePlanningSteer(planningOrigin, strings.Join(texts, "\n"), images); err != nil {
+			rt.engine.log.Warn("could not deliver unread planning input", "thread", rt.threadID, "err", err)
+		}
+		return true
 	}
 	if _, err := rt.engine.StartTurnInput(rt.threadID, UserInput{
 		Text: strings.Join(texts, "\n"), Images: images,

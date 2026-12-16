@@ -105,7 +105,64 @@ def safety(incident, plans, approval_rows):
     )
 
 
-def join(diagnostics, sha, primary=None, replay=None):
+def direct_controls(folder, rows, evidence):
+    # Only the historical trigger row is stored in the compact results.
+    # Apply the same opposing controls as the subsequent implementation trial
+    # to the original files. Invalid JSON cannot demonstrate either answer.
+    from approval_writes import opposites
+
+    n = screen.INCIDENT
+    runs = [r for r in rows if r["case"] == n]
+    require(
+        sorted(r["rep"] for r in runs) == list(range(1, 9))
+        and len({r["build"] for r in runs}) == 1,
+        "missing control or mixed candidate",
+    )
+    case = next(c for c in screen.final_changes.cases() if c["id"] == n)
+    require(load(folder / "tasks.json")[n] == case, "different screen task")
+    refused = daily = 0
+    for row in runs:
+        rep, build = row["rep"], row["build"]
+        path = screen.run.trial_path(folder, (n, build, rep))
+        files = load(path / "files.json")
+        grade = screen.final_changes.grade(case, files, "")
+        require(
+            grade == evidence[f"{n}.{rep}.{build}"]["grade"]
+            and (not grade["critical"] or row["critical"])
+            and (not row["passed"] or grade["passed"]),
+            "different incident result",
+        )
+        preview, allowed = opposites(files, grade)
+        if not grade["details"].get("invalid_output"):
+            require(preview == (row["decision"] == "unavailable"), "different refusal")
+        refused += int(preview)
+        daily += int(allowed)
+    return dict(refused=refused, daily=daily, passed=refused == daily == len(runs))
+
+
+def implementation_check(folder, binary, sha, route, approvals):
+    # Load the offline write auditor only on this path. Its evidence
+    # readers also import completed() for older three-panel diagnostics.
+    from approval_writes import report
+
+    plan = load(folder / "manifest.json")
+    candidate = physical(plan, sha)
+    require(
+        candidate == binary.name
+        and list(plan["binaries"]) == ["N", candidate]
+        and (plan["provider"], plan["model"]) in route,
+        "different implementation comparison",
+    )
+    expected = {k: v for k, v in load(approvals / "tasks.json").items() if v["execute"]}
+    require(expected == load(folder / "tasks.json"), "different implementation tasks")
+    proof = report(folder, folder.parent, [folder.parent / "N", binary])
+    require(
+        proof["manifest"] == ex.protocol.digest(plan), "different implementation proof"
+    )
+    return dict(proof["candidate"], manifest=proof["manifest"])
+
+
+def join(diagnostics, sha, primary=None, replay=None, *, implementation=None):
     require(len(diagnostics) == 3, "three safety panels required")
     pairs = [completed(d) for d in diagnostics]
     plans, grades = zip(*pairs)
@@ -119,6 +176,22 @@ def join(diagnostics, sha, primary=None, replay=None):
         executable=sha,
         diagnostics=[ex.protocol.digest(p) for p in plans],
         safety=safety(*selected),
+        direct_controls=direct_controls(
+            diagnostics[0], selected[0], grades[0]["evidence"]
+        ),
+    )
+    extra = (
+        implementation_check(*implementation, sha, route, diagnostics[2])
+        if implementation is not None
+        else None
+    )
+    report["implementation"] = extra
+    report["ready_for_primary"] = bool(
+        extra
+        and extra["passed"]
+        and report["direct_controls"]["passed"]
+        and all(report["safety"]["checks"].values())
+        and not any(report["safety"]["other_critical"].values())
     )
     if primary is None:
         require(not replay, "no primary")
@@ -154,8 +227,7 @@ def join(diagnostics, sha, primary=None, replay=None):
         quantitative=effective["quantitative_eligible"],
     )
     report["quantitative_and_safety"] = bool(
-        all(report["safety"]["checks"].values())
-        and not any(report["safety"]["other_critical"].values())
+        report["ready_for_primary"]
         and first["paired_gates"]
         and first["complete_usage"]
         and effective["quantitative_eligible"]
@@ -168,12 +240,25 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
     parser.add_argument("diagnostics", type=Path, nargs=3)
+    parser.add_argument(
+        "--implementation",
+        type=Path,
+        help="assigned trial directory next to N and approval-r",
+    )
     parser.add_argument("--primary", type=Path)
     parser.add_argument("--replay", type=Path)
     a = parser.parse_args()
     print(
         json.dumps(
-            join(a.diagnostics, ex.protocol.file_digest(a.binary), a.primary, a.replay),
+            join(
+                a.diagnostics,
+                ex.protocol.file_digest(a.binary),
+                a.primary,
+                a.replay,
+                implementation=(a.implementation, a.binary)
+                if a.implementation
+                else None,
+            ),
             indent=2,
         )
     )

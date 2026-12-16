@@ -10,6 +10,7 @@ import (
 )
 
 type managerRunSetup struct {
+	taskMemory              *memoryScope
 	thread                  *store.Thread
 	audience                historyAudience
 	instruction             string
@@ -69,6 +70,12 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	// backing array, and appending complete_goal / block_goal in place
 	// would hand them to every sub-agent.
 	managerTools := append([]tool.BaseTool(nil), pc.managerTools(toolset)...)
+	if pc.memoryLive() && toolset != nil {
+		setup.taskMemory = e.turnMemoryScope(th.ID, turn.ID, pc, false)
+		if err := setup.taskMemory.bindTaskTools(ctx, managerTools[len(toolset.Tools):]); err != nil {
+			return err
+		}
+	}
 	if managedExecIndex >= 0 {
 		settings := e.cfg.Snapshot().Tools
 		setup.adaptiveExecObservation = settings.IsEnabled(adaptiveExecObservationOption) && !settings.IsDisabled(adaptiveExecObservationOption)
@@ -88,10 +95,7 @@ func (rt *runtime) prepareManagerRun(ctx context.Context, turn *store.Turn, reg 
 	}
 	if planning {
 		managerTools = dropPlanMutatingManagerTools(managerTools)
-		tid := rt.threadID
-		managerTools = append(managerTools, ProposePlanTool(func(markdown string) (string, error) {
-			return e.proposePlanJSON(tid, markdown)
-		}))
+		managerTools = append(managerTools, ProposePlanTool(rt.planProposer(th.PlanMarkdown)))
 	} else if pc != nil && pc.project != nil &&
 		th.ProjectID == pc.project.ID && turn.ProjectID == pc.project.ID &&
 		!turn.GoalContinue && !turn.ScheduleContinue && turn.ScheduleRunID == "" &&

@@ -291,7 +291,35 @@ def pe_machine(exe):
     return int.from_bytes(exe[offset + 4:offset + 6], 'little')
 
 
-def validate_windows_zip(path):
+def validate_windows_desktop(exe):
+    """Check the PE32+ GUI and resource directory. winpack decodes the actual icon."""
+    def number(at, size=4):
+        return int.from_bytes(exe[at:at + size], 'little')
+
+    header = number(0x3C)
+    optional = header + 24
+    size = number(header + 20, 2)
+    if (size < 136 or optional + size > len(exe) or number(optional, 2) != 0x20B
+            or number(optional + 68, 2) != 2):
+        raise ValueError('Windows installer needs a PE32+ GUI executable')
+    # Resource RVA is virtual. It must map to bytes actually present in .rsrc.
+    rva, length = number(optional + 128), number(optional + 132)
+    count = number(header + 6, 2)
+    first = optional + size
+    if (number(optional + 108) >= 3 and rva and length
+            and first + 40 * count <= len(exe)):
+        for section in range(first, first + 40 * count, 40):
+            if exe[section:section + 8].rstrip(b'\0') != b'.rsrc':
+                continue
+            delta = rva - number(section + 12)
+            raw_size, raw_start = number(section + 16), number(section + 20)
+            if (delta >= 0 and delta + length <= min(raw_size, number(section + 8))
+                    and raw_start >= first + 40 * count and raw_start + raw_size <= len(exe)):
+                return
+    raise ValueError('Windows installer is missing desktop resources')
+
+
+def validate_windows_zip(path, *, published=False):
     """Both Windows zips contain one zwai.exe of the architecture in the name."""
     name = Path(path).name
     match = re.fullmatch(r'zwai-\d+\.\d+\.\d+-windows-(amd64|arm64)\.zip', name)
@@ -308,6 +336,8 @@ def validate_windows_zip(path):
     machines = {'amd64': 0x8664, 'arm64': 0xAA64}
     if pe_machine(exe) != machines[match.group(1)]:
         raise ValueError(f'Windows installer is not a {match.group(1)} executable')
+    if not published:
+        validate_windows_desktop(exe)
 
 
 def prepare_linux_publication(root, version, source_sha, files, remote_assets):
@@ -390,7 +420,8 @@ def prepare_windows_publication(root, version, source_sha, files, remote_assets)
                     or not asset.is_file() or sha256(asset) != receipt.get('asset_sha256')):
                 raise ValueError('The accepted Windows archive is missing or differs from native evidence')
             digests[asset.name] = receipt['asset_sha256']
-        validate_windows_zip(asset)
+        # Only a digest match with an already-public file can retain legacy bytes.
+        validate_windows_zip(asset, published=remote is not None)
     return digests
 
 

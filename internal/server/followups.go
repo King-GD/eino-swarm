@@ -3,6 +3,8 @@ package server
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -19,16 +21,18 @@ func (s *Server) deliverComposer(c *gin.Context) {
 		Mode         engine.DeliveryMode `json:"mode"`
 		ExpectedTurn string              `json:"expected_turn_id"`
 		FollowupID   string              `json:"followup_id"`
+		Revision     *int64              `json:"expected_followup_seq"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	in, err := req.turnRequest.input()
+	in, err := req.turnRequest.input(th.PlanMode)
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
+	in.ExpectedFollowupSeq = req.Revision
 	receipt, err := s.engine.DeliverComposerInput(th.ID, req.Mode, req.ExpectedTurn, req.FollowupID, in)
 	if err != nil {
 		if req.FollowupID != "" && errors.Is(err, store.ErrNotFound) {
@@ -39,11 +43,30 @@ func (s *Server) deliverComposer(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	if receipt.Followup != nil {
+		c.JSON(http.StatusAccepted, struct {
+			engine.DeliveryReceipt
+			Followup queueItem `json:"followup"`
+		}{receipt, presentFollowup(receipt.Followup)})
+		return
+	}
 	c.JSON(http.StatusAccepted, receipt)
 }
 
+// PlanningOnly describes the stored request. A client cannot clear it
+// by sending false. Unknown older entries also require planning.
+type queueItem struct {
+	*store.Followup
+	PlanningOnly bool `json:"planning_only"`
+}
+
+func presentFollowup(item *store.Followup) queueItem {
+	return queueItem{Followup: item, PlanningOnly: !item.ExecutionAllowed}
+}
+
 type followupRequest struct {
-	Text string `json:"text"`
+	Text         string `json:"text"`
+	PlanningOnly bool   `json:"planning_only"`
 }
 
 func (s *Server) listFollowups(c *gin.Context) {
@@ -56,10 +79,11 @@ func (s *Server) listFollowups(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	if list == nil {
-		list = []store.Followup{}
+	items := make([]queueItem, len(list))
+	for i := range list {
+		items[i] = presentFollowup(&list[i])
 	}
-	c.JSON(http.StatusOK, gin.H{"followups": list})
+	c.JSON(http.StatusOK, gin.H{"followups": items})
 }
 
 func (s *Server) enqueueFollowup(c *gin.Context) {
@@ -75,12 +99,12 @@ func (s *Server) enqueueFollowup(c *gin.Context) {
 	if s.rejectSignedOut(c) {
 		return
 	}
-	f, err := s.engine.EnqueueFollowup(th.ID, req.Text)
+	f, err := s.engine.EnqueueFollowupWithScope(th.ID, req.Text, th.PlanMode || req.PlanningOnly)
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusAccepted, gin.H{"followup": f})
+	c.JSON(http.StatusAccepted, gin.H{"followup": presentFollowup(f)})
 }
 
 func (s *Server) deleteFollowup(c *gin.Context) {
@@ -88,7 +112,25 @@ func (s *Server) deleteFollowup(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := s.engine.DeleteFollowup(th.ID, c.Param("fid")); err != nil {
+	var expected *int64
+	params, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		badRequest(c, "invalid queue revision query")
+		return
+	}
+	if values, ok := params["expected_seq"]; ok {
+		if len(values) != 1 {
+			badRequest(c, "expected_seq must be a single revision")
+			return
+		}
+		n, err := strconv.ParseInt(values[0], 10, 64)
+		if err != nil {
+			badRequest(c, "invalid expected_seq")
+			return
+		}
+		expected = &n
+	}
+	if err := s.engine.DeleteFollowupRevision(th.ID, c.Param("fid"), expected); err != nil {
 		s.fail(c, err)
 		return
 	}
@@ -105,12 +147,12 @@ func (s *Server) requeueFollowup(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	f, err := s.engine.RequeueFollowup(th.ID, c.Param("fid"), req.Text)
+	f, err := s.engine.RequeueFollowupWithScope(th.ID, c.Param("fid"), req.Text, th.PlanMode || req.PlanningOnly)
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"followup": f})
+	c.JSON(http.StatusOK, gin.H{"followup": presentFollowup(f)})
 }
 
 func (s *Server) steerFollowup(c *gin.Context) {
@@ -121,20 +163,30 @@ func (s *Server) steerFollowup(c *gin.Context) {
 	if s.rejectSignedOut(c) {
 		return
 	}
+	planning := th.PlanMode
+	var revision *int64
 	if c.Request.ContentLength != 0 {
 		var req struct {
 			Mode         engine.DeliveryMode `json:"mode"`
 			ExpectedTurn string              `json:"expected_turn_id"`
+			PlanningOnly bool                `json:"planning_only"`
+			Revision     *int64              `json:"expected_followup_seq"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			badRequest(c, "could not read the request body: %v", err)
 			return
 		}
-		_, err := s.engine.DeliverComposerInput(th.ID, req.Mode, req.ExpectedTurn, c.Param("fid"), engine.UserInput{})
-		s.completeFollowupSteer(c, th.ID, nil, err)
-		return
+		planning = planning || req.PlanningOnly
+		revision = req.Revision
+		if req.Mode != "" || req.ExpectedTurn != "" || (!req.PlanningOnly && revision == nil) {
+			_, err := s.engine.DeliverComposerInput(th.ID, req.Mode, req.ExpectedTurn, c.Param("fid"), engine.UserInput{
+				RequirePlanning: planning, ExpectedFollowupSeq: revision,
+			})
+			s.completeFollowupSteer(c, th.ID, nil, err)
+			return
+		}
 	}
-	turn, err := s.engine.SteerFollowup(th.ID, c.Param("fid"))
+	turn, err := s.engine.SteerFollowupRevision(th.ID, c.Param("fid"), planning, revision)
 	s.completeFollowupSteer(c, th.ID, turn, err)
 }
 

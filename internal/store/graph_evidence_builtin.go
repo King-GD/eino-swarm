@@ -49,7 +49,7 @@ func graphBuiltinCitationInfo(event Event) (graphBuiltinCitation, bool) {
 			info.Call = true
 			return info, true
 		case "completed":
-			if !substantiveGraphText(receipt.Result) || graphResultCannotSettle(receipt.Result) {
+			if !substantiveGraphText(receipt.Result) || ToolResultCannotSettle(receipt.Result) {
 				return graphBuiltinCitation{}, false
 			}
 			info.Body = receipt.Result
@@ -160,7 +160,7 @@ func hostedStringEvidence(item map[string]json.RawMessage, name string) (string,
 		return "", false
 	}
 	text = strings.TrimSpace(text)
-	if text == "" || !substantiveGraphText(text) || graphResultCannotSettle(text) {
+	if text == "" || !substantiveGraphText(text) || ToolResultCannotSettle(text) {
 		return "", false
 	}
 	return text, true
@@ -179,7 +179,7 @@ func hostedJSONEvidence(item map[string]json.RawMessage, names ...string) (strin
 		var text string
 		if json.Unmarshal(raw, &text) == nil {
 			text = strings.TrimSpace(text)
-			if text != "" && substantiveGraphText(text) && !graphResultCannotSettle(text) {
+			if text != "" && substantiveGraphText(text) && !ToolResultCannotSettle(text) {
 				return text, true
 			}
 			continue
@@ -187,7 +187,7 @@ func hostedJSONEvidence(item map[string]json.RawMessage, names ...string) (strin
 		if !json.Valid(raw) {
 			continue
 		}
-		if substantiveGraphText(trimmed) && !graphResultCannotSettle(trimmed) {
+		if substantiveGraphText(trimmed) && !ToolResultCannotSettle(trimmed) {
 			return trimmed, true
 		}
 	}

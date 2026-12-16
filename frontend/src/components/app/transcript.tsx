@@ -103,7 +103,7 @@ export function Transcript({
   onSelectAgent: (id: string) => void
   /** Edit-and-resend from this user_message seq: the bubble below is cleared
    *  and the turn starts again at that position. */
-  onResendUser?: (text: string, seq: number, removeImageIds?: string[]) => void | Promise<boolean>
+  onResendUser?: (text: string, seq: number, removeImageIds?: string[], planningOnly?: boolean) => void | Promise<boolean>
   /** Continue the latest failed turn from the context it had when it failed. */
   onContinueFailed?: (turnId: string) => void | Promise<boolean>
   /** Pull one unread steer into the composer. The caller retracts it. */
@@ -114,7 +114,7 @@ export function Transcript({
   onFindCount?: (total: number) => void
 }) {
   const t = useT()
-  const [editingSeq, setEditingSeq] = useState<number | null>(null)
+  const [edit, setEdit] = useState<{ threadId?: string; seq: number; planningOnly?: boolean }>()
   const manager = state.agents[MANAGER_ID]
   const endRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -166,14 +166,22 @@ export function Transcript({
   const findNeedle = findQuery.trim().toLowerCase()
   const threadId = useApp((s) => s.activeId)
   const rejectedEdit = useApp((s) => s.rejectedEdit?.threadId === s.activeId ? s.rejectedEdit : undefined)
+  const planning = useApp((s) => s.threads.find((row) => row.id === s.activeId)?.plan_mode)
+  const currentEdit = rejectedEdit ?? (edit?.threadId === threadId ? edit : undefined)
+  const restricted = currentEdit?.planningOnly
+  const resendEdit = useMemo(() => {
+    if (!restricted || !onResendUser) return onResendUser
+    return (text: string, seq: number, removed?: string[]) => onResendUser(text, seq, removed, true)
+  }, [onResendUser, restricted])
   const cancelEdit = useCallback(() => {
-    setEditingSeq(null)
+    setEdit(undefined)
     if (threadId && useApp.getState().rejectedEdit?.threadId === threadId) useApp.setState({ rejectedEdit: undefined })
   }, [threadId])
   const beginEdit = useCallback((seq: number) => {
     cancelEdit()
-    setEditingSeq(seq)
-  }, [cancelEdit])
+    // The planning banner can disappear without dismissing this editor.
+    setEdit({ threadId, seq, planningOnly: planning })
+  }, [cancelEdit, threadId, planning])
   const revealIds = useMemo(
     () => new Set(revealBlockIds(blocks, findQuery)),
     [blocks, findQuery],
@@ -321,10 +329,10 @@ export function Transcript({
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
                     showClock={b.kind === "user" || b.id === clockAnswerId}
                     onSelectAgent={onSelectAgent}
-                    onResendUser={onResendUser}
+                    onResendUser={currentEdit?.seq === b.seq ? resendEdit : onResendUser}
                     onRetry={b.kind === "error" && canRetryInput(b.turnId) ? () => void retryInput(b.turnId) : undefined}
                     retrying={retryingTurn === b.turnId}
-                    editing={(editingSeq === b.seq || rejectedEdit?.seq === b.seq) && !rewindHidesEdit(state.rewindCut, b.seq)}
+                    editing={currentEdit?.seq === b.seq && !rewindHidesEdit(state.rewindCut, b.seq)}
                     editDraft={rejectedEdit?.seq === b.seq ? rejectedEdit : undefined}
                     onBeginEdit={beginEdit}
                     onCancelEdit={cancelEdit}

@@ -550,6 +550,11 @@ system prompt, so it knows how wide it may fan out.
 
 ## `tools`
 
+Windows `exec` runs `powershell.exe` in non-interactive mode with UTF-8 input
+and output. `timeout_ms` includes PowerShell startup and defaults to 30,000
+when absent or zero. Positive values apply immediately, up to 300,000.
+Windows does not offer `exec_session` or Bash `pipefail`.
+
 To enable managed execution on macOS or Linux, add `exec_session` to
 `tools.enabled`. This opt-in switches the existing `exec` tool on fresh
 ordinary manager turns. The engine starts the command once. `yield_after_ms` can set the initial
@@ -884,6 +889,22 @@ on, its prompt lists the shared skill library (`library/skills/` under the
 data directory) and `skill_view` opens one. With `auto_review` on, a finished
 turn there can record another procedure in that library. Copying a file into
 a project is how that project's own agent follows it.
+
+The manager and workers check `enabled` and applicable project switches
+again before opening a skill. With `relevant_context` off, they can no
+longer call `read_project_topic`. That switch alone does not disable
+`skill_view`, the external skill loader or `query_history`.
+
+Direct note and skill writes by the manager require `enabled` and the
+original project's memory switch at the time of the call. They remain
+available independently of `auto_review`. Re-enabling both switches can
+restore originally mounted tools on the next model request in that project.
+
+Turn reviews check the current switches when leaving the queue and before
+each write. Disabling `auto_review` blocks pending automatic extraction.
+Explicit **Review now** and consolidation of existing skill families still
+require `enabled` and, for a project, the project's memory switch. A request
+already sent may finish. A change already saved remains in place.
 
 | key | default | meaning |
 |---|---|---|

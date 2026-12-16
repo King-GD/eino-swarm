@@ -158,9 +158,68 @@ and finalization release their ownership before the next turn starts.
 Queue delivery claims the selected row revision in the transaction that stores
 the successor turn, its input and attachment ownership. Live insertion claims
 that revision with its steer receipt. A failed write leaves the row available.
+Editing a waiting message is a two-step copy. The draft transaction checks
+the selected thread, ID and sequence, and carries the most restrictive of
+the queue scope, the click and the current mode. Only text-only rows can
+be copied. After the durable save the client requests deletion of that same
+revision. A changed or missing row leaves the copy uncertain. Refresh the
+queue so the user can check both before sending.
+A copied unread steer uses the original event sequence in this conversation.
+Join that event to its turn in the save transaction. A planning or
+unclassified turn keeps its restriction after Stop. The manager inbox
+still decides whether retraction can succeed.
 An automatic drain belongs to the completed turn and cannot consume the queue
 after a different turn took ownership, even if that successor was stopped.
 An explicit queue request crossing a new question stays queued for later.
+The PC composer captures planning when Send is pressed, before saving
+the draft and uploading files. An explicit planning refusal can reopen
+that exact pending draft for editing. A different revision, another
+send or a missing acknowledgement cannot use that refusal.
+The `sending` snapshot also binds planning to this draft. An ordinary
+save, including an empty edit or a save from another window, can tighten
+that restriction but cannot clear it. A versioned DELETE clears it with
+the content. The PC composer checks it before uploading or dispatching
+and again after flushing the current revision. The delivery itself still
+requires independent engine admission.
+The HTTP handler samples planning before it reads a composer request.
+That restriction and an explicit `planning_only` travel together through
+command dispatch, the second thread read and idle fallback. Check the
+mode against the active turn during live delivery. A queued row and the
+click that tries to send it can independently restrict delivery.
+Paired phones use `followup_selection` for manual queue actions. The signed
+sequence belongs to the displayed row. It travels with the action and, for
+delivery, the displayed planning restriction. The PC checks the revision
+when reading and consuming the row. A conflict can refresh the queue but
+cannot authorize a retry. Older phones only send the row ID.
+The paired phone sends `planning_input` for other submissions from a planning
+screen. A separate operation prevents an older PC from ignoring a new
+flag. The receiver checks work and startup admission, accepts only input
+operations, and carries the first observed restriction through attachment
+staging, model selection and engine admission. In-flight LAN writes use
+the original receipt ID even when the relay takes over. An older phone can
+only be protected from the first mode observation on the PC.
+The paired conversation owns the phone's in-memory draft across agent
+and file pages. A failed send or free-text answer carries the displayed
+mode, the mode observed before staging, or a PC planning refusal back to
+the composer. Reopening the input and editing cannot release a retained
+planning restriction. A successful planning submission or discarding the
+draft clears it. There is no phone draft persistence across restarts.
+Queue delivery also carries the planning restriction from the original
+request through an idle fallback. The PC persists it on each waiting row
+and rechecks the claimed revision for automatic delivery, manual start and
+live insertion. A restricted FIFO head waits outside planning.
+Web queue receipts describe the stored planning restriction. A matching
+message may only remove an ordinary text copy at the observed revision.
+The delivery transaction remains responsible for enforcing the restriction.
+A Web queue selection carries the displayed revision through idle start,
+steering, interruption or removal. The initial check rejects a different
+revision before hydration. The transaction still checks the selected row
+at consumption. Clear uses the list at confirmation opening.
+Before releasing a planning turn, capture the origin of any unread human
+steering. If a successful turn would start that steering as a new turn,
+first store it at the front of the same restricted queue. Claim it using
+the original predecessor and the current mode. A mode change or a competing
+turn leaves it waiting.
 PC queue actions coalesce pending clicks per
 conversation/row and ignore another conversation's late response. Missing-record
 HTTP responses carry a request ID and matching safe WARN log
@@ -722,6 +781,13 @@ The engine owns `composer_drafts` and scoped `composer_draft_blobs`. A browser
 origin is not a persistence identity: restarting the engine may change its
 loopback port. A snapshot transaction saves text, quotations, attachment metadata
 and new original bytes under `thread:<id>`, `new:<project-id>` or `new:home`.
+Desktop and Web enter a new draft by closing the previous conversation's
+stream and clearing its active selection. Reopening the same draft reuses
+its text, attachments and optional model preferences. On first submission,
+`createDraftThread` flushes that scope and sends its project and model choices
+to `CreateThreadWithSelection`. The engine validates and stores them in the
+initial thread insert. The returned ID belongs to this submission even if
+the reader has since switched away. Only the current visit can take focus.
 Revision CAS and versioned empty tombstones reject delayed writes from an old
 page. Existing immutable attachment IDs avoid copying large files on each
 keystroke. Sending freezes the target, flushes the draft and records `sending`;
@@ -1462,7 +1528,8 @@ test clock and is imported only by tests.
 | `internal/backup` | versioned `.zwai-backup` zip: manifest, path checks, secret switch, `VACUUM INTO` / `ATTACH` on the open pool, full replace with rollback, and project add or replace. A backup can omit conversations that are still running; restore stays idle-only. A symbolic link inside a copied tree is left out of the archive. The package reports snapshot, file, and archive progress for the settings page. The engine, HTTP routes, and CLI call it. See `C-044`. |
 | `internal/store` | gorm + pure-Go SQLite. Conversations, transcript messages, turns, the event timeline, model-call records, attachments, follow-ups waiting for the current turn, `schedules` / `schedule_runs`, conversation search (`search_docs` + FTS5 `thread_fts`, optional `search_chunks`), and `remote_devices` (phone model + last-seen keyed by pairlink fingerprint). Sidebar lists conversations and projects by `sort_rank` then last activity (`last_active_at` / `updated_at`); unranked rows interleave by activity so they cannot sit above ranked work that just ran. A drop pins ranks. Quiet standalone fires are archived out of Recents, using the kind stored when that fire was claimed. The open conversation lists wakes aimed at that thread and jobs whose fire minted it (`GET /api/threads/:id/schedules`); `origin_thread_id` is not that link. See [docs/DATA_MODEL.md](docs/DATA_MODEL.md). |
 | `internal/provider` | builds eino chat models from config, lists an endpoint's catalog (`GET {base_url}/models`), omits an endpoint switched off in Settings from the composer list, records per-call telemetry, POSTs OpenAI-compatible `/embeddings` when search is on, and provides the scripted offline provider used by `--mock` and the tests (character n-grams stand in for a real embed). The provider `timeout_seconds` bounds silence after the first byte, not the whole streamed body: a thinking model that is still emitting tokens is not cut off. `first_byte_timeout_seconds` independently bounds the wait for response headers (default 30 seconds); one fresh-connection retry retains the same wait, and its error carries the actual duration. Chat and Responses requests send at most one leading system message: extra leading system sections are joined in order, and a system message after the conversation is sent in place as a user message. Stored turns keep the original separate system messages. |
-| `internal/tools` | assembles the eino-tools toolset anchored at one conversation's workspace; catalog + enable/disable rules feed the Settings UI. `BindExecOutput` is the host binder that tees `exec` stdout/stderr into `NotifyToolDelta` without the swarm library importing eino-tools. Legacy execution shortens a remaining-time `sleep` / `Start-Sleep` of five seconds or more to about a third of the estimate. Opt-in managed execution exposes turn-owned command IDs for status and progress-sensitive waiting. It keeps literal delays and converts supported polling shapes to a wait on an owned process exit. Another answers an `exec` whose `cwd` does not exist with a failed result naming the directory, before the shell starts (otherwise the OS reports the shell itself as missing); it is a result rather than a Go error because a tool error ends the turn. Every tool's model-facing result is capped at `tools.result_max_chars`, keeping head and tail around an omission notice; `exec` without its own `max_output_kb` gets a per-stream budget from that cap so its JSON stays whole. The advertised schemas omit the upstream `base_dir` parameter (relative paths resolve in the workspace, absolute paths reach anything else); a call that still sends it keeps working. |
+| `internal/winjob` | Windows foreground `exec` and frontend builds each own a separate Job Object. The suspended shell is assigned before resume. On return or cancellation the caller terminates the job, checks its active count and waits on observed child handles before returning. |
+| `internal/tools` | Windows uses non-interactive Windows PowerShell for foreground `exec`. The engine shares the shell name with manager and worker prompts. Other platforms retain the eino-tools runner. This package assembles the eino-tools toolset anchored at one conversation's workspace; catalog + enable/disable rules feed the Settings UI. `BindExecOutput` is the host binder that tees `exec` stdout/stderr into `NotifyToolDelta` without the swarm library importing eino-tools. Legacy execution shortens a remaining-time `sleep` / `Start-Sleep` of five seconds or more to about a third of the estimate. Opt-in managed execution exposes turn-owned command IDs for status and progress-sensitive waiting. It keeps literal delays and converts supported polling shapes to a wait on an owned process exit. Another answers an `exec` whose `cwd` does not exist with a failed result naming the directory, before the shell starts (otherwise the OS reports the shell itself as missing); it is a result rather than a Go error because a tool error ends the turn. Every tool's model-facing result is capped at `tools.result_max_chars`, keeping head and tail around an omission notice; `exec` without its own `max_output_kb` gets a per-stream budget from that cap so its JSON stays whole. The advertised schemas omit the upstream `base_dir` parameter (relative paths resolve in the workspace, absolute paths reach anything else); a call that still sends it keeps working. |
 | `internal/mcpclient` | MCP client sessions, transport adaptation, static lazy discovery/call proxies, timeouts and connection cleanup. |
 | `internal/memory` | a project's memory as files: `MEMORY.md` notes under a character budget, `skills/<name>/SKILL.md` procedures, the manager tools (`memory`, `skill_view`, `skill_manage` including `merge`), in-memory notes drafts with revision-checked commit, the prompt sections they are rendered into, the reviewer's instruction, and the deterministic family fold that keeps one subject as one skill. A copied skill is a separate file with `origin_*` front matter so a later pull can read the source; the prompt and `skill_view` do not include that link. Owns the files; knows nothing about conversations. |
 | `internal/workerstate` | the manager's System-message worker snapshot: `source: "runtime_worker_roster"`, an explicit historical-state note, and every worker's `agent_id`, role and `running` / `done` / `failed` status. Shared by runtime restoration and the offline model; it is neither tool history nor human authorization. |
@@ -1472,11 +1539,11 @@ test clock and is imported only by tests.
 | `internal/server` | gin: REST, SSE, upload/download, trace, PTY terminals, embedded assets. See [docs/API.md](docs/API.md). |
 | `internal/terminal` | PTY sessions for the in-app shell. The HTTP layer names a conversation or a project; this package never takes a client-supplied path. |
 | `internal/app` | wiring shared by the engine, plus listen/serve/shutdown, `openURL` and `revealPath`. `App.New` restores orphaned turns and parked workers before starting the schedule ticker (`Engine.StartScheduler`), starts the pairlink remote host without waiting for hub registration, and starts the search embed worker. Startup phases record elapsed time in structured logs; `Shutdown` stops remote/search work before closing SQLite. Loopback `engine` mode still reveals files and opens URLs; a non-loopback bind does not. |
-| `internal/lease` | exclusive `engine.lock` for one data directory (`flock`, released by the kernel on death) and `engine.json` (`pid`, `url`, `mock`, `started_at`, `version`, `exe_dev`, `exe_ino`, `startup`). Discover treats a dead pid as free, a live pid that will not answer `/api/meta` as unreachable, and a mock mismatch as a different lease. A shell that arrives while the lock is held but `engine.json` is not published yet waits for that process to listen and attaches; the losing spawn is not a failed engine. A different live version or executable identity triggers replacement. The launcher uses `POST /api/engine/restart` and waits for a durable positive acknowledgement before signalling a capable engine. Handoff has at most 20s; process exit and new listener readiness target the remainder of 30s. Once handoff is irreversible, expiry cannot terminate the sole replacement; restoration runs after publication. An older engine without the endpoint gets a bounded quiet wait and automatic recovery without terminal input. A failed checkpoint is an explicit launch error, never permission to discard progress. The idle rule is a pure function of connected shells, the phone hub, running turns, active background workers and restart handoff. |
+| `internal/lease` | exclusive `engine.lock` for one data directory (`flock`, released by the kernel on death) and `engine.json` (`pid`, `url`, `mock`, `started_at`, `version`, `exe_dev`, `exe_ino`, `startup`). On Windows an observer may retain the process object after exit. Lease discovery and replacement use the process wait signal and explicitly close their handles. Discover treats a dead pid as free, a live pid that will not answer `/api/meta` as unreachable, and a mock mismatch as a different lease. A shell that arrives while the lock is held but `engine.json` is not published yet waits for that process to listen and attaches; the losing spawn is not a failed engine. A different live version or executable identity triggers replacement. The launcher uses `POST /api/engine/restart` and waits for a durable positive acknowledgement before signalling a capable engine. Handoff has at most 20s; process exit and new listener readiness target the remainder of 30s. Once handoff is irreversible, expiry cannot terminate the sole replacement; restoration runs after publication. An older engine without the endpoint gets a bounded quiet wait and automatic recovery without terminal input. A failed checkpoint is an explicit launch error, never permission to discard progress. The idle rule is a pure function of connected shells, the phone hub, running turns, active background workers and restart handoff. |
 | `internal/wakeup` | process-wide sleep assertion for phone remote. `Set` is idempotent. Darwin uses `caffeinate -s -w <pid>` (AC-only); Linux `systemd-inhibit` when present; Windows `SetThreadExecutionState`. Tests install a recorder so `go test` does not caffeinate the builder. |
 | `internal/remote` | phone RPC over pairlink: QR offers, sealed JSON (`hello`/`list`/`more`/`open`/`start`/`send`/`steer`/`followup_drop`/`followup_steer`/`preempt`/`stop`/`answer`/`watch`/`unwatch`/`log`/`run_now`/`cancel_wait`/`resume_goal`/`catalog`/`tune`/`put`). `hello` stores the phone's model line on `remote_devices` keyed by the link fingerprint so `GET /api/remote/bindings` can show a name, not only hex. OK replies include `host` (`remote.display_name`) so the phone chip is this PC, not the hub hostname. `watch` with `since` 0 returns a live-edge snapshot (at most 24 stored events from the last turn) as the RPC `ready` `{events, more, seq, status}` (`status.waiting` / `status.wake` while a thread wait is parked); `log` `{before}` (or `before` 0 = older than that window, size `watch_events`) pages older events when the phone pulls up. Live and lagged catch-up still push `event`; goal/schedule/`done` frames include `status` so a parked `/goal` is not idle. Same kinds as desktop SSE (`PushKinds` frozen against `frontend/src/lib/stream.ts`), seq-identical, bodies clipped (`event_chars`, empty `spawned` text, 64KiB sealed frame; JSON leaves room for the seal and the host name). `list.running[].action` and `list.threads[].summary` are human one-liners (`preview.go`): findings / command / assistant prose, never a `tool_call` envelope. A parked wait has no live turn to preview, so its `action` is the thread's own summary — an In progress row that is only a title and a Waiting badge says nothing about what is being waited on. `list` drops a roster thread from `threads` so Recents does not repeat it and it does not consume `thread_limit`, which makes `running[].last_active_at` the only place a wait's age can come from. `running[].project_id` names the folder so the phone can list that same row under the project. `list.threads` is the idle recents page (`thread_limit`); live rows are `list.running` and do not consume that quota. `more` pages that idle list. A later first-page `list` patches page one and keeps rows already loaded with `more`. `catalog` lists ready models and reasoning levels with no keys or URLs. `tune` sets this conversation's provider, model, and reasoning. `put` stages a file in 36KiB chunks (256MiB cap, same as a desktop upload); an image is vision and anything else is a workspace file. Text with no attachments while a turn runs is a follow-up; attachments while a turn runs steer. Does not expose loopback `/api` to the internet. |
 | `mobile/` | Capacitor iOS (`ios/`, Swift Package Manager) and Android (`android/`) apps plus the web shell. Scan QR opens a live viewfinder on a `pairlink:v1:…` QR (frame, a beam that sweeps the frame, a short chime when it reads) and is the product path; paste is the same URI. After bind, a live turn (or the last thread this phone opened, including a parked wait) opens immediately; otherwise the inbox lists In progress (five, then More), then each project and Recents with their own first page (`thread_limit`; live rows do not consume that quota). More pages that section (`list.groups`, `more.group`); a host without groups still has one idle-list More; a later first-page list patches page one and keeps rows already loaded with more. Opening a conversation that has nothing painted yet shows a loading status instead of a blank transcript. A relaunch with saved tickets paints host chips (this PC's `host` name) and a connecting skeleton; the scan form is only when nothing is saved — no ticket and no model — or after Unlink of the last PC when no model remains. Add a PC is a side sheet opened from the menu. The chrome names the selected PC. Search and New chat sit below the conversation list. The inbox follows the visible viewport while the search keyboard is open, keeping the footer above the keyboard. Each project row folds, and the icon on its right opens New chat already in that project (a project with no threads still has the row). A live conversation stays under its project as well as in In progress. New chat is its own screen (`new-chat-screen.tsx`): which PC, which project, then the message. Inbox rows are cards: a state badge (Running / Waiting / Waiting for an answer, `inbox-row.tsx`) and the row's age (`lib/when.ts`, a clock running ahead reads as now). A parked wait is In progress with **Waiting** and the thread's own summary, not a quiet Recent row. Pulling the list past the top reloads the roster (`pull-to-refresh.tsx`); an empty inbox says so. Inbox subtitles are human text (`inboxPreview`): findings, a command, or assistant prose — not `schedule_wake({…})` / `report_schedule({…})` / `memory({…})`. Opening a conversation shows the standing `/goal` (Pursuing / Done / Blocked / Paused) and, while idle, the wait banner with the next check, last check when recorded, **Run now** and **Cancel wait**. A tap paints the chrome from the listing immediately; `watch` then folds a live-edge snapshot (not the whole last turn) and jumps to the tail; **Earlier** sits above the log (pulling up also pages). User and assistant text is markdown (GFM, math). The phone defaults to the compact transcript: groups containing tools fold into one row; reasoning-only groups use each thought’s own disclosure directly. An answer stays visible and splits the group. The live tail is Thinking / Planning next moves / Editing / Reading / Exec. Open a tool group for the pieces; each reasoning entry has its own initially closed `PhoneThought` disclosure (`mobile/src/components/thought.tsx`). Only its own button mounts the complete text; same-ID streaming and completion retain the choice, while closing and remounting the outer row resets its details closed. Direct-model and sub-agent logs share it. Answers stay visible and tool disclosures keep their existing behavior. A tool body stays a field preview, not packed JSON. A `progress` pulse is dropped (desktop live chrome, not a chat row). `wait_agents` is a status-count chip, not the `elapsed_ms` roster. Schedule kinds are the same one-liners as desktop (armed / fired / cancelled); `schedule_wake` / `cancel_schedule` tool rows stay off the transcript (the schedule events already notice); a findings `report_schedule` shows its prose as a notice. The phone hides completed quiet checks from chat and turn navigation using the terminal disposition or the stored preview flag. The transcript is bottom-aligned so a short thread rests on the composer, and scrolling off the tail raises **Jump to latest**. Answering inside a conversation is the composer (`composer.tsx`): a growing rounded box capped so the keyboard cannot eat the last answer, Enter sends (Shift+Enter and an IME candidate list do not), and the send options offer insertion into a live turn. The same box picks a ready model and a thinking level (`catalog` / `tune`). Add is the first control: it attaches files (`put`) and, in a PC conversation or new chat, lists `/goal`, `/plan` and `/image`; typing `/` filters that list even after draft text. An explicit `/plan` or `/image` pick places it before that text. Direct model chat offers `/image` for a selected Gateway source with authorized image generation. Compact stays on the PC. An image is vision, anything else is a workspace file. The phone uploads, then calls `send` or `steer`; the PC decides whether that is a follow-up, a steer, or a new turn. The app talks to a `RemoteLink` (`lib/link.ts`), which is the sealed `DeviceLink` in the product and a scripted offline host under `?mock=1` (`lib/mock-link.ts`) — conversations live on that host, not on a link, because one PC down two sockets is still one PC. That is what lets Playwright reach the inbox and a conversation at all. The phone opens the PC conversation workspace with read-only `files` and `file_chunk` Pairlink RPCs (`internal/remote/files.go`, `mobile/src/components/file-browser.tsx`), sharing the PC file tree while paging replies under the sealed frame cap. File reads use workspace-root resolution so symlinks cannot escape; the phone bounds complete reads and renders agent HTML/SVG as text instead of same-origin markup. `text-file-preview.tsx` selects the existing phone Markdown renderer by suffix and imports the pure desktop `frontend/src/lib/source-highlight.ts` lexer for source colors; no second language catalog is maintained. Unknown or large text stays complete plain text. Full Settings, PTY and Trace stay on the PC; the paired phone exposes the separate PC timeout controls. The composer can still attach a file or an image. Menu → Models saves an OpenAI-compatible endpoint on the phone (chat completions or responses). After one is saved, a Chat tab is on that same row, including when no PC is bound. That chat calls the endpoint from the phone (`openai-client.ts`). Discover uses CapacitorHttp so the webview origin is not the caller. A completion is `StreamBody` (`stream-body.ts`; iOS `URLSession` data callbacks, Android `HttpURLConnection` reads) because CapacitorHttp returns a POST body in one piece. Tokens and the thought update the same compact row as a PC thread. A responses call that sets a thinking level also asks for a summary, which is the text that API returns. A responses front that rejects an image part as having no chat completions equivalent is asked once more on chat completions. A rejected reasoning summary is omitted and the responses call is tried again. Image bytes and decoded file text stay in memory for the session and are not written next to the pairing ticket. An authenticated ticket socket maintains the binding and encrypted relay fallback. The native phone uses a pinned TLS TCP connection for task data when available. The host chip shows the confirmed path or the reconnect state. A failure distinguishes a socket that got no answer from a server refusal, and keeps the machine reason or the server's text. Launcher and splash are the desktop `appicon.png` mark (`go run ./mobile/scripts/genicons.go`), not Capacitor's default lattice. Official account mode has a configurable default Gateway; anonymous QR offers carry their own Hub URL. Android's system back asks `window.__zwaiAndroidBack` (`mobile/src/lib/android-back.ts`, `MainActivity`): A model sheet or Add a PC pops first, then the new-conversation screen, then an open PC conversation, then a direct-model thread, and only the inbox, the chat list, or the unbound scan screen finishes the activity. The installed Android app checks GitHub Releases itself (`mobile/src/lib/app-update.ts`) and hands the downloaded `zwai-*-android.apk` to the system installer. The root update provider and banner stay mounted across phone navigation; the banner and menu sheet share one active download and progress listener. The native bridge serializes download and installer handoff against the shared cache file. The automatic bar stays quiet in the browser, on iOS and when the request fails. Menu → Check for updates shows the active download or requests a fresh check, reports when this build is current, asks before an install and shows feed errors. Not now on the automatic bar dismisses that version from the bar. |
-| `internal/desktop` | wails3 single window pointed at the local server URL. Hidden title bar (no NSToolbar); traffic lights are positioned from the WebView center line of the full-width 46px HTML title bar (`--macos-titlebar-height`) and the front end pads to the zoom button's measured right edge. The sidebar toggle keeps its position when the list collapses. Inspector tabs live below the bar, inside the panel. The top 46px drags natively. A title-bar double-click is a front-end `wails:drag:doubleclick` — Wails will not zoom on the second mousedown itself, because that races the drag. The Dock / taskbar mark is an embedded PNG, inset to Apple's 824/1024 icon grid, rounded to a macOS squircle at runtime, and handed to Wails as `application.Options.Icon`, so `go run` on macOS does not keep the generic Unix-exec glyph, a square canvas, or a tile larger than a bundled `.app`. On macOS, `ReexecIfUnbundled` copies that binary into `~/Library/Caches/zwai/bundles/<executable-sha256>/zwai.app` (`NSLocalNetworkUsageDescription`, stable `CFBundleIdentifier`) so Sequoia+ Local Network privacy can allow LAN model endpoints; a naked `go run` executable is identifier `a.out` and gets `no route to host` while Terminal curl works. Quit cancels the event stream so the window is not frozen waiting for it. A released Mac app checks `GET /api/update` (`internal/update`) at startup, every six hours and on a due foreground/network return. The frontend update controller serializes visible state and pauses checks during installation. The launcher sends its PID through the shell URL to presence. After confirmation, the engine serializes replacement of `zwai.app` from the GitHub Release zip `zwai-<version>-darwin-<arch>.zip`, launches a new native instance using the same data directory/offline mode, then closes registered old windows. A rejected launch command restores the previous app. The new shell uses the existing quiet-engine handoff before taking over; `restarting` is launch acceptance rather than readiness. `make desktop-release` builds the zip. `make windows-release` cross-compiles `zwai-<version>-windows-amd64.zip` and `zwai-<version>-windows-arm64.zip`; each zip's only file is `zwai.exe`. The in-app updater does not install them. `make release` uploads the Mac zip, a Windows pair when the batch lists windows, and the Android APK onto one GitHub Release. |
+| `internal/desktop` | wails3 single window pointed at the local server URL. Hidden title bar (no NSToolbar); traffic lights are positioned from the WebView center line of the full-width 46px HTML title bar (`--macos-titlebar-height`) and the front end pads to the zoom button's measured right edge. The sidebar toggle keeps its position when the list collapses. Inspector tabs live below the bar, inside the panel. The top 46px drags natively. A title-bar double-click is a front-end `wails:drag:doubleclick` — Wails will not zoom on the second mousedown itself, because that races the drag. The Dock / taskbar mark is an embedded PNG, inset to Apple's 824/1024 icon grid, rounded to a macOS squircle at runtime, and handed to Wails as `application.Options.Icon`, so `go run` on macOS does not keep the generic Unix-exec glyph, a square canvas, or a tile larger than a bundled `.app`. On macOS, `ReexecIfUnbundled` copies that binary into `~/Library/Caches/zwai/bundles/<executable-sha256>/zwai.app` (`NSLocalNetworkUsageDescription`, stable `CFBundleIdentifier`) so Sequoia+ Local Network privacy can allow LAN model endpoints; a naked `go run` executable is identifier `a.out` and gets `no route to host` while Terminal curl works. Quit cancels the event stream so the window is not frozen waiting for it. A released Mac app checks `GET /api/update` (`internal/update`) at startup, every six hours and on a due foreground/network return. The frontend update controller serializes visible state and pauses checks during installation. The launcher sends its PID through the shell URL to presence. After confirmation, the engine serializes replacement of `zwai.app` from the GitHub Release zip `zwai-<version>-darwin-<arch>.zip`, launches a new native instance using the same data directory/offline mode, then closes registered old windows. A rejected launch command restores the previous app. The new shell uses the existing quiet-engine handoff before taking over; `restarting` is launch acceptance rather than readiness. `make desktop-release` builds the zip. `make windows-release` cross-compiles `zwai-<version>-windows-amd64.zip` and `zwai-<version>-windows-arm64.zip`; `winpack` links for the GUI subsystem and adds the desktop PNG at five icon sizes in private staging before zipping the sole file `zwai.exe`. The same release feed selects the matching Windows ZIP. Its download-only offer goes through the desktop external-link handler on click. Windows refuses in-place application. `make release` uploads the Mac zip, a Windows pair when the batch lists windows, and the Android APK onto one GitHub Release. |
 | `internal/slash` | shared composer-command parse for a **whole-line** send: leading `/`, fullwidth `／`, or IME punctuation `、`; ASCII identifier name, rest is the argument. Used by the engine and the TUI so a glued CJK `/goal` cannot become a user task. PC and phone share the pure TypeScript parsing/token rules in `frontend/src/lib/slash-core.ts`; `frontend/src/lib/slash.ts` re-exports that API and supplies desktop-localized descriptions and hints. The web composer also opens the catalog on an **inline** `/` token (after existing text). The phone PC conversation and new-chat composers do the same for goal and plan, and their leading Add button lists those commands before a slash is typed. Compact stays a PC-local action. Picking **goal** / **plan** completes `/name ` in the box; wiping the token is not a pick. |
 | `internal/tui` | terminal client for `zwai tui`. It attaches to the data directory's engine over loopback HTTP (list, create, SSE, turns, follow-ups, steer, interrupt, answers, `/model` and `/reason` as thread patches) and holds a `tui` presence connection. It does not open the database or start a second swarm. No `--task` opens a composer on the latest conversation and keeps the session; `--task` is stored as a turn and the process can exit when that turn settles. `--goal` / `--plan` without `--task` start immediately and still keep the composer after that run ends. `/` opens a Codex-style command popup (`/goal`, `/plan`, `/model`, `/reason`, `/clear`, `/help`, `/exit`; aliases stay hidden until typed). `/goal`, `/plan` and `/implement` are sent to the engine, so the draft is that conversation's `plans/<thread>/PLAN.md`, not a private terminal file. `ask_user` still accepts a typed answer while the turn is busy. Enter while a turn runs queues a follow-up; alt+enter steers; ctrl+x stops the turn and stays on the screen. Enter on `/model` or `/reason` with a name patches the conversation. The idle composer parks the real terminal cursor at the insert point so IME preedit is not drawn at column 0 (bubbletea v1 homes the hardware cursor after each frame). A `schedule_wake` / `cancel_schedule` / findings `report_schedule` is a one-line status notice; quiet reports and skips stay off that line. There is no inbox. |
 | `cmd/zwai` | subcommand table: `desktop`, `web`, `engine`, `tui`, `trace`, `config`. `desktop` / `web` / `tui` call `ensureEngine` and attach. `engine` is the process that holds the lock. |
@@ -1812,7 +1879,10 @@ verification. Only an explicit request, on this turn or along its inherited
 Registry lineage, requires the manager to use the versioned JSON protocol in
 `history_report.go`; `historyPrompt` adds that protocol only for such a
 manager. An incidental read in an ordinary turn is a lead and keeps the
-ordinary answer. The protocol supplies canonical `{kind,thread_id,seq}`
+ordinary answer. The shared tool description defers report selection to
+the manager's System prompt. Graph configuration does not select an
+answer format. Workers pass source references back to the manager.
+The protocol supplies canonical `{kind,thread_id,seq}`
 references and separate proposals/questions, never model-authored excerpts,
 authorship or approval fields. These three history events are engine receipts:
 the desktop reducer (`frontend/src/lib/transcript-trace.ts`) keeps them out of
@@ -1886,8 +1956,12 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    together. A history report commits its request marker with the admitted
    turn and input. Plan implementation commits its marker with the accepted
    draft and execution mode so recovery preserves the original implementation
-   identity. A rejected edit preserves the original timeline. The PC editor
-   reopens with the submitted text after a refusal. Ordinary Enter while running **queues a
+   identity. An edit carries the planning restriction from its editor and
+   the prepared replacement's mode. The cut transaction compares that mode
+   with the thread before deleting anything. A missing or different mode
+   rejects the edit with no rewind marker. The original history, queued rows
+   and parked owner survive. The PC editor reopens with its submitted text
+   and restriction after refusal. Ordinary Enter while running **queues a
    follow-up** with its attachments (`POST /api/threads/:id/deliver`, mode
    `queue`). The queued message starts as the next turn after completion or
    failure. Stop, cancellation and restart keep it queued.
@@ -1946,6 +2020,10 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    `$ZWAI_HOME/plans/<thread>/PLAN.md` and emits `plan_updated`. Implement
    clears the flag, remounts those tools, and starts an execute turn with a
    generic cue (it does not resume a paused `/goal`).
+   The manager's proposal tool starts with the draft used to prepare its
+   prompt. It advances that snapshot only on its own successful publications.
+   The comparison and publication share the editor lock. A different saved
+   draft returns a `plan_changed` tool result without a file write or event.
    The banner binds the click to the displayed thread and the exact Markdown
    it rendered. It hides Implement during editing, including the asynchronous
    save. A rejected save keeps the edit open. HTTP compares the reviewed
@@ -3485,6 +3563,11 @@ restores document order for a complete match or an unambiguous selection
 with a visible Markdown heading. A fenced title cannot anchor an unseen
 section. Mixed, ambiguous or unheaded partial selections keep rank order.
 The coverage label refers to paragraphs of the knowledge file only.
+When a visible heading is followed by records from a section whose heading
+was skipped, spare space can identify the affected records by position
+starting at one. A shorter warning can flag an omission when the list
+would overflow. These notices never replace a source, an exclusion check
+or a lookup hint. Absence of a notice cannot establish completeness.
 
 The per-turn context uses remaining character space for a lookup hint and
 checks on applicability and independent decisions. A second view of a short,
@@ -3494,6 +3577,20 @@ and establishes no semantic boundary. No view replaces or truncates a hit.
 
 The same opt-in switch offers a read-only `read_project_topic` tool to manager and workers. Each
 lookup reads current project knowledge, notes and skill descriptions.
+For an enabled project with up to eight distinct standalone unsigned
+integer literals in its notes, the manager and workers may also receive a
+bounded arithmetic comparison on the model's copy of a file receipt.
+Only the latest complete small UTF-8 CSV read is eligible, with at most
+one file per batch. Topic or history lookups may follow. Other actions,
+new user messages, ambiguous calls or withdrawn topic access stop reuse.
+The first record supplies candidate labels. Each reference value selects
+nonconstant columns after the first whose unsigned values span that number.
+Each group preserves row order and separates the cells below, at and above
+the reference with exact integer arithmetic. A repeated first field cannot
+merge two records. The byte limit for the extra content is the smaller of
+2,048 and the configured note limit.
+A view that would overflow is omitted in full. It never changes the trace,
+file, memory catalog or available tools.
 Heading pages include nested sections. The cursor binds the exact query
 and source revisions. A complete previous note digest can locate the live
 entry. The tool can resolve up to three event pointers for each of the two
@@ -3515,6 +3612,56 @@ A batch containing `read_project_topic` runs the lookup but refuses concurrent
 the usual permissions. Each manager and each worker has its own state. This
 ordering check covers those tools only. It cannot interpret the lookup,
 validate the conclusion, or control commands and external effects.
+
+Review and project distillation check a tool receipt in full before
+accepting the visible quote as a source. They share the work graph's
+check for a failed or unfinished result. A transport error, a textual
+error prefix or a negative top-level status excludes the result from
+successful evidence. JSON fields are checked independently, including
+duplicate keys. A nested data field does not describe the outer call.
+The review sees the diagnostic context with a warning beside the tool
+label, even when the refusal itself falls outside the visible excerpt.
+That label counts toward the review budget and stays outside the source
+bytes. A separate successful result may supply evidence for the repair.
+Graph citations can still document the attempt but cannot use that
+receipt to mark work complete.
+
+Full-text distillation rechecks the whole tool result on every byte window,
+including the first window after a saved checkpoint. SQLite checks all
+top-level JSON fields before the caller can cite any segment. The SQL uses
+the same unfinished status list as review. Plain results need only the
+trimmed prefix for this check. For malformed JSON objects, a bounded read
+of up to 64 KiB lets the ordinary decoder catch a refusal before truncation.
+If a possible object exceeds that fallback limit and cannot be parsed, skip
+the record. Returned evidence always uses the original bytes and offset.
+
+Each manager run binds its own `memory` and `skill_manage` tools to the
+original project, conversation and turn. Every new request checks whether
+to keep offering those writers. A late or guessed call passes a second
+check at the local write, using the same publication locks as turn review.
+Only the project tools in the manager's private list receive this wrapper.
+The settings read lock covers the local operation. Provider calls, event
+publication and adapter middleware remain outside it.
+
+Managers and workers also bind `skill_view` and `read_project_topic`
+to the original catalog. A single indexed lookup checks that the owner
+exists and the catalog and the conversation's current project allow memory.
+Moving a conversation never retargets an open reader. Reading a skill updates
+usage under the local publication locks. A topic lookup can resolve history,
+so it checks access and the topic switch both before and after reading,
+without those locks. A late refusal withholds the entire result. No access
+check can withdraw a snapshot already supplied to a model.
+
+Once a turn review acquires its project gate, `memoryScope` checks that
+the conversation and source turn still exist, the conversation still belongs
+to the selected destination, and memory is enabled. This also runs before
+a repair request. Each skill mutation and the final note commit recheck
+ownership under the workspace and history locks. Settings publication waits
+for the local commit under a configuration read lock. The model request
+itself holds none of these locks. A projectless destination requires a
+projectless conversation. Losing a project cannot turn an ineligible review
+into a shared library write. Manual reviews and catalog folding retain their
+separate eligibility when only automatic extraction is disabled.
 
 Review validation binds original event identities at each successful draft
 operation, independently of the presentation order of net changes. The
@@ -3932,6 +4079,15 @@ items remain provider output and diagnostics. It preserves raw Responses output
 for the next function-result/model round and appends clickable citation links
 without buffering the answer stream. Existing HTTP silence timeouts, call
 telemetry, cancellation and model error provenance surround either adapter.
+
+The Responses stream keeps one local call ID from the first argument preview
+through dispatch and Trace. Some endpoints issue a new ID in the completed
+output. The adapter accepts that binding only for the same output slot and
+tool name after a done event has confirmed the exact argument bytes. It
+rejects missing calls and IDs claimed by different functions. The assistant
+message retains the provider's original output and the binding for this round.
+Full replay and native continuation both send tool results under the final
+provider ID. Local filtering and repairs still control which calls are sent.
 
 Each recorded model request carries its cloud receipts into
 `internal/engine/builtin_tools.go`. They use the original turn and agent plus

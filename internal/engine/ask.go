@@ -67,10 +67,11 @@ type AskAnswers map[string]AskAnswer
 // AskInput identifies the displayed turn and call when the client knows them.
 // A nil Answers uses Text as Other for each question.
 type AskInput struct {
-	ExpectedTurnID string
-	CallID         string
-	Answers        AskAnswers
-	Text           string
+	RequirePlanning bool
+	ExpectedTurnID  string
+	CallID          string
+	Answers         AskAnswers
+	Text            string
 }
 
 type askReply struct {
@@ -511,6 +512,11 @@ func (e *Engine) AnswerTurnInput(threadID string, in AskInput) error {
 	}
 	if questions == nil {
 		return ErrAskMismatch
+	}
+	if in.RequirePlanning {
+		if err := rt.requirePlanning(); err != nil {
+			return err
+		}
 	}
 	if in.Answers == nil {
 		in.Answers = FreeTextAnswers(questions, in.Text)

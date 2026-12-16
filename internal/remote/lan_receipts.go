@@ -55,7 +55,7 @@ func (r *lanReceipts) find(id string) json.RawMessage {
 
 func lanReceiptOp(op string) bool {
 	switch strings.TrimSpace(op) {
-	case OpStart, OpSend, OpSteer, OpStop, OpAnswer, OpContinue, OpDeliver, OpEditInput, OpRetryFailed,
+	case OpStart, OpPlanningInput, OpFollowupSelection, OpSend, OpSteer, OpStop, OpAnswer, OpContinue, OpDeliver, OpEditInput, OpRetryFailed,
 		OpRunNow, OpCancelWait, OpResumeGoal, OpPreempt, OpRead, OpPut, OpSetProductMode,
 		OpFollowupDrop, OpFollowupSteer, OpTune, OpProjectCreate, OpProjectUpdate, OpSetTimeouts,
 		OpSetCompletionLimit, OpSideChat, OpSideChatCancel, OpGraphMerge, OpGraphExtract, OpGraphEnrich,

@@ -32,6 +32,7 @@ type reviewOperation struct {
 }
 
 type reviewBatchTool struct {
+	scope *memoryScope
 	store *memory.Store
 	// Fixed before the first model call; a repair must not silently rebase
 	// onto notes the reviewer has never seen.
@@ -103,6 +104,9 @@ func (t *reviewBatchTool) InvokableRun(ctx context.Context, args string, _ ...to
 		return reviewBatchResult(true, "review already completed"), nil
 	}
 	number := t.beginAttempt()
+	if err := t.scope.check(ctx); err != nil {
+		return "", t.terminalError(number, err, nil)
+	}
 	// A second batch from the same model response cannot reuse a refused decision.
 	offered := t.dream != nil && t.dream.offered.Swap(false)
 	var input struct {
@@ -183,8 +187,12 @@ func (t *reviewBatchTool) InvokableRun(ctx context.Context, args string, _ ...to
 		if op.Target != memory.ToolSkillManage {
 			continue
 		}
-		if err := invokeReviewOperation(ctx, skillTool, op); err != nil {
-			return t.refuse(number, i, "storage", err, operations), nil
+		var writeErr error
+		if err := t.scope.publish(ctx, func() { writeErr = invokeReviewOperation(ctx, skillTool, op) }); err != nil {
+			return "", t.terminalError(number, err, operations)
+		}
+		if writeErr != nil {
+			return t.refuse(number, i, "storage", writeErr, operations), nil
 		}
 	}
 	proposed, err := draft.Store.Read()
@@ -196,7 +204,11 @@ func (t *reviewBatchTool) InvokableRun(ctx context.Context, args string, _ ...to
 	if len(reviewNoteDiff(before, proposed)) == 0 {
 		return complete(evidence)
 	}
-	after, changed, err := draft.Commit()
+	var after memory.Snapshot
+	var changed bool
+	if denied := t.scope.publish(ctx, func() { after, changed, err = draft.Commit() }); denied != nil {
+		return "", t.terminalError(number, denied, operations)
+	}
 	if err != nil {
 		return t.refuse(number, -1, "storage", err, operations), nil
 	}

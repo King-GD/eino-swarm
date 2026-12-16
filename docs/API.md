@@ -156,12 +156,29 @@ PUT has exactly one `snapshot` JSON form field:
 ```json
 {
   "key": "new:home", "revision": 0,
+  "selection": {"reasoning_effort": "high"},
   "text": "", "quotes": [{"id": "quote_id", "text": "quoted source"}],
   "files": [{"id": "file_id", "name": "notes.txt", "mime": "text/plain",
     "kind": "file", "size": 3, "last_modified": 123}],
   "state": "editing"
 }
 ```
+
+The optional boolean `planning_only` means this draft requires planning.
+An absent field on an existing unmarked snapshot means no saved restriction.
+PUT can set this flag. It cannot remove an existing one, even on an empty
+edit. Check the returned revision and flag. DELETE clears both content and
+scope under the expected revision. Sending is a separate operation. A client
+must honor this field when retrying and carry it on the delivery request.
+Earlier clients cannot enforce a field they do not read.
+
+New drafts may include `selection` with optional string fields `provider_id`,
+`model` and `reasoning_effort`. They share the text budget and revision with
+the draft. A selection change preserves an existing `planning_only` restriction.
+Before creating a thread, check the flag returned by the last save. A new
+thread starts in direct mode and cannot receive a planning-only draft.
+A thread-scoped draft rejects a selection. Set an existing
+conversation's model through `PATCH /api/threads/:id`.
 
 The encoded snapshot field is capped at 8 MiB, allowing JSON escapes for the
 1 MiB original UTF-8 text budget; total multipart body is capped at attachment
@@ -258,14 +275,13 @@ deadlines. This does not add a public API phase, route or request field (Issue #
 
 ### `GET /api/update`
 
-The Mac desktop window reads this to decide whether to show an upgrade
-prompt. `?fresh=1` skips the six-hour memory cache (Check for updates).
+The macOS and Windows desktop windows use this to check for newer builds. `?fresh=1` skips the six-hour memory cache (Check for updates).
 The desktop checks at launch and every six hours. Focus, becoming visible,
 and going online trigger a due check; repeated events within a successful
 check's six-hour window do not poll again. Background errors stay quiet;
-manual errors and unsupported systems are visible and can be retried.
-Other systems, and a build whose version is not `x.y.z`, do not call
-GitHub.
+manual errors are visible and can be retried, while unsupported builds show a
+closable neutral notice. Other systems, and a build whose version is not
+`x.y.z`, do not call GitHub.
 
 ```json
 {
@@ -280,10 +296,17 @@ GitHub.
 }
 ```
 
-`status` is `available`, `current`, `unsupported`, or `error`. `message`
-is set for `error` and `unsupported`. Drafts and prereleases count as
-`current`. The asset must be named `zwai-<version>-darwin-<arch>.zip` for
-this machine's architecture.
+`status` is `available`, `current`, `unsupported`, or `error`. `reason` is set
+to `development` when an unversioned desktop build returns `unsupported`.
+`message` can explain an error or unsupported build. A newer latest release
+without a matching package triggers a search of public, stable releases for the
+newest compatible version. `current` means there is no newer matching package.
+
+macOS offers `zwai-<version>-darwin-<arch>.zip`. On Windows the offer has
+`download_only: true` and names `zwai-<version>-windows-<arch>.zip` for the
+running process (amd64 or arm64). The release tag, file name and GitHub
+download URL must agree. Only an explicit click opens that URL in the system
+browser. Windows does not request installation or poll installation progress.
 
 ### `POST /api/update`
 
@@ -291,7 +314,8 @@ this machine's architecture.
 { "version": "1.2.4" }
 ```
 
-Downloads that asset, replaces the running `zwai.app`, opens the new app,
+Windows rejects this operation with `409` before network access or any install
+state change. On macOS it downloads the asset, replaces `zwai.app`, opens the new app,
 and asks registered old desktop windows to quit. The launch command creates
 a new instance with the same absolute data directory and offline mode. If
 that command fails, the previous app is restored and old windows stay open.
@@ -1421,8 +1445,8 @@ list when the page opens.
 Drops that phone. Further tickets fail at the hub.
 
 The slim RPC the phone sends over pairlink is not an HTTP API. Request ops:
-`hello` / `list` / `more` / `open` / `read` / `start` / `send` / `steer` / `stop` /
-`followup_drop` / `followup_steer` / `preempt` /
+`hello` / `list` / `more` / `open` / `read` / `start` / `send` / `steer` / `planning_input` / `stop` /
+`followup_selection` / `followup_drop` / `followup_steer` / `preempt` /
 `answer` / `continue` / `watch` / `unwatch` / `log` / `run_now` / `cancel_wait` /
 `resume_goal` / `project_get` / `project_create` / `project_update` / `catalog` / `refresh_catalog` / `get_timeouts` / `set_timeouts` / `get_completion_limit` / `set_completion_limit` / `set_product_mode` /
 `graph` /
@@ -1648,6 +1672,32 @@ sequence numbers and the normal page size once visible content is found. A later
 bodies are stripped; `tool_delta` is one line; other text is capped by
 `event_chars` (default 4000). A frame over 64KiB is dropped rather than
 tearing the link.
+
+For a waiting message use `followup_selection` with `thread_id`, `followup_id`
+and `selection: {action, seq, planning_only?}`. Copy the signed sequence from
+the row the person selected, including zero. Use `followup_drop` to remove,
+`followup_steer` to send, or `deliver` with top-level `mode` (`steer` or
+`interrupt`) and `expected_turn_id` to target the current turn. Set
+`planning_only: true` for either delivery from a planning screen. Removal
+takes no planning flag. These requests cannot submit text or attachments.
+The receiving PC also checks the current mode. A different revision returns
+`followup_changed` with the current queue and its snapshot when available.
+Keep a newer Watch snapshot. Ask the user to select again. On `unknown_op`
+update the PC before retrying. Older clients can still select by ID alone.
+A legacy request cannot carry a `selection`.
+
+`planning_input` requires `thread_id` and `planning_action`. The action is
+one of `send`, `steer`, `deliver`, `followup_steer`, `answer`, or
+`edit_input` with a replacement. All other fields, including any turn and
+question IDs, belong to that action. Reading an old message still uses
+`edit_input` directly. The phone captures planning before requesting PC
+metadata or uploading files. An editor opened during planning also keeps
+that restriction. A stale submission returns `plan_changed` and cannot
+start an execution turn. If a PC returns `unknown_op`, keep the draft
+and require an update. Never retry this request as an unrestricted send.
+Both forms of input preserve planning once the receiving PC observes it.
+A refusal before staging consumes no upload IDs. A file already saved
+before a later refusal can remain in the workspace.
 
 `retry_failed {thread_id, expected_turn_id}` uses the same admission and
 saved context as `POST /api/threads/:id/retry`. Both IDs are required.
@@ -2750,15 +2800,22 @@ cannot consume a newer completion. See `C-023` in [CONTRACTS](CONTRACTS.md).
 
 ### `POST /api/threads` → `201`
 
-Body `{"title": "optional", "provider_id": "optional", "project_id": "optional"}`
-(an empty body is fine). A conversation created without a title shows its first
+The optional JSON body accepts `title`, `provider_id`, `project_id`, `model` and
+`reasoning_effort` as optional strings. An empty body still works. This call
+creates a conversation immediately. Desktop and Web call it when submitting
+the first message from a new draft. The server checks model permissions and
+the selected thinking level before inserting the row, so an invalid selection
+leaves the draft available for correction without creating a conversation.
+
+A conversation created without a title shows its first
 message as a placeholder, then gets a short generated name from that opening
 line (`swarm.auto_title`, on by default) — not after the first reply, so a long
 first turn cannot rename a conversation the human has already found. `title_auto`
 on the thread (also on `GET /api/threads`) is
 true while the engine still owns that name; a title supplied here, or typed
-later via rename, or a landed generated name, clears it and is never overwritten. It follows the provider's default
-model until the composer picks one (`model` on the thread). With a `project_id`
+later via rename, or a landed generated name, clears it and is never overwritten.
+An explicit `model` applies from the first message. Omitting it uses the
+current conversation default. With a `project_id`
 it works in that project's directory, carries its instruction and its memory, and
 an unknown id is rejected (`404`).
 
@@ -3088,7 +3145,11 @@ in an edit. If execution fails after the commit, the response still identifies
 the accepted replacement and its failure appears on that turn.
 
 `409 plan_changed` means planning mode changed while the turn was being
-prepared. The caller can keep the draft and send again with the current mode.
+prepared. For an edit the replacement's mode is checked inside the history
+transaction, even when leaving or entering planning after the last thread
+read. A refusal leaves the original messages and pending queue intact and
+emits no rewind. Keep the draft and any `planning_only` restriction when
+retrying. An edit begun in planning requires planning again.
 
 In this mode, the manager must query original history and submit the strict
 versioned source-report protocol. Only this flag (or a Registry the turn
@@ -3280,10 +3341,15 @@ steer.
 
 ```json
 {"followups": [{"id": "fu_ab12…", "thread_id": "th_ab12…", "seq": 1,
-                "text": "…", "created_at": "2026-09-16T12:00:00.000+08:00"}]}
+                "text": "…", "planning_only": false, "created_at": "2026-09-16T12:00:00.000+08:00"}]}
 ```
 
-Oldest first. Empty is `[]`, not `null`.
+Oldest first. An empty list is `[]`. The Web queue list, enqueue, edit
+and queued `deliver` replies include `planning_only` on each row. It reflects
+the committed restriction even when the request omitted it or sent false.
+Treat a missing field from an older server as unknown. A client cleaning up
+a duplicate may only remove a plain text row with an explicit false value.
+Pass the displayed `expected_seq` to DELETE, including a zero revision.
 
 ### `POST /api/threads/:id/deliver` → `202`
 
@@ -3354,6 +3420,15 @@ The queue row is removed only when the matching revision commits with a
 steer receipt or a successor turn and its input. A refused start leaves the
 waiting row available.
 
+For a manual selection pass `expected_followup_seq` in the JSON body.
+Use the displayed row's `seq`, including zero. The field may appear alone
+when sending a stopped row, or with the mode, turn and planning fields.
+`POST …/deliver` also accepts it with a selected `followup_id`. A changed
+row at selection returns `409 draft_followup_changed`. Fetch the new queue
+and let the user choose again. Without a revision an older client can only
+select the ID. A later concurrent change still prevents the original
+transaction from claiming the updated row.
+
 A missing waiting row is `404 followup_unavailable` with `thread_id`,
 `followup_id`, `request_id`, `method` and `route`. It may already have been
 sent or removed; the response is not a successful injection and never resends
@@ -3362,6 +3437,51 @@ client coalesces concurrent Steer clicks on the same conversation/row and
 refreshes its queue after a stale-row response, reporting whether refresh
 succeeded. Automatic delivery claims the oldest eligible row while its own
 predecessor still owns the idle slot.
+
+### Planning restriction on incoming messages
+
+The optional JSON boolean `planning_only` on `turns`, `steer`, `deliver`,
+`answers`, queue creation, queue edits and queued steering carries the
+sender's planning restriction. For a queued Steer click without an explicit
+delivery mode, use a body of `{"planning_only":true}` or the existing empty
+request for an unrestricted click. False or omission cannot override the
+mode observed by the HTTP handler before reading the request or a stored
+row's restriction. The current mode still applies to older clients.
+If planning has ended, a stale send can return `409 plan_changed`.
+Refresh the conversation and keep the draft. Do not retry as execution.
+Image generation remains unavailable under a planning restriction.
+
+To copy unread steering text, pass the original event sequence as
+`from_steer_seq` in the editing snapshot. It must be positive and cannot
+be combined with `from_followup`. The server resolves the steer in the
+draft conversation and checks the originating turn, treating an unknown
+mode as restricted. The current conversation and click can narrow scope.
+The sequence applies only to this save. Successful storage does not
+establish that the manager has not read it. Retract the original steer
+separately and keep an uncertain copy if retraction is unconfirmed.
+
+When moving a text-only queue entry into the PC composer, include
+`from_followup: {id, seq}` in the draft PUT snapshot and `planning_only: true`
+if the click occurred in planning. The ID and sequence belong to that
+conversation. The source is checked during PUT and does not become part
+of the saved snapshot. The returned draft also carries the restriction
+from the selected revision or the current mode. After saving, send
+`DELETE /api/threads/:id/followups/:fid?expected_seq=N` for the same
+sequence. Zero and negative sequence numbers are valid. A malformed or
+repeated sequence parameter returns 400. A missing or changed revision
+on either step returns `409 draft_followup_changed`. Refresh the queue.
+On a failed second step mark the saved copy uncertain. DELETE without
+the parameter still removes the current item by ID.
+
+An existing row queued or revised in planning requires a planning turn.
+An older row without a recorded mode has the same restriction. Outside
+planning, starting the row, steering it or requesting interruption with it
+returns `409 followup_planning_required`. The phone's `followup_steer` and
+`deliver` return the same code. The row stays in place, with no interruption.
+Automatic delivery stops at a restricted head. Returning to planning permits
+delivery. A PATCH of the same row cannot grant execution. A fresh queue
+request that observes planning before falling back to an idle start can
+return this conflict before any row has been created.
 
 ```json
 {"steered": true}
@@ -4220,8 +4340,8 @@ containing only target/action and up to 16 cited source seqs. The count can exce
 this bounded diagnostic list.
 
 A refusal has a zero-based operation `index`, or `-1` for the whole batch/commit,
-a controlled diagnostic `reason`, and optional `code` (`evidence`, `numeric`,
-`capacity`, `validation`, `conflict` or `storage`), one-based `attempt`, `sources`,
+a controlled diagnostic `reason`, and optional `code` (`evidence`, `stale_evidence`,
+`numeric`, `capacity`, `validation`, `conflict`, `scope_changed` or `storage`), one-based `attempt`, `sources`,
 `usage` and `over_by`. Terminal conflicts can instead have an error-status
 attempt and `err`. Legacy refusals may contain only index/reason. Raw rejected
 proposal bodies, exact quotes, old notes, skill names, current entries and matched
@@ -4252,6 +4372,24 @@ metadata keep the submitted action. Committed note diffs still use
 `replace`. Refusal code `stale_evidence` means every cited event preceded
 the latest source of the selected note's edit. Note snapshots do not include
 the private history ledger.
+
+In an ordinary task, a late `memory` or `skill_manage` call can return
+`success: false` with `code: "scope_changed"` if its destination or memory
+switches no longer match. `memory_scope_unavailable` means ownership could
+not be checked. Neither result confirms a change. Both are tool receipts
+in the conversation and do not create a review event.
+
+The same refusal codes apply to a late `skill_view` or `read_project_topic`
+call from a task or worker. A refusal returns no catalog content. No skill
+read or usage is recorded for that refused call. A topic lookup requires
+the relevant context switch. Original history queries have separate access
+rules.
+
+A `scope_changed` refusal ends this turn review without another repair
+request. The conversation or its memory permissions no longer allow the
+pending change. Earlier committed changes retain their receipts. An automatic
+review that loses permission while still queued skips model invocation.
+A deleted conversation does not acquire a new outcome event.
 
 The reviewer submits one complete `apply_memory_review` proposal. Notes retain
 the existing agent checks in an in-memory draft and are committed once against

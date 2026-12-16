@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -190,6 +189,11 @@ func (e *Engine) SavePlanMarkdownIfCurrent(id, markdown string, original *string
 	if err != nil {
 		return err
 	}
+	return e.publishPlanLocked(id, markdown)
+}
+
+// The caller holds planStateMu from the comparison through publication.
+func (e *Engine) publishPlanLocked(id, markdown string) error {
 	if err := e.writePlanFile(id, markdown); err != nil {
 		return err
 	}
@@ -204,34 +208,33 @@ func (e *Engine) SavePlanMarkdownIfCurrent(id, markdown string, original *string
 	return nil
 }
 
-func (e *Engine) proposePlanJSON(threadID, markdown string) (string, error) {
-	markdown, err := PreparePlanMarkdown(markdown)
-	if err != nil {
-		return askToolFailure("%s", err.Error()), nil
+// Bind proposals to the manager prompt. A manager may revise its own
+// successful drafts, but a delayed call must not discard an intervening edit.
+// The captured draft is also protected by planStateMu for parallel calls.
+func (rt *runtime) planProposer(original string) func(string) (string, error) {
+	return func(markdown string) (string, error) {
+		markdown, err := PreparePlanMarkdown(markdown)
+		if err != nil {
+			return askToolFailure("%s", err.Error()), nil
+		}
+		rt.planStateMu.Lock()
+		defer rt.planStateMu.Unlock()
+		th, err := rt.engine.store.GetThread(rt.threadID)
+		if err != nil {
+			return askToolFailure("%s", err.Error()), nil
+		}
+		if !th.PlanMode {
+			return askToolFailure("the conversation is not planning"), nil
+		}
+		if th.PlanMarkdown != original {
+			return `{"ok":false,"code":"plan_changed","error":"The saved plan changed while you were drafting. Your proposal was not saved. Leave the current draft intact and report the conflict. Do not retry in this turn."}`, nil
+		}
+		if err := rt.engine.publishPlanLocked(rt.threadID, markdown); err != nil {
+			return askToolFailure("%s", err.Error()), nil
+		}
+		original = markdown
+		return `{"ok":true}`, nil
 	}
-	rt := e.runtimeFor(threadID)
-	rt.planStateMu.Lock()
-	defer rt.planStateMu.Unlock()
-	th, err := e.store.GetThread(threadID)
-	if err != nil {
-		return askToolFailure("%s", err.Error()), nil
-	}
-	if !th.PlanMode {
-		return askToolFailure("the conversation is not planning"), nil
-	}
-	if err := e.writePlanFile(threadID, markdown); err != nil {
-		return askToolFailure("%s", err.Error()), nil
-	}
-	if err := e.store.UpdateThread(threadID, map[string]any{"plan_markdown": markdown}); err != nil {
-		return askToolFailure("%s", err.Error()), nil
-	}
-	e.record(store.Event{
-		ThreadID: threadID, TurnID: e.lastTurnID(threadID),
-		Kind: KindPlanUpdated, AgentID: swarm.DefaultManagerID,
-		Text: markdown,
-	})
-	body, _ := json.Marshal(map[string]any{"ok": true})
-	return string(body), nil
 }
 
 // ImplementPlan leaves planning and starts an execute turn with the current

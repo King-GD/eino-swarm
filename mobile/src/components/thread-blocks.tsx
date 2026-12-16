@@ -397,6 +397,7 @@ export function ThreadLog({
   historyWork = [],
   historyAgent = "manager",
   allowInputEdit,
+  planning,
   reasoningMarquee = false,
 }: {
   blocks: CompactBlock[]
@@ -413,10 +414,12 @@ export function ThreadLog({
   historyWork?: HistoryWork[]
   historyAgent?: string
   allowInputEdit?: boolean
+  planning?: boolean
   reasoningMarquee?: boolean
 }) {
-  const [editSeq, setEditSeq] = useState(0)
-  const closeEditor = useCallback((seq: number) => setEditSeq((current) => current === seq ? 0 : current), [])
+  const [edit, setEdit] = useState<{ seq: number; planning?: boolean }>()
+  const editSeq = edit?.seq ?? 0
+  const closeEditor = useCallback((seq: number) => setEdit((current) => current?.seq === seq ? undefined : current), [])
   const editing = allowInputEdit && blocks.some((block) => block.kind === "user" && block.sourceSeq === editSeq)
   const deferred = historyWork.filter((range) => !range.agent_ids || range.agent_ids.includes(historyAgent))
   const visible = visibleModelRequestNotices(blocks)
@@ -470,7 +473,7 @@ export function ThreadLog({
         const seq = item.block.sourceSeq ?? 0
         const canEdit = allowInputEdit && imageOwner && item.block.kind === "user" && seq > 0
         const node = canEdit && editing && seq === editSeq
-          ? <HistoryInputEditor owner={imageOwner} seq={seq} disabled={continueDisabled} onClose={closeEditor} />
+          ? <HistoryInputEditor owner={imageOwner} seq={seq} planning={edit?.planning || planning} disabled={continueDisabled} onClose={closeEditor} />
           : item.block.imageGeneration
           ? <PairedImageResult data={item.block.imageGeneration} link={imageOwner?.link} threadId={imageOwner?.threadId} />
           : pause ? <IterationLimitCard pause={pause} target={target}
@@ -486,7 +489,7 @@ export function ThreadLog({
             {canEdit && !editing ? (
               <button type="button" aria-label={t("editInput.title")} disabled={continueDisabled}
                 className="ml-auto flex size-11 items-center justify-center rounded-md text-muted-foreground active:bg-accent disabled:opacity-50"
-                onClick={() => setEditSeq(seq)}>
+                onClick={() => setEdit({ seq, planning })}>
                 <Pencil className="size-4" aria-hidden />
               </button>
             ) : null}

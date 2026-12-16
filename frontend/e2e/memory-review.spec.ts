@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { composer, expandTurnProcess, openSidePanel, waitForIdle } from "./session"
+import { composer, expandTurnProcess, openSavedConversation, openSidePanel, waitForIdle } from "./session"
 import { capacityRepairCase, startMemoryReviewFixture } from "./memory-review-fixture"
 
 test("rejected reviews retain diagnostics; committed changes expose their full diff live and after reload", async ({ page, request }, info) => {
@@ -27,11 +27,14 @@ test("rejected reviews retain diagnostics; committed changes expose their full d
     await page.goto("/")
     await page.getByTestId("dest-projects").click()
     await page.getByRole("button", { name: `New conversation in ${name}` }).click()
-    const thread = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
-    const accepted = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/threads/${thread}/deliver`)
+    const accepted = page.waitForResponse((response) => response.request().method() === "POST"
+      && /^\/api\/threads\/[^/]+\/deliver$/.test(new URL(response.url()).pathname))
     await composer(page).fill("Keep replies concise.")
     await composer(page).press("Enter")
     const { turn } = await (await accepted).json()
+    const thread = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    expect(thread).toBeTruthy()
+    expect(turn.thread_id).toBe(thread)
     await waitForIdle(page)
     await page.getByRole("tab", { name: "Memory", exact: true }).click()
     fixture.pauseReview()
@@ -44,7 +47,7 @@ test("rejected reviews retain diagnostics; committed changes expose their full d
     await composer(page).press("Enter")
     const nextTurn = (await (await nextAccepted).json()).turn
     await waitForIdle(page)
-    await page.getByRole("button", { name: `New conversation in ${otherName}` }).click()
+    await openSavedConversation(page, otherName)
     await expect(page.getByTestId("thread-project")).toHaveText(otherName)
     // A fresh conversation keeps its inspector closed until the user opens it.
     const otherPanel = await openSidePanel(page)
@@ -187,12 +190,14 @@ test("one complete refusal automatically compacts related notes without dropping
     await page.goto("/")
     await page.getByTestId("dest-projects").click()
     await page.getByRole("button", { name: `New conversation in ${name}` }).click()
-    const thread = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
-    expect(thread).toBeTruthy()
-    const accepted = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/threads/${thread}/deliver`)
+    const accepted = page.waitForResponse((response) => response.request().method() === "POST"
+      && /^\/api\/threads\/[^/]+\/deliver$/.test(new URL(response.url()).pathname))
     await composer(page).fill(requirement)
     await composer(page).press("Enter")
     const { turn } = await (await accepted).json()
+    const thread = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    expect(thread).toBeTruthy()
+    expect(turn.thread_id).toBe(thread)
     await waitForIdle(page)
 
     // Observe the actual named memory_review delivery before a Trace or
@@ -264,4 +269,57 @@ test("one complete refusal automatically compacts related notes without dropping
     expect(JSON.parse(await body.innerText())).toEqual(result)
     await page.screenshot({ path: info.outputPath("current-project-topic.png"), animations: "disabled" })
   } finally { await fixture.close() }
+})
+
+test("switching off automatic review before the response protects notes live and after reload", async ({ page, request }) => {
+  test.skip(process.env.ZWAI_E2E_MEMORY_REVIEW !== "1", "requires the keyless loopback memory fixture")
+  const fixture = await startMemoryReviewFixture()
+  fixture.setMode("accept")
+  fixture.pauseReview()
+  try {
+    const { settings } = await (await request.get("/api/settings")).json()
+    const memory = { ...settings.memory, enabled: true, auto_review: true, notifications: "on" }
+    expect((await request.put("/api/settings", { data: {
+      models: { default: "review-fixture", providers: [{ id: "review-fixture", label: "Offline review regression", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
+      swarm: { ...settings.swarm, auto_title: false }, memory,
+    } })).ok()).toBe(true)
+    const name = `Late response ${Date.now()}`
+    const { project } = await (await request.post("/api/projects", { data: { name } })).json()
+    const getNotes = async () => (await (await request.get(`/api/projects/${project.id}/memory`)).json()).memory
+    const initial = await getNotes()
+
+    await page.goto("/")
+    await page.getByTestId("dest-projects").click()
+    await page.getByRole("button", { name: `New conversation in ${name}` }).click()
+    const accepted = page.waitForResponse((response) => response.request().method() === "POST"
+      && /^\/api\/threads\/[^/]+\/deliver$/.test(new URL(response.url()).pathname))
+    await composer(page).fill("Keep the short inspection summary.")
+    await composer(page).press("Enter")
+    const { turn } = await (await accepted).json()
+    await waitForIdle(page)
+    await expect.poll(() => fixture.calls.filter(call => call.review).length).toBe(1)
+    expect((await request.put("/api/settings", { data: { memory: { ...memory, auto_review: false } } })).ok()).toBe(true)
+    fixture.resumeReview()
+
+    const notice = page.getByTestId("memory-notice").filter({ hasText: "conversation or memory settings changed" })
+    await expect(notice).toContainText("Notes were not saved")
+    const trace = await (await request.get(`/api/trace/${turn.id}`)).json()
+    const review = JSON.parse(trace.events.find((e: { kind: string }) => e.kind === "memory_review").text)
+    expect(review.changed).toBe(false)
+    expect(review.refused.map((r: { code: string }) => r.code)).toEqual(["scope_changed"])
+    expect(fixture.calls.filter(call => call.review)).toHaveLength(1)
+    expect(fixture.errors).toEqual([])
+    await page.reload()
+    await page.getByTestId("dest-projects").click()
+    const projectButton = page.getByRole("button", { name, exact: true })
+    if (await projectButton.getAttribute("aria-expanded") !== "true") await projectButton.click()
+    await page.locator(`[data-testid="thread-row"][data-id="${turn.thread_id}"]`).getByTestId("row-label").click()
+    await expect(notice).toContainText("Notes were not saved")
+    const current = await getNotes()
+    expect(current.memory.rev).toBe(initial.memory.rev)
+    expect(current.text).toBe(initial.text)
+  } finally {
+    fixture.resumeReview()
+    await fixture.close()
+  }
 })

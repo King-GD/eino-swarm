@@ -187,3 +187,17 @@ func (m MemoryConfig) NotifyLevel() string {
 		return DefaultMemoryNotifications
 	}
 }
+
+// WithMemoryWrite orders a permitted note or skill change with settings
+// publication. The callback must only do the local commit. It must not call
+// back into Config, contact a provider or wait for a review to finish.
+func (c *Config) WithMemoryWrite(automatic bool, save func()) bool {
+	mu := c.mutex()
+	mu.RLock()
+	defer mu.RUnlock()
+	if !c.Memory.Enabled || (automatic && !c.Memory.AutoReview) {
+		return false
+	}
+	save()
+	return true
+}

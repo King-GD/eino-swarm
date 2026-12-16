@@ -66,6 +66,38 @@ beforeEach(() => {
 })
 
 describe("send", () => {
+  it("leaves a busy conversation in the list and starts only a project draft", async () => {
+    await useApp.getState().boot()
+    await useApp.getState().openThread("th_old")
+    const prior = useApp.getState().threads.map(t => t.id)
+    useApp.setState({ status: { running: true, awaiting_answer: true }, historyHasMore: true, selectedAgent: "other" })
+    useApp.getState().startDraft("pj_1")
+    expect(useApp.getState()).toMatchObject({
+      activeId: undefined, freshThreadId: undefined, historyHasMore: false, selectedAgent: undefined,
+      status: { running: false }, turns: [], followups: [], loaded: false,
+    })
+    expect(useApp.getState().threads.find(t => t.id === "th_old")).toMatchObject({ running: true, awaiting_answer: true })
+    expect(useProjects.getState().selectedId).toBe("pj_1")
+    expect(deskDest()).toBe("projects")
+    useApp.getState().startDraft()
+    useApp.getState().startDraft()
+    expect(deskDest()).toBe("chats")
+    expect(useProjects.getState().selectedId).toBeUndefined()
+    expect(useApp.getState().threads.map(t => t.id)).toEqual(prior)
+    expect(fake.created).toBe(0)
+  })
+
+  it("keeps the user's newer navigation while first creation is in flight", async () => {
+    await useApp.getState().boot()
+    fake.createDelayMs = 30
+    const creation = useApp.getState().newThread()
+    await useApp.getState().openThread("th_old")
+    const id = await creation
+    expect(id).toBeTruthy()
+    expect(useApp.getState().threads.some(t => t.id === id)).toBe(true)
+    expect(useApp.getState().activeId).toBe("th_old")
+  })
+
   it("keeps an explicitly titled project report out of automatic naming", async () => {
     const create = vi.spyOn(api, "createThread")
     try {
@@ -91,7 +123,7 @@ describe("send", () => {
     const start = vi.spyOn(api, "startTurn")
     try {
       expect(await useApp.getState().send("Review original records", undefined, { threadId: "th_old", historyReport: true })).toBe(true)
-      expect(start.mock.calls).toEqual([["th_old", "Review original records", undefined, undefined, undefined, true, model]])
+      expect(start.mock.calls).toEqual([["th_old", "Review original records", undefined, undefined, undefined, true, model, undefined, undefined]])
       expect(fake.answers).toEqual([])
       expect(fake.enqueued).toEqual([])
       expect(fake.steers).toEqual([])

@@ -1,6 +1,6 @@
 import { ApiError, api } from "@/lib/api"
 import { resolveLocale, t, type LocalePref } from "@/lib/i18n"
-import type { Followup } from "@/lib/types"
+import type { Followup, Thread } from "@/lib/types"
 import type { InsertMode } from "@/lib/delivery-mode"
 import { bumpFollowups, isFollowupGeneration } from "./followup-sync"
 
@@ -8,6 +8,7 @@ type FollowupHost = {
   activeId?: string
   locale: LocalePref
   followups: Followup[]
+  threads: Thread[]
   error?: string
 }
 
@@ -16,7 +17,7 @@ type SetFollowups = (patch: FollowupPatch | ((s: FollowupHost) => FollowupPatch)
 
 export function followupActions(
   set: SetFollowups,
-  get: () => FollowupHost & { deleteFollowup: (id: string) => Promise<boolean> },
+  get: () => FollowupHost & { deleteFollowup: (id: string, expectedSeq?: number) => Promise<boolean> },
   fail: (error: unknown) => string,
 ) {
   const injecting = new Set<string>()
@@ -37,6 +38,13 @@ export function followupActions(
     }
   }
 
+  const changed = (id: string, error: unknown) => {
+    if (!(error instanceof ApiError) || error.code !== "draft_followup_changed") return false
+    set({ error: t(resolveLocale(get().locale), "queue.changed") })
+    void refresh(id).catch(() => undefined)
+    return true
+  }
+
   return {
     refreshFollowups: async () => {
       const id = get().activeId
@@ -51,7 +59,7 @@ export function followupActions(
       }
     },
 
-    steerFollowup: async (fid: string, mode?: InsertMode, expectedTurnId?: string) => {
+    steerFollowup: async (fid: string, mode?: InsertMode, expectedTurnId?: string, expectedSeq?: number) => {
       const id = get().activeId
       if (!id) return
       const key = JSON.stringify([id, fid])
@@ -59,8 +67,8 @@ export function followupActions(
       injecting.add(key)
       const previousError = get().error
       try {
-        if (mode) await api.steerFollowup(id, fid, mode, expectedTurnId)
-        else await api.steerFollowup(id, fid)
+        const planning = get().threads.find((row) => row.id === id)?.plan_mode || undefined
+        await api.steerFollowup(id, fid, mode, expectedTurnId, planning, expectedSeq)
         if (get().activeId !== id) return
         bumpFollowups()
         set((s) => ({
@@ -69,6 +77,11 @@ export function followupActions(
         }))
       } catch (error) {
         if (get().activeId !== id) return
+        if (changed(id, error)) return
+        if (error instanceof ApiError && error.code === "followup_planning_required") {
+          set({ error: t(resolveLocale(get().locale), "queue.planningRequired") })
+          return
+        }
         if (!unavailable(error)) {
           if (!(error instanceof ApiError && error.code === "idle")) {
             set({ error: fail(error) })
@@ -96,20 +109,21 @@ export function followupActions(
       }
     },
 
-    deleteFollowup: async (fid: string) => {
+    deleteFollowup: async (fid: string, expectedSeq?: number) => {
       const id = get().activeId
       if (!id) return false
       try {
-        await api.deleteFollowup(id, fid)
+        if (expectedSeq === undefined) await api.deleteFollowup(id, fid)
+        else await api.deleteFollowup(id, fid, expectedSeq)
         if (get().activeId !== id) return false
         bumpFollowups()
         set((s) => ({ followups: s.followups.filter((f) => f.id !== fid) }))
         return true
       } catch (error) {
-        if (get().activeId !== id) return false
+        if (get().activeId !== id || changed(id, error)) return false
         void refresh(id).catch(() => undefined)
-        // Only an absent row permits handing its text back to the composer.
-        if (error instanceof ApiError && error.status === 404 && error.code !== "thread_not_found") return true
+        // A missing versioned row may already have been sent.
+        if (expectedSeq === undefined && error instanceof ApiError && error.status === 404 && error.code !== "thread_not_found") return true
         set({ error: fail(error) })
         return false
       }
@@ -119,7 +133,8 @@ export function followupActions(
       const id = get().activeId
       if (!id) return
       try {
-        const item = await api.requeueFollowup(id, fid, text)
+        const planning = get().threads.find((row) => row.id === id)?.plan_mode || undefined
+        const item = await api.requeueFollowup(id, fid, text, planning)
         if (get().activeId !== id) return
         bumpFollowups()
         set((s) => ({ followups: [...s.followups.filter((f) => f.id !== fid), item] }))
@@ -130,9 +145,9 @@ export function followupActions(
       }
     },
 
-    clearFollowups: async () => {
-      const items = get().followups
-      await Promise.all(items.map((f) => get().deleteFollowup(f.id)))
+    clearFollowups: async (items = get().followups) => {
+      const id = get().activeId
+      await Promise.all(items.filter(f => f.thread_id === id).map(f => get().deleteFollowup(f.id, f.seq)))
     },
   }
 }

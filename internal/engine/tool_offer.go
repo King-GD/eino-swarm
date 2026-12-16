@@ -30,6 +30,7 @@ type liveToolOffer struct {
 	// A retained worker can span an idle transition into planning while
 	// its model is still generating a tool call.
 	workerReadOnly func(context.Context) bool
+	taskMemory     *memoryScope
 }
 
 func (e *Engine) liveToolOffer() *liveToolOffer {
@@ -61,7 +62,11 @@ func (o *liveToolOffer) BeforeModelRewriteState(ctx context.Context, state *adk.
 	}
 	readOnly := o.workerReadOnly != nil && o.workerReadOnly(ctx)
 	o.recovery.observe(state.Messages)
+	access := o.taskMemory.offer(ctx)
 	offered := func(name string) bool {
+		if !access.allows(name) {
+			return false
+		}
 		if readOnly && workerMutation(name) {
 			return false
 		}

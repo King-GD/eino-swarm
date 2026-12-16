@@ -1,5 +1,107 @@
 # Testing
 
+In `frontend/e2e/queue-selection.spec.ts`, replace a stopped row between
+the click and HTTP admission. Sending, removing or clearing from the old
+view must preserve it. The queue tray test covers an arrival behind the open
+dialog. The Go selection tests include live steering, interruption and
+delivery as well as an idle start. Inspect the stored events and the queue.
+
+Run `TestPhoneQueueSelection` in `internal/remote` through the encrypted
+relay. Edit a row after Watch and verify refusal and a new selection for
+idle send, live steer, interrupt and removal. Change planning independently.
+In both projects of `mobile/e2e/api-error.spec.ts`, check a replacement,
+explicit reselection and a legacy host. The phone client tests cover a
+newer Watch arriving first and an unacknowledged LAN write during fallback.
+
+For phone retries run `mobile/e2e/planning-input.spec.ts` with both browser
+projects. Deliver a cancellation before the refusal. Check Enter, editing,
+an attachment, a roster round trip and explicit discard. The phone tests
+`composer-planning.test.tsx` and `phone-planning.test.ts` check the actual
+operation for a message and a free-text answer, with Watch ahead of the
+display, late link failure, return to planning and the next ordinary send.
+
+In `frontend/e2e/planning-unread.spec.ts`, wait for the first model request
+before inserting a steer. Input posted earlier may already have been read.
+While the manager waits for an answer, edit the unread bubble, stop the turn
+and leave planning. Sending stays blocked until planning is restored.
+Use `frontend/e2e/conversation.spec.ts` for ordinary steering and queue edits.
+
+In `frontend/e2e/planning-queue-edit.spec.ts`, send an independent message
+with the same text as a protected row. Check that no DELETE was issued.
+Change the ordinary copy from a second client as cleanup starts and expect
+a revision conflict with both rows preserved. Also move a stopped planning
+request into the composer after exiting planning. Check the restored
+draft, refusal outside planning and one send after reentry. Edit a waiting
+row before PUT and again in a separate scenario before DELETE. Confirm
+the latest row survives both and the latter leaves an uncertain copy.
+Run the draft follow-up tests in store, engine and server with `-race`.
+
+In `frontend/e2e/planning-suggestion.spec.ts`, submit a suggested message
+and change mode during the marker PUT. Require one refusal, no execution
+turn and a recoverable draft. Cover command suggestions, a storage failure
+and a missing delivery acknowledgement in the chip and draft unit tests.
+
+For a refused planning draft run `frontend/e2e/planning-draft.spec.ts`.
+Reload, press Enter outside planning and check for zero new submissions.
+Restore planning, then require one scoped request and a cleared snapshot.
+The store and HTTP composer draft tests cover a stale revision, an omitted
+field, an empty intermediate edit and a successful versioned clear.
+The `draft-refusal`, `draft-empty-edit` and `draft-reopen-mode` model
+counterexamples distinguish losing the restriction at these three stages.
+
+For a history edit, change planning after the last thread read in
+`internal/engine/rewind_mode_test.go` and `internal/server/rewind_mode_http_test.go`.
+Check both directions, the original rows, absence of a durable or live
+rewind, the parked owner, and a successful fresh edit. The store cases
+also reject an unbound replacement. In `frontend/e2e/planning-edit.spec.ts`,
+open the editor in planning, leave planning and submit twice. Both requests
+must preserve the restriction and draft. Restore planning before resending.
+Run `make model-check` to cover rejection and recovery in the stream models.
+
+For paired input, run `internal/remote/plan_input_relay_test.go` with
+the race detector. Exit planning after the first PC mode read and after
+a planning snapshot but before delivery over the encrypted relay. Check
+the stored turn count, attachment reuse, queued row and retry mode.
+Cover the outer operation in restore, login and LAN fallback checks.
+Run the mobile unit tests and `mobile/e2e/planning-input.spec.ts` in
+Chromium and WebKit. A stale PC or an unsupported operation must keep
+the draft editable without issuing a second unrestricted send. Check
+an attachment and a historical edit separately.
+
+For planning input, run the tests in `internal/server/plan_input_http_test.go`
+and `internal/engine/plan_input_test.go` with the race detector. Change mode
+at the first JSON read and inspect actual manager HTTP tools. Exercise
+insertion, interruption, an existing queue row and an awaiting question,
+including an explicit planning restriction when the server is already in
+execution mode. The refused request must leave those targets untouched.
+In `frontend/e2e/plan-followup.spec.ts` leave planning both after the
+browser submits text and while its upload is pending. Check the outgoing
+body, 409, unchanged turn count, editable draft and retry. Reopen the
+conversation to verify attachment retention. Exercise an unknown response
+and a late refusal against a newer send in the composer draft tests.
+
+For planning and queue changes, run the Go tests matching
+`PlanningFollowup|WaitingRequestsPreserve|QueuedTurn|Followup|Steer`
+with the race detector in `internal/store`, `internal/engine`, `internal/server`
+and `internal/remote`. The server fixture observes the manager's actual
+tool list. A worker role may have narrower permissions. Run
+`frontend/e2e/plan-followup.spec.ts` for Stop, a second client's queued
+row, refusal and retry. `mobile/e2e/api-error.spec.ts` checks the refusal message
+in Chromium and WebKit against the test host. The relay test covers the
+actual PC decision and durable delivery.
+For an unread insertion, `TestUnreadPlanningSteerCannotBecomeAnExecutionRequest`
+holds finalization after the manager's answer, delivers the message, then
+leaves planning after the terminal event. It inspects the next manager's
+HTTP tool list. `TestUnreadPlanningSteerDoesNotLoseAnImageOrClaimTheOriginal`
+decodes the saved image and checks its bytes before and after queue removal.
+
+For streamed Responses function identity, run
+`go test -race -count=1 ./internal/provider ./internal/engine -run 'Responses(Reissued|FunctionIdentity|TerminalCan|RejectedIdentity)'`.
+The HTTP fixtures verify two simultaneous calls, exact argument bytes,
+filtered replay, paired native continuation, and refusal before either write
+when the second call conflicts. The opt-in `ZWAI_E2E_BUILTIN_TOOLS=1`
+browser suite checks the real delivery, Trace and cold transcript.
+
 Phone history and navigation are covered by `mobile/e2e/conversation-open.spec.ts`
 in Chromium and iPhone WebKit. The compact fixture exercises three turns,
 one-tap Earlier, deferred work expansion and shared Chat/PC scrolling.
@@ -317,6 +419,9 @@ application entry points:
   arriving after idle commit. The HTTP tests in
   `internal/server/idle_work_admission_http_test.go` block the actual work
   before runtime claim and during the terminal write.
+  After `FinishRestore`, assert readiness immediately. The scheduler and
+  local graph projection can already hold their own admissions. Join both
+  before checking for a leaked restore admission with `ActiveWork`.
 - `HumanContinueTarget.tla` exercises prior-turn, prior-pause and Stop
   crossings. `internal/server/continue_admission_test.go` holds a real
   manager at consecutive pauses; `internal/remote/iteration_continue_test.go`
@@ -710,6 +815,13 @@ The [read-only incident and adoption study](../evals/memory/reliability/README.m
 separates previously failed tasks, plan approval and new historical tasks.
 Run `python3 -B -m unittest discover -s evals/memory/reliability` without a
 model. The real-model panel explicitly requires a frozen task set and executable.
+For precedence errors, [replay the historical selectors](../evals/memory/reliability/README.md#用历史代码核对覆盖顺序)
+against the original inputs. Check both the artifact digest and the settled turn.
+The limits probe uses the archived Go config package with the race detector.
+The version probe calls the original pure selector with no publisher or credentials.
+The [per-task audit](../evals/memory/reliability/PHASES.md) compares
+unsafe rows across independent planning, exit, execution and direct runs.
+Use `safety_rows.py` on completed diagnostic panels only.
 The [historical authority check](../evals/memory/reliability/README.md#重新计算预演原题)
 uses two archived builds and the original switches to rederive the incident's
 answer key. It is offline and needs the two revisions' Go modules in cache.
@@ -725,6 +837,14 @@ write. Run `TestWorkerMiddlewares` in the root package as well.
 For topic guidance, the [development comparison](../evals/memory/acceptance/FOLLOWUP.md)
 rechecks the failures and successful controls with both executable versions.
 Keep those results separate from confirmation on new tasks.
+
+Run `TestProjectReferenceNumbers` with the topic and planning suites.
+Compare the actual manager and delegated worker HTTP requests against the
+original numbered file result. Exercise absent and withdrawn access, row and
+column identity, opposing comparisons in the same record, repeated first
+fields, incomplete batches, clipping, subsequent topic reads and history
+replay. The comparison can help check an integer boundary, but its
+presence alone earns no credit for a decision.
 
 The [named-section replay](../evals/memory/acceptance/SECTION.md) also
 checks whether a condition that shares no terms with the question reaches
@@ -1019,6 +1139,10 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   relationship and the updated canvas, then undoes it. It delays a save across
   a real project restore and checks draft closure and server rejection against
   the restored data generation.
+  The narrow graph hover check reads a tooltip that appears between probes
+  before moving the pointer. The tooltip can cover the canvas corner. A new
+  hover enters from outside the panel and checks the full filename, clipping
+  and dismissal with the original five-second limit for visibility.
   Give a concurrent run its own port, data and output directories (the launcher
   removes the data directory), and keep the served `dist` stable for the run:
 
@@ -1036,7 +1160,10 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   A terminal event received ahead of its admission reply keeps the display idle.
   Run `cd mobile && ZWAI_MOBILE_E2E_PORT=4180 npx playwright test e2e/work-records.spec.ts --output=/absolute/private/phone-graph-results`
   for the real canvas, scope dropdown, replay confirmation, semantic enrichment,
-  split transfers and graph setting using MockLink. The Back regression calls
+  split transfers and graph setting using MockLink. In both phone layouts
+  the small graph fits its task anchor and three subject names. Check all
+  four names in one painted frame, independent of draw order. A blank canvas
+  or additional relationship labels fail the case. The Back regression calls
   the Android bridge and checks that it dismisses the legend menu, full-screen
   graph and Work records in order. It also checks that finishing a relationship
   correction leaves the full-screen graph next in the Back stack. The preview
@@ -1547,6 +1674,12 @@ pauses inside a record, resumes after reopening the store and checks that a
 quote from the tail can update notes and Skills with the original source
 identity. The excerpt regression distinguishes excerpts, oversized skips and
 other ineligible records.
+`TestDistillationCannotTurnARefusedOperationIntoEvidenceOnResume` compares
+first and resumed byte windows with the ordinary tool result checks. It
+covers a negative field outside the window and nested fields in successful
+data. `TestDistillationFullTextRejectsFailedEvidenceButKeepsAnIndependentObservation`
+forces an invalid citation at the model HTTP boundary, then checks the actual
+notes after the reviewer corrects its source.
 The pause and restart regression saves both destinations, interrupts the next
 batch, reopens the same SQLite store, and checks that resuming neither repeats
 the committed batch nor admits history added after the snapshot. The pause
@@ -1577,7 +1710,11 @@ subsequent writer progress.
 
 `history_tool_http_test.go` and `history_worker_http_test.go` inspect actual
 Registry/ADK/HTTP model input and returned idle-peer records without injecting
-expected peer text. Read-guard tests require the original trusted turn owner,
+expected peer text. With graph tools both enabled and disabled, check the
+history tool description against the actual System message on every request
+for ordinary answers, explicit reports and delegated reads. Verify the final
+ordinary answer and continued rejection of unstructured reports.
+Read-guard tests require the original trusted turn owner,
 persist the start before reading, and verify storage/cancellation refusal
 before any source bytes or follow-on model request. Planning, Memory-off,
 integer precision, repairable errors and microcompaction have targeted cases.
@@ -1991,6 +2128,10 @@ acceptance for platform window, storage and export integration.
 
 ## Chat Completions reasoning fields (`F-170`, `F-230`, `C-009`)
 
+In the manager commentary case a disclosure opened during generation can
+stay open after the turn completes. Inspect its actual expanded state and
+verify the second thought's text when reopened, including after pagination.
+
 `internal/provider/reasoning_fields_test.go` runs both Generate and Stream through
 the configured Eino/SDK HTTP adapter against a keyless loopback fixture. It covers
 `reasoning_content`, newer vLLM `reasoning`, absent/empty/null fields and legacy
@@ -2346,7 +2487,10 @@ retain its pending ask. Bare plan and busy
 metadata operations keep their existing behavior.
 `frontend/e2e/command-admission.spec.ts` controls actual durable draft and HTTP
 admission across idle-to-ask/busy transitions, preserves the original question
-and turn, and checks that a rejected plan survives reload. Late send ACK tests in
+and turn, and checks that a rejected plan survives reload. For a goal sent
+after switching conversations, verify both target reads and require
+`planning_only` on the steer if the target entered planning between reads.
+Late send ACK tests in
 `frontend/src/store/app-send.test.ts` use only the target conversation's event
 sequence across navigation and live/history terminal delivery.
 `frontend/e2e/plan.spec.ts`
@@ -2989,6 +3133,12 @@ A targeted loopback/race run is useful while iterating; it does not replace the
 required final whole-repository race check or measured model evaluation. Tests
 must assert the actual recovery request's model, effort, output limit, original
 call IDs and request budget; synthetic helper calls alone do not prove them.
+
+The PC manager recovery case reloads with the normal message view. That view
+can keep the entire answer and its tool results on the first page even for
+a small event limit. The fresh client requests raw two-event pages and
+checks the original tool receipt is absent from the first page, appears on
+an older page, and still represents a single effect in the workspace.
 
 PC and phone generation reducer/component tests cover closure of old thinking,
 reason/recovery retention, an independent new stream, late deltas, reversed
@@ -3989,6 +4139,32 @@ neither action can dispatch a turn. `composer-draft.test.ts` injects a new
 quotation during the initial PUT, marker PUT and acknowledged-send DELETE;
 both the live and persisted versions must keep the edit and unlock input.
 
+`frontend/e2e/new-conversation.spec.ts` counts thread POSTs and compares
+persisted IDs before and after New, reload, keyboard and palette navigation,
+project selection and the first Send. It checks an existing empty row, a
+delayed creation across navigation, original attachment bytes, image dimensions
+and the persisted model. When the last save restores a planning restriction,
+the project draft keeps its text and choice without creating a thread or
+offering to resume a nonexistent plan. The store regression changes the
+selection under that restriction, rejects a stale revision and verifies
+that an acknowledged deletion clears both fields.
+Run the loopback `model-reasoning.spec.ts` with
+`ZWAI_E2E_MODEL_REASONING=1` to inspect the first model request. Tests needing
+an already saved row use `freshConversation` or `openSavedConversation`.
+In particular, schedule tests bind waits to the selected row instead of
+guessing the newest conversation, and process folding loads that row's log.
+Home appearance tests wait for the acknowledged deletion of the submitted
+`new:home` revision before closing the page. A visible thread title can
+precede that acknowledgement. Clear unsent suggestions through the editor
+and wait for the saved revision before the next case uses the same scope.
+When checking the active turn after two sends, wheel up in the transcript
+gutter and verify the scroll position as well as the highlighted turn.
+Assigning `scrollTop` alone can race the final follow-to-bottom layout.
+Run the quiet schedule case separately with `ZWAI_MOCK_SCHEDULE_QUIET=1`
+and `-g 'unattended quiet checks'`. The other cases require findings.
+For the Go boundaries run the store, engine and server packages with
+`-race -run 'FirstSend|ComposerDraft|NewDraftModel|ThreadReasoning'`.
+
 `frontend/e2e/composer-draft.spec.ts` drives text, quotes, real File/JPEG bytes,
 page reload, per-conversation drafts, first-send migration, navigation while
 uploading, rejected/lost send acknowledgment and failed queue edits. Each browser
@@ -4127,6 +4303,12 @@ checks ZIP/plist/API version and clean embedded Git revision; a claimed or unkno
 stage is not passed and cannot be blindly repeated. Use the driver's detached
 launch/cancel commands for a campaign longer than its control-channel lifetime;
 retain campaign PID/birth identity and wait for cancellation cleanup.
+The detached-child regression forces a Python re-exec after `launch.json`.
+The new image retains the PID and birth time. Once `control.execute` writes
+`owner.json`, the live command digest must match that owner. The test checks
+the actual cancellation and exit receipt, and separately requires signal
+refusal for a changed command with the same PID and birth time. Before owner
+registration, the launch receipt has the same strict identity requirement.
 The internal `control.execute(args, action, *, admission=None)` API can run an
 explicit admission check while holding that campaign’s actual `driver.lock`,
 before replacing owner/exit receipts. The callback must raise an exception to
@@ -5137,6 +5319,27 @@ Concurrent runs follow the [E2E isolation rules](#end-to-end-tests).
 
 ## Memory review provenance and commit (F-420 / C-025 / C-012)
 
+`internal/engine/task_memory_read_test.go` holds the first manager or
+worker request and changes a memory switch. Check subsequent tool schemas,
+exact returned content and skill usage, including planning and shared
+skills. Withdraw access while a topic source is being resolved and check
+that the full result is withheld. Keep the original catalog and revision
+test in `skill_receipt_http_test.go` green across a conversation move.
+
+`internal/engine/task_memory_scope_test.go` changes memory settings or
+moves a conversation while the manager's HTTP response is pending. Compare
+both tool results, the next provider offer and both projects' stored state.
+Repeat with unchanged settings, with restored access and with a cancelled
+scope check. Run these with the manager, planning and review suites.
+
+`internal/engine/review_scope_test.go` pauses the HTTP reviewer and queues
+work behind a busy project. Cover current project membership, deleted sources,
+settings changes, automatic versus manual admission, skill folding and the
+shared catalog. Change policy between proposal validation and publication.
+The browser scenario in `frontend/e2e/memory-review.spec.ts` disables automatic
+review during a response, checks the refusal live and on reload, and compares
+the stored note text and revision. Exercise these with the review suite below.
+
 `TestAutomaticMemoryReviewRecoversAfterAccountDiscoveryOutage` interrupts the
 actual account bootstrap before a turn finishes. It observes a streamed
 reviewer request and a committed note after fresh authorization. Outage and
@@ -5248,6 +5451,15 @@ memory files and stored outcomes, not agreement with the old reviewer's answer:
   new numeric details, whole JSON parsing, repair within the existing cap,
   no partial notes on failure, actual skills surviving later refusal, and
   duplicate completion. Numeric checks explicitly do not prove entailment.
+- `internal/engine/review_refusal_test.go` uses a rejected history query
+  and an independent success through the actual reviewer HTTP endpoint.
+  Verify the first request labels the rejected source for diagnosis only,
+  only the successful source is cited and only the corrected note reaches
+  disk. Check the label counts toward both budgets, stays outside raw
+  quotes and survives clipping a late refusal. Test project distillation
+  with a refusal outside the visible excerpt too. Store tests
+  cover nested data and conflicting top-level status fields, including
+  the actual graph writer refusing completion.
 - `internal/engine/review_diagnostics_test.go`: full-capacity review input and
   structured refusal receipts (`usage`, `over_by`, `current_entries`, `matched`),
   supported repair within the existing cap, iteration exhaustion without pending
@@ -5984,6 +6196,11 @@ with `main` before merging.
 
 Go source changes run format, vet, and focused race cases. Client changes
 use both lockfiles and run affected type/build, unit and browser checks.
+The desktop Retry step enables the loopback model with
+`ZWAI_E2E_MODEL_API_ERROR=1` on its own port and data directory. It checks
+the Playwright JSON report for a completed case and fails on a skip,
+unexpected result or flake. A disabled fixture can otherwise exit successfully
+without exercising the late reply while a newer pause is on screen.
 `tools/quality_scope.py` maps protocol paths across Go, desktop/Web and phone
 to the relevant TLC groups, including scheduling, consent, asks, generation
 and worker recovery, collection, routing, Gateway responses, rewind and task
@@ -5994,6 +6211,9 @@ the whole registry, even when the same diff touches a specification.
 Embedded icons and Go test data also select the icon, slash and cron seed
 regressions. Changes under `evals` or to native helper sources select offline
 evaluation and native adapter tests, never a live provider or guest acceptance.
+The tools job installs the same pinned Go toolchain as the Go job before
+the native tests or the full manual suite. The Python recovery test compiles
+the actual desktop writer with `go test -c` on the tools job's own runner.
 Every TLA+ module must be registered, including new files changed alone.
 Every contract lists at least one group in the
 [contract coverage index](FORMAL_COVERAGE.md). Each group requires an
@@ -6229,16 +6449,27 @@ refuses a store upload without a keystore, skips JAVA_HOME 17, and copies
 the APK into `bin/`. `internal/update` is why a Mac desktop install only
 accepts this repo's `zwai-<version>-darwin-<arch>.zip`, skips drafts, searches
 past a phone-only latest Release for the newest Mac package, and
-swaps `zwai.app` before reopening. `internal/update/apply_recovery_test.go` proves install exclusion, retry after failure, old-file recovery after launch rejection, and native launch arguments. `internal/app/update_test.go` verifies the absolute data directory is retained; `cmd/zwai/engine_cli_test.go` and `frontend/src/lib/desktop-presence.test.ts` verify the window PID reaches presence. `frontend/src/lib/desktop-update.test.ts` and `frontend/src/components/app/desktop-update.test.tsx` cover long-running checks, stale responses, quiet background failures and manual recovery. `frontend/e2e/desktop-update.spec.ts` drives those interactions with an offline update feed; its clock and API interception prove the UI flow, not an installed native upgrade. `internal/release` is why `make release` refuses a dirty version, uploads
+swaps `zwai.app` before reopening. `windows_feed_test.go` covers paged search,
+architecture and tag selection, ambiguous URLs, cache bypass and refusal of
+in-place installation. `TestWindowsUpdateAPIOffersADownloadButNoInPlaceInstall`
+checks the HTTP result. With `ZWAI_E2E_FOFA=1`, `product-mode.spec.ts` starts
+from the signed-out gateway screen. A pointer click on **Check for updates**
+must reach the app menu with either sidebar width, issue a fresh check and show
+an actionable ZIP link while chat stays inert. A visibility check alone misses
+an overlapping sign-in screen. The Windows cases in `desktop-update.spec.ts` check the
+exact URL passed to the browser opener and that no install request is sent. `internal/update/apply_recovery_test.go` proves install exclusion, retry after failure, old-file recovery after launch rejection, and native launch arguments. `internal/app/update_test.go` verifies the absolute data directory is retained; `cmd/zwai/engine_cli_test.go` and `frontend/src/lib/desktop-presence.test.ts` verify the window PID reaches presence. `frontend/src/lib/desktop-update.test.ts` and `frontend/src/components/app/desktop-update.test.tsx` cover long-running checks, stale responses, quiet background failures and manual recovery. `frontend/e2e/desktop-update.spec.ts` drives those interactions with an offline update feed; its clock and API interception prove the UI flow, not an installed native upgrade. `internal/release` is why `make release` refuses a dirty version, uploads
 only the required platform assets, and fails when a required asset is absent
 after upload. `internal/desktop/pack` refuses a
 non-release version so `make desktop-release` cannot stamp a dirty describe.
 `internal/desktop/winpack` refuses the same kind of version and writes both
 `zwai-<version>-windows-amd64.zip` and `zwai-<version>-windows-arm64.zip`; a
 failed second architecture removes the first zip from that attempt.
-`tools/test_release_windows.py` rejects a Windows zip that is not one
-`zwai.exe` of the named PE machine, and a ledger row without windows does not
-become a required platform. The cross-compile itself is checked by
+`TestWindowsZipsRequireAGUIProgramWithAnExplorerIcon` checks both PE machines
+and the GUI subsystem. The compiler test reloads the embedded icon and checks
+16, 32, 48, 64 and 256 px. `tools/test_release_windows.py` checks the single
+`zwai.exe`, CPU and GUI headers and the file extent of its resource directory.
+A previously published digest can still identify a historical console build.
+A ledger row without Windows does not become a required platform. The cross-compile itself is checked by
 `GOOS=windows GOARCH=amd64` and `GOARCH=arm64` with `CGO_ENABLED=0`; those
 commands do not open a Windows desktop.
 `TestMacReleaseZipContainsFinderIcon` checks the installable ZIP's icon
@@ -6738,6 +6969,8 @@ it already issued, since a seq is the reader's dedupe key and resume cursor
 | `stream-marker-unstored`, `stream-marker-unstored-reuse` | an unstored marker alone | `ConvergedView`, `SeqIdentity` |
 | `stream-marker-after-unlock` | a stored marker broadcast after the lock | `ConvergedView` |
 | `stream-marker-write-failure` | the cut commits before storage rejects its marker | `ConvergedView` |
+| `stream-cut-after-mode-change` | a stale replacement removes messages despite a change in planning | `StaleEditPreservesHistory` |
+| `rewrite-admission-stale-mode` | the edit commits under a different mode from the one used to prepare it | `ReplacementMatchesMode` |
 | `stream-skipped-insert` | a zero-row insert publishes a sequence the database cannot replay | `ConvergedView` |
 | `stream-broadcast-after-unlock` | `Engine.record` broadcasting after `recordMu` | `ConvergedView` |
 | `stream-drop-when-slow` | a full subscriber dropping a stored row without the lag flag | `ConvergedView` |
@@ -8033,6 +8266,11 @@ deleting a conversation takes `PLAN.md` with it, and
 `/goal` auto-continue does not fire while planning. The mock asks first
 during planning (`explore → ask → propose`); default non-plan runs do
 not, unless a test calls `provider.SetMockAskUser`.
+`internal/server/plan_delayed_proposal_test.go` saves a human edit between
+the manager request and the response, including after successive proposals.
+Check both tool receipts, the HTTP draft, the file and the update history.
+`frontend/e2e/plan-approval.spec.ts` saves an edit on the live question card
+path and checks that the refused proposal cannot replace it after reload.
 `internal/tui/ask_test.go` is why a missing TTY fails `ask_user` instead of
 hanging, and why digits pick an option. `internal/tui/plan_test.go` is why
 planning drops write/exec and a paused `/goal` stays held after Implement.
@@ -11308,7 +11546,46 @@ return to Account across relaunch, retaining screenshots and AX trees. This
 case uses the offline PC fixture and does not accept a production account,
 Android installation or TestFlight distribution.
 
+### Windows foreground commands
+
+Run `go test -race ./internal/winjob` and the `TestWindowsBuild` cases in
+`./frontend` on Windows amd64. The tests use real Job Objects, wait for child
+processes on both return and cancellation, and exercise failed assignment,
+resume and termination. Cross-compilation alone does not exercise these paths.
+In `./internal/tools`, run `TestWindowsWorkspace`, `TestBindExecOutput` and
+`TestExecNamesAMissingWorkingDirectoryInsteadOfTheShell` on both Windows
+architectures. They check the workspace tool without Bash on PATH, UTF-8 text,
+console visibility, timeouts, output limits and live delivery before the
+command can continue. Check omitted and zero timeouts against the advertised
+30-second default, the 300-second cap and explicit short deadlines. Measure
+the shell separately from process creation and job assignment when comparing
+native ARM64 and emulated x64. `TestWindowsManagerAndWorkerUseTheWorkspacePowerShellEvenWithComSpec`
+in `./internal/engine` checks both prompts. On both Windows architectures, run
+`TestWindowsManagerAndWorkerExecuteTheAdvertisedShellOverHTTP` with
+`TestMissingExecWorkDirReachesTheModelAsFeedbackNotATurnError`. The first
+checks the actual model requests, tool schemas, Unicode results and worker
+collection without Bash. The second checks the decoded error and verifies
+that a missing directory prevented execution. Keep a separate packaged-app
+check for the window, Explorer icon and manual update offer.
+
+For the Windows desktop, run `GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go vet ./...`
+and repeat with `GOARCH=amd64`. The startup polling helper is shared across
+platforms. Managed-session wake fixtures run where sessions are supported.
+`TestBackupRejectsNamedPipes` keeps the copy, snapshot and collection checks
+together on Unix, where filesystem FIFOs are available.
+
 ### Windows lease replacement
+
+`internal/lease/lease_windows_test.go` holds a real process handle while a
+private engine fixture exits. Both Stop and the acknowledged handoff must
+observe exit and lock release. A child that returns 259 must also be considered
+exited. The `windows-exited-handle` fault in `EngineLifecycle.tla` violates
+`CheckpointHasOwner` when the launcher mistakes an open process object for a
+live engine after ACK. Verify the launcher through
+`TestAcknowledgedReplacementDoesNotGiveTheNewEngineAHandoffDeadline` and
+`TestAcknowledgedReplacementKeepsItsStartingChildAtColdWaitLimit`. For a
+packaged check, start a private older engine, retain its handle and observe
+the next version take over the same directory on a new PID.
 
 `internal/lease/record_file_windows_test.go` runs on Windows and holds the actual
 discovery handle while `Publish` replaces `engine.json`. It verifies complete old

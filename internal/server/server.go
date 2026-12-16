@@ -55,7 +55,7 @@ type Options struct {
 	// supplies it so the desktop window can leave the webview. A browser tab
 	// on that same process does not call it.
 	OpenURL func(url string) error
-	// Updater checks GitHub Releases and installs a newer macOS app.
+	// Updater checks desktop releases. Only macOS can install in place.
 	// Nil means this process does not offer desktop updates.
 	Updater update.Checker
 }
@@ -326,6 +326,8 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "restoring"})
 	case errors.Is(err, provider.ErrReasoningEffortUnsupported):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "reasoning_effort_unsupported"})
+	case errors.Is(err, store.ErrDraftFollowupChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "draft_followup_changed"})
 	case errors.Is(err, store.ErrDraftConflict):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "draft_conflict"})
 	case errors.Is(err, store.ErrInvalidDraft):
@@ -389,6 +391,8 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "idle"})
 	case errors.Is(err, engine.ErrInvalidContinueTarget):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "bad_request"})
+	case errors.Is(err, store.ErrFollowupPlanning):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "followup_planning_required"})
 	case errors.Is(err, engine.ErrDeliveryTurnChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "delivery_turn_changed"})
 	case errors.Is(err, engine.ErrInvalidDelivery):

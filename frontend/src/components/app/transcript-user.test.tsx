@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { Transcript } from "./transcript"
+import { useApp } from "@/store/app"
 import type { TranscriptState } from "@/lib/transcript"
 import { emptyTranscript } from "@/lib/transcript"
 import { formatQuotedMessage } from "@/lib/quote"
@@ -64,6 +65,25 @@ describe("user message actions", () => {
       ),
     )
     expect(writeText).not.toHaveBeenCalled()
+  })
+
+  it("carries the mode at edit start when the current conversation leaves planning", () => {
+    const saved = useApp.getState()
+    const thread = { id: "a", title: "Edit", project_id: "", provider_id: "offline", reasoning_effort: "",
+      archived: false, running: false, created_at: "", last_active_at: "", plan_mode: true }
+    const onResendUser = vi.fn()
+    try {
+      useApp.setState({ activeId: "a", threads: [thread], rejectedEdit: undefined })
+      render(<Transcript state={twoTurns()} loaded onSelectAgent={() => {}} onResendUser={onResendUser} />)
+      fireEvent.click(screen.getAllByRole("button", { name: "Edit message" })[0])
+      const editor = screen.getByTestId("user-message-editor")
+      fireEvent.change(editor.querySelector("textarea")!, { target: { value: "Changed" } })
+      act(() => useApp.setState({ threads: [{ ...thread, plan_mode: false }] }))
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect(onResendUser).toHaveBeenCalledExactlyOnceWith("Changed", 1, undefined, true)
+    } finally {
+      act(() => useApp.setState(saved))
+    }
   })
 
   it("edits the bubble in place and resends from that sequence", () => {

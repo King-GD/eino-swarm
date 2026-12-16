@@ -52,6 +52,30 @@ class QualityScopeTests(unittest.TestCase):
         scope_job = workflow.split("\n  scope:\n", 1)[1].split("\n  go:\n", 1)[0]
         self.assertIn("tools/quality_scope.py --audit-paths", scope_job)
 
+    def test_native_writer_can_compile_in_the_tools_job_without_a_preinstalled_go(self):
+        # Each runner has its own PATH. The signed recovery test invokes
+        # go test -c even though its entry point is a Python unittest.
+        workflow = (ROOT / ".github/workflows/quality.yml").read_text()
+        tools = workflow.split("\n  tools:\n", 1)[1].split("\n  quality:\n", 1)[0]
+        setup = re.search(r"uses: actions/setup-go@[a-f0-9]{40}[^\n]*\n +with:\n +go-version: '[^']+'", workflow)
+        self.assertIsNotNone(setup)
+        for step in ("test_native*.py", "make docs-check"):
+            self.assertIn(step, tools)
+            self.assertIn(setup.group(), tools.split(step, 1)[0])
+
+    def test_retry_check_enables_the_endpoint_required_by_its_browser_case(self):
+        # With the wrong flag Playwright exits successfully after skipping
+        # the only case selected by this step.
+        workflow = (ROOT / ".github/workflows/quality.yml").read_text()
+        step = workflow.split("- name: Desktop Retry and new pause\n", 1)[1].split("\n      - ", 1)[0]
+        spec = (ROOT / "frontend/e2e/transcript-error-retry.spec.ts").read_text()
+        gate = re.search(r'test\.skip\(process\.env\.(\w+) !== "1"', spec)
+        self.assertIsNotNone(gate)
+        self.assertIn(f"{gate[1]}: '1'", step)
+        self.assertIn("transcript-error-retry.spec.ts", step)
+        self.assertIn("PLAYWRIGHT_JSON_OUTPUT_FILE", step)
+        self.assertIn('--reporter=list,json', step)
+
     def test_coverage_index_accounts_for_every_contract_and_model_group(self):
         contracts = (ROOT / "docs/CONTRACTS.md").read_text()
         index = (ROOT / "docs/FORMAL_COVERAGE.md").read_text()

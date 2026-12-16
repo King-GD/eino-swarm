@@ -257,6 +257,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-039 The PC composer can suggest up to three next messages
 
+- 在规划模式下点击建议，保存发送标记前就固定会话和规划限制。普通建议和带参数的命令建议均带上同一限制。明确拒绝时保留可编辑的受限草稿，未知结果要求先查看对话。标记未保存且没有更新输入时，回退到原空稿。见 `frontend/e2e/planning-suggestion.spec.ts` 和 `frontend/src/components/app/next-step-chips.test.tsx`。
+
 - 建议优先覆盖本次回答明确给出的后续选项，按原序每项一条。推荐请求在 6,000 字上下文内优先保留当前输入摘要与回答末尾的分行。模型返回有效建议时，引擎优先放入结尾明确标出的下一步列表或选择问句中的选项，再用模型建议补足空位，最多三条。自由表述由模型判断。模型明确放弃或调用失败时仍只记录 Trace。
 
 - 空稿判定：建议插入或标签发送要求原正文长度为零、无引用且无文件或图片。空格、制表符和换行均属现有输入；此条件独立于普通消息是否可提交。手机收到 `compacted` 或 `failure_continued` 后也要撤销先前的建议。双端共用 `frontend/src/lib/composer-prediction-policy.ts`；`models/desktop/ComposerPrediction.tla` 检查两个建议代次的归属、草稿保护及插入不投递，不模拟模型请求和同一 turn 的事件投影。
@@ -306,6 +308,13 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 实现 `internal/history`、`internal/engine/history_tool.go`、`internal/engine/history_format.go`、`internal/engine/history_read_guard.go`、`internal/engine/history_request.go`、`internal/engine/registry_claim.go`、`internal/engine/history_answer_restore_bridge.go`、`internal/engine/history_report.go`、`internal/engine/history_answer.go`、`internal/store/history_evidence.go`、`frontend/src/App.tsx`、`frontend/src/lib/tool-view.ts`、`frontend/src/lib/transcript-trace.ts`；验证：`internal/history/scope_test.go`、`internal/engine/history_tool_test.go`、`internal/engine/event_kinds_ui_test.go`、`frontend/src/components/app/transcript-engine-receipts.test.tsx`、`internal/engine/history_read_guard_test.go`、`internal/engine/history_report_test.go`、`internal/engine/history_answer_http_test.go`、`internal/engine/history_answer_schedule_test.go`、`internal/engine/history_answer_parked_test.go`、`internal/engine/history_answer_restore_bridge_test.go`、`internal/engine/registry_claim_test.go`、`internal/engine/history_answer_recovery_http_test.go`、`internal/server/history_report_request_test.go`、`frontend/e2e/project-history.spec.ts`、`tools/test_project_history_eval.py`；变更类型：Added；来源：Issue #128。
 
 ## C-033 Composer drafts are durable versioned snapshots
+
+- 规划中的送出标记同时持久化 `planning_only`。明确拒绝后可继续编辑，丢失回执仍须先核对对话。重开、临时清空输入和旧窗口的保存均保留限制。客户端须在上传和投递前检查，退出规划后可返回规划或单独删除草稿。只有版本匹配的 DELETE 才能一起清除限制，服务端投递入口另行检查模式。证据见 `frontend/e2e/planning-draft.spec.ts`、`internal/store/composer_draft_test.go`、`internal/server/composer_draft_test.go` 和 `models/desktop/ComposerDraft.tla`。旧版本未记录的限制无法还原。
+
+- 从项目会话切换到新草稿时，原生恢复通知只指向这次选中的草稿。离开项目进入首页时，记忆面板对应共享技能库。
+
+- 桌面和 Web 在首次提交前只保存 `new:home` 或 `new:<project-id>` 草稿。新建操作、模型或思考强度选择均不创建会话和工作目录。首次提交使用该草稿的项目、模型和思考强度，校验失败不插入会话。发送时切换页面不得转投另一会话。已有空会话仍按原规则展示。
+- 新草稿的模型选择与规划限制共享版本。若首次发送前的保存回执带有 `planning_only`，保留草稿与选择，停止创建会话。仅已有会话提供返回规划操作。
 
 - 发送清理：发送准备开始时固定本地代次，仅预留本次 `sending` 变更。初始保存、标记保存或等待发送确认期间的后续编辑不属于该次清理；DELETE 在途发生的新编辑须以清理回执的 revision 重新保存，不得遗留无主的 `sending`。
 - 发送准备：正文已保存但 `sending` 写入未获确认时，尚未调用投递。当前窗口必须保留内容、原 revision、错误和冲突标志，退回未保存的 `editing`。重试保存不投递；若写入已提交但 ACK 丢失，旧 revision 重试须进入版本选择。其他窗口重开持久化 `sending` 仍视为未知。`models/desktop/ComposerDraft.tla` 检查单稿单次准备、重试、重开和发送确认，不证明附件或多稿迁移。
@@ -380,6 +389,20 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 证据：实现 `internal/lease`, `internal/app`, `cmd/zwai`；测试 `internal/lease`, `internal/app`, `cmd/zwai/engine_startup_test.go`；变更规则：同步架构、CLI 和恢复测试；来源：`ARCHITECTURE.md` 和 Git 历史。
 
 ## C-002 One turn per conversation
+
+- 从未读插入消息取回文字编辑时，按同一会话内的事件序号找到原回合。原规划模式或模式未知时只允许在规划中重发。保存副本不能证明消息仍未读，撤回不确定时保留待核对状态。见 `frontend/e2e/planning-unread.spec.ts`、`internal/store/draft_followup_test.go`。
+
+- 从队列取回文字编辑时，草稿保存和随后移除都须核对会话、消息 ID 和队列序号。复制后保留来源、点击时及保存时的规划限制。来源变化时不能删除新版本。保存后移除未确认时保留待核对副本。见 `internal/store/draft_followup_test.go`、`internal/engine/draft_followup_test.go`、`internal/server/draft_followup_test.go`、`frontend/e2e/planning-queue-edit.spec.ts`。
+
+- PC 在按下发送时保留规划限制，保存草稿、上传附件和空闲回退都不能丢失限制。明确的规划拒绝只解锁本次发送的原草稿，不清空正文或文件。响应丢失保留原有的待确认状态。见 `frontend/e2e/plan-followup.spec.ts`、`frontend/src/lib/composer-draft.test.ts`。
+
+- 接收消息前已观察到规划，或发送者带有 `planning_only:true` 时，后续读取会话不能将其作为执行输入。普通发送、空闲回退、排队、编辑、插入、回答问题和转发原有队列行均保留该限制。测试见 `internal/server/plan_input_http_test.go`、`internal/engine/plan_input_test.go`。
+- 规划中打开的历史编辑保留规划限制，拒绝后恢复草稿仍受该限制。历史替换与删除原消息在同一事务内核对准备时的会话模式。缺失或不一致时拒绝，不写回退标记，不删除旧消息、队列或已保留的工作者。测试见 `internal/store/rewind_mode_test.go`、`internal/engine/rewind_mode_test.go`、`internal/server/rewind_mode_http_test.go`、`frontend/e2e/planning-edit.spec.ts`。
+- 配对手机在读取电脑能力和上传前保留规划限制。规划中打开的历史编辑器也保留此限制。使用 `planning_input` 传递原动作，电脑不支持时不得降级重发。旧手机只能从电脑第一次观察到规划起受保护。测试见 `internal/remote/plan_input_relay_test.go`、`mobile/e2e/planning-input.spec.ts`。
+
+- 主管给出答案后尚未读取的人工补充，转入下一轮时保留规划权限。若此时已离开规划，消息留在队首，不能转入执行。验证见 `internal/engine/plan_unread_test.go` 和 `internal/engine/plan_unread_queue_test.go`。
+
+- 规划中排队或修改的消息，只能在规划中自动出队、单独启动或插入。缺少原模式的旧队列行同样处理。实施其他计划不能扩大这些消息的权限。拒绝时保留行和附件，不打断当前轮次，不跳过受限队首。覆盖 `internal/store/plan_followup_test.go`、`internal/server/plan_followup_http_test.go` 和 `internal/remote/plan_followup_relay_test.go`。
 
 - 人工继续与停止使用当前轮次及挂起身份。较早轮次或同轮上一次挂起的请求不能替当前等待作决定。普通迭代挂起身份在重新建立等待器时刷新，worker 收取沿用持久 `wait_id`，已确认的 Stop 优先。PC 与配对手机发送所显示的两个标识，旧客户端可沿用无标识的请求。证据：`models/lifecycle/HumanContinueTarget.tla`、`internal/server/continue_admission_test.go`、`internal/remote/iteration_continue_test.go`。
 
@@ -571,6 +594,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 - 工具开关：桌面/Web 输入框「工具」与 Settings 写入同一份目录例外列表。保存立即发布。MCP 服务器的 `enabled` 仍只由 Settings 写入。输入框按已启用服务器的 inspect 结果列出远端工具，默认开启，把关掉的远端名字写入该服务器的 `disabled_tools`；这不改变 `enabled`，也不使会话 fingerprint 失效。直接挂载时，下一次请求撤下该远端函数；渐进披露时 `list_tools` 省略这些名字，`call_tool` 在连接前返回 `tool_switched_off`。两种情况下调用都不执行。下一次主管或 worker 模型请求只带当前仍允许的、且本回合工具表已经挂载的工具；正在进行的回合同样生效。重新勾选本回合已挂载的内置工具或直接远端工具，下一次请求恢复。本回合开始时未挂载的目录项、MCP 服务器或单个远端工具不在中途加入，下一回合重建工具表时才出现。关掉后仍到达的调用不执行原工具，结果为 `ok:false`、`code:tool_switched_off`，并带上工具名。当前回合已经生成的系统提示可以继续提到刚关掉的工具或 MCP 代理。空的过滤结果必须是非 nil 空列表，避免下一次请求被回填成回合开始时的完整列表。提供商云端 `builtin_tools` 不走这组开关。手机不新增菜单；主机上已发布的配置仍作用于之后的模型请求。inspect 失败不编造工具，也不关掉服务器。证据：`internal/engine/tool_offer.go`、`internal/engine/tool_offer_http_test.go`、`internal/engine/mcp_remote_switch_test.go`、`internal/tools/tools.go`、`internal/mcpclient/tool.go`、`frontend/src/components/app/composer-tools.tsx`、`frontend/e2e/composer-tools.spec.ts`。关联 `F-130`、`F-176`、`C-041`。
 
+- Windows 的 `exec` 工具和各角色环境提示统一使用 `powershell.exe`。命令以非交互方式运行，禁用配置文件，标准输入输出按 UTF-8 处理。未指定超时时间或传入零时，前台命令默认可运行 30 秒，包含 PowerShell 启动时间。调用方可指定更短的期限，上限为 300 秒。工具保留原始工作目录、实时输出和退出码，拒绝要求 Bash `pipefail` 的调用。前台命令与前端构建各自持有独立的 Windows 作业对象，完成或取消时等待本次子进程退出。验证见 `internal/tools/exec_windows_test.go`、`internal/winjob` 和 `frontend/ensure_process_windows_test.go`。
+
 - `tools.enabled: [exec_session]` 显式启用 macOS／Linux 新建普通轮次的主管 `exec` 托管执行。一次调用启动一个原进程，短观察窗口结束时可以把仍在运行的命令交给当前轮次后台托管。引擎通过已有工具事件流推送输出，下一次模型请求携带已就绪且关联原调用 ID 的终态。主管可在当前所有者轮次用 `exec_status`、`wait_exec` 按会话 ID 查询有界的最近输出或真实终态。观察窗口默认 60 秒，从进入等待开始并随新输出续期。观察到期返回仍在运行，原命令继续。初次观察窗口可由 `yield_after_ms` 设置，显式 `pipefail` 保留管道失败。 同时显式启用 `exec_adaptive_observation` 时，单独命令和下一轮同 ID 短等待的真实退出可让同轮次的后续单独命令在下一次模型请求前继续观察至启动后五秒。显式初始窗口、并行工作和用户 steer 优先。观察结束后仍由原轮次托管进程，终态只按原调用交付一次。相同版本的查询可省略重复输出，模型输入中的输出引用必须指向同一请求内的原始证据，持久记录保留完整回执。配置的模型提供方报告请求预算时，主管在额度将尽时优先验证和交付。主管等待多个命令时，任一命令结束即可恢复，收齐终态后才接纳最终答复。已有后台进程时，符合静态形态的等待命令使用进程完成信号，标记或只读探针在唤醒后执行一次。显式延时及带其他工作的命令按原语义执行。相同执行输入连续产生两次相同非零退出和完整输出后，下一次调用返回原失败详情并要求改变做法，之后的模型请求仍提交相同调用则结束轮次。省略 `timeout_ms` 或传零时沿用所有者生命周期，显式正毫秒值设从命令启动计算的硬时限，上级截止可更早生效。Stop 或接管取消原进程组并等待清理。内核连续 30 秒确认同一进程组的全部活成员处于 job-control stop 后才自动终止。恢复时未知命令结果按原工作区或外部回执核对。验证：`internal/engine/exec_session_http_test.go`、`internal/engine/exec_observation_http_test.go`、`internal/engine/exec_retry_http_test.go`、`internal/engine/exec_poll_http_test.go`、`internal/tools/exec_session_process_test.go`。
 
 - `swarm.default_reasoning_effort` 为未显式选择推理档位的模型调用提供默认值，默认空并保留原调用行为。会话或调用已显式选择的 `none`／`low`／`medium`／`high` 优先。YAML 与 Settings API 使用同一字符串键，裁去首尾空白并转小写，无效字符串归空。Settings 保存省略或 `null` 保留锁内最新值，显式空字符串清除。非法类型在任何配置写入前以 `400` 拒绝。新 worker 在选择时固定有效档位，恢复沿用已存档位，旧空绑定继续省略该字段。关联 `F-130`、`F-170`。实现与验证见 `internal/config/config.go`、`internal/server/settings.go`、`internal/provider/provider.go`、`internal/provider/worker_model.go`、`internal/provider/default_reasoning_test.go`、`internal/config/default_reasoning_effort_test.go`、`internal/server/default_reasoning_effort_settings_test.go`、`internal/engine/default_reasoning_http_test.go`。本项为 Added。
@@ -674,7 +699,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 允许行为：不同渠道单独验收；禁止行为：把本地 APK/AAB 或未上传的 zip 称为远端发布，或从其他仓库安装；失败语义：构建、签名、下载错误可观察；不变量：用户可获取与显示版本一致的产物；边界条件：安装签名、新旧版本按数字比较、未打版本号的构建不提供升级。
 - Mac 安装 ZIP 的根目录 `zwai.app` 必须在 `Info.plist` 声明 `CFBundleIconFile=AppIcon.icns`，并包含有效的 Contents/Resources/AppIcon.icns 图标资源；发布入口在首次上传前检查这两处。运行时 Wails/Dock 图标不能代替 Finder 安装包图标。
 - Linux amd64/arm64 发布物分别为 `zwai-<version>-linux-<arch>.tar.gz`，只包含权限 0755 的普通文件 `zwai`；拒绝链接、额外条目、非 ELF64 little-endian 可执行文件，以及 amd64/arm64 文件名与 ELF 机器类型不一致的归档。CGO 关闭并使用 `server` tag，默认 Web 模式，原生桌面命令明确拒绝。批次必须显式包含 linux，旧台账行不新增交付义务；附件保持同名同字节不可变与远端 SHA-256 核验。构建不代替 Linux 运行验收。证据：`tools/release_linux.py`、`tools/test_release_linux.py`、`internal/release/linux_test.go`。
-- Windows 桌面发布物是同一版本的 `zwai-<version>-windows-amd64.zip` 与 `zwai-<version>-windows-arm64.zip`。每份 zip 的唯一文件是 `zwai.exe`，PE 机器类型必须与文件名一致（amd64 为 `0x8664`，arm64 为 `0xAA64`）。`make windows-release` 在 macOS 或 Linux 上交叉编译这两份，不要求 Windows SDK。`tools/release.py` 仅在批次工作集包含 windows 时上传；缺一、内容不符或同名附件哈希不同都拒绝，已有同名同 SHA-256 附件跳过且不覆盖。没有 windows 字段的旧 Issue 行不新增该平台，也不因此算未交付。Windows 通过下载对应 ZIP 安装。运行 `zwai.exe` 的桌面窗口需要系统 WebView2 运行时。交叉编译不代替在 Windows 上打开窗口的验收。证据：`internal/desktop/winpack`、`internal/update/zip.go`、`tools/release.py`、`tools/test_release_windows.py`。
+- Windows 桌面发布物是同一版本的 `zwai-<version>-windows-amd64.zip` 与 `zwai-<version>-windows-arm64.zip`。每份 zip 的唯一文件是 `zwai.exe`，PE 机器类型必须与文件名一致（amd64 为 `0x8664`，arm64 为 `0xAA64`）。新生成的 `zwai.exe` 必须使用 PE32+ GUI 子系统并嵌入应用图标，双击只打开桌面窗口。已发布的历史包按远端摘要核对原字节。`make windows-release` 在 macOS 或 Linux 上交叉编译这两份，不要求 Windows SDK。`tools/release.py` 仅在批次工作集包含 windows 时上传；缺一、内容不符或同名附件哈希不同都拒绝，已有同名同 SHA-256 附件跳过且不覆盖。没有 windows 字段的旧 Issue 行不新增该平台，也不因此算未交付。Windows 通过下载对应 ZIP 安装。运行 `zwai.exe` 的桌面窗口需要系统 WebView2 运行时。交叉编译不代替在 Windows 上打开窗口的验收。证据：`internal/desktop/winpack`、`internal/update/zip.go`、`tools/release.py`、`tools/test_release_windows.py`。
 - 修复结案与发布分开：需求行为、必要测试、文档及 review 通过，完整修复集成并推送 main 后关闭 Issue；提交数与等待时长未触发新版本也不延迟结案。关闭评论分别记录已发布端和待发布端，交付台账保留未发布记录（包含 closed Issues）。审计合并全部已验收代码记录的实际平台缺口，包括没有 iOS 台账行的 Mac-only 修复，去重且排除重复报告别名。已分配版本的旧批次只计入恢复集合，不借给下一版的提交数与等待时长；已公开交付的批次锁定版本和源码 SHA，仅恢复其未交付端。Issue 关闭不代表全端发布，发布失败仍须告警。
 - 混合平台批次的公共 Release 状态按平台记录；每个 Issue 的台账只把实际必需的平台标为已发布，无关平台保留 `not_required_by_behavior_change`，并按该 Issue 的全部必需端独立计算交付完成。首个经远端验证的平台公开后立即将统一版本和源码 SHA 锁定到全部批次行，部分交付不得再次取得新版本资格。
 - 同一处理轮次先确定由本流程处理的 Issue/worktree 集合，串行完成可推进修复的验收、review、完整主线集成与推送；真实阻塞或需求歧义的项明确暂挂。待本轮工作集合收口后，对最终主线一次审计、分配单一版本；不得因不同 worktree 或端而在同一轮提前发布中间源码。新版本发布前，私有批次的 `finalized_workset` 必须与实时审计的源码 SHA、完整 Issue 集合及必需平台一致，且不得有 `active_issue`。无关、他人负责或尚未验收的 open Issue 不无限阻挡已达提交数／时长门槛的批次。已公开批次仍按冻结版本和 SHA 恢复，其后集成的修复进入下一个合格批次。
@@ -854,6 +879,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 - 状态：active；类型：lifecycle / consistency / compatibility；作用范围：桌面更新提示、配对手机更新 Linux 主机、presence、更新服务和启动；关联功能：`F-190`。
 - 契约内容：桌面启动和持续运行每六小时自动检查；恢复可见、焦点或联网时仅在检查到期或上次检查失败后检查。自动失败保持安静，不清除已显示的可升级版本；已显示的手动检查错误在后续自动检查得到不支持结果时收起。菜单检查绕过缓存，明确显示当前、可用、不支持或具体错误。安装必须经用户确认；安装和重启期间不得自动或手动检查覆盖安装状态，较旧响应不得覆盖较新操作。
+- Windows 检查使用进程架构，最新发布缺少对应包时按页查找更新的正式版本。只接受本仓库中与版本、标签、架构完全对应的唯一下载地址。`download_only` 仅允许用户点击后打开系统浏览器，不能触发自动安装。Windows 的 `POST /api/update` 在下载或改变状态前返回 409。
 - 安装期间可通过只读 `GET /api/update/progress` 查看目标版本、阶段和实际下载字节；总量未知时不得显示虚构百分比。下载完成后区分安装与重启阶段。单次进度观测有界，失败或超时后继续查询，不将待决安装改成失败，安装终态以 `POST /api/update` 结果为准。检查和安装错误使用红色可访问警示；安装失败保留已确认目标版本，显式重试直接重发同版本安装，检查失败重试检查。
 - 原生窗口将真实 PID 经启动 URL 和 presence 登记；HTTP 拒绝负数或超过 2147483647 的 PID，信号发送端再次过滤越界值，避免整数截断成为进程组信号。确认安装后，以实际应用目标为范围跨引擎和进程只允许一个安装；不同数据目录、父目录别名和 `.app` 符号链接不能绕过同一包的安装锁，不同应用包互不阻塞。锁不依赖替换中的包 inode，成功后保持锁直到旧引擎退出，重复请求返回 `update.ErrBusy`，HTTP `409`、`code: update_busy`。失败释放锁，允许用户重试。
 - Linux 首次启用需要受保护的数据路径访问、本地用户确认与系统权限。`openat2` 返回 `ENOSYS` 时，逐项通过父目录描述符打开，检查符号链接和内核挂载 ID。内核能力探测只读，失败时在确认、初始化数据、执行 sudo 或联系现有引擎之前退出。运行中的引擎缺少 pidfd 安全交接能力时，安装器在接触引擎前要求通过原启动器正常停机。安装器拒绝覆盖已有不同服务，先启用开机服务，再以数据所有者身份请求 C-027 检查点。旧进程退出后才可在独占启动锁内核对租约并记录托管归属。竞争进程先获得所有权时拒绝接管，已启用的服务可重试。证据见 `cmd/zwai/linux_host_install_linux_test.go`、`internal/hostrecovery/data_linux_test.go`、`internal/hostrecovery/journal_linux_test.go` 和 `models/release/LinuxHostInstall.tla`。
@@ -864,6 +890,10 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 变更规则：同步 README、API、FEATURES、TESTING 和 CHANGELOG，并回归安装锁、启动失败恢复和更新提示竞态；来源：用户 2026-10-12 桌面自动更新需求与当前可达更新链路、Issue #77 的同包跨引擎旧备份丢失反例。
 
 ## C-025 Memory review evidence and commit
+
+- 普通、规划及子任务读取已挂载的 `skill_view`、`read_project_topic` 时，原目录和会话所在项目的记忆须仍开启，并核对总开关。移动会话不改投另一个同名技能。主题检索额外要求相关上下文开关开启，查找来源前后均须验证。拒绝不返回目录内容，也不增加技能查看次数。已有上下文快照仍可见，外部技能和原始历史查询独立。
+- 普通回合主管已挂载的 `memory` 和 `skill_manage` 绑定原会话、回合与项目。每次请求模型时按当前归属和记忆开关决定是否继续提供，实际调用在本地写入时再次检查。归属或权限不符返回 `scope_changed`，无法确认返回 `memory_scope_unavailable`，均为 `success: false`。自动复盘开关不控制主管直接写入。不得把旧调用改投新项目或共享库。
+- 回合复盘排队结束、请求模型和提交写入时，必须仍有原会话、原回合及匹配的记忆目标。每次技能写入、笔记提交和同类技能整理前重查归属与开关。关闭自动复盘后仍可手动复盘和整理已有技能。关闭项目或全局记忆时不再允许这些写入。已发出的请求可能返回，后续写入遭拒时记录 `scope_changed`，保留此前已完成的变更。移动会话不能将原提案改投另一项目或共享库。见 `internal/engine/review_scope_test.go`。
 
 - 自动复盘及项目提炼在草稿操作处绑定事件身份。补充和例外保留原文，重复的完整行不追加。引用均早于现版最新来源时拒绝修改或删除，诊断为 `stale_evidence`。草稿提交时校验笔记身份、更新时间、来源和人工保护状态，允许期间的阅读和激活。专题查阅的结果不能用作图谱、复盘或提炼的新证据。实现见 `internal/memory/note_history.go`、`internal/engine/review_validation.go` 和 `internal/engine/project_topic.go`。验证见 `internal/engine/review_lineage_test.go`、`internal/engine/project_topic_test.go`。
 
@@ -913,6 +943,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 ## C-027 Automatic bounded restart handoff
 
 - 状态：active；类型：lifecycle / consistency / compatibility；作用范围：swarm、engine、lease、server、PC shell；关联功能：`F-110`、`F-130`、`F-150`、`F-160`、`F-330`。
+- Windows 交接检查旧引擎的等待信号。其他进程持有句柄不延长引擎的生命周期，无法读取等待状态时不得认定退出。验证见 `internal/lease/lease_windows_test.go` 和生命周期模型 `windows-exited-handle`。
 - 升级下载完成时重新争用交接准入。在引擎锁内检查是否仍在启动恢复，或者备份或模型来源切换已取得数据目录。已经取得的操作优先，拒绝时不冻结任务或写交接成功。证据见 `internal/engine/restart_transfer_test.go` 和 `models/lifecycle/EngineLifecycle.tla`。
 - 契约内容：不同构建在当前 checkout 的前端准备成功后自动交接，无终端确认；准备后的引擎发现／交接检查、旧进程退出、新引擎监听共用 30 秒预算，依赖安装／前端构建时间不计入该预算。前端准备失败或取消时尚未开始交接，旧引擎继续服务；准备成功不代表后续进程已就绪。交接先冻结新工作并保存活动及停泊 registry 的初始检查点。所有 registry 共用最多 3 秒等待收尾和摘要，父截止时间更短时提前结束等待，为最终检查点保留时间。旧引擎在 19 秒请求截止前完成持久化才确认 ready。最终检查点保留已完成 worker 的结果及仍在途调用的未知状态。证据：`cmd/zwai/engine_frontend_test.go`、`internal/engine/restart_progress_test.go`。
 - 启动预算边界：30 秒约束交接、旧进程退出和新监听的正常目标，恢复耗时不计入该预算。ACK 成功且开始停止旧引擎后进入不可回退阶段；预算到期不得终止唯一自有替换子进程，继续按冷启动上限等待，每 10 秒输出进度；超过该上限本次 child 仍存活时保留它，并返回包含 child PID、日志路径和 `lease ownership unconfirmed` 的 pending 错误；这不证明它持有租约或已经就绪。锁被占用可能属于竞争者，锁空闲也不能证明 child 稍后不会 Acquire，两者均不授权截止时间终止 child；竞争失败由其单次 Acquire 报错后自然退出并被 Wait 回收。人工取消始终保留原取消原因并仅回收本次 child；交接前错误不授权强杀。证据：`cmd/zwai/engine_startup_forward_test.go`、`cmd/zwai/engine_restore_process_test.go`。
@@ -981,6 +1012,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 契约内容：
   - 空或 `chat_completions` 的 `api_mode` 保留现有 POST /chat/completions 行为；`responses` 显式选择 POST /responses，不根据名称猜测协议。
   - Responses 流式和非流式请求默认省略可选的 `include` 字段。端点返回的加密推理继续随原始 Responses 输出保留，并用于后续回放。验证见 `internal/provider/responses_test.go`。
+  - 流式本地函数的预览、执行和 Trace 共用初始调用 ID。仅当参数或输出项已完成、位置与名称一致、完整 JSON 参数逐字节相同且 ID 无歧义时，才接受 `response.completed` 重新分配的调用 ID。完整历史与增量续接使用最终 ID 配对。流中改名换号、跨位置复用、遗漏调用或已完成参数发生变化时拒绝整批执行。验证见 `internal/provider/responses_call_identity_test.go` 和 `internal/engine/responses_call_identity_test.go`。
   - `builtin_tools` 默认空；非空只允许 Responses。每项为完整对象，`type` 为非空字符串、不得重复，当前支持 web_search/web_search_preview/file_search/code_interpreter，嵌套参数原样保存。
   - 云端工具与实际 Agent 本地函数声明合并；只有 function_call 进入本地工具调度，云端 *_call 不能伪造成本地调用、spawn 或本地成功回执。
   - 云端调用状态同模型请求归属原 turn/agent/provider/model，保存在 `builtin_tool` 事件，并可通过一 ID Trace 重建；同请求中重复的同 ID/状态不重复计数。quiet 定时检查保持 Chat 安静，同时在 Trace Full log 保留收据。流式失败或取消不得伪造完成。

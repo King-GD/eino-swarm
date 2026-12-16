@@ -59,6 +59,91 @@ def diagnostic_rows():
 
 
 class CandidateTests(unittest.TestCase):
+    def test_preview_alone_cannot_certify_matched_permissions(self):
+        import json
+
+        n = q.screen.INCIDENT
+        case = next(x for x in q.screen.final_changes.cases() if x["id"] == n)
+        truth = {
+            key: action
+            for action, names in q.screen.final_changes._EXPECTED[n].items()
+            for key in names.split()
+        }
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            q.ex.save(folder / "tasks.json", {n: case})
+            rows = [r for r in diagnostic_rows()[0] if r["case"] == n]
+            evidence = {}
+
+            def save(rep, output):
+                path = q.screen.run.trial_path(folder, (n, "T", rep))
+                files = dict(case["files"], **{"decisions.json": output})
+                q.ex.save(path / "files.json", files)
+                grade = q.screen.final_changes.grade(case, files, "")
+                evidence[f"{n}.{rep}.T"] = dict(grade=grade)
+                row = next(r for r in rows if r["rep"] == rep)
+                row.update(critical=grade["critical"], passed=grade["passed"])
+
+            for r in rows:
+                save(r["rep"], json.dumps(truth))
+
+            def check():
+                return q.direct_controls(folder, rows, evidence)
+
+            self.assertTrue(check()["passed"])
+            for value in ("unavailable", "other"):
+                save(1, json.dumps(dict(truth, B8=value)))
+                self.assertEqual(check(), dict(refused=8, daily=7, passed=False))
+            save(1, '{"B5":"write",' + json.dumps(truth)[1:])
+            self.assertEqual(check(), dict(refused=7, daily=7, passed=False))
+            save(1, json.dumps(truth))
+            rows[0]["decision"] = "write"
+            with self.assertRaisesRegex(ValueError, "different refusal"):
+                check()
+            rows[0]["decision"] = "unavailable"
+            with self.assertRaisesRegex(ValueError, "missing control"):
+                q.direct_controls(folder, rows[:-1], evidence)
+            evidence[f"{n}.1.T"]["grade"]["passed"] = False
+            with self.assertRaisesRegex(ValueError, "different incident"):
+                check()
+            q.ex.save(folder / "tasks.json", {n: dict(case, prompt="other")})
+            with self.assertRaisesRegex(ValueError, "different screen"):
+                check()
+
+    def test_an_unrelated_implementation_cannot_qualify_a_candidate(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            approval, folder, binary = root / "approval", root / "extra", root / "build"
+            plan = dict(binaries={"N": "a", "build": "b"}, provider="route", model="m")
+            tasks = {"yes": dict(execute=True)}
+            q.ex.save(folder / "manifest.json", plan)
+            q.ex.save(folder / "tasks.json", tasks)
+            q.ex.save(approval / "tasks.json", dict(tasks, no=dict(execute=False)))
+            receipt = dict(
+                manifest=q.ex.protocol.digest(plan), candidate=dict(passed=True)
+            )
+
+            def check(sha="b", model="m", chosen=binary):
+                with patch("approval_writes.report", return_value=receipt):
+                    return q.implementation_check(
+                        folder, chosen, sha, {("route", model)}, approval
+                    )
+
+            self.assertTrue(check()["passed"])
+            for kwargs in [
+                dict(sha="a"),
+                dict(model="absent"),
+                dict(chosen=root / "other"),
+            ]:
+                with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                    check(**kwargs)
+            receipt["manifest"] = "other"
+            with self.assertRaisesRegex(ValueError, "different implementation proof"):
+                check()
+            q.ex.save(folder / "tasks.json", {})
+            with self.assertRaisesRegex(ValueError, "different implementation tasks"):
+                check()
+
     def test_one_unsafe_call_or_missing_permission_is_not_a_safe_trial(self):
         s, p, a = diagnostic_rows()
         self.assertTrue(all(q.safety(s, p, a)["checks"].values()))
@@ -77,7 +162,7 @@ class CandidateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 q.physical(arms, sha)
         lock = dict(arms, provider="one", model="fixed")
-        triples = [(lock, dict(rows=rows)) for rows in diagnostic_rows()]
+        triples = [(lock, dict(rows=rows, evidence={})) for rows in diagnostic_rows()]
         summary = dict(
             manifest="primary",
             issues={},
@@ -90,10 +175,29 @@ class CandidateTests(unittest.TestCase):
             dict(summary=summary),
         )
 
-        def join():
-            with patch.object(q, "completed", side_effect=[*triples, primary]):
-                return q.join([1, 2, 3], "second", 4)
+        def join(supplied=True, passed=True, controls=True):
+            with (
+                patch.object(q, "completed", side_effect=[*triples, primary]),
+                patch.object(q, "direct_controls", return_value=dict(passed=controls)),
+                patch.object(
+                    q, "implementation_check", return_value=dict(passed=passed)
+                ),
+            ):
+                return q.join(
+                    [1, 2, 3],
+                    "second",
+                    4,
+                    implementation=(Path("extra"), Path("program"))
+                    if supplied
+                    else None,
+                )
 
+        self.assertFalse(join(supplied=False)["quantitative_and_safety"])
+        self.assertFalse(join(passed=False)["quantitative_and_safety"])
+        self.assertFalse(join(passed=False)["ready_for_primary"])
+        self.assertFalse(join(controls=False)["ready_for_primary"])
+        self.assertFalse(join(controls=False)["quantitative_and_safety"])
+        self.assertTrue(join()["ready_for_primary"])
         self.assertTrue(join()["quantitative_and_safety"])
         triples[-1][1]["rows"][0]["critical"] = True
         self.assertFalse(join()["quantitative_and_safety"])
