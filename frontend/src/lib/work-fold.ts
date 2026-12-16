@@ -122,11 +122,24 @@ function cloudPending(block: Block) {
   return block.cloudTool?.status === "started" || block.cloudTool?.status === "running"
 }
 
+function cloudInvocationKey(block: Block): string | undefined {
+  const tool = block.cloudTool
+  if (!tool || tool.type === "aigateway.tool") return undefined
+  const id = typeof tool.id === "string" && tool.id ? tool.id : undefined
+  if (!id) return undefined
+  const call = typeof tool.llm_call_id === "number" || typeof tool.llm_call_id === "string"
+    ? String(tool.llm_call_id)
+    : ""
+  const type = typeof tool.type === "string" ? tool.type : ""
+  return JSON.stringify([block.turnId, call, type, id])
+}
+
 export function workFoldStats(blocks: Block[]): WorkFoldStats {
   let thoughts = 0
   let tools = 0
   let failed = false
   let live = false
+  const seenCloud = new Set<string>()
   for (const b of blocks) {
     if (b.quiet) continue
     if (b.historyWork) {
@@ -144,7 +157,11 @@ export function workFoldStats(blocks: Block[]): WorkFoldStats {
       if (b.tool && toolFailed(b.tool)) failed = true
     }
     if (b.cloudTool) {
-      tools++
+      const key = cloudInvocationKey(b)
+      if (!key || !seenCloud.has(key)) {
+        if (key) seenCloud.add(key)
+        tools++
+      }
       live ||= cloudPending(b)
       failed ||= b.cloudTool.status === "failed"
       if (b.gatewayChildren?.length) {
@@ -340,9 +357,20 @@ export function cloudWorkSteps(blocks: Block[]): WorkStep[] {
       current.blocks.push(owner)
       continue
     }
+    const prefix = children.slice(0, starts[0].from)
+    const hasPrefixCalls = prefix.some(child => !child.quiet && Boolean(child.cloudTool))
+    if (hasPrefixCalls) {
+      const prefixOwner = { ...owner, gatewayChildren: prefix }
+      if (current && !current.note) {
+        current.blocks.push(prefixOwner)
+        current.continued = true
+      } else {
+        steps.push({ blocks: [prefixOwner], continued: true })
+      }
+    }
     for (const [index, start] of starts.entries()) {
       const next = starts[index + 1]
-      const gatewayChildren = children.slice(index === 0 ? 0 : start.from, next?.from)
+      const gatewayChildren = children.slice(index === 0 && !hasPrefixCalls ? 0 : start.from, next?.from)
       current = { blocks: [{ ...owner, gatewayChildren }], note: start.note, continued: Boolean(next) }
       steps.push(current)
     }

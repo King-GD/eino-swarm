@@ -298,6 +298,33 @@ describe("workFoldStats", () => {
       live: true,
     })
   })
+
+  it("counts native Responses lifecycle snapshots once per model call and tool id", () => {
+    const firstInProgress = block({
+      id: "ws-1-in-progress",
+      kind: "notice",
+      seq: 1,
+      cloudTool: { type: "web_search_call", id: "ws_1", status: "in_progress", llm_call_id: 7 },
+    })
+    const firstCompleted = block({
+      id: "ws-1-completed",
+      kind: "notice",
+      seq: 2,
+      cloudTool: { type: "web_search_call", id: "ws_1", status: "completed", llm_call_id: 7 },
+    })
+    const secondCallSameId = block({
+      id: "ws-1-next-call",
+      kind: "notice",
+      seq: 3,
+      cloudTool: { type: "web_search_call", id: "ws_1", status: "failed", llm_call_id: 8 },
+    })
+    expect(workFoldStats([firstInProgress, firstCompleted])).toEqual({
+      thoughts: 0, tools: 1, failed: false, live: false,
+    })
+    expect(workFoldStats([firstInProgress, firstCompleted, secondCallSameId])).toEqual({
+      thoughts: 0, tools: 2, failed: true, live: false,
+    })
+  })
 })
 
 describe("workTickerFrames", () => {
@@ -604,5 +631,27 @@ describe("cloudWorkSteps", () => {
     const steps = cloudWorkSteps(calls)
     expect(steps).toEqual([{ blocks: calls }])
     expect(workFoldStats(steps[0].blocks)).toMatchObject({ tools: 7, failed: true })
+  })
+
+  it("keeps child calls before the first cloud message as an un-narrated prefix step", () => {
+    const gateway = { type: "aigateway.tool", request_id: "r1" }
+    const firstCall = block({ id: "c1", kind: "notice", seq: 2, cloudTool: { ...gateway, id: "c1", parent_call_id: "p", tool_name: "Lookup", status: "completed" } })
+    const note = block({ id: "note", kind: "answer", seq: 3, text: "Checked first source; checking second.", streaming: false })
+    const secondCall = block({ id: "c2", kind: "notice", seq: 4, cloudTool: { ...gateway, id: "c2", parent_call_id: "p", tool_name: "Verify", status: "completed" } })
+    const parent = block({
+      id: "p",
+      kind: "notice",
+      seq: 1,
+      cloudTool: { ...gateway, id: "p", agent: true, tool_name: "Review", status: "completed" },
+      gatewayChildren: [firstCall, note, secondCall],
+    })
+    const steps = cloudWorkSteps([parent])
+    expect(steps).toHaveLength(2)
+    expect(steps[0].note).toBeUndefined()
+    expect(steps[0].continued).toBe(true)
+    expect(steps[0].blocks[0].gatewayChildren?.map(c => c.id)).toEqual(["c1"])
+    expect(steps[1].note?.id).toBe("note")
+    expect(steps[1].continued).toBe(false)
+    expect(steps[1].blocks[0].gatewayChildren?.map(c => c.id)).toEqual(["note", "c2"])
   })
 })
