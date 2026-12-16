@@ -101,6 +101,7 @@ export interface Block {
   backoff?: BackoffContext
   /** One model output can span several manager turns and durable checkpoints. */
   messageId?: string
+  thoughtBreaks?: { after: string; offset: number }[]
   historyWork?: HistoryWork
   /** Still being streamed. Complete blocks stop showing a cursor and can be
    *  collapsed. */

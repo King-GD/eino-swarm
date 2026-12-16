@@ -270,6 +270,7 @@ function activeCloudCall(block: Block): CloudActivity {
   if (latest?.cloudTool && !cloudPending(latest)) {
     const stage = block.cloudTool?.stage
     const waitingSince = !active ? latest.receiptAt ?? latest.at : undefined
+    if (latest.cloudTool.status === "failed" && active) return active
     if (!active && stage === "using_tools") return { block: latest, waitingSince }
     if ((!stage || stage === "using_tools") && activitySeq(latest) > activitySeq(block) &&
         (!active || activitySeq(latest) > cloudActivitySeq(active))) {
@@ -285,11 +286,9 @@ export type WorkStep = {
   continued?: boolean
 }
 
-function stepBlockPending(block: Block): boolean {
-  if (block.quiet) return false
-  if (block.kind === "tool") return Boolean(block.tool?.pending)
-  if (block.cloudTool) return cloudPending(block)
-  return false
+export function stepCallBlocks({ blocks, note }: WorkStep): Block[] {
+  const children = note && blocks[0]?.gatewayChildren
+  return children ? [...children, ...blocks.slice(1)] : blocks
 }
 
 /** True while a step still has an in-flight tool call (local or cloud).
@@ -297,8 +296,7 @@ function stepBlockPending(block: Block): boolean {
  *  completed-calls label and any post-tool wait/thinking moves to the
  *  standalone live status row at the bottom. */
 export function stepHasPendingTool(step: WorkStep): boolean {
-  const blocks = step.note ? step.blocks.at(-1)?.gatewayChildren ?? [] : step.blocks
-  for (const block of blocks) {
+  for (const block of stepCallBlocks(step)) {
     if (block.quiet) continue
     if (block.kind === "tool" && block.tool?.pending) return true
     if (block.cloudTool) {
@@ -315,14 +313,10 @@ export function stepHasPendingTool(step: WorkStep): boolean {
 
 export function cloudWorkSteps(blocks: Block[]): WorkStep[] {
   const steps: WorkStep[] = []
-  let plain: Block[] = []
-  const flush = () => {
-    if (plain.length) steps.push({ blocks: plain })
-    plain = []
-  }
+  let current: WorkStep | undefined
   for (const owner of blocks) {
     if (owner.kind === "reasoning") {
-      flush()
+      current = undefined
       steps.push({ blocks: [owner] })
       continue
     }
@@ -339,22 +333,20 @@ export function cloudWorkSteps(blocks: Block[]): WorkStep[] {
       }
     }
     if (!starts.length) {
-      const prevHasCloud = plain.some(b => !b.quiet && Boolean(b.cloudTool))
-      const prevHasLocal = plain.some(b => !b.quiet && b.kind === "tool")
-      if (((owner.cloudTool && prevHasLocal) || (owner.kind === "tool" && prevHasCloud)) && !plain.some(stepBlockPending)) {
-        flush()
+      if (!current) {
+        current = { blocks: [] }
+        steps.push(current)
       }
-      plain.push(owner)
+      current.blocks.push(owner)
       continue
     }
-    if (plain.length) flush()
     for (const [index, start] of starts.entries()) {
       const next = starts[index + 1]
       const gatewayChildren = children.slice(index === 0 ? 0 : start.from, next?.from)
-      steps.push({ blocks: [{ ...owner, gatewayChildren }], note: start.note, continued: Boolean(next) })
+      current = { blocks: [{ ...owner, gatewayChildren }], note: start.note, continued: Boolean(next) }
+      steps.push(current)
     }
   }
-  flush()
   return steps
 }
 

@@ -42,6 +42,7 @@ import {
   GoalSessionTurn,
   TurnFooter,
   responseClockBlockId,
+  useTranscriptBlocks,
 } from "@/components/app/transcript-session"
 import { hasTurnProcess } from "@/components/app/work-fold"
 import { QueuedSteers } from "@/components/app/queued-steers"
@@ -72,13 +73,8 @@ import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 import { foldTurnItems, hasToolRow } from "@/lib/work-fold"
 import { turnSlices } from "@/lib/turn-boundary"
-import { visibleGoalNotices } from "@/lib/goal-notice"
-import { projectGatewayDelegations } from "@/lib/gateway-delegations"
-import { visibleModelRequestNotices } from "@/lib/model-request-blocked"
 
 export { Reasoning } from "@/components/app/transcript-reasoning"
-
-const EMPTY_BLOCKS: Block[] = []
 
 function rewindHidesEdit(cut: TranscriptState["rewindCut"], seq: number): boolean {
   return Boolean(cut && seq >= cut.from && seq <= cut.through)
@@ -117,12 +113,9 @@ export function Transcript({
   const manager = state.agents[MANAGER_ID]
   const endRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const blocks = useMemo(
-    () => projectGatewayDelegations(visibleModelRequestNotices(visibleGoalNotices(manager?.blocks ?? EMPTY_BLOCKS))),
-    [manager?.blocks],
-  )
   const apiTurns = useApp((s) => s.turns)
   const collapseProcess = useApp((s) => s.transcriptMode === "user")
+  const blocks = useTranscriptBlocks(manager?.blocks, collapseProcess)
   const navItems = useMemo(
     () => resolveTurnNavItems(blocks, apiTurns),
     [blocks, apiTurns],
@@ -185,8 +178,8 @@ export function Transcript({
     () => new Set(revealBlockIds(blocks, findQuery)),
     [blocks, findQuery],
   )
-  const blockCount = manager?.blocks.length ?? 0
-  const lastText = manager?.blocks.at(-1)?.text.length ?? 0
+  const blockCount = blocks.length
+  const lastText = blocks.at(-1)?.text.length ?? 0
   const lastUserId = useMemo(() => {
     for (let i = blocks.length - 1; i >= 0; i--) {
       if (blocks[i]?.kind === "user") return blocks[i].id

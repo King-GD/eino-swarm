@@ -292,6 +292,7 @@ test("a completed wait shows a compact status in the transcript", async ({ page 
 
 type ActivityEvent = {
   kind: string; seq: number; text: string; tool_call_id?: string; err?: string; agent_id?: string; role?: string
+  message_id?: string
 }
 
 async function replayActivity(page: Page) {
@@ -322,6 +323,93 @@ async function replayActivity(page: Page) {
   }, events)
 }
 
+test("seven consecutive local and hosted calls share one group between thoughts", async ({ page }) => {
+  const emit = await replayActivity(page)
+  await freshConversation(page)
+  await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+  const local = (seq: number, name: string) => [
+    { seq, kind: "tool_call", tool_call_id: name, text: `read({"file_path":"${name}.csv"})` },
+    { seq: seq + 1, kind: "tool_result", tool_call_id: name, text: "ok" },
+  ]
+  const hosted = (seq: number, id: string, result: string) =>
+    ["started", result].map((status, index) => ({
+      seq: seq + index, kind: "builtin_tool", text: JSON.stringify({
+        type: "aigateway.tool", request_id: "batch", id, tool_name: id, status,
+        error_message: status === "failed" ? "Missing entry" : undefined,
+      }),
+    }))
+  const transcript = page.getByTestId("transcript")
+  const group = transcript.getByTestId("work-fold")
+  await emit({ seq: 1, kind: "user_message", text: "Review" },
+    { seq: 2, kind: "reasoning", text: "First pass" }, ...local(3, "first"), ...hosted(5, "Lookup", "failed"))
+  await expect(group).toContainText("2 calls completed")
+  await group.press("Enter")
+  const [lastCall, lastResult] = local(15, "last")
+  await emit(...local(7, "second"), ...local(9, "third"),
+    ...hosted(11, "Compare", "completed"), ...hosted(13, "Check", "failed"), lastCall)
+  await expect(group).toContainText("Reading last.csv")
+  await expect(group).toBeFocused()
+  await emit(lastResult)
+  await expect(group).toHaveAttribute("aria-expanded", "true")
+  await expect(group).toHaveAttribute("aria-invalid", "true")
+  await expect(group).toContainText("7 calls completed")
+  await expect(transcript.getByTestId("live-activity")).toHaveCount(0)
+  const rows = transcript.getByRole("button", { name: /\.csv/ }).or(transcript.getByTestId("cloud-tool-notice"))
+  await expect(rows).toHaveText([/first\.csv/, /Lookup/, /second\.csv/, /third\.csv/, /Compare/, /Check/, /last\.csv/])
+  await expect(transcript.getByText("Missing entry", { exact: true })).toHaveCount(2)
+  await group.press("Space")
+  await emit({ seq: 17, kind: "reasoning", text: "Second pass" })
+  await expect(transcript.getByTestId("thought-toggle").or(group)).toHaveText([/Thought/, /7 calls completed/, /Thought/])
+  await emit({ seq: 18, kind: "agent_message", text: "Done" }, { seq: 19, kind: "done", text: "Done" })
+  await transcript.getByTestId("turn-process").click()
+  await expect(group).toContainText("7 calls completed")
+  await group.click()
+  await expect(rows).toHaveCount(7)
+})
+
+test("gateway retries update in place and resumed thinking follows the tool group", async ({ page }) => {
+  const emit = await replayActivity(page)
+  await freshConversation(page)
+  await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+  const call = (seq: number, id: string, status: string) => ({
+    seq, kind: "builtin_tool", text: JSON.stringify({
+      type: "aigateway.tool", request_id: "request", id, status, tool_name: "Lookup",
+      error_message: status === "failed" ? "Unavailable record" : undefined,
+    }),
+  })
+  const thought = { seq: 0, kind: "reasoning_delta", message_id: "output", text: "Checking" }
+  await emit({ seq: 1, kind: "user_message", text: "Review" }, thought)
+  const preview = page.getByTestId("thought-live-preview")
+  await expect(preview).toHaveText("Checking")
+  await emit(call(2, "first", "started"))
+  const group = page.getByTestId("work-fold")
+  await expect(group).toContainText("Lookup")
+  await expect(preview).toHaveCount(0)
+  const top = await group.evaluate(element => element.getBoundingClientRect().top)
+  await emit(call(3, "first", "failed"))
+  await expect(group).toHaveAttribute("aria-invalid", "true")
+  await expect(page.getByTestId("live-activity")).toHaveCount(0)
+  await group.focus()
+  await emit(call(4, "second", "started"))
+  await expect(group).toContainText("Lookup")
+  await expect(preview).toHaveCount(0)
+  await emit(call(5, "second", "failed"))
+  await expect(group).toContainText("2 calls completed")
+  await expect(page.getByTestId("live-activity")).toHaveCount(0)
+  await emit({ ...thought, text: "Checking again" })
+  await expect(preview).toHaveText("again")
+  expect(await group.evaluate(element => element.getBoundingClientRect().top)).toBeCloseTo(top, 0)
+  expect(await preview.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThan(top)
+  await expect(page.getByTestId("thought-toggle")).toHaveCount(2)
+  await expect(page.getByTestId("live-activity")).toHaveCount(0)
+  await expect(group).toBeFocused()
+  await group.press("Enter")
+  await expect(page.getByText("Unavailable record", { exact: true })).toHaveCount(2)
+  await emit({ ...thought, seq: 6, kind: "reasoning", text: "Checking again" })
+  await expect(preview).toHaveCount(0)
+  await expect(group).toHaveAttribute("aria-expanded", "true")
+})
+
 test("updates the live line on consecutive frames and keeps a fast child receipt", async ({ page }) => {
   await page.clock.install()
   const emit = await replayActivity(page)
@@ -346,7 +434,8 @@ test("updates the live line on consecutive frames and keeps a fast child receipt
   await expect(line).toHaveText("Orders · Completed · Inventory · In progress")
   await emit(tool(6, "Inventory", "completed"))
   await page.clock.runFor(32)
-  await expect(line).toHaveText("Inventory · Completed · Review · In progress")
+  await expect(page.getByTestId("live-activity")).toHaveCount(0)
+  await expect(page.getByTestId("work-fold")).toContainText("3 calls completed")
   await page.clock.runFor(5200)
   await expect(line).toHaveText("Waiting for cloud response")
   await expect(page.getByTestId("swap-line")).toHaveCSS("animation-name", "activity-sweep")
@@ -623,7 +712,7 @@ for (const palette of ["zwai", "fofa"]) {
     expect(Math.abs((await note.boundingBox())!.y - top)).toBeLessThan(2)
     await emit({ seq: 12, kind: "tool_result", tool_call_id: "check", text: "已核对" })
     await expect(groups.last()).toContainText("已完成 2 次工具调用")
-    await expect(transcript.getByTestId("live-activity")).toContainText("已返回")
+    await expect(transcript.getByTestId("live-activity")).toHaveCount(0)
     await emit({ seq: 0, kind: "delta", text: answer })
     await expect(transcript.getByRole("table")).toBeVisible()
     await expect(note).toBeVisible()

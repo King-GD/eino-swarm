@@ -50,6 +50,15 @@ export function cloudToolSummary(tool: Record<string, unknown>, locale: Locale =
   })
 }
 
+export function gatewayAgentChannel(tool: Record<string, unknown> | undefined): "reasoning" | "answer" | undefined {
+  if (tool?.type !== "aigateway.tool" || tool.agent !== true ||
+      typeof tool.text !== "string" || !tool.text ||
+      typeof tool.event_index !== "number" || !Number.isSafeInteger(tool.event_index) ||
+      tool.event_index < 0 || tool.event_index > 256) return undefined
+  if (tool.schema === "agent_reasoning.v2") return "reasoning"
+  if (tool.schema === "agent_output.v2") return "answer"
+}
+
 export function gatewayToolIdentity(tool?: Record<string, unknown>): string | undefined {
   if (tool?.type === "aigateway.tool" && typeof tool.request_id === "string" && typeof tool.id === "string") {
     return JSON.stringify([tool.request_id, tool.id])

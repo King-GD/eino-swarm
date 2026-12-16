@@ -1,21 +1,9 @@
-import { cloudToolSummary, gatewayToolIdentity, parseCloudTool } from "./cloud-tool"
+import { cloudToolSummary, gatewayAgentChannel, gatewayToolIdentity, parseCloudTool } from "./cloud-tool"
 import type { AgentState, Block } from "./transcript"
 import { append, block, closeStreaming } from "./transcript-blocks"
 import type { SwarmEvent } from "./types"
 
-function gatewayAgentChannel(tool: Record<string, unknown> | undefined): "reasoning" | "answer" | undefined {
-  if (tool?.type !== "aigateway.tool" || tool.agent !== true ||
-      typeof tool.text !== "string" || !tool.text ||
-      typeof tool.event_index !== "number" || !Number.isSafeInteger(tool.event_index) ||
-      tool.event_index < 0 || tool.event_index > 256) return undefined
-  if (tool.schema === "agent_reasoning.v2") return "reasoning"
-  if (tool.schema === "agent_output.v2") return "answer"
-}
-
 export function applyCloudToolReceipt(manager: AgentState, ev: SwarmEvent) {
-  if (!ev.agent_id || ev.agent_id === manager.id) {
-    closeStreaming(manager, "reasoning", ev.turn_id)
-  }
   const metadata = parseCloudTool(ev.text)
   const content = gatewayAgentChannel(metadata)
   const text = content && typeof metadata.text === "string" ? metadata.text : cloudToolSummary(metadata)
@@ -27,6 +15,9 @@ export function applyCloudToolReceipt(manager: AgentState, ev: SwarmEvent) {
     entry.turnId === ev.turn_id && gatewayToolIdentity(entry.cloudTool) === invocation &&
     (content ? entry.cloudTool?.event_index === metadata.event_index : !gatewayAgentChannel(entry.cloudTool)))
   if (existing === -1) {
+    if (row.agentId === manager.id && !content && !metadata.parent_call_id) {
+      closeStreaming(manager, "reasoning", ev.turn_id)
+    }
     append(manager, row)
   } else if (!content) {
     const prior = manager.blocks[existing]
@@ -35,6 +26,31 @@ export function applyCloudToolReceipt(manager: AgentState, ev: SwarmEvent) {
 }
 
 type Delegation = Block & { gatewayChildren: Block[] }
+
+export function projectGatewayThoughts(blocks: Block[]): Block[] {
+  if (!blocks.some(row => row.thoughtBreaks?.length)) return blocks
+  const calls = new Set(blocks.filter(row => row.cloudTool && !row.quiet).map(row => row.id))
+  const resumed = new Map<string, Block>()
+  const rows: Block[] = []
+  for (const row of blocks) {
+    const breaks = row.thoughtBreaks?.filter(part => calls.has(part.after))
+    if (!breaks?.length) {
+      rows.push(row)
+      const continuation = resumed.get(row.id)
+      if (continuation) rows.push(continuation)
+      continue
+    }
+    rows.push({ ...row, text: row.text.slice(0, breaks[0].offset), streaming: false })
+    for (const [index, part] of breaks.entries()) {
+      const next = breaks[index + 1]
+      const text = row.text.slice(part.offset, next?.offset)
+      if (text.trim()) resumed.set(part.after, {
+        ...row, id: `${row.id}:after:${part.after}`, text, streaming: !next && row.streaming,
+      })
+    }
+  }
+  return rows
+}
 
 function invocationKey(row: Block, parent = false): string {
   const tool = row.cloudTool

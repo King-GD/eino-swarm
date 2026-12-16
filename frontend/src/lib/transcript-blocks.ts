@@ -1,3 +1,4 @@
+import { gatewayAgentChannel } from "./cloud-tool"
 import type { AgentState, Block, BlockKind, TranscriptState } from "./transcript"
 import type { SwarmEvent } from "./types"
 
@@ -135,7 +136,20 @@ function replaceIdentified(agent: AgentState, ev: SwarmEvent, kind: "reasoning" 
     if (text.length < prev.text.length) {
       if (ev.seq > prev.seq) blocks[i] = { ...prev, seq: ev.seq }
     } else if (!(streaming && !prev.streaming && text === prev.text)) {
-      blocks[i] = { ...prev, text, streaming, seq: ev.seq || prev.seq }
+      const next = { ...prev, text, streaming, seq: ev.seq || prev.seq }
+      if (kind === "reasoning" && agent.id === MANAGER_ID && !prev.streaming &&
+          text.length > prev.text.length && text.startsWith(prev.text)) {
+        for (let index = blocks.length - 1; index > i; index--) {
+          const row = blocks[index]
+          if (row.turnId !== prev.turnId || row.agentId !== agent.id || row.quiet) continue
+          if (!row.cloudTool || row.cloudTool.parent_call_id || gatewayAgentChannel(row.cloudTool)) continue
+          if (row.id !== prev.thoughtBreaks?.at(-1)?.after) {
+            next.thoughtBreaks = [...(prev.thoughtBreaks ?? []), { after: row.id, offset: prev.text.length }]
+          }
+          break
+        }
+      }
+      blocks[i] = next
     }
   }
   agent.blocks = blocks

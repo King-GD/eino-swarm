@@ -2,10 +2,52 @@ import { describe, expect, it } from "vitest"
 
 import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents } from "./transcript"
 import { cloudToolSummary } from "./cloud-tool"
-import { projectGatewayDelegations } from "./gateway-delegations"
+import { projectGatewayDelegations, projectGatewayThoughts } from "./gateway-delegations"
 import type { SwarmEvent } from "./types"
 
 describe("provider-executed tool events", () => {
+  it("keeps cumulative reasoning intact while placing new text after the matching turn's calls", () => {
+    const base = { thread_id: "thread", turn_id: "turn", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
+    const thought = { ...base, kind: "reasoning_delta", message_id: "one", seq: 0, text: "Before" }
+    const call = { ...base, kind: "builtin_tool", seq: 3, text: JSON.stringify({
+      type: "aigateway.tool", request_id: "batch", id: "lookup", status: "started",
+    }) }
+    const before = reduceEvents(emptyTranscript(), [
+      thought, { ...call, seq: 1, turn_id: "older" },
+      { ...call, seq: 2, agent_id: "other", text: JSON.stringify({ ...JSON.parse(call.text), id: "worker" }) },
+    ])
+    expect(before.agents.manager.blocks[0].streaming).toBe(true)
+    const resumed = reduceEvents(before, [call, { ...thought, text: "Before After" }])
+    const rows = resumed.agents.manager.blocks
+    expect(rows.filter(row => row.kind === "reasoning")).toHaveLength(1)
+    expect(rows[0].text).toBe("Before After")
+    const projected = projectGatewayThoughts(rows)
+    expect(projected[0]).toMatchObject({ text: "Before", streaming: false })
+    expect(projected.at(-1)).toMatchObject({ text: " After", streaming: true })
+    expect(projectGatewayThoughts([rows[0]])[0].text).toBe("Before After")
+    const finished = reduceEvent(resumed, { ...base, kind: "delta", seq: 0, text: "Answer" })
+    expect(projectGatewayThoughts(finished.agents.manager.blocks).some(row => row.kind === "reasoning" && row.streaming)).toBe(false)
+  })
+
+  it("anchors resumed manager thinking to the delegation even after a child posts an update", () => {
+    const base = { thread_id: "thread", turn_id: "turn", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
+    const thought = { ...base, kind: "reasoning_delta", message_id: "one", seq: 0, text: "Before" }
+    const owner = { type: "aigateway.tool", request_id: "batch", id: "owner", agent: true, status: "running" }
+    const state = reduceEvents(emptyTranscript(), [
+      thought,
+      { ...base, kind: "builtin_tool", seq: 1, text: JSON.stringify(owner) },
+      { ...base, kind: "builtin_tool", seq: 2, text: JSON.stringify({
+        ...owner, schema: "agent_output.v2", event_index: 1, text: "Child progress",
+      }) },
+      { ...thought, text: "Before After" },
+    ])
+    const rows = projectGatewayThoughts(projectGatewayDelegations(state.agents.manager.blocks))
+    expect(rows.map(row => row.kind)).toEqual(["reasoning", "notice", "reasoning"])
+    expect(rows[0]).toMatchObject({ text: "Before", streaming: false })
+    expect(rows[1].gatewayChildren?.[0].text).toBe("Child progress")
+    expect(rows[2]).toMatchObject({ text: " After", streaming: true })
+  })
+
   it("updates each concurrent gateway invocation in place through success and failure", () => {
     const event: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 1, kind: "builtin_tool", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
     const tool = (seq: number, id: string, status: string) => ({

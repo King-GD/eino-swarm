@@ -173,7 +173,7 @@ describe("WorkFold live ticker", () => {
     expect(screen.getByTestId("row-r")).toBeVisible()
   })
 
-  it("separates completed local tools from a following cloud delegation", () => {
+  it("counts consecutive local tools and a cloud delegation in one disclosure", () => {
     const cloudAgent = block({
       id: "cloud-1",
       kind: "notice",
@@ -199,11 +199,13 @@ describe("WorkFold live ticker", () => {
         ]}
       />,
     )
-    const folds = screen.getAllByTestId("work-fold")
-    expect(folds).toHaveLength(2)
-    expect(folds[0]).toHaveTextContent("2 calls completed")
-    expect(folds[1]).toHaveTextContent("2 calls completed")
-    expect(screen.getByTestId("live-activity")).toBeInTheDocument()
+    const fold = screen.getByTestId("work-fold")
+    expect(fold).toHaveTextContent("4 calls completed")
+    fireEvent.click(fold)
+    expect(screen.getAllByTestId(/^row-/).map(row => row.dataset.testid)).toEqual([
+      "row-tool-1", "row-tool-2", "row-cloud-1",
+    ])
+    expect(screen.queryByTestId("live-activity")).toBeNull()
   })
 
   it("marks intermediate answers as process commentary without styling the final answer", () => {

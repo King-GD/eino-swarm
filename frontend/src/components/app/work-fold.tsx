@@ -26,6 +26,7 @@ import {
   liveWorkIndex,
   needsHeartbeat,
   planningTailAfterAnswer,
+  stepCallBlocks,
   stepHasPendingTool,
   workFoldStats,
   workTickerFrames,
@@ -136,8 +137,7 @@ export function TurnBlockList({
         ? stepVisible[0]
         : undefined
     }
-    const inline = turnFold && !running && !steps.some(step => Boolean(step.note)) &&
-      steps.filter(step => !singleStepBlock(step)).length === 1 && (onlyGroup || Boolean(singleDetail))
+    const inline = turnFold && !running && steps.length === 1 && !steps[0].note && (onlyGroup || Boolean(singleDetail))
     const active = item === liveItem ? activeWorkStep(steps) : -1
     return steps.map((step, index) => {
       const only = singleStepBlock(step)
@@ -196,21 +196,8 @@ export function TurnBlockList({
   }
   return <div className="contents">
     {rows}
-    {tailFrame && view === "user" ? (
-      <div
-        data-testid="live-activity"
-        data-find-ignore=""
-        className={cn(
-          "wb-live-work flex min-w-0 items-center gap-2 px-2 py-1 text-(length:--chrome-font-size)",
-          tailFrame.failed ? "text-destructive" : "text-muted-foreground",
-        )}
-      >
-        {tailFrame.failed
-          ? <CircleAlert aria-hidden className="size-3.5 shrink-0" />
-          : <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />}
-        <LiveTicker frame={tailFrame} />
-        {activitySuffix}
-      </div>
+    {tailFrame && (tailFrame.pending || tailFrame.waitingSince) && view === "user" ? (
+      <LiveTail frame={tailFrame}>{activitySuffix}</LiveTail>
     ) : planningTail && view === "user" ? (
       <div data-testid="planning-tail" data-find-ignore="" className="wb-heartbeat text-xs">
         <Loader2 aria-hidden className="size-3.5 animate-spin" />
@@ -282,8 +269,8 @@ export function WorkFold({
   const t = useT()
   const threadId = useApp((s) => s.activeId)
   const ranges = useMemo(() => blocks.flatMap((b) => b.historyWork ? [b.historyWork] : []), [blocks])
-  const owner = note && blocks.at(-1)
-  const stats = workFoldStats(owner?.gatewayChildren ?? blocks)
+  const owner = note && blocks[0]
+  const stats = workFoldStats(stepCallBlocks({ blocks, note }))
   if (owner && !continued && owner.cloudTool?.status === "failed") stats.failed = true
   const [localOpen, setLocalOpen] = useState(false)
   const loadHistory = localOpen || (inline && !searchOnly)
@@ -346,11 +333,11 @@ export function WorkFold({
               <Button variant="outline" size="sm" onClick={retry}>{t("transcript.historyWorkRetry")}</Button>
             </div>
           ) : null}
-          {(stepCalls ? cloudCallRows(stepCalls) : rows).map((b) => (
+          {(stepCalls ? [...cloudCallRows(stepCalls), ...rows.slice(1)] : rows).map((b) => (
             <div key={b.id} className="min-w-0">{renderBlock(b, undefined, historyMatch?.ids.has(b.id))}</div>
           ))}
-          {completed && stepCalls && note && (
-            <CloudStepDetails blocks={blocks} note={note} renderBlock={renderBlock} />
+          {completed && stepCalls && owner && note && (
+            <CloudStepDetails owner={owner} note={note} renderBlock={renderBlock} />
           )}
         </div>
       ) : null}
@@ -367,26 +354,29 @@ export function WorkFold({
   </>
 }
 
-function CloudStepDetails({ blocks, note, renderBlock }: {
-  blocks: Block[]
+function CloudStepDetails({ owner, note, renderBlock }: {
+  owner: Block
   note: Block
   renderBlock: (block: Block) => ReactNode
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const gatewayChildren = open ? owner.gatewayChildren?.filter(child =>
+    child.id !== note.id && (!child.cloudTool || child.gatewayChildren)) : undefined
   return (
     <Disclosure open={open} onOpenChange={setOpen} testId="cloud-step-details"
       summary={<><ChevronRight aria-hidden className={cn("size-3.5", open && "rotate-90")} />{t("transcript.cloudStepDetails")}</>}>
-      {open && blocks.map(block => {
-        const gatewayChildren = block.gatewayChildren?.filter(child =>
-          child.id !== note.id && (!child.cloudTool || child.gatewayChildren))
-        return <div key={block.id}>{renderBlock(gatewayChildren ? { ...block, gatewayChildren } : block)}</div>
-      })}
+      {open && <div>{renderBlock({ ...owner, gatewayChildren })}</div>}
     </Disclosure>
   )
 }
 
 function LiveTicker({ frame }: { frame: WorkTickerFrame }) {
+  const t = useT()
+  return <SwapLine itemKey={frame.id} text={formatWorkTicker(frame, t)} active={!frame.failed} />
+}
+
+function LiveTail({ frame, children }: { frame: WorkTickerFrame; children: ReactNode }) {
   const t = useT()
   const since = Date.parse(frame.waitingSince ?? "")
   const [quietSince, setQuietSince] = useState<number>()
@@ -396,10 +386,20 @@ function LiveTicker({ frame }: { frame: WorkTickerFrame }) {
     const timer = window.setTimeout(() => setQuietSince(since), remaining)
     return () => window.clearTimeout(timer)
   }, [since])
-  const waiting = quietSince === since
-  return <SwapLine itemKey={waiting ? "waiting" : frame.id}
-    text={waiting ? t("transcript.cloudWaiting") : formatWorkTicker(frame, t)}
-    active={waiting || !frame.failed} />
+  if (Number.isFinite(since) && quietSince !== since) return null
+  return (
+    <div
+      data-testid="live-activity"
+      data-find-ignore=""
+      className="wb-live-work flex min-w-0 items-center gap-2 px-2 py-1 text-(length:--chrome-font-size) text-muted-foreground"
+    >
+      <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />
+      {quietSince === since
+        ? <SwapLine itemKey="waiting" text={t("transcript.cloudWaiting")} active />
+        : <LiveTicker frame={frame} />}
+      {children}
+    </div>
+  )
 }
 
 function foldLabel(stats: WorkFoldStats, t: Translate): string {

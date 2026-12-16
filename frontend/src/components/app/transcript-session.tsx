@@ -1,11 +1,22 @@
 import { CircleCheck } from "lucide-react"
-import type { ReactNode } from "react"
+import { useMemo, type ReactNode } from "react"
+import { visibleGoalNotices } from "@/lib/goal-notice"
+import { projectGatewayDelegations, projectGatewayThoughts } from "@/lib/gateway-delegations"
+import { visibleModelRequestNotices } from "@/lib/model-request-blocked"
 import type { TurnActivity } from "./heartbeat"
 import { TurnBlockList, type SharedTurnFold } from "@/components/app/work-fold"
 import { formatClockTime, formatDuration, formatTurnTime } from "@/lib/utils"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
 import { useT } from "@/lib/use-t"
 import type { Block, TurnState } from "@/lib/transcript"
+
+export function useTranscriptBlocks(source: Block[] | undefined, userView: boolean) {
+  return useMemo(() => {
+    const visible = visibleModelRequestNotices(visibleGoalNotices(source ?? []))
+    const blocks = projectGatewayDelegations(visible)
+    return userView ? projectGatewayThoughts(blocks) : blocks
+  }, [source, userView])
+}
 
 export function GoalSessionTurn({
   blocks,

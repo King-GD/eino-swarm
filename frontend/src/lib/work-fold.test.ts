@@ -591,23 +591,18 @@ describe("cloudWorkSteps", () => {
     ])
   })
 
-  it("separates completed cloud tools from a following local tool without mutating the cloud count", () => {
-    const c1 = block({
-      id: "c1",
+  it("keeps consecutive calls together across changes of execution location", () => {
+    const hosted = (id: string, status: "completed" | "failed") => block({
+      id,
       kind: "notice",
-      seq: 1,
-      cloudTool: { type: "aigateway.tool", request_id: "r1", id: "h1", tool_name: "hosted_tool", status: "completed" },
+      cloudTool: { type: "aigateway.tool", request_id: "r1", id, tool_name: "hosted_tool", status },
     })
-    const c2 = block({
-      id: "c2",
-      kind: "notice",
-      seq: 2,
-      cloudTool: { type: "aigateway.tool", request_id: "r1", id: "h2", tool_name: "hosted_tool", status: "completed" },
-    })
-    const localFetch = { ...tool, id: "local-fetch", seq: 3 }
-    expect(cloudWorkSteps([c1, c2, localFetch]).map((s) => s.blocks.map((b) => b.id))).toEqual([
-      ["c1", "c2"],
-      ["local-fetch"],
-    ])
+    const calls = [
+      tool, hosted("first-cloud", "failed"), { ...tool, id: "second" }, { ...tool, id: "third" },
+      hosted("second-cloud", "completed"), hosted("third-cloud", "failed"), { ...tool, id: "last" },
+    ].map((call, index) => ({ ...call, seq: index + 1 }))
+    const steps = cloudWorkSteps(calls)
+    expect(steps).toEqual([{ blocks: calls }])
+    expect(workFoldStats(steps[0].blocks)).toMatchObject({ tools: 7, failed: true })
   })
 })
