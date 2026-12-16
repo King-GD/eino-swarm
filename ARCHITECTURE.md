@@ -3577,6 +3577,20 @@ and establishes no semantic boundary. No view replaces or truncates a hit.
 
 The same opt-in switch offers a read-only `read_project_topic` tool to manager and workers. Each
 lookup reads current project knowledge, notes and skill descriptions.
+For an enabled project with up to eight distinct standalone unsigned
+integer literals in its notes, the manager and workers may also receive a
+bounded arithmetic comparison on the model's copy of a file receipt.
+Only the latest complete small UTF-8 CSV read is eligible, with at most
+one file per batch. Topic or history lookups may follow. Other actions,
+new user messages, ambiguous calls or withdrawn topic access stop reuse.
+The first record supplies candidate labels. Each reference value selects
+nonconstant columns after the first whose unsigned values span that number.
+Each group preserves row order and separates the cells below, at and above
+the reference with exact integer arithmetic. A repeated first field cannot
+merge two records. The byte limit for the extra content is the smaller of
+2,048 and the configured note limit.
+A view that would overflow is omitted in full. It never changes the trace,
+file, memory catalog or available tools.
 Heading pages include nested sections. The cursor binds the exact query
 and source revisions. A complete previous note digest can locate the live
 entry. The tool can resolve up to three event pointers for each of the two
