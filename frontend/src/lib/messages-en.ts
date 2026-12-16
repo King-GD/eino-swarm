@@ -448,6 +448,8 @@ export const en = {
   "transcript.historyWorkRetry": "Retry",
   "transcript.workFoldTool": "1 call completed",
   "transcript.workFoldTools": "{n} calls completed",
+  "transcript.clientFoldTool": "1 tool call",
+  "transcript.clientFoldTools": "{n} tool calls",
   "transcript.workReturned": "Returned",
   "transcript.workFailures": "Includes failed calls",
   "transcript.cloudProgress": "Cloud agent progress",

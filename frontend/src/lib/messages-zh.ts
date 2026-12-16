@@ -445,6 +445,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.historyWorkRetry": "重试",
   "transcript.workFoldTool": "已完成 1 次工具调用",
   "transcript.workFoldTools": "已完成 {n} 次工具调用",
+  "transcript.clientFoldTool": "1 次工具调用",
+  "transcript.clientFoldTools": "{n} 次工具调用",
   "transcript.workReturned": "已返回",
   "transcript.workFailures": "有调用失败",
   "transcript.cloudProgress": "云端任务进度",

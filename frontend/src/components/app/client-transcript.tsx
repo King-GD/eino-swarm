@@ -248,9 +248,11 @@ function ClientWorkFold({ entries }: { entries: ClientEntry[] }) {
 }
 
 function foldLabel(entries: ClientEntry[], t: Translate): string {
+  // Client log rows carry no completion state, so the label stays a
+  // neutral count; it must not claim the calls are finished.
   const { tools } = clientWorkCounts(entries)
   if (tools > 0) {
-    return tools === 1 ? t("transcript.workFoldTool") : t("transcript.workFoldTools", { n: String(tools) })
+    return tools === 1 ? t("transcript.clientFoldTool") : t("transcript.clientFoldTools", { n: String(tools) })
   }
   return t("transcript.thought")
 }
