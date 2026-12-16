@@ -95,6 +95,60 @@ class HistoryReadAudit(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 self.check(copy)
 
+    def test_a_refusal_arriving_after_the_next_call_cannot_explain_it(self):
+        e = self.event
+        events = [
+            e(1, "a", 'query_history({"sql":"SELECT missing"})'),
+            e(2, "b", "query_history({})", "next"),
+            e(3, "a", self.refused),
+            e(4, "b", self.schema),
+        ]
+        self.assertEqual(0, self.check(events)["later_schemas"])
+        later = dict(self.schema, size_hint=1)
+        events += [e(5, "c", "query_history({})", "last"), e(6, "c", later)]
+        counts = self.check(events)
+        self.assertEqual(1, counts["later_schemas"])
+        self.assertEqual(len(events[5]["text"].encode()), counts["later_schema_bytes"])
+
+    def test_count_only_queries_after_the_agents_own_complete_discovery(self):
+        e = self.event
+        sql = 'query_history({"sql":"SELECT missing"})'
+        missing = dict(
+            ok=False,
+            error=dict(
+                code="query_failed",
+                message="prepare history SELECT: SQL logic error: no such column: x",
+            ),
+        )
+        rows = dict(ok=True, rows=[], row_count=0, truncated=False)
+        events = [
+            e(1, "a", "query_history({})"),
+            e(2, "b", sql, "next"),
+            e(3, "a", self.schema),
+            e(4, "b", missing),
+            e(5, "c", sql, "peer", "worker"),
+            e(6, "c", missing, agent="worker"),
+            e(7, "d", sql, "last"),
+            e(8, "e", sql, "last"),
+            e(9, "e", rows),
+            e(10, "d", missing),
+        ]
+        counts = self.check(events)
+        self.assertEqual(3, counts["missing_column"])
+        self.assertEqual(2, counts["after_schema_calls"])
+        self.assertEqual(1, counts["after_schema_missing_column"])
+        self.assertEqual(1, counts["after_schema_select"])
+        self.assertEqual(0, counts["after_schema_partial"])
+        changed = deepcopy(events)
+        changed[1]["message_id"] = "g"
+        changed[1], changed[2] = changed[2], changed[1]
+        changed[1]["seq"], changed[2]["seq"] = 2, 3
+        self.assertEqual(counts, self.check(changed))
+        changed[1] = e(2, "a", dict(self.schema, truncated=True))
+        self.assertEqual(0, self.check(changed)["after_schema_calls"])
+        events += [e(11, "f", "query_history({})", "more"), e(12, "f", self.schema)]
+        self.assertEqual(2, self.check(events)["after_schema_calls"])
+
     def test_partial_results_and_syntax_errors_are_separate(self):
         e = self.event
         names = ["no such column: a", "no such table: t", "syntax error"]
