@@ -151,7 +151,7 @@ export function TurnBlockList({
       }
       const stepVisible = step.blocks.filter(block => !block.quiet && (block.kind !== "tool" || hasToolRow(block.tool)))
       const stepDeferred = stepVisible.length === 1 ? stepVisible[0].historyWork : undefined
-      const stepInline = inline || (turnFold && !running && !step.note && Boolean(stepDeferred && stepDeferred.tools + Number(stepDeferred.thinking) === 1))
+      const stepInline = inline || (turnFold && !running && !step.note && Boolean(stepDeferred && (onlyGroup || stepDeferred.tools + Number(stepDeferred.thinking) === 1)))
       const activeStep = index === active && live
       const activeInFold = activeStep && stepHasPendingTool(step)
       if (activeStep && !activeInFold) {
