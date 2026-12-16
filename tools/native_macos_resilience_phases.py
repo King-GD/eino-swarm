@@ -226,8 +226,14 @@ def journal_rows(context):
             for line in path.read_text().splitlines() if line.strip()]
 
 
+def pixel_ready(row):
+    """A product ready proves the current nonce pixels only without a reason.
+    `pattern_unverified` admits a live window but is not acceptance evidence."""
+    return row.get("phase") == "ready" and not row.get("reason")
+
+
 def ready_session(context, harness):
-    rows = [row for row in journal_rows(context) if row.get("phase") == "ready"
+    rows = [row for row in journal_rows(context) if pixel_ready(row)
             and row.get("shell_pid") == context["app_pid"] and row.get("engine_pid") == context["engine_pid"]
             and re.fullmatch(r"[0-9a-f]{16}", row.get("session_id", ""))]
     if not rows:
@@ -236,7 +242,7 @@ def ready_session(context, harness):
 
 
 def ready_matches(row, harness, *, pid, engine, session, generation, since):
-    return (row.get("phase") == "ready" and row.get("shell_pid") == pid and row.get("engine_pid") == engine
+    return (pixel_ready(row) and row.get("shell_pid") == pid and row.get("engine_pid") == engine
             and type(row.get("generation")) is int and row["generation"] == generation
             and type(row.get("attempt")) is int and 1 <= row["attempt"] <= 2
             and row.get("session_id") == session and bool(re.fullmatch(r"[0-9a-f]{16}", session))
@@ -248,7 +254,7 @@ def validate_replacement(verified, initial, old, engine, harness):
         ready, recovered, replacing = (verified[key] for key in ("ready", "recovered", "replacing"))
         exited, session = verified["original_exit"], verified["session_id"]
         start, pixel, commit = (harness.timestamp(row["at"]) for row in (replacing, ready, recovered))
-        if (initial.get("phase") != "ready" or initial.get("shell_pid") != old["pid"]
+        if (not pixel_ready(initial) or initial.get("shell_pid") != old["pid"]
                 or initial.get("session_id") != session or initial.get("engine_pid") != engine
                 or type(initial.get("generation")) is not int
                 or not ready_matches(ready, harness, pid=ready["shell_pid"], engine=engine, session=session,
@@ -435,7 +441,7 @@ def accept_evidence(directory, result, cleanup, name, harness):
     retained = journal_rows(dict(data=directory))
     initial = proof["ready"]
     if (not verified.get("journal") or any(row not in retained for row in verified["journal"])
-            or initial not in retained or initial.get("phase") != "ready"
+            or initial not in retained or not pixel_ready(initial)
             or initial.get("shell_pid") != target["shell"]["pid"]
             or initial.get("engine_pid") != result["engine_pid_before"]
             or initial.get("session_id") != verified["session_id"]

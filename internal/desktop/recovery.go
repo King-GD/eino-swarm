@@ -45,6 +45,10 @@ type RecoveryDiagnostic struct {
 // the probe pattern. It is evidence for diagnosis, never a recovery step.
 const RecoveryPhaseUnverified = "probe_unverified"
 
+// RecoveryReadyUnverified is the ready reason when liveness, not the current
+// pattern, admitted the window. Native acceptance needs a ready without it.
+const RecoveryReadyUnverified = "pattern_unverified"
+
 // RecoveryProbe explains an unverified probe with counts and layout scalars.
 // It never carries pixels or page content.
 type RecoveryProbe struct {
@@ -234,12 +238,8 @@ func (c *recoveryController) run(ctx context.Context) {
 	probeStage := "probe_not_started"
 	var probeStarted time.Time
 	var first, second color.NRGBA
-	// The last challenge whose complete pattern was seen. A later snapshot that
-	// still shows it after newer acknowledgements is a stale frame.
-	var verified struct {
-		challenge     string
-		first, second color.NRGBA
-	}
+	// Earlier challenges a frozen frame could still show.
+	var history recoveryChallengeHistory
 	var geometry recoveryProbeGeometry
 	unverified := false
 	location := recoveryLocationFromURL(c.windowURL)
@@ -344,7 +344,7 @@ func (c *recoveryController) run(ctx context.Context) {
 				clearProbe()
 				// A live renderer acknowledged this challenge after two frames and
 				// WebKit rendered a fresh snapshot. A flat visible window, a failed
-				// capture or the last verified challenge's complete pattern is a
+				// capture or an earlier drawn challenge's complete pattern is a
 				// failed paint. A missing current pattern alone is unverifiable: zoom,
 				// top-layer content or colour handling can hide it while the page works.
 				probeStage = ""
@@ -356,11 +356,12 @@ func (c *recoveryController) run(ctx context.Context) {
 					probeStage = "snapshot_error"
 				case snapshotMatchesProbe(input.pixels, first, second, input.probe):
 					current = true
-					verified.challenge, verified.first, verified.second = input.probe, first, second
-				case verified.challenge != "" && snapshotMatchesProbe(input.pixels, verified.first, verified.second, verified.challenge):
+					history.verified = recoveryChallenge{token: input.probe, first: first, second: second}
+				case history.shows(input.pixels, input.probe):
 					probeStage = "snapshot_stale"
 				}
 				if probeStage != "" {
+					unverified = false
 					state.failed(now)
 					report("probe_failed", probeStage)
 					continue
@@ -376,7 +377,11 @@ func (c *recoveryController) run(ctx context.Context) {
 				probeStage = "probe_not_pending"
 				if !ready {
 					ready = true
-					report("ready", "")
+					readyReason := ""
+					if !current {
+						readyReason = RecoveryReadyUnverified
+					}
+					report("ready", readyReason)
 					if c.opts.Ready != nil {
 						if err := c.opts.Ready(ctx); err != nil {
 							report("replacement_failed", "handoff_not_committed")
@@ -395,6 +400,9 @@ func (c *recoveryController) run(ctx context.Context) {
 				location = attribution
 			}
 			geometry = readRecoveryProbeGeometry(input.message)
+			// The page drew this challenge before acknowledging it, even if its
+			// snapshot later fails or never returns.
+			history.drawn(recoveryChallenge{token: challenge, first: first, second: second})
 			snapshotPending = true
 			probeStage = "snapshot_pending"
 			snapshotCtx, cancelSnapshot := context.WithDeadline(ctx, state.pendingUntil)
@@ -465,6 +473,7 @@ func (c *recoveryController) run(ctx context.Context) {
 				report("reloading", "renderer_unresponsive")
 				clearProbe()
 				document++
+				unverified = false
 				expected = location
 				awaitingLocation = expected != (recoveryLocation{})
 				c.navigation.Store(0)

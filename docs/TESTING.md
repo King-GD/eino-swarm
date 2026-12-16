@@ -3810,7 +3810,10 @@ caller across success, long refusal output, malformed JSON, timeout and storage
 failure; legacy choose-file receipt paths remain compatible.
 
 Automatic replacement acceptance reads the successor's current session,
-generation, engine and fresh pixel-ready event before QA activation. Activating
+generation, engine and fresh pixel-ready event before QA activation. A `ready`
+with reason `pattern_unverified` admitted a live window without the current
+pattern; `pixel_ready` in `tools/native_macos_resilience_phases.py`, the MCP
+startup reader and the resilience context refuse it as acceptance evidence. Activating
 an unready successor could unpause its health controller and manufacture the
 evidence being tested. `tools/test_native_macos_resilience_phases.py` regresses a
 helper that would create ready only when the test activates it; that helper must
@@ -4079,13 +4082,19 @@ changed cell) out of reload and replacement for 90 virtual seconds. Each probe
 waits for its capture and for the actor to consume it, so virtual time cannot
 outrun the acknowledgement. It requires one `probe_unverified` journal row per
 streak, a new row after a verified probe ends the streak, a successor that still
-commits, and bounded page geometry. A frame that keeps the last verified
-challenge's pattern must fail as `snapshot_stale` and reload. Against the code
+commits with `ready` reason `pattern_unverified`, and bounded page geometry.
+A frame that keeps the last verified challenge's pattern, or one frozen on a
+drawn challenge whose own capture failed, must fail as `snapshot_stale` and
+reload. A failure or reload ends the unverified streak. The probe waits use the
+capture context, which ends only after the result is queued, then a same-time
+actor barrier; no polling guess advances virtual time. Against the code
 shipped through v0.2.13 the cover case reloads after 30 seconds through
 `snapshot_mismatch`, as in the 2026-12-16 user journal
 ([investigation](diagnostics/desktop-probe-mismatch-20261216.md)).
 `recovery_location_script_test.go` executes the emitted script and checks that
-page geometry is optional and cannot override the challenge fields. The real
+page geometry is optional, cannot override the challenge fields, and that
+hostile values (BigInt, a throwing `toJSON`, oversized strings, an unsupported
+selector) neither block the callback nor push it past the 2048-byte limit. The real
 Trace adapter regression in `cmd/zwai/desktop_recovery_http_test.go` keeps
 `probe_unverified` in the local journal only.
 The retry regressions check that a timed-out successor leaves the second
@@ -6873,7 +6882,8 @@ python3 tools/model_check.py --fetch phone-roster-current phone-roster-ignore-ti
 pixel thresholds, ScreenCaptureKit or the wall-clock grace. A WebKit match is
 healthy only when the visible body is not flat. A fresh snapshot without the
 current pattern is a live renderer and stays healthy unless the body is flat; a
-snapshot that still shows the last verified challenge is stale and fails. A
+snapshot whose sampled paint is stale fails. Which earlier challenges count
+as stale is the controller's history and stays with the Go regressions. A
 missed, hidden or refused capture stays with the WebKit result. The first foreground failure reloads
 once; a later failure opens a successor on the same engine, and the second
 successor exhausts the budget. Leaving the foreground starts a new grace and
@@ -6889,7 +6899,7 @@ budget while the window is away and must break `RecoveryStaysInForeground`.
 `renderer-recovery-mismatch-spends` restores the decision shipped through
 v0.2.13 (a live snapshot without the current pattern failed) and must break
 `UnverifiedLiveStaysHealthy`. `renderer-recovery-stale-as-live` accepts a frame
-that still shows the last verified challenge and must break `StaleIsNotHealthy`.
+sampled as stale and must break `StaleIsNotHealthy`.
 The reach witnesses keep a readable body, a flat body, the reload, the
 successor, a healthy unknown capture, a healthy unverified snapshot and a stale
 frame reachable. `make model-check` includes

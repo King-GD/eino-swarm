@@ -260,6 +260,8 @@ def ready_record(raw, session, binding, start):
     ready = [row for row in records if row["phase"] == "ready"]
     if len(ready) > 1:
         raise ValueError("product ready identity is not unique")
+    if ready and ready[0].get("reason"):
+        raise ValueError("product ready admitted a live window without verified pixels")
     return ready[0] if ready else None
 
 

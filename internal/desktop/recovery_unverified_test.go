@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"image/color"
 	"regexp"
-	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -123,10 +125,10 @@ func TestUnverifiablePatternKeepsALiveRendererWithoutRecovery(t *testing.T) {
 					mu.Unlock()
 					probe(script)
 				}
-				h.c.capture = func(context.Context) ([]byte, error) {
+				h.c.capture = func(ctx context.Context) ([]byte, error) {
 					mu.Lock()
 					defer mu.Unlock()
-					captured <- verified
+					signalWhenDelivered(ctx, captured, verified)
 					if verified {
 						return probePixels(last.challenge, last.first, last.second, 0, 0, false), nil
 					}
@@ -141,7 +143,9 @@ func TestUnverifiablePatternKeepsALiveRendererWithoutRecovery(t *testing.T) {
 			if event.Navigation != "" || !event.JournalOnly() {
 				t.Fatalf("unverified probe is not a journal-only liveness record: %+v", event)
 			}
-			h.phase(t, "ready")
+			if ready := h.phase(t, "ready"); ready.Reason != RecoveryReadyUnverified {
+				t.Fatalf("liveness-only ready claimed verified pixels: %+v", ready)
+			}
 			<-captured
 			for round := 0; round < 18; round++ {
 				h.advance(int(recoveryProbeInterval / time.Second))
@@ -175,19 +179,25 @@ func TestUnverifiablePatternKeepsALiveRendererWithoutRecovery(t *testing.T) {
 	}
 }
 
-// settleCapture waits for one probe capture and for the actor to consume its
-// result, so virtual time cannot outrun a live renderer's acknowledgement.
+// signalWhenDelivered reports after the controller has queued or consumed this
+// capture's result: the capture context ends only after the result send, or
+// when the actor clears the probe that consumed it.
+func signalWhenDelivered[T any](ctx context.Context, delivered chan<- T, value T) {
+	go func() {
+		<-ctx.Done()
+		delivered <- value
+	}()
+}
+
+// settleCapture waits for one delivered capture result and for the actor to
+// consume it, so virtual time cannot outrun a live renderer's acknowledgement.
 func settleCapture(t *testing.T, h *recoveryHarness, captured <-chan bool) bool {
 	t.Helper()
 	var verified bool
 	select {
 	case verified = <-captured:
 	case <-time.After(time.Second):
-		t.Fatal("probe capture missing")
-	}
-	deadline := time.Now().Add(100 * time.Millisecond)
-	for len(h.c.in) == 0 && time.Now().Before(deadline) {
-		runtime.Gosched()
+		t.Fatal("probe capture result missing")
 	}
 	flushRecoveryLocations(t, h)
 	return verified
@@ -201,7 +211,7 @@ func TestUnverifiablePatternStillCommitsALiveSuccessor(t *testing.T) {
 	})
 	h.advance(1)
 	h.phase(t, RecoveryPhaseUnverified)
-	if event := h.phase(t, "ready"); event.Attempt != 1 {
+	if event := h.phase(t, "ready"); event.Attempt != 1 || event.Reason != RecoveryReadyUnverified {
 		t.Fatalf("successor readiness changed its inherited budget: %+v", event)
 	}
 	h.action(t, "commit")
@@ -225,7 +235,9 @@ func TestPreviousChallengeFrameIsStaleAndStillReloads(t *testing.T) {
 		}
 	})
 	h.advance(1)
-	h.phase(t, "ready")
+	if ready := h.phase(t, "ready"); ready.Reason != "" {
+		t.Fatalf("verified ready carried a liveness reason: %+v", ready)
+	}
 	h.advance(int(recoveryProbeInterval / time.Second))
 	if failure := h.phase(t, "probe_failed"); failure.Reason != "snapshot_stale" || failure.Probe != nil {
 		t.Fatalf("stale frame lost its category: %+v", failure)
@@ -308,4 +320,103 @@ func TestOnlyUnverifiedProbesStayOutOfTheTrace(t *testing.T) {
 	if !(RecoveryDiagnostic{Phase: RecoveryPhaseUnverified}).JournalOnly() {
 		t.Fatal("unverified liveness entered the Trace")
 	}
+}
+
+// A challenge the page drew but whose own capture failed is still history: a
+// frame frozen on it must fail as stale rather than pass as unverified.
+func TestFrameFrozenOnAChallengeWhoseCaptureFailedIsStale(t *testing.T) {
+	var mu sync.Mutex
+	var calls int
+	var frozen []byte
+	h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
+		capture := h.c.capture
+		h.c.capture = func(ctx context.Context) ([]byte, error) {
+			pixels, err := capture(ctx)
+			mu.Lock()
+			defer mu.Unlock()
+			calls++
+			switch {
+			case calls == 1:
+				return pixels, err
+			case calls == 2:
+				frozen = pixels
+				return nil, errors.New("capture failed")
+			default:
+				return append([]byte(nil), frozen...), nil
+			}
+		}
+	})
+	h.advance(1)
+	h.phase(t, "ready")
+	h.advance(int(recoveryProbeInterval / time.Second))
+	if failure := h.phase(t, "probe_failed"); failure.Reason != "snapshot_error" {
+		t.Fatalf("failed capture lost its category: %+v", failure)
+	}
+	h.advance(int(recoveryProbeInterval / time.Second))
+	if failure := h.phase(t, "probe_failed"); failure.Reason != "snapshot_stale" {
+		t.Fatalf("frame frozen on a drawn challenge passed as live: %+v", failure)
+	}
+	h.advance(30)
+	h.phase(t, "reloading")
+	h.action(t, "reload")
+}
+
+func TestChallengeHistoryKeepsVerifiedAndBoundedRecentDraws(t *testing.T) {
+	first := color.NRGBA{R: 50, G: 70, B: 90, A: 255}
+	second := color.NRGBA{R: 205, G: 185, B: 165, A: 255}
+	token := func(i int) string { return fmt.Sprintf("a53c9e1172d4b6%02x", i) }
+	var history recoveryChallengeHistory
+	history.verified = recoveryChallenge{token: token(0), first: first, second: second}
+	for i := 1; i <= recoveryStaleHistory+1; i++ {
+		history.drawn(recoveryChallenge{token: token(i), first: first, second: second})
+	}
+	shows := func(i int) bool {
+		return history.shows(probePixels(token(i), first, second, 0, 0, false), "ffffffffffffffff")
+	}
+	if !shows(0) || !shows(2) || !shows(recoveryStaleHistory+1) {
+		t.Fatal("history lost the verified or a recent drawn challenge")
+	}
+	if shows(1) {
+		t.Fatal("history kept more than its bound")
+	}
+	if history.shows(probePixels(token(5), first, second, 0, 0, false), token(5)) {
+		t.Fatal("the current challenge counted as its own stale frame")
+	}
+}
+
+// A failure or a reload ends an unverified streak, so the next document's
+// first unverifiable probe is recorded again.
+func TestUnverifiedStreakEndsOnFailureAndReload(t *testing.T) {
+	var mu sync.Mutex
+	mode := "flat"
+	h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
+		h.c.capture = func(context.Context) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if mode == "error" {
+				return nil, errors.New("capture failed")
+			}
+			return flatProbePixels(color.NRGBA{R: 250, G: 250, B: 250}), nil
+		}
+	})
+	setMode := func(next string) { mu.Lock(); mode = next; mu.Unlock() }
+	h.advance(1)
+	h.phase(t, RecoveryPhaseUnverified)
+	setMode("error")
+	h.advance(int(recoveryProbeInterval / time.Second))
+	h.phase(t, "probe_failed")
+	setMode("flat")
+	h.advance(int(recoveryProbeInterval / time.Second))
+	h.phase(t, RecoveryPhaseUnverified)
+	// The renderer stops answering; reload starts a new document.
+	h.responsive.Store(false)
+	h.advance(25)
+	h.phase(t, "reloading")
+	h.action(t, "reload")
+	h.responsive.Store(true)
+	body := strings.Replace(recoveryLocationBody(t, recoveryLocation{ThreadID: "th_real", ProjectID: "pr_real", DraftKey: "thread:th_real"}), `"document":0`, `"document":1`, 1)
+	h.c.raw(h.c.window, body, &application.OriginInfo{Origin: h.c.origin, IsMainFrame: true})
+	flushRecoveryLocations(t, h)
+	h.advance(int(recoveryProbeInterval / time.Second))
+	h.phase(t, RecoveryPhaseUnverified)
 }

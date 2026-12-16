@@ -127,6 +127,39 @@ func probeMatchedCells(pixels []byte, first, second color.NRGBA, challenge strin
 	return best
 }
 
+// recoveryStaleHistory bounds the earlier challenges compared with an
+// unverified snapshot. It spans 80 seconds of probes, longer than the health,
+// reload and successor deadlines that a frozen frame must fail through.
+const recoveryStaleHistory = 16
+
+type recoveryChallenge struct {
+	token         string
+	first, second color.NRGBA
+}
+
+// recoveryChallengeHistory holds the last verified challenge and the recent
+// challenges the page drew. A fresh snapshot that still shows one of them is a
+// stale frame, even when the drawn challenge's own capture failed.
+type recoveryChallengeHistory struct {
+	verified recoveryChallenge
+	recent   [recoveryStaleHistory]recoveryChallenge
+	next     int
+}
+
+func (h *recoveryChallengeHistory) drawn(c recoveryChallenge) {
+	h.recent[h.next] = c
+	h.next = (h.next + 1) % len(h.recent)
+}
+
+func (h *recoveryChallengeHistory) shows(pixels []byte, current string) bool {
+	for _, c := range append([]recoveryChallenge{h.verified}, h.recent[:]...) {
+		if c.token != "" && c.token != current && snapshotMatchesProbe(pixels, c.first, c.second, c.token) {
+			return true
+		}
+	}
+	return false
+}
+
 // recoveryProbeGeometry is what the page measured about its own probe. Each
 // value is optional: a page that cannot measure still acknowledges the probe.
 type recoveryProbeGeometry struct {
@@ -290,5 +323,6 @@ const previous=window.__zwaiRecoveryLocationBridge;if(!previous||previous.sessio
 if(!window.__zwaiNativeRuntimeReady){send("wails:runtime:ready");window.__zwaiNativeRuntimeReady=true;}let e=document.getElementById("zwai-native-render-probe");if(!e){e=document.createElement("div");e.id="zwai-native-render-probe";e.setAttribute("aria-hidden","true");document.documentElement.appendChild(e);}
 e.style.cssText="position:fixed;left:0;top:0;width:16px;height:16px;pointer-events:none;z-index:2147483647;contain:strict;display:grid;grid-template-columns:repeat(8,2px);grid-template-rows:repeat(8,2px)";
 const colours=["rgb(%d,%d,%d)","rgb(%d,%d,%d)"],bytes=p.challenge.match(/../g).map(v=>parseInt(v,16));if(e.children.length!==64)e.replaceChildren();for(let i=0;i<64;i++){let c=e.children[i];if(!c){c=document.createElement("i");e.appendChild(c);}c.style.cssText="display:block;width:2px;height:2px;background:"+colours[(bytes[i>>3]>>(7-(i&7)))&1];}
-requestAnimationFrame(()=>requestAnimationFrame(()=>{const a=window.__zwaiRecoveryAttribution||{};const m=f=>{try{return f()}catch(_){}};const r=m(()=>e.getBoundingClientRect());send(JSON.stringify({dpr:m(()=>window.devicePixelRatio),viewport_scale:m(()=>window.visualViewport.scale),probe_width:m(()=>r.width),root_zoom:m(()=>parseFloat(window.getComputedStyle(document.documentElement).zoom)),top_layer:m(()=>!!document.querySelector(":modal,:popover-open")),...p,thread_id:typeof a.thread_id==="string"?a.thread_id:"",turn_id:typeof a.turn_id==="string"?a.turn_id:"",project_id:typeof a.project_id==="string"?a.project_id:"",draft_key:typeof a.draft_key==="string"?a.draft_key:""}));}));})();`, origin, string(payload), first.R, first.G, first.B, second.R, second.G, second.B)
+requestAnimationFrame(()=>requestAnimationFrame(()=>{const a=window.__zwaiRecoveryAttribution||{};const m=f=>{try{return f()}catch(_){}},n=(f,l)=>{const v=m(f);return typeof v==="number"&&v>0&&v<=l?v:undefined};const r=m(()=>e.getBoundingClientRect());const base={...p,thread_id:typeof a.thread_id==="string"?a.thread_id:"",turn_id:typeof a.turn_id==="string"?a.turn_id:"",project_id:typeof a.project_id==="string"?a.project_id:"",draft_key:typeof a.draft_key==="string"?a.draft_key:""};
+send(JSON.stringify({dpr:n(()=>window.devicePixelRatio,16),viewport_scale:n(()=>window.visualViewport.scale,16),probe_width:n(()=>r.width,1024),root_zoom:n(()=>parseFloat(window.getComputedStyle(document.documentElement).zoom),16),top_layer:m(()=>document.querySelector(":modal,:popover-open")!==null)===true||undefined,...base}));}));})();`, origin, string(payload), first.R, first.G, first.B, second.R, second.G, second.B)
 }

@@ -22,7 +22,9 @@ EXTENDS Naturals
    StaleCountsAsLive accepts a frame that still shows the previous challenge.
 
    Pixel thresholds, capture timeouts and the wall-clock grace are not this
-   protocol. The successor is the same engine because this model has no
+   protocol. "stale" is a sampled input: which earlier challenges a frame is
+   compared with (the controller's history) is checked by the Go regressions,
+   not here. The successor is the same engine because this model has no
    second engine. *)
 
 CONSTANTS
@@ -80,11 +82,12 @@ TypeOK ==
     /\ (sampled => presented /= "none" /\ webkit /= "none")
     /\ (~sampled => presented = "none" /\ webkit = "none")
 
+\* Same order as the controller: a flat visible body is reported first.
 Classify(body, paint) ==
-    IF paint = "stale" /\ ~StaleCountsAsLive THEN "stale"
-    ELSE IF paint = "miss" /\ MismatchSpendsRecovery THEN "mismatch"
-    ELSE IF body = "flat" /\ ~IgnorePresentedFrame THEN "blank"
+    IF body = "flat" /\ ~IgnorePresentedFrame THEN "blank"
     ELSE IF body = "unknown" /\ UnknownCountsAsFlat THEN "blank"
+    ELSE IF paint = "stale" /\ ~StaleCountsAsLive THEN "stale"
+    ELSE IF paint = "miss" /\ MismatchSpendsRecovery THEN "mismatch"
     ELSE "healthy"
 
 Sample ==

@@ -254,6 +254,21 @@ class FaultEvidenceTests(unittest.TestCase):
         self.assertLess(events.index("dismiss-error"),events.index("check"))
         self.assertEqual(events[-1],"reopen");self.assertTrue(result["fault_verified"])
 
+    def test_liveness_only_ready_is_not_pixel_acceptance(self):
+        row=dict(phase="ready",shell_pid=300,engine_pid=9,generation=1,attempt=1,session_id="0123456789abcdef",
+                 at="2026-12-16T02:00:00Z")
+        harness=SimpleNamespace(timestamp=lambda value:1.0)
+        match=lambda candidate:phases.ready_matches(candidate,harness,pid=300,engine=9,session="0123456789abcdef",
+                                                   generation=1,since=0.0)
+        self.assertTrue(phases.pixel_ready(row));self.assertTrue(match(row))
+        unverified=dict(row,reason="pattern_unverified")
+        self.assertFalse(phases.pixel_ready(unverified));self.assertFalse(match(unverified))
+        data=self.root/"liveness-only";(data/"diagnostics").mkdir(parents=True)
+        context=dict(data=data,app_pid=300,engine_pid=9)
+        (data/"diagnostics"/"desktop-live.jsonl").write_text(json.dumps(unverified)+"\n")
+        with self.assertRaisesRegex(RuntimeError,"pixel-ready"):
+            phases.ready_session(context,harness)
+
     def test_runtime_waits_past_pixel_ready_until_commit_and_original_exit(self):
         fixture=self.fixture;clock=[fixture.now];polls=[]
         context=dict(case_id=fixture.case,app=fixture.app,app_pid=200,engine_pid=9,data=self.root,

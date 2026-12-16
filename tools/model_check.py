@@ -2208,7 +2208,7 @@ CASES: tuple[Case, ...] = (
           "historical, shipped through v0.2.13: a live snapshot without the current pattern reloaded and replaced the window",
           ("MismatchSpendsRecovery",), "UnverifiedLiveStaysHealthy", model="renderer-recovery"),
     _case("renderer-recovery-stale-as-live",
-          "seeded: a frame that still shows the last verified challenge counts as a live renderer",
+          "seeded: a frame sampled as stale (an earlier challenge's pattern) counts as a live renderer",
           ("StaleCountsAsLive",), "StaleIsNotHealthy", model="renderer-recovery"),
     *(_case(name, "witness", witness=witness, model="renderer-recovery") for name, witness in (
         ("renderer-recovery-reach-content", "NeverHealthyContent"),

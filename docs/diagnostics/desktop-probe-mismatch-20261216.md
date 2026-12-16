@@ -56,8 +56,12 @@ depend on the pattern match.
   the best matched-cell count and the page's own device pixel ratio, viewport
   scale, probe CSS width, root zoom and top-layer state. The row has no pixels
   and does not enter the Trace.
-- A snapshot that still shows the last verified challenge's complete pattern is
-  a stale frame (`snapshot_stale`) and keeps the existing reload/successor path.
+- A snapshot that still shows the last verified challenge, or one of the 16
+  most recently drawn challenges (including one whose own capture failed), is a
+  stale frame (`snapshot_stale`) and keeps the existing reload/successor path.
+- A liveness-only `ready` carries the reason `pattern_unverified`. The product
+  still commits the successor; native acceptance requires a `ready` without a
+  reason as current-pixel evidence.
   A missing callback, a pending or failed snapshot, an empty image and a flat
   visible window are still failures.
 - `models/desktop/RendererRecovery.tla` restores the v0.2.13 decision as
@@ -74,6 +78,10 @@ verified pattern fails as stale.
 - The second successor stayed non-visible and timed out. Readiness still needs
   an active window. Diagnosing why it did not come forward needs the native
   activation records, which this bundle lacks.
+- A frozen frame that shows no recognizable earlier challenge (for example a
+  zoomed or covered corner, or a challenge older than the 16-probe history) is
+  treated as live. Health, reload and successor deadlines all expire well
+  inside that history for a frame frozen on a recent challenge.
 - A page whose painted content is frozen but not flat is still not detected
   when WebKit keeps rendering the probe corner. The previous rule verified that
   corner the same way, so this gap is unchanged.

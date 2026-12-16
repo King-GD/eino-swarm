@@ -68,7 +68,8 @@ function receiver(options = {}) {
     style: {}, children: [], setAttribute() {},
     appendChild(child) { this.children.push(child); },
     replaceChildren() { calls.replace++; this.children = []; },
-    ...(options.layout ? { getBoundingClientRect() { return { width: 17.6 }; } } : {})
+    ...(options.layout ? { getBoundingClientRect() { return { width: 17.6 }; } } : {}),
+    ...(options.hostile ? { getBoundingClientRect() { return { width: "x".repeat(5000) }; } } : {})
   });
   let root = options.root === "missing" ? null : { firstElementChild: options.root === "empty" ? null : {} };
   const document = {
@@ -81,6 +82,13 @@ function receiver(options = {}) {
     window.visualViewport = { scale: 1 };
     window.getComputedStyle = () => ({ zoom: "1.1" });
     document.querySelector = (selector) => { assert.equal(selector, ":modal,:popover-open"); return {}; };
+  }
+  if (options.hostile) {
+    // Measurements are untrusted page state: none may block or enlarge the receipt.
+    window.devicePixelRatio = BigInt(2);
+    window.visualViewport = { get scale() { return { toJSON() { throw new Error("hostile toJSON"); } }; } };
+    window.getComputedStyle = () => ({ zoom: "9".repeat(5000) });
+    document.querySelector = () => { throw new SyntaxError("unsupported selector"); };
   }
   window.addEventListener = (name, callback) => { assert.equal(name, locationType); calls.add++; listeners.add(callback); };
   window.removeEventListener = (name, callback) => { assert.equal(name, locationType); calls.remove++; listeners.delete(callback); };
@@ -210,6 +218,11 @@ check("page geometry is optional and cannot override the challenge", () => {
   assert.equal(health.dpr, 2); assert.equal(health.viewport_scale, 1); assert.equal(health.probe_width, 17.6);
   assert.equal(health.root_zoom, 1.1); assert.equal(health.top_layer, true);
   assert.equal(health.type, healthType); assert.equal(health.challenge, "a53c9e1172d4b608"); assert.equal(health.session, "session-a");
+  const hostile = receiver({ hostile: true }); hostile.run(); hostile.frame(); hostile.frame();
+  assert.equal(hostile.health().length, 1, "hostile measurements blocked the health callback");
+  const guarded = hostile.health()[0];
+  for (const key of ["dpr", "viewport_scale", "probe_width", "root_zoom", "top_layer"]) assert.equal(key in guarded, false, key);
+  assert.ok(JSON.stringify(guarded).length < 2048, "receipt exceeded the native message limit");
 });
 console.log(JSON.stringify({ tests: results.length, failed: results.filter((result) => !result.passed).length, results }));
 if (results.some((result) => !result.passed)) process.exitCode = 1;

@@ -809,8 +809,13 @@ subscriber, operation or pending write owns it; returning reloads the original
 bytes from SQLite. Dirty, conflicted and sending sessions retain their ownership.
 
 `internal/desktop/recovery*.go` runs outside WebContent. A same-origin main-frame
-challenge must produce its complete ordered 64-bit pixel pattern in a public WKWebView
-snapshot. JavaScript progress alone does not prove that the GPU painted. A
+challenge must be acknowledged after two frames and WebKit must return a fresh
+snapshot before the deadline. JavaScript progress alone does not prove that the
+GPU painted. A snapshot with the complete ordered 64-bit pattern is verified; a
+fresh snapshot without it is a live but unverified renderer (no reload, one
+`probe_unverified` journal row per streak, `ready` reason `pattern_unverified`);
+a snapshot that still shows an earlier drawn or verified challenge is stale and
+fails. A
 deadline first requests one reload, then invokes the launcher's attach-only
 successor path. `cmd/zwai/desktop_recovery_darwin.go` holds engine presence,
 checks the original lease identity and launches a private immutable app copy.
