@@ -13,7 +13,9 @@ function gatewayAgentChannel(tool: Record<string, unknown> | undefined): "reason
 }
 
 export function applyCloudToolReceipt(manager: AgentState, ev: SwarmEvent) {
-  closeStreaming(manager, "reasoning")
+  if (!ev.agent_id || ev.agent_id === manager.id) {
+    closeStreaming(manager, "reasoning", ev.turn_id)
+  }
   const metadata = parseCloudTool(ev.text)
   const content = gatewayAgentChannel(metadata)
   const text = content && typeof metadata.text === "string" ? metadata.text : cloudToolSummary(metadata)
@@ -94,6 +96,11 @@ export function projectGatewayDelegations(blocks: Block[]): Block[] {
     const previous = owner.gatewayChildren.at(-1)
     if (previous?.kind === channel) {
       previous.text += row.cloudTool.text
+      const seq = row.receiptSeq || row.seq
+      if (seq > (previous.receiptSeq || previous.seq)) {
+        previous.receiptSeq = seq
+        previous.receiptAt = row.receiptAt ?? row.at
+      }
     } else {
       owner.gatewayChildren.push({ ...row, kind: channel, text: row.cloudTool.text, cloudTool: undefined })
     }

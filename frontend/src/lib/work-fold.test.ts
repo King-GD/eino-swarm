@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
-import type { Block } from "./transcript"
+import { projectGatewayDelegations } from "./gateway-delegations"
+import { MANAGER_ID, emptyTranscript, reduceEvents, type Block } from "./transcript"
 import { t } from "./i18n"
 import {
   cloudWorkSteps,
@@ -314,6 +315,24 @@ describe("workTickerFrames", () => {
     expect(frame({ ...parent, gatewayChildren: [child, { ...thought, seq: 5, streaming: true }] }))
       .toMatchObject({ kind: "thinking", detail: "" })
     expect(frame({ ...parent, gatewayChildren: [{ ...child, quiet: true }] })?.detail).toMatch(/^Review · /)
+  })
+
+  it("keeps streaming cloud reasoning ahead of an older child completion when chunks coalesce", () => {
+    const base = { thread_id: "th", turn_id: "t1", agent_id: MANAGER_ID, kind: "builtin_tool" } as const
+    const gateway = { type: "aigateway.tool", request_id: "req-1" }
+    const state = reduceEvents(emptyTranscript(), [
+      { ...base, seq: 1, created_at: "2026-01-01T00:00:01Z", text: JSON.stringify({ ...gateway, id: "parent", agent: true, tool_name: "Review", status: "running", stage: "using_tools" }) },
+      { ...base, seq: 2, created_at: "2026-01-01T00:00:02Z", text: JSON.stringify({ ...gateway, id: "child", parent_call_id: "parent", tool_name: "data_005", status: "started" }) },
+      { ...base, seq: 3, created_at: "2026-01-01T00:00:03Z", text: JSON.stringify({ ...gateway, id: "parent", agent: true, tool_name: "Review", status: "running", schema: "agent_reasoning.v2", text: "First chunk. ", event_index: 1 }) },
+      { ...base, seq: 4, created_at: "2026-01-01T00:00:04Z", text: JSON.stringify({ ...gateway, id: "child", parent_call_id: "parent", tool_name: "data_005", status: "completed" }) },
+      { ...base, seq: 5, created_at: "2026-01-01T00:00:05Z", text: JSON.stringify({ ...gateway, id: "parent", agent: true, tool_name: "Review", status: "running", schema: "agent_reasoning.v2", text: "Second chunk.", event_index: 2 }) },
+    ])
+    const [projected] = projectGatewayDelegations(state.agents[MANAGER_ID].blocks)
+    const reasoning = projected?.gatewayChildren?.find((c) => c.kind === "reasoning")
+    expect(reasoning?.seq).toBe(3)
+    expect(reasoning?.receiptSeq).toBe(5)
+    expect(reasoning?.text).toBe("First chunk. Second chunk.")
+    expect(workTickerFrames([projected!], true, "en")[0]).toMatchObject({ kind: "thinking", detail: "", pending: true })
   })
 
   it("keeps the private thought out of the streaming activity label", () => {

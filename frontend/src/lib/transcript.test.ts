@@ -95,6 +95,19 @@ describe("streamed text", () => {
     expect(reasoning.text).toBe("Let me query cloud tools")
   })
 
+  it("keeps manager thinking open when a worker or another turn emits a builtin_tool receipt", () => {
+    const receipt = JSON.stringify({ type: "web_search_call", status: "completed" })
+    const state = fold([
+      ev({ kind: "user_message", text: "hi" }),
+      ev({ kind: "reasoning_delta", text: "Manager still reasoning" }),
+      ev({ kind: "builtin_tool", agent_id: "worker-1", turn_id: "tn_1", text: receipt }),
+      ev({ kind: "builtin_tool", agent_id: MANAGER_ID, turn_id: "tn_other", text: receipt }),
+    ])
+    const [reasoning] = manager(state).blocks.filter((b) => b.kind === "reasoning")
+    expect(reasoning.streaming).toBe(true)
+    expect(reasoning.text).toBe("Manager still reasoning")
+  })
+
   // A streaming model emits the commentary, then tool_call_delta while the
   // arguments are still being written, then the sealed agent_message of that
   // same commentary (the accumulator flushes it when the call is issued).

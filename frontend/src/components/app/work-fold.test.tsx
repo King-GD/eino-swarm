@@ -433,6 +433,17 @@ describe("TurnBlockList live ticker", () => {
     expect(screen.getByTestId("swap-line")).toBeInTheDocument()
   })
 
+  it.each(["spawn_agent", "close_agent", "generate_image"])("preserves pending hidden %s activity after a settled thought", (name) => {
+    render(<TurnBlockList running mode="user" renderBlock={paint} blocks={[
+      block({ id: "r1", kind: "reasoning", text: "Need a helper first", seq: 1, streaming: false }),
+      block({ id: "t1", kind: "tool", seq: 2, tool: { callId: "hidden", name, args: "", pending: true, writing: 42 } }),
+    ]} />)
+    expect(screen.getByTestId("single-work")).toHaveTextContent("reasoning")
+    expect(screen.getByTestId("live-activity")).toHaveTextContent(name)
+    expect(screen.getByTestId("live-activity")).toHaveTextContent("42")
+    expect(screen.getByTestId("live-activity")).not.toHaveTextContent("Planning next moves")
+  })
+
   it("leaves a lone wait control after a notice and a settled group", () => {
     render(
       <TurnBlockList

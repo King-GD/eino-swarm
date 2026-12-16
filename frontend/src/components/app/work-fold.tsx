@@ -115,14 +115,15 @@ export function TurnBlockList({
       </div>
     )
     const visible = item.blocks.filter(block => block.kind !== "tool" || hasToolRow(block.tool))
+    const hasPendingHidden = item.blocks.some(block => block.kind === "tool" && !hasToolRow(block.tool) && block.tool?.pending)
     const single = visible.length === 1 ? visible[0] : undefined
     if (single && (single.kind === "reasoning" || single.kind === "tool")) {
       const activeSingle = item === liveItem && live
       const selfLive = Boolean(single.streaming || single.tool?.pending)
-      if (activeSingle && !selfLive) {
-        tailFrame = workTickerFrames([single], running, t.locale)[0]
+      if (activeSingle && (!selfLive || hasPendingHidden)) {
+        tailFrame = workTickerFrames(item.blocks, running, t.locale)[0]
       }
-      return renderSingle(single, activeSingle && selfLive ? activitySuffix : undefined)
+      return renderSingle(single, activeSingle && selfLive && !hasPendingHidden ? activitySuffix : undefined)
     }
     const deferred = single?.historyWork
     const singleDetail = deferred && deferred.tools + Number(deferred.thinking) === 1

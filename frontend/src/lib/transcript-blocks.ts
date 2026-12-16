@@ -190,9 +190,10 @@ function paragraphBeforeTools(
   return -1
 }
 
-export function closeStreaming(agent: AgentState, kind: "reasoning" | "answer") {
+export function closeStreaming(agent: AgentState, kind: "reasoning" | "answer", turnId?: string) {
   const i = lastOpenIndex(agent.blocks, kind)
   if (i === -1) return
+  if (turnId !== undefined && agent.blocks[i].turnId !== turnId) return
   const blocks = agent.blocks.slice()
   blocks[i] = { ...blocks[i], streaming: false }
   agent.blocks = blocks
