@@ -16,7 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { MemorySettings } from "@/components/app/memory-settings"
+import { MemorySettings, memorySettingsSearch } from "@/components/app/memory-settings"
 import { ModelsTab } from "@/components/app/model-settings"
 import { speechSettingsSearch, speechVoiceLabels } from "@/components/app/settings-speech"
 import { GeneralTab } from "@/components/app/settings-general"
@@ -99,7 +99,7 @@ function sections(t: Translate) {
       id: "memory",
       label: t("settings.nav.memory"),
       icon: Library,
-      keys: "remember review notes skills notifications budget 记忆 笔记",
+      keys: memorySettingsSearch(t),
     },
     {
       id: "remote",

@@ -133,7 +133,9 @@ Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use 
 Keep longer facts under **Memory → Long-term knowledge**. With project memory
 enabled, zwai sends matching paragraphs to the conversation model by default.
 If graph tools are on, it can also include supported findings from the project
-graph. Turn off **Relevant project context** in Memory settings to opt out.
+graph. **Settings → Memory** has one switch for memory. To keep memory on
+but skip these selections, open **Advanced settings** and turn off
+**Relevant project context**.
 Give a section in Long-term knowledge a Markdown heading. Ask the agent to
 check that topic, including its exceptions. It can read the whole section
 and look up the current version of a previously reviewed note.

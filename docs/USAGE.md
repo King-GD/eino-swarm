@@ -1351,13 +1351,23 @@ actual reads and writes. Each schedule uses the ordinary project tools.
 
 ## Memory and skills
 
+Use **Settings → Memory → Enable memory** to turn memory on or off.
+With the defaults, agents can save useful notes and skills after a conversation
+and use relevant project knowledge in later conversations. Turning memory off
+keeps your saved content and preferences. Installed skills remain available.
+Re-enabling memory respects each project's own switch.
+
+For individual controls, expand **Advanced settings** while memory is on.
+You can also search Settings for a specific option, such as **Per-note cap**.
+Opening or closing this section does not change the saved choices.
+
 Use a project's **Memory → Long-term knowledge** on desktop or Web to keep
 details that only matter on some tasks. Keep a rule, its conditions and its
 exceptions together. Separate independent facts with a blank line. Save the
 document to keep it outside the notes budget. If another editor saves first,
 copy your draft before reloading. Automatic review leaves this file alone.
 
-**Settings → Memory → Relevant project context (experimental)** is on by
+**Settings → Memory → Advanced settings → Relevant project context (experimental)** is on by
 default. For projects with memory enabled, it sends selected paragraphs and
 matching project findings to the conversation model, including workers.
 Turn it off to stop these selections and topic lookups. If an older version
@@ -1508,7 +1518,7 @@ editor checks the total character budget for the selected changes and refuses
 a save if the original revision has changed. Approved wording changes retain
 the existing note IDs and usage records. Use **Edit notes** for factual corrections.
 
-Under **Settings → Memory**, enable automatic archiving to clean up generated
+Under **Settings → Memory → Advanced settings**, enable automatic archiving to clean up generated
 notes periodically. The default policy archives generated notes inactive for
 at least 90 days with zero recorded uses. You can change both thresholds.
 Creation, edits, model activations and explicit views all count toward recency.
@@ -1533,7 +1543,7 @@ and Memory panel show its stopping reason, proposal count, and refusal
 categories. They distinguish notes that did not commit from skill changes
 already saved. The failure's **Trace** button opens the original turn's Full
 log. These checks verify source identity, exact quotes, and numeric spelling.
-They do not prove semantic truth. Set **Settings → Memory → Review thinking**
+They do not prove semantic truth. Set **Settings → Memory → Advanced settings → Review thinking**
 to choose a separate reasoning level. The default uses **Low**. Choose
 **Inherit conversation** to preserve the reviewed turn's choice. Only the
 default is optional: if the endpoint rejects it with HTTP 400, review retries
@@ -1570,7 +1580,7 @@ content. Post-turn review and workers cannot move memory.
 
 The Memory panel shows agent view counts, the last view time, what each skill
 costs, and how much of the index comes from skills no agent has opened.
-Settings → Memory controls the stale-candidate threshold
+**Settings → Memory → Advanced settings** controls the stale-candidate threshold
 (`memory.skill_stale_days`, default 90 days). Stale skills are candidates for
 review, never automatically deleted. Usage does not rewrite skill content.
 

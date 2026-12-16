@@ -842,7 +842,10 @@ Run `TestRelevantContextDefaultsOnAndPreservesAnExplicitOptOut` and
 `TestMemorySettingsRoundTrip` for fresh and older configurations, including
 a reload after an unrelated save. Exercise the manager and worker topic
 HTTP tests without forcing the switch on. Check opt-out, reload and re-enable
-in `e2e/auto-dream-settings.spec.ts` and the default topic tool in
+in `e2e/auto-dream-settings.spec.ts`. With `e2e/settings-memory.spec.ts`,
+check the single master switch, keyboard expansion, search and clearing the
+query. Save independent preferences, turn memory off and on across reloads,
+and compare the complete memory settings after each change. Test the default topic tool in
 `e2e/memory-review.spec.ts` with `ZWAI_E2E_MEMORY_REVIEW=1`.
 
 Run `TestProjectReferenceNumbers` and `TestProjectReferenceLabels` with

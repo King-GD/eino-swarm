@@ -16,6 +16,11 @@ test("project context and skill verification start on and keep independent opt-o
   const openMemory = async () => {
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     await dialog.getByRole("tab", { name: "Memory", exact: true }).click()
+    await expect(dialog.getByRole("switch")).toHaveCount(1)
+    await expect(dialog.getByRole("switch", { name: "Enable memory" })).toBeChecked()
+    await expect(context).toBeHidden()
+    await expect(toggle).toBeHidden()
+    await dialog.getByRole("button", { name: "Advanced settings", expanded: false }).click()
   }
   const closeSettings = async () => {
     await dialog.getByRole("button", { name: "Back to app", exact: true }).click()

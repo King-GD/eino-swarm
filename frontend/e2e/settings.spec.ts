@@ -199,6 +199,7 @@ test("per-note memory cap round-trips through settings", async ({
     await page.getByRole("button", { name: "Settings" }).click()
     const dialog = page.getByRole("dialog")
     await dialog.getByRole("tab", { name: "Memory" }).click()
+    await dialog.getByRole("button", { name: "Advanced settings", expanded: false }).click()
     const cap = dialog.getByLabel("Per-note cap (characters)")
     await expect(cap).toHaveValue(String(settings.memory.entry_max))
     await cap.fill("280")
@@ -210,6 +211,7 @@ test("per-note memory cap round-trips through settings", async ({
 
     await page.getByRole("button", { name: "Settings" }).click()
     await page.getByRole("dialog").getByRole("tab", { name: "Memory" }).click()
+    await dialog.getByRole("button", { name: "Advanced settings", expanded: false }).click()
     await expect(
       page.getByRole("dialog").getByLabel("Per-note cap (characters)"),
     ).toHaveValue("280")
@@ -226,6 +228,7 @@ test("review thinking saves independently, can inherit and returns to Default", 
     await page.getByRole("button", { name: "Settings" }).click()
     const dialog = page.getByRole("dialog")
     await dialog.getByRole("tab", { name: "Memory" }).click()
+    await dialog.getByRole("button", { name: "Advanced settings", expanded: false }).click()
     const thinking = dialog.getByLabel("Review thinking")
     await expect(thinking).toContainText("Default (Low)")
     await thinking.click()
@@ -243,6 +246,7 @@ test("review thinking saves independently, can inherit and returns to Default", 
 
     await page.getByRole("button", { name: "Settings" }).click()
     await dialog.getByRole("tab", { name: "Memory" }).click()
+    await dialog.getByRole("button", { name: "Advanced settings", expanded: false }).click()
     await expect(thinking).toContainText("Medium")
     await thinking.click()
     await page.getByRole("option", { name: "Inherit conversation", exact: true }).click()
@@ -253,6 +257,7 @@ test("review thinking saves independently, can inherit and returns to Default", 
 
     await page.getByRole("button", { name: "Settings" }).click()
     await dialog.getByRole("tab", { name: "Memory" }).click()
+    await dialog.getByRole("button", { name: "Advanced settings", expanded: false }).click()
     await thinking.click()
     await page.getByRole("option", { name: "Default (Low)", exact: true }).click()
     await dialog.getByRole("button", { name: "Back to app" }).click()
