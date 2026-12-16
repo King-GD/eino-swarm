@@ -120,12 +120,11 @@ export const memoryEn = {
   "memory.delete": "Delete",
   "memory.loading": "Loading…",
   "settings.memory.title": "Memory",
-  "settings.memory.desc":
-    "What a project may keep, and how expensive that is per turn.",
-  "settings.memory.when": "When it runs",
-  "settings.memory.enabled": "Remember anything at all",
-  "settings.memory.enabledHint":
-    "Off disables recorded notes and skills, including the shared skill library. Installed project skills are still available.",
+  "settings.memory.enabled": "Enable memory",
+  "settings.memory.enabledHint": "Let agents remember preferences and project experience and share relevant details with the model in future conversations. Turning memory off keeps existing memories.",
+  "settings.memory.disabledHint": "Your saved memories and preferences are kept for when you turn memory back on. Installed skills remain available.",
+  "settings.memory.advanced": "Advanced settings",
+  "settings.memory.when": "Saving and using memory",
   "settings.memory.autoReview": "Review a conversation when it finishes",
   "settings.memory.autoReviewHint":
     "Review the finished turn for lasting notes and reusable Skills. Conversations outside a project save procedures to the shared skill library.",
