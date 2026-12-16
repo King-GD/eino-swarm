@@ -201,3 +201,60 @@ func TestProjectReferenceNumbersKeepAllComparisonsForOneRecordTogether(t *testin
 		t.Fatalf("missing record, column or reference identity: %s", view)
 	}
 }
+
+// Adjacent columns can have very similar values. Repeating each header at
+// the point of use must retain the original side, spelling and record order.
+func TestProjectReferenceLabelsFollowTheirValuesThroughPermutations(t *testing.T) {
+	const path = "rows.csv"
+	view := referenceNumbers{budget: 2048}
+	raw := numberedTable(path, "样本,part a,part b,comment\nx,01,02,\"a,b\"\nx,02,01,\ny,03,,false")
+	want := [][][2]string{
+		{{"样本", "x"}, {"part a", "01"}, {"part b", "02"}, {"comment", "a,b"}},
+		{{"样本", "x"}, {"part a", "02"}, {"part b", "01"}, {"comment", ""}},
+		{{"样本", "y"}, {"part a", "03"}, {"part b", ""}, {"comment", "false"}},
+	}
+	full := view.rows(raw, path)
+	if !strings.HasPrefix(full, recordGuide) {
+		t.Fatal(full)
+	}
+	lines := strings.Split(strings.TrimSuffix(strings.TrimPrefix(full, recordGuide), "\n"), "\n")
+	if len(lines) != len(want) {
+		t.Fatal(lines)
+	}
+	for i, line := range lines {
+		var got [][2]string
+		if err := json.Unmarshal([]byte(line), &got); err != nil || !slices.Equal(got, want[i]) {
+			t.Fatal(i, line, err)
+		}
+	}
+	view.budget = len(full)
+	if view.rows(raw, path) != full {
+		t.Fatal("exact budget lost labels")
+	}
+	view.budget--
+	if view.rows(raw, path) != "" {
+		t.Fatal("clipped a record")
+	}
+	view.budget = 2048
+	for _, bad := range []string{
+		numberedTable(path, "key,one,ONE\nr,x,y\ns,y,x"), numberedTable(path, "key,a\nr,x\ns,y"),
+		numberedTable(path, "key,left,right\nr,x,y\ns,y"), strings.Replace(raw, "limit=200", "limit=4", 1),
+		numberedTable(path, "key,left,right\nr,x,y\ns,y,x\n"),
+	} {
+		if got := view.rows(bad, path); got != "" {
+			t.Errorf("ambiguous or incomplete labels %s", got)
+		}
+	}
+	view.values = []uint64{100}
+	if view.rows(raw, path) != full {
+		t.Fatal("unrelated number prevented alignment")
+	}
+	other := numberedTable(path, "key,left,right\nx,1,150\ny,101,80")
+	if !strings.HasPrefix(view.rows(other, path), numericGuide) {
+		t.Fatal("lost an applicable numeric comparison")
+	}
+	view.budget = len(recordGuide)
+	if view.rows(other, path) != "" {
+		t.Fatal("replaced a too-large comparison with an unrelated partial view")
+	}
+}

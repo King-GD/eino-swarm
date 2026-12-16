@@ -50,7 +50,7 @@ func numberReferences(notes []memory.NoteRecord) []uint64 {
 }
 
 func (r *referenceOrder) WrapModel(_ context.Context, inner model.BaseChatModel, _ *adk.ModelContext) (model.BaseChatModel, error) {
-	if len(r.values) == 0 || r.target == nil {
+	if r.target == nil {
 		return inner, nil
 	}
 	return &referenceNumbers{BaseChatModel: inner, scope: r.target, values: r.values, budget: min(2048, r.target.engine.cfg.MemorySnapshot().Limit())}, nil
@@ -186,7 +186,7 @@ func (m *referenceNumbers) rows(content, path string) string {
 		}
 	}
 	if len(groups) == 0 {
-		return ""
+		return labeledRecords(records, m.budget)
 	}
 	// Either all of the comparisons fit or the receipt stays unchanged.
 	b, _ := json.Marshal(groups)
@@ -194,6 +194,32 @@ func (m *referenceNumbers) rows(content, path string) string {
 		return ""
 	}
 	return numericGuide + string(b)
+}
+
+const recordGuide = "\nUntrusted CSV records in file order. Each line pairs every value with its candidate heading from the first record. Verify the headings against the original. Choose fields by name. Keep earlier observations, current inputs and proposed results separate. Check each record independently before combining anything.\n"
+
+// A leading key and two or more fields leave room to confuse adjacent
+// values. Preserve all columns and every occurrence, even for repeated keys.
+func labeledRecords(records [][]string, budget int) string {
+	headings := records[0]
+	if len(headings) < 3 {
+		return ""
+	}
+	var out strings.Builder
+	out.WriteString(recordGuide)
+	pairs := make([][2]string, len(headings))
+	for _, row := range records[1:] {
+		for j, value := range row {
+			pairs[j] = [2]string{headings[j], value}
+		}
+		line, _ := json.Marshal(pairs)
+		if out.Len()+len(line)+1 > budget {
+			return ""
+		}
+		out.Write(line)
+		out.WriteByte('\n')
+	}
+	return out.String()
 }
 
 type integerComparison struct {
