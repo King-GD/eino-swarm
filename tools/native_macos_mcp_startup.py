@@ -8,6 +8,7 @@ import datetime
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import plistlib
@@ -232,11 +233,12 @@ def unverified_probe_shape(row):
     if "probe" not in row:
         return True
     probe = row["probe"]
-    measures = {"device_pixel_ratio", "viewport_scale", "probe_css_width", "root_zoom"}
+    measures = {"device_pixel_ratio": 16, "viewport_scale": 16, "probe_css_width": 1024, "root_zoom": 16}
     return (row.get("phase") == "probe_unverified" and isinstance(probe, dict)
-            and set(probe) <= measures | {"matched_cells", "top_layer"}
+            and set(probe) <= set(measures) | {"matched_cells", "top_layer"}
             and type(probe.get("matched_cells")) is int and 0 <= probe["matched_cells"] < 64
-            and all(type(probe[key]) in (int, float) and probe[key] > 0 for key in measures & set(probe))
+            and all(type(probe[key]) in (int, float) and math.isfinite(probe[key]) and 0 < probe[key] <= limit
+                    for key, limit in measures.items() if key in probe)
             and probe.get("top_layer", True) is True)
 
 

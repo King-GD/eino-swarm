@@ -163,14 +163,17 @@ native error. The original engine and its task identities remain in place.
 Conversation/project selection is reported independently of that five-second
 paint check. Reload preserves its recovery scope in the native URL; initial
 Home state cannot overwrite a still-pending target. The matching selection needs
-fresh painted challenge pixels and does not extend the deadlines above. This
+a fresh challenge callback and snapshot (verified pixels or liveness) and does
+not extend the deadlines above. This
 internal bridge adds no CLI command or option (`C-034`, Issue #110).
 
 Recovery uses the internal `desktop-attach` entry through inherited private
 pipes, an immutable private app copy and the original engine lease. It is not a
 user command: ordinary arguments or missing pipes fail explicitly, without
 starting an engine or falling back to `desktop`. The old shell exits only after
-the successor paints and completes the ownership handshake. After sending the
+the successor becomes ready (verified pixels or liveness with reason
+`pattern_unverified`) and completes the ownership handshake; native acceptance
+requires a reason-free verified `ready`. After sending the
 private handoff, the original shell coordinates one focus request for that
 successor only while it still owns the foreground. Switching apps,
 hiding/minimizing or cancellation prevents it.

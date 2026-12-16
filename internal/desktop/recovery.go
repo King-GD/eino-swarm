@@ -375,7 +375,12 @@ func (c *recoveryController) run(ctx context.Context) {
 				}
 				state.healthy(now)
 				probeStage = "probe_not_pending"
-				if !ready {
+				// On ordinary launch, a top-layer cover (such as the brand launch
+				// splash) can hide the first probe temporarily. Keep the renderer
+				// healthy, but wait for the cover to close before emitting the one
+				// ready record so native acceptance still receives verified pixels.
+				// A recovery successor still commits immediately.
+				if !ready && (current || c.opts.Ready != nil || !geometry.TopLayer) {
 					ready = true
 					readyReason := ""
 					if !current {

@@ -269,6 +269,8 @@ class MCPStartupFixture(unittest.TestCase):
         self.assertEqual(startup.ready_record(self.journal_bytes(unverified, row), self.session, self.binding, start), row)
         self.assertIsNone(startup.ready_record(self.journal_bytes(unverified), self.session, self.binding, start))
         for probe in ({"matched_cells": 64}, {"matched_cells": True}, {}, {"matched_cells": 1, "root_zoom": 0},
+                      {"matched_cells": 1, "root_zoom": 1e99}, {"matched_cells": 1, "device_pixel_ratio": 17},
+                      {"matched_cells": 1, "viewport_scale": 17}, {"matched_cells": 1, "probe_css_width": 1025},
                       {"matched_cells": 1, "top_layer": False}, {"matched_cells": 1, "pixels": "x"}, []):
             with self.subTest(probe=probe), self.assertRaises(ValueError):
                 startup.ready_record(self.journal_bytes(dict(unverified, probe=probe), row), self.session, self.binding, start)

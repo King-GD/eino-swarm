@@ -262,8 +262,10 @@ count of the 64 ordered cells), and, when the page could measure them,
 `top_layer`. It carries no pixels. This journal-only phase is never posted to
 this endpoint and is not part of the accepted phase list. When liveness rather
 than the current pattern admitted the window, `ready` carries the reason
-`pattern_unverified`; a successor still commits on it, but native acceptance
-treats only a `ready` without a reason as current-pixel evidence.
+`pattern_unverified`; a successor still commits on it, while an ordinary launch
+whose first unverified probe has `top_layer: true` (such as the launch splash)
+stays healthy and defers `ready` until the cover closes or pixels verify. Native
+acceptance treats only a `ready` without a reason as current-pixel evidence.
 `snapshot_stale` compares against the last verified challenge and the 16 most
 recently dispatched ones, including one whose capture failed or whose receipt
 was discarded by location restore.

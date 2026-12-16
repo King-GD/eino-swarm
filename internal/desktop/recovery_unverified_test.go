@@ -467,3 +467,91 @@ func TestFrameFrozenOnAChallengeDiscardedByLocationRestoreIsStale(t *testing.T) 
 		}
 	}
 }
+
+// Ordinary launch plays a modal brand splash that hides the first probe for a
+// couple of seconds. Defer ready while a top-layer cover hides an unverified
+// startup probe so native acceptance still sees a reason-free verified ready
+// once the splash closes, while a recovery successor still commits immediately.
+func TestStartupTopLayerDefersReadyUntilCoverCloses(t *testing.T) {
+	var mu sync.Mutex
+	coverOpen := true
+	var last recordedProbe
+	captured := make(chan bool, 16)
+	h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
+		window := h.c.window
+		h.c.probe = func(script string) {
+			probe := parseRecordedProbe(t, script)
+			mu.Lock()
+			last = probe
+			open := coverOpen
+			mu.Unlock()
+			payload := map[string]any{"type": "zwai:recovery", "session": "session", "generation": 2, "challenge": probe.challenge,
+				"dpr": 2, "viewport_scale": 1, "probe_width": 16, "root_zoom": 1, "thread_id": "th_real", "turn_id": "tn_real"}
+			if open {
+				payload["top_layer"] = true
+			}
+			body, _ := json.Marshal(payload)
+			h.c.raw(window, string(body), &application.OriginInfo{Origin: h.c.origin, IsMainFrame: true})
+		}
+		h.c.capture = func(ctx context.Context) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			signalWhenDelivered(ctx, captured, !coverOpen)
+			if coverOpen {
+				return flatProbePixels(color.NRGBA{R: 250, G: 250, B: 250}), nil
+			}
+			return probePixels(last.challenge, last.first, last.second, 0, 0, false), nil
+		}
+	})
+	h.advance(1)
+	if unverified := h.phase(t, RecoveryPhaseUnverified); unverified.Probe == nil || !unverified.Probe.TopLayer {
+		t.Fatalf("startup cover did not log top-layer probe_unverified: %+v", unverified)
+	}
+	settleCapture(t, h, captured)
+	for _, event := range drainRecoveryPhases(h) {
+		if event.Phase == "ready" {
+			t.Fatalf("ordinary launch emitted pattern_unverified ready during top-layer cover: %+v", event)
+		}
+	}
+	// While the splash stays open the renderer remains healthy and never reloads.
+	for round := 0; round < 6; round++ {
+		h.advance(int(recoveryProbeInterval / time.Second))
+		settleCapture(t, h, captured)
+	}
+	select {
+	case action := <-h.actions:
+		t.Fatalf("top-layer cover triggered recovery: %s", action)
+	default:
+	}
+	// Once the splash closes, the verified probe emits the sole reason-free ready.
+	mu.Lock()
+	coverOpen = false
+	mu.Unlock()
+	h.advance(int(recoveryProbeInterval / time.Second))
+	if !settleCapture(t, h, captured) {
+		t.Fatal("verified probe after cover close was not captured")
+	}
+	if ready := h.phase(t, "ready"); ready.Reason != "" {
+		t.Fatalf("ready after splash close was not verified: %+v", ready)
+	}
+
+	// A recovery successor with a top-layer cover must still commit immediately.
+	s := newRecoveryHarness(t, 1, func(h *recoveryHarness) {
+		window := h.c.window
+		h.c.opts.Ready = func(context.Context) error { h.actions <- "commit"; return nil }
+		h.c.probe = func(script string) {
+			probe := parseRecordedProbe(t, script)
+			body, _ := json.Marshal(map[string]any{"type": "zwai:recovery", "session": "session", "generation": 2, "challenge": probe.challenge, "top_layer": true})
+			h.c.raw(window, string(body), &application.OriginInfo{Origin: h.c.origin, IsMainFrame: true})
+		}
+		h.c.capture = func(context.Context) ([]byte, error) {
+			return flatProbePixels(color.NRGBA{R: 250, G: 250, B: 250}), nil
+		}
+	})
+	s.advance(1)
+	s.phase(t, RecoveryPhaseUnverified)
+	if ready := s.phase(t, "ready"); ready.Reason != RecoveryReadyUnverified {
+		t.Fatalf("successor top-layer ready lost its reason: %+v", ready)
+	}
+	s.action(t, "commit")
+}

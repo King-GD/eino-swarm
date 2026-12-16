@@ -4084,6 +4084,10 @@ waits for its capture and for the actor to consume it, so virtual time cannot
 outrun the acknowledgement. It requires one `probe_unverified` journal row per
 streak, a new row after a verified probe ends the streak, a successor that still
 commits with `ready` reason `pattern_unverified`, and bounded page geometry.
+On ordinary launch, a top-layer cover (such as the brand launch splash) defers
+`ready` while keeping the renderer healthy, so the sole `ready` is emitted
+reason-free once the cover closes; a recovery successor still commits
+immediately under a top-layer cover.
 A frame that keeps the last verified challenge's pattern, or one frozen on a
 dispatched challenge whose own capture failed or whose receipt location
 restore discarded, must fail as `snapshot_stale`; the restore case must not
