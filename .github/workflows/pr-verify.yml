@@ -740,7 +740,7 @@ jobs:
           path: ~/.cache/tlaplus
           key: tlaplus-${{ hashFiles('tools/model_check.py') }}
       - name: Warm pinned TLC jar
-        run: python3 -c 'import tools.model_check as m; m.find_jar(None, True)'
+        run: PYTHONPATH=tools python3 -c 'import model_check as m; m.find_jar(None, True)'
 
   warm-cache-macos:
     name: Warm main cache (macOS ARM64)
