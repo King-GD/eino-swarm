@@ -1,5 +1,5 @@
-import { ChevronRight, Loader2 } from "lucide-react"
-import { useMemo, useState, type ReactNode } from "react"
+import { Brain, ChevronRight, CircleAlert, Cloud, Loader2, Wrench } from "lucide-react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 import { ProcessRows } from "./process-rows"
 import { Heartbeat, type TurnActivity } from "./heartbeat"
@@ -9,6 +9,7 @@ import { Disclosure } from "@/components/ui/collapsible"
 import type { TranscriptModePref } from "@/lib/appearance"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import { matchesProcessFind, revealBlockIds } from "@/lib/find"
+import { speechText } from "@/lib/speech-text"
 import type { Block } from "@/lib/transcript"
 import { isArmedWaitNotice, isGoalHoldNotice } from "@/lib/transcript-notices"
 import { cn } from "@/lib/utils"
@@ -16,15 +17,21 @@ import { useT, type Translate } from "@/lib/use-t"
 import { useHistoryWork } from "@/lib/use-history-work"
 import { useApp } from "@/store/app"
 import {
+  activeWorkStep,
+  cloudWorkSteps,
   foldTurnItems,
   formatWorkTicker,
   hasToolRow,
   isOmittedBlock,
   liveWorkIndex,
+  needsHeartbeat,
   planningTailAfterAnswer,
+  stepHasPendingTool,
   workFoldStats,
   workTickerFrames,
   type WorkFoldStats,
+  type WorkStep,
+  type WorkTickerFrame,
 } from "@/lib/work-fold"
 
 const EMPTY_REVEAL = new Set<string>()
@@ -32,6 +39,7 @@ const EMPTY_REVEAL = new Set<string>()
 export interface SharedTurnFold {
   items?: ReturnType<typeof foldTurnItems>
   standaloneActivity?: boolean
+  onInspect?: () => void
   open: boolean
   setOpen: (open: boolean) => void
 }
@@ -48,7 +56,7 @@ export function TurnBlockList({
   shared?: SharedTurnFold
   revealIds?: Set<string>
   activity?: TurnActivity
-  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
+  renderBlock: (b: Block, activitySuffix?: ReactNode, revealHistory?: boolean) => ReactNode
   completedWithoutAnswer?: boolean
   completedAnswer?: string
   elapsedMs?: number
@@ -60,31 +68,26 @@ export function TurnBlockList({
   const view = mode ?? stored
   const items = useMemo(() => foldTurnItems(blocks, view), [blocks, view])
   const processItems = shared?.items ?? items
-  const liveAt = liveWorkIndex(processItems, running)
-  const planningTail = planningTailAfterAnswer(processItems, running)
-  const liveItem = processItems[liveAt]
-  const elapsed = activity && <Heartbeat {...activity} inline />
+  const live = running && shared?.standaloneActivity !== false
+  const liveAt = liveWorkIndex(items, live)
+  const planningTail = planningTailAfterAnswer(processItems, live)
+  const liveItem = items[liveAt]
+  const activitySuffix = live && activity && activity.workers > 0 && <Heartbeat {...activity} inline />
   const t = useT()
-  const [liveOpen, setLiveOpen] = useState(true)
   const [historyOpen, setHistoryOpen] = useState(false)
   const turnFold = view === "user" && (running || Boolean(completedAnswer || completedWithoutAnswer))
-  // Until completion, the last piece of prose may be the final answer. Once
-  // another action follows it, it belongs to the execution history.
-  const tail = processItems.at(-1)
-  const visibleAnswer = completedAnswer ?? (running && tail?.type === "block" && tail.block.kind === "answer" ? tail.block.id : undefined)
   const isProcess = (item: typeof items[number]) =>
-    item.type === "work" || !keepOutsideProcess(item.block, visibleAnswer)
+    item.type === "work" || (!(running && item.block.kind === "answer") && !keepOutsideProcess(item.block, completedAnswer))
   const first = turnFold ? processItems.find(isProcess) : undefined
   const anchor = first?.type === "work" ? first.blocks[0].id : first?.block.id
-  const opened = shared?.open ?? (running ? liveOpen : historyOpen)
+  const opened = shared?.open ?? historyOpen
   const needle = findQuery?.trim().toLowerCase()
-  const found = turnFold && Boolean(needle && processItems.some((item) => isProcess(item) &&
-    (item.type === "work"
-      ? item.blocks.some((block) => matchesProcessFind(block, needle, revealIds, t.locale))
-      : matchesProcessFind(item.block, needle, revealIds, t.locale))))
-  const expanded = opened || found
-  const setOpen = shared?.setOpen ?? (running ? setLiveOpen : setHistoryOpen)
-  const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale)[0] : undefined
+  const matches = (block: Block) => Boolean(needle && matchesProcessFind(block, needle, revealIds, t.locale))
+  const found = turnFold && !running && Boolean(needle && processItems.some((item) => isProcess(item) &&
+    (item.type === "work" ? item.blocks.some(matches) : matches(item.block))))
+  const expanded = running || opened || found
+  const onlyGroup = processItems.filter((item) => item.type === "work").length === 1
+  const setOpen = shared?.setOpen ?? setHistoryOpen
   const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
     ? Math.round(elapsedMs / 1000) : undefined
   let label = t("transcript.processDetails")
@@ -93,54 +96,126 @@ export function TurnBlockList({
       ? t("transcript.processSeconds", { n: String(seconds) })
       : t("transcript.processMinutesSeconds", { m: String(Math.floor(seconds / 60)), s: String(seconds % 60) })
   }
-  const renderItem = (item: typeof items[number], inline: boolean) => {
+  let lastWorkAt = -1
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].type === "work") { lastWorkAt = i; break }
+  }
+  let tailFrame: WorkTickerFrame | undefined
+  const renderItem = (item: typeof items[number], itemIndex: number) => {
     if (item.type === "block") {
       const { block } = item
       const message = block.kind === "user" || block.kind === "answer"
-      return <div key={block.id} className="min-w-0" data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
+      const commentary = view === "user" && block.kind === "answer" && !block.streaming &&
+        ((!running && turnFold && isProcess(item)) || (running && itemIndex < lastWorkAt))
+      return <div key={block.id} className="min-w-0" data-process-commentary={commentary ? "" : undefined} data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
     }
+    const renderSingle = (block: Block, suffix?: ReactNode) => (
+      <div key={block.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">
+        {renderBlock(block, suffix)}
+      </div>
+    )
     const visible = item.blocks.filter(block => block.kind !== "tool" || hasToolRow(block.tool))
     const single = visible.length === 1 ? visible[0] : undefined
     if (single && (single.kind === "reasoning" || single.kind === "tool")) {
-      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single)}</div>
+      const activeSingle = item === liveItem && live
+      const selfLive = Boolean(single.streaming || single.tool?.pending)
+      if (activeSingle && !selfLive) {
+        tailFrame = workTickerFrames([single], running, t.locale)[0]
+      }
+      return renderSingle(single, activeSingle && selfLive ? activitySuffix : undefined)
     }
-    return (
-      <WorkFold
-        key={item.blocks[0]?.id ?? "work"}
-        blocks={item.blocks}
-        reveal={item.blocks.some((b) => revealIds.has(b.id))}
-        inline={inline}
-        searchOnly={inline && !opened}
-        findQuery={findQuery}
-        renderBlock={renderBlock}
-      />
-    )
+    const deferred = single?.historyWork
+    const singleDetail = deferred && deferred.tools + Number(deferred.thinking) === 1
+    const steps: WorkStep[] = turnFold && expanded ? cloudWorkSteps(item.blocks) : [item]
+    const singleStepBlock = (step: WorkStep) => {
+      const stepVisible = step.blocks.filter(block => !block.quiet && (block.kind !== "tool" || hasToolRow(block.tool)))
+      const hasPendingHidden = step.blocks.some(block => block.kind === "tool" && !hasToolRow(block.tool) && block.tool?.pending)
+      return !step.note && !hasPendingHidden && stepVisible.length === 1 &&
+        (stepVisible[0].kind === "reasoning" || stepVisible[0].kind === "tool")
+        ? stepVisible[0]
+        : undefined
+    }
+    const inline = turnFold && !running && !steps.some(step => Boolean(step.note)) &&
+      steps.filter(step => !singleStepBlock(step)).length === 1 && (onlyGroup || Boolean(singleDetail))
+    const active = item === liveItem ? activeWorkStep(steps) : -1
+    return steps.map((step, index) => {
+      const only = singleStepBlock(step)
+      if (only) {
+        const activeOnly = index === active && live
+        const selfLive = Boolean(only.streaming || only.tool?.pending)
+        if (activeOnly && !selfLive) {
+          tailFrame = workTickerFrames(step.blocks, running, t.locale)[0]
+        }
+        return renderSingle(only, activeOnly && selfLive ? activitySuffix : undefined)
+      }
+      const stepVisible = step.blocks.filter(block => !block.quiet && (block.kind !== "tool" || hasToolRow(block.tool)))
+      const stepDeferred = stepVisible.length === 1 ? stepVisible[0].historyWork : undefined
+      const stepInline = inline || (turnFold && !running && !step.note && Boolean(stepDeferred && stepDeferred.tools + Number(stepDeferred.thinking) === 1))
+      const activeStep = index === active && live
+      const activeInFold = activeStep && stepHasPendingTool(step)
+      if (activeStep && !activeInFold) {
+        tailFrame = workTickerFrames(step.blocks, running, t.locale)[0]
+      }
+      return (
+        <WorkFold
+          key={index === 0 ? item.key : steps[index - 1].continued ? step.note?.id : step.blocks[0].id}
+          blocks={step.blocks}
+          note={step.note}
+          continued={step.continued}
+          completed={!running}
+          frame={activeInFold ? workTickerFrames(step.blocks, running, t.locale)[0] : undefined}
+          activitySuffix={activeInFold ? activitySuffix : undefined}
+          onInspect={shared?.onInspect}
+          reveal={step.blocks.some(matches) || step.blocks.some((block) => revealIds.has(block.id))}
+          inline={stepInline}
+          searchOnly={stepInline && !opened}
+          findQuery={findQuery}
+          renderBlock={renderBlock}
+        />
+      )
+    })
   }
   const rows: ReactNode[] = []
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
     if (!turnFold || !isProcess(item)) {
-      rows.push(renderItem(item, false))
+      rows.push(renderItem(item, i))
       continue
     }
-    const id = item.type === "block" ? item.block.id : item.blocks[0].id
-    if (id === anchor) {
+    const startBlock = item.type === "work" ? item.blocks[0] : item.block
+    if (startBlock.id === anchor && !running) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
-        testId={running ? "work-fold" : "turn-process"} className={running ? "wb-thread-work wb-live-work" : "wb-thread-work"}
-        summary={running ? <>
-          <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />
-          <SwapLine itemKey={frame?.id ?? "process"} text={frame ? formatWorkTicker(frame, t) : t(planningTail ? "transcript.planningMoves" : "transcript.processDetails")} active />
-          {elapsed}
-          <ChevronRight aria-hidden className={cn("ml-auto size-3.5 shrink-0 motion-safe:transition-transform", expanded && "rotate-90")} />
-        </> : <><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
+        testId="turn-process" className="wb-thread-work"
+        summary={<><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
     }
     const start = i
     while (i + 1 < items.length && isProcess(items[i + 1])) i++
-    rows.push(<ProcessRows key={id} open={expanded}>{items.slice(start, i + 1).map((row) => renderItem(row, true))}</ProcessRows>)
+    const key = item.type === "work" ? item.key : item.block.id
+    rows.push(<ProcessRows key={key} open={expanded}>{items.slice(start, i + 1).map((entry, offset) => renderItem(entry, start + offset))}</ProcessRows>)
   }
   return <div className="contents">
     {rows}
-    {activity && !first && shared?.standaloneActivity !== false && <Heartbeat {...activity} />}
+    {tailFrame && view === "user" ? (
+      <div
+        data-testid="live-activity"
+        data-find-ignore=""
+        className={cn(
+          "wb-live-work flex min-w-0 items-center gap-2 px-2 py-1 text-(length:--chrome-font-size)",
+          tailFrame.failed ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
+        {tailFrame.failed
+          ? <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+          : <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />}
+        <LiveTicker frame={tailFrame} />
+        {activitySuffix}
+      </div>
+    ) : planningTail && view === "user" ? (
+      <div data-testid="planning-tail" data-find-ignore="" className="wb-heartbeat text-xs">
+        <Loader2 aria-hidden className="size-3.5 animate-spin" />
+        {t("transcript.planningMoves")}{activitySuffix}
+      </div>
+    ) : activity && !liveItem && live && (view !== "user" || needsHeartbeat(processItems)) && <Heartbeat {...activity} />}
   </div>
 }
 
@@ -166,50 +241,96 @@ function keepOutsideProcess(block: Block, visibleAnswer?: string) {
   }
 }
 
+function cloudCallRows(children: Block[]): Block[] {
+  const rows: Block[] = []
+  for (const child of children) {
+    if (child.quiet || !child.cloudTool) continue
+    if (child.gatewayChildren) {
+      rows.push({ ...child, gatewayChildren: undefined }, ...cloudCallRows(child.gatewayChildren))
+    } else {
+      rows.push(child)
+    }
+  }
+  return rows
+}
+
 export function WorkFold({
   blocks,
+  note,
+  continued,
+  completed = false,
+  frame,
+  activitySuffix,
+  onInspect,
   reveal,
   inline = false,
   searchOnly = false,
   findQuery = "",
   renderBlock,
 }: {
-  blocks: Block[]
+  completed?: boolean
+  frame?: WorkTickerFrame
+  activitySuffix?: ReactNode
+  onInspect?: () => void
   reveal?: boolean
   inline?: boolean
   searchOnly?: boolean
   findQuery?: string
-  renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
-}) {
+  renderBlock: (b: Block, activitySuffix?: ReactNode, revealHistory?: boolean) => ReactNode
+} & WorkStep) {
   const t = useT()
   const threadId = useApp((s) => s.activeId)
   const ranges = useMemo(() => blocks.flatMap((b) => b.historyWork ? [b.historyWork] : []), [blocks])
-  const stats = workFoldStats(blocks)
+  const owner = note && blocks.at(-1)
+  const stats = workFoldStats(owner?.gatewayChildren ?? blocks)
+  if (owner && !continued && owner.cloudTool?.status === "failed") stats.failed = true
   const [localOpen, setLocalOpen] = useState(false)
-  const expanded = inline || localOpen || Boolean(reveal)
   const loadHistory = localOpen || (inline && !searchOnly)
   const { detail, retry } = useHistoryWork(threadId, ranges, loadHistory)
   const detailBlocks = useMemo(
     () => detail && "blocks" in detail ? detail.blocks.filter((b) => !isOmittedBlock(b)) : [],
     [detail],
   )
-  const historyMatch = useMemo(() => revealBlockIds(detailBlocks, findQuery)[0], [detailBlocks, findQuery])
+  const historyMatch = useMemo(() => {
+    const needle = findQuery.trim().toLowerCase()
+    if (!needle || !detailBlocks.length) return
+    const ids = new Set(revealBlockIds(detailBlocks, needle))
+    return {
+      visible: detailBlocks.some((block) => matchesProcessFind(block, needle, ids, t.locale)),
+      ids,
+    }
+  }, [detailBlocks, findQuery, t.locale])
+  const expanded = inline || localOpen || Boolean(reveal || historyMatch?.visible)
+  const progress = useMemo(() => note && speechText(note.text), [note?.text])
+  const stepCalls = !reveal && owner?.gatewayChildren
   const rows = ranges.length === 0 ? blocks : [
     ...blocks.filter((b) => !b.historyWork),
     ...detailBlocks,
   ].sort((a, b) => a.seq - b.seq)
 
-  return (
+  const disclosure = (
     <Disclosure
       open={expanded}
-      onOpenChange={setLocalOpen}
+      onOpenChange={(open) => {
+        if (open) onInspect?.()
+        setLocalOpen(open)
+      }}
       failed={stats.failed}
-      className={inline ? undefined : "wb-thread-work"}
+      summaryClassName={stats.failed && !(frame && frame.failed) ? "text-muted-foreground hover:text-foreground" : undefined}
+      className={inline ? undefined : cn("wb-thread-work", frame && "wb-live-work")}
       testId="work-fold"
       summary={inline ? null :
         <>
-          <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 opacity-60 transition-transform", expanded && "rotate-90")} />
-          <span className={cn("min-w-0 flex-1 truncate", chromeTypeClass)}>{foldLabel(stats, t)}</span>
+          {!frame && (stats.tools > 0
+            ? <Wrench aria-hidden className="size-3.5 shrink-0" />
+            : <Brain aria-hidden className="size-3.5 shrink-0" />)}
+          {frame ? <><LiveTicker frame={frame} />{activitySuffix}</> :
+            <span className={cn("min-w-0 truncate", chromeTypeClass)}>{foldLabel(stats, t)}</span>}
+          {stats.failed && <>
+            <CircleAlert aria-hidden className="size-3.5 shrink-0 text-destructive" />
+            <span className="sr-only">{t("transcript.workFailures")}</span>
+          </>}
+          <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 opacity-60 motion-safe:transition-transform", expanded && "rotate-90")} />
         </>
       }
     >
@@ -224,23 +345,67 @@ export function WorkFold({
               <Button variant="outline" size="sm" onClick={retry}>{t("transcript.historyWorkRetry")}</Button>
             </div>
           ) : null}
-          {rows.map((b) => (
-            <div key={b.id} className="min-w-0">{renderBlock(b, undefined, b.id === historyMatch)}</div>
+          {(stepCalls ? cloudCallRows(stepCalls) : rows).map((b) => (
+            <div key={b.id} className="min-w-0">{renderBlock(b, undefined, historyMatch?.ids.has(b.id))}</div>
           ))}
+          {completed && stepCalls && note && (
+            <CloudStepDetails blocks={blocks} note={note} renderBlock={renderBlock} />
+          )}
         </div>
       ) : null}
     </Disclosure>
   )
+  return <>
+    {stepCalls && progress && (
+      <div data-testid="cloud-progress" data-find-ignore="" className="flex min-w-0 items-start gap-2 px-2 py-1 text-muted-foreground">
+        <Cloud className="mt-1 size-3.5 shrink-0" role="img" aria-label={t("transcript.cloudProgress")} />
+        <p className="min-w-0 leading-relaxed whitespace-pre-wrap wrap-anywhere">{progress}</p>
+      </div>
+    )}
+    {disclosure}
+  </>
+}
+
+function CloudStepDetails({ blocks, note, renderBlock }: {
+  blocks: Block[]
+  note: Block
+  renderBlock: (block: Block) => ReactNode
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  return (
+    <Disclosure open={open} onOpenChange={setOpen} testId="cloud-step-details"
+      summary={<><ChevronRight aria-hidden className={cn("size-3.5", open && "rotate-90")} />{t("transcript.cloudStepDetails")}</>}>
+      {open && blocks.map(block => {
+        const gatewayChildren = block.gatewayChildren?.filter(child =>
+          child.id !== note.id && (!child.cloudTool || child.gatewayChildren))
+        return <div key={block.id}>{renderBlock(gatewayChildren ? { ...block, gatewayChildren } : block)}</div>
+      })}
+    </Disclosure>
+  )
+}
+
+function LiveTicker({ frame }: { frame: WorkTickerFrame }) {
+  const t = useT()
+  const since = Date.parse(frame.waitingSince ?? "")
+  const [quietSince, setQuietSince] = useState<number>()
+  useEffect(() => {
+    if (!Number.isFinite(since)) return
+    const remaining = Math.max(1000, Math.min(5000, since + 5000 - Date.now()))
+    const timer = window.setTimeout(() => setQuietSince(since), remaining)
+    return () => window.clearTimeout(timer)
+  }, [since])
+  const waiting = quietSince === since
+  return <SwapLine itemKey={waiting ? "waiting" : frame.id}
+    text={waiting ? t("transcript.cloudWaiting") : formatWorkTicker(frame, t)}
+    active={waiting || !frame.failed} />
 }
 
 function foldLabel(stats: WorkFoldStats, t: Translate): string {
-  const tools =
-    stats.tools === 1
+  if (stats.tools > 0) {
+    return stats.tools === 1
       ? t("transcript.workFoldTool")
       : t("transcript.workFoldTools", { n: String(stats.tools) })
-  if (stats.thoughts > 0 && stats.tools > 0) {
-    return t("transcript.workFoldBoth", { tools })
   }
-  if (stats.tools > 0) return tools
   return t("transcript.thought")
 }

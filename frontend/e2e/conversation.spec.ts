@@ -12,7 +12,10 @@ test("shows response activity as soon as a turn starts", async ({ page }) => {
   await send(page, "Look at this from two angles and merge the findings")
   const response = page.getByTestId("heartbeat").or(liveWorkFold(page)).or(page.getByTestId("planning-tail")).last()
   await expect(response).toBeVisible()
-  await expect(response.locator(".animate-spin")).toBeVisible()
+  await expect(response.locator(".animate-spin, [data-swap-key]")).toBeVisible()
+  await expect(statusBadge(page)).toHaveText(/^Working(?: · .+)?$/)
+  await expect(response).not.toContainText("Working for")
+  await expect(page.getByTestId("turn-process")).toHaveCount(0)
   const transcriptColumn = page.getByTestId("transcript").locator(":scope > .content-column")
   const composerBox = page.getByTestId("composer").locator("[data-composer-box]")
   for (const width of [1440, 887]) {
@@ -25,6 +28,7 @@ test("shows response activity as soon as a turn starts", async ({ page }) => {
   }
   await waitForIdle(page)
   await expect(response).toBeHidden()
+  await expect(page.getByTestId("turn-process")).toHaveText(/^Took (?:\d+m )?\d+s$/)
 })
 
 test("runs a swarm turn end to end and keeps it after a reload", async ({ page }) => {
@@ -178,7 +182,10 @@ test("runs a swarm turn end to end and keeps it after a reload", async ({ page }
 
   const process = transcript.getByTestId("turn-process")
   if (await process.getAttribute("aria-expanded") === "false") await process.click()
-  await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
+  const delegation = transcript.getByTestId("work-fold")
+  await expect(delegation).toHaveAttribute("aria-expanded", "false")
+  await expect(delegation).toContainText("2 calls completed")
+  await delegation.click()
   await expect(transcript.getByTestId("thought-toggle").first()).toBeVisible()
 
   // Worker notes are intermediate files, not automatically promoted to results.

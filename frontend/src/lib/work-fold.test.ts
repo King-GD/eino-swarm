@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { Block } from "./transcript"
 import { t } from "./i18n"
 import {
+  cloudWorkSteps,
   fileLeaf,
   foldTurnItems,
   formatWorkTicker,
@@ -61,7 +62,7 @@ describe("isOmittedBlock", () => {
       const failure = settled(result)
       expect(isOmittedBlock(failure)).toBe(false)
       expect(workFoldStats([thought, failure])).toMatchObject({ tools: 1, failed: true })
-      expect(workTickerFrames([failure], true)[0]).toMatchObject({ kind: "planning", failed: false })
+      expect(workTickerFrames([failure], true)[0]).toMatchObject({ kind: "returned", failed: true })
     }
   })
 
@@ -268,6 +269,16 @@ it("localizes the live tool label while preserving unknown names and input value
 })
 
 describe("workFoldStats", () => {
+  it("uses the same structured failure as the tool details and excludes quiet calls", () => {
+    const failed = block({ kind: "tool", tool: {
+      callId: "run", name: "exec", args: "{}", pending: false, result: '{"exit_code":2,"stderr":"private output"}',
+    } })
+    expect(workFoldStats([failed, { ...failed, quiet: true }])).toEqual({
+      thoughts: 0, tools: 1, failed: true, live: false,
+    })
+    expect(workTickerFrames([failed], true)[0]).toMatchObject({ kind: "returned", failed: true, detail: "exec" })
+  })
+
   it("counts thoughts and tools and notices a live call", () => {
     const pending = block({
       id: "p",
@@ -289,7 +300,23 @@ describe("workFoldStats", () => {
 })
 
 describe("workTickerFrames", () => {
-  it("marquees thinking text while a thought is still streaming", () => {
+  it("tracks a delegated call, its receipt and a new parent stage without revealing child output", () => {
+    const gateway = { type: "aigateway.tool", status: "running" }
+    const child = block({ id: "child", seq: 4, kind: "notice", cloudTool: {
+      ...gateway, tool_name: "data_005", arguments: "private", status: "completed",
+    } })
+    const parent = block({ id: "parent", seq: 1, kind: "notice", gatewayChildren: [child], cloudTool: {
+      ...gateway, tool_name: "Review", stage: "using_tools",
+    } })
+    const frame = (row: Block) => workTickerFrames([row], true, "zh")[0]
+    expect(frame(parent)).toMatchObject({ detail: "核对备案信息 · 已完成", pending: false })
+    expect(frame({ ...parent, cloudTool: { ...parent.cloudTool, stage: "reviewing_results" } })?.detail).toMatch(/^Review · /)
+    expect(frame({ ...parent, gatewayChildren: [child, { ...thought, seq: 5, streaming: true }] }))
+      .toMatchObject({ kind: "thinking", detail: "" })
+    expect(frame({ ...parent, gatewayChildren: [{ ...child, quiet: true }] })?.detail).toMatch(/^Review · /)
+  })
+
+  it("keeps the private thought out of the streaming activity label", () => {
     const later = block({
       id: "r2",
       kind: "reasoning",
@@ -300,7 +327,7 @@ describe("workTickerFrames", () => {
     const frames = workTickerFrames([tool, later], true)
     expect(frames).toHaveLength(1)
     expect(frames[0]?.kind).toBe("thinking")
-    expect(frames[0]?.detail).toBe("then a closer look")
+    expect(frames[0]?.detail).toBe("")
   })
 
   it("reads as Reading / Editing / Exec while a tool is in flight", () => {
@@ -505,7 +532,7 @@ describe("formatWorkTicker", () => {
     )
     expect(
       formatWorkTicker(frame({ kind: "thinking", detail: "then a closer look" }), en),
-    ).toBe("then a closer look")
+    ).toBe("Thinking")
     expect(formatWorkTicker(frame({ kind: "planning" }), en)).toBe(
       "Planning next moves",
     )
@@ -518,5 +545,50 @@ describe("formatWorkTicker", () => {
     expect(formatWorkTicker(frame({ kind: "exec", detail: "printf x" }), en)).toBe(
       "Exec printf x",
     )
+  })
+})
+
+describe("cloudWorkSteps", () => {
+  it("keeps every reasoning block in its own step while streaming and after settling", () => {
+    const t1 = { ...tool, id: "t1", seq: 1 }
+    const rStreaming = { ...thought, id: "r2", seq: 2, streaming: true }
+    const rSettled = { ...thought, id: "r2", seq: 2, streaming: false }
+    const t2 = { ...tool, id: "t2", seq: 3 }
+    const t3 = { ...tool, id: "t3", seq: 4 }
+    const r3 = { ...thought, id: "r3", seq: 5, streaming: false }
+
+    expect(cloudWorkSteps([t1, rStreaming]).map((s) => s.blocks.map((b) => b.id))).toEqual([
+      ["t1"],
+      ["r2"],
+    ])
+    expect(cloudWorkSteps([t1, rSettled]).map((s) => s.blocks.map((b) => b.id))).toEqual([
+      ["t1"],
+      ["r2"],
+    ])
+    expect(cloudWorkSteps([rSettled, t2, t3, r3]).map((s) => s.blocks.map((b) => b.id))).toEqual([
+      ["r2"],
+      ["t2", "t3"],
+      ["r3"],
+    ])
+  })
+
+  it("separates completed cloud tools from a following local tool without mutating the cloud count", () => {
+    const c1 = block({
+      id: "c1",
+      kind: "notice",
+      seq: 1,
+      cloudTool: { type: "aigateway.tool", request_id: "r1", id: "h1", tool_name: "hosted_tool", status: "completed" },
+    })
+    const c2 = block({
+      id: "c2",
+      kind: "notice",
+      seq: 2,
+      cloudTool: { type: "aigateway.tool", request_id: "r1", id: "h2", tool_name: "hosted_tool", status: "completed" },
+    })
+    const localFetch = { ...tool, id: "local-fetch", seq: 3 }
+    expect(cloudWorkSteps([c1, c2, localFetch]).map((s) => s.blocks.map((b) => b.id))).toEqual([
+      ["c1", "c2"],
+      ["local-fetch"],
+    ])
   })
 })

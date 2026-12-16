@@ -34,3 +34,13 @@ export function thoughtExpanded(
 ): boolean {
   return choice ?? streaming
 }
+
+/** Latest non-empty line of a streaming thought for the single-line preview strip. */
+export function latestThoughtPreview(text: string): string {
+  const lines = text.split(/\r?\n/)
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].replace(/\s+/g, " ").trim()
+    if (line) return line
+  }
+  return ""
+}

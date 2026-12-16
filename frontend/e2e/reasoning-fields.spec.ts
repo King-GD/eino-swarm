@@ -275,14 +275,21 @@ test("manager commentary splits the work folds live and in paged replay", async 
     const firstRead = transcript.getByRole("button", { name: /first-input\.txt/ })
     const secondRead = transcript.getByRole("button", { name: /second-input\.txt/ })
     const rows = thoughts.or(messages).or(firstRead).or(secondRead)
-    const assertOrder = async (finished: boolean) => {
+    const assertOrder = async (finished: boolean, deferredMiddle = false) => {
       if (finished) {
         const process = transcript.getByTestId("turn-process")
         await expect(process).toHaveAttribute("aria-expanded", "false")
         await process.click()
-        await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
+      }
+      if (deferredMiddle) {
+        const middle = transcript.getByTestId("work-fold")
+        await expect(middle).toHaveAttribute("aria-expanded", "false")
+        await expect(messages).toHaveCount(3)
+        await middle.click()
+        await expect(middle).toHaveAttribute("aria-expanded", "true")
       } else {
-        await expect(transcript.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
+        await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
+        await expect(messages).toHaveCount(finished ? 3 : 2)
       }
       await expect(rows).toHaveCount(finished ? 7 : 6)
       await expect(rows.nth(0)).toHaveAttribute("data-testid", "thought-toggle")
@@ -336,7 +343,7 @@ test("manager commentary splits the work folds live and in paged replay", async 
         event.kind === "tool_call" ? [event.tool_call_id] : [])
     expect(durable).toEqual([...rounds.flatMap((round) => [round.thought, round.prose, round.id]), answer])
     await reloadOpenConversation(page)
-    await assertOrder(true)
+    await assertOrder(true, true)
 
     // Keep the real log endpoint and only reduce its first-page limit.
     const logPath = `/api/threads/${threadID}/log`
@@ -351,7 +358,7 @@ test("manager commentary splits the work folds live and in paged replay", async 
     })
     await reloadOpenConversation(page)
     expect((await older).ok()).toBe(true)
-    await assertOrder(true)
+    await assertOrder(true, true)
     expect(managerRequests).toBe(3)
     expect(errors).toEqual([])
   } finally {

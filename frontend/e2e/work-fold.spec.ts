@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test"
-import { freshConversation } from "./session"
+import { expect, test, type Page } from "@playwright/test"
+import { freshConversation, openSavedConversation } from "./session"
 
 test("opens adjacent thinking and tools from one completed process row", async ({ page }) => {
   await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async (route) => {
@@ -203,40 +203,74 @@ test("opening completed work loads historical rows directly and lets the reader 
   await expect(page.getByText("Review complete", { exact: true })).toBeVisible()
 })
 
-test("keeps the current activity, elapsed time and disclosure on one visible line", async ({ page }) => {
+test("keeps the current activity and disclosure on one line without a running clock", async ({ page }) => {
   await page.route(/\/api\/threads\/[^/]+\/events\?/, async route => {
     const threadId = new URL(route.request().url()).pathname.split("/")[3]
     const base = { thread_id: threadId, agent_id: "manager", turn_id: "live-turn", created_at: new Date().toISOString() }
     const events = [
       { ...base, seq: 1, kind: "user_message", text: "Check progress" },
       { ...base, seq: 2, kind: "reasoning", text: "Review the file" },
-      { ...base, seq: 3, kind: "tool_call", tool_call_id: "lookup", text: 'read({"file_path":"overview.txt"})' },
+      { ...base, seq: 3, kind: "tool_call", tool_call_id: "scan", text: 'grep({"pattern":"overview"})' },
+      { ...base, seq: 4, kind: "tool_result", tool_call_id: "scan", text: "overview.txt" },
+      { ...base, seq: 5, kind: "tool_call", tool_call_id: "lookup", text: 'read({"file_path":"overview.txt"})' },
       { ...base, seq: 0, kind: "progress", text: JSON.stringify({ elapsed_ms: 9000, agents: [] }) },
     ]
     await route.fulfill({ contentType: "text/event-stream", body: "retry: 600000\n\n" + events.map(ev =>
       `event: ${ev.kind}\ndata: ${JSON.stringify(ev)}\n\n`).join("") })
   })
   await freshConversation(page)
+  const thought = page.getByTestId("thought-toggle")
+  await expect(thought).toHaveAttribute("aria-expanded", "false")
   const row = page.getByTestId("work-fold")
   const activity = row.getByTestId("swap-line")
-  const clock = row.getByTestId("live-elapsed")
   for (const width of [1280, 760]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(activity).toContainText("overview.txt")
-    await expect(clock).toHaveText(/Working for \d+s/)
-    await expect(row.locator(".animate-spin")).toHaveCount(1)
+    await expect(row).not.toContainText(/Working for|\d+s\b/)
+    await expect(row.locator(".animate-spin")).toHaveCount(0)
+    await expect(activity).toHaveCSS("animation-name", "activity-sweep")
+    const label = activity.locator(":scope > span")
+    await expect(label).toHaveCSS("animation-duration", "0.15s")
+    await expect(label).toHaveCSS("transform", "none")
+    await expect(label).toHaveCSS("mask-image", /linear-gradient\(90deg|linear-gradient\(to right/)
     await expect(page.getByTestId("heartbeat")).toHaveCount(0)
     const a = (await activity.boundingBox())!
-    const c = (await clock.boundingBox())!
     expect(a.width).toBeGreaterThan(40)
-    expect(c.width).toBeGreaterThan(40)
-    expect(Math.abs(a.y + a.height / 2 - c.y - c.height / 2)).toBeLessThan(2)
+    expect((await row.boundingBox())!.height).toBeLessThan(42)
   }
-  await expect(row).toHaveAttribute("aria-expanded", "true")
-  await expect(page.getByTestId("thought-toggle")).toBeVisible()
+  await expect(row).toHaveAttribute("aria-expanded", "false")
+  await expect(page.getByRole("button", { name: /^read\b/ })).toHaveCount(0)
   await row.click()
-  await expect(page.getByTestId("thought-toggle")).toHaveCount(0)
+  await expect(row).toHaveAttribute("aria-expanded", "true")
+  await expect(page.getByRole("button", { name: /^read\b/ })).toBeVisible()
+  await row.click()
+  await expect(page.getByRole("button", { name: /^read\b/ })).toHaveCount(0)
 })
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`a standalone delegation wait stays visible with motion set to ${reducedMotion}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion })
+    await page.route(/\/api\/threads\/[^/]+\/events\?/, async route => {
+      const thread_id = new URL(route.request().url()).pathname.split("/")[3]
+      const base = { thread_id, agent_id: "manager", turn_id: "wait", created_at: new Date().toISOString() }
+      const events = [
+        { ...base, seq: 1, kind: "user_message", text: "Compare the reports" },
+        { ...base, seq: 2, kind: "agent_message", text: "Collecting the reports." },
+        { ...base, seq: 3, kind: "tool_call", tool_call_id: "collect", text: 'wait_agents({"agent_ids":["a","b"]})' },
+      ]
+      await route.fulfill({ contentType: "text/event-stream", body: "retry: 600000\n\n" + events.map(event =>
+        `event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`).join("") })
+    })
+    await freshConversation(page)
+    const wait = page.getByTestId("single-work").getByRole("button", { name: /Collecting sub-agent results/ })
+    await expect(wait).toBeVisible()
+    await expect(wait.getByTestId("marquee")).toHaveAttribute("data-marquee", reducedMotion === "reduce" ? "off" : /^(on|shimmer)$/)
+    await expect(wait.locator(".wb-wait-glyph")).toHaveCSS("animation-name", reducedMotion === "reduce" ? "none" : "spin")
+    await wait.press("Enter")
+    await expect(wait).toHaveAttribute("aria-expanded", "true")
+    await expect(page.getByTestId("heartbeat")).toHaveCount(0)
+  })
+}
 
 test("a completed wait shows a compact status in the transcript", async ({ page }) => {
   await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async route => {
@@ -253,4 +287,366 @@ test("a completed wait shows a compact status in the transcript", async ({ page 
   await freshConversation(page)
   await page.getByTestId("turn-process").click()
   await expect(page.getByText("Completed", { exact: true })).toBeVisible()
+  await expect(page.getByTestId("single-work").getByTestId("marquee")).toHaveAttribute("data-marquee", "off")
 })
+
+type ActivityEvent = {
+  kind: string; seq: number; text: string; tool_call_id?: string; err?: string; agent_id?: string; role?: string
+}
+
+async function replayActivity(page: Page) {
+  await page.addInitScript(() => {
+    const Original = window.EventSource
+    window.EventSource = class extends Original {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init)
+        const match = String(url).match(/\/api\/threads\/([^/]+)\/events\?/)
+        if (!match) return
+        const start = Date.now() - 34_000
+        window.addEventListener("activity-batch", event => {
+          if (this.readyState !== Original.OPEN) return
+          for (const row of (event as CustomEvent<ActivityEvent[]>).detail) {
+            const data = JSON.stringify({
+              agent_id: "manager", ...row, thread_id: match[1], turn_id: "report",
+              created_at: new Date(start + row.seq * 1000).toISOString(),
+            })
+            this.dispatchEvent(new MessageEvent(row.kind, { data }))
+          }
+        })
+        this.addEventListener("open", () => { document.documentElement.dataset.activityReady = "true" })
+      }
+    }
+  })
+  return (...events: ActivityEvent[]) => page.evaluate(detail => {
+    window.dispatchEvent(new CustomEvent("activity-batch", { detail }))
+  }, events)
+}
+
+test("updates the live line on consecutive frames and keeps a fast child receipt", async ({ page }) => {
+  await page.clock.install()
+  const emit = await replayActivity(page)
+  await freshConversation(page)
+  await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)))
+  const tool = (seq: number, id: string, status: string) => ({
+    seq, kind: "builtin_tool", text: JSON.stringify({
+      type: "aigateway.tool", request_id: "batch", id, tool_name: id, status,
+      agent: id === "Review", parent_call_id: id === "Review" ? undefined : "Review",
+    }),
+  })
+  const line = page.getByTestId("swap-line").locator(":scope > span:not([aria-hidden])")
+  await emit({ seq: 1, kind: "user_message", text: "Compare records" }, tool(2, "Review", "running"))
+  await page.clock.runFor(32)
+  await expect(line).toHaveText("Review · In progress")
+  await emit(tool(3, "Inventory", "running"))
+  await page.clock.runFor(32)
+  await expect(line).toHaveText("Inventory · In progress")
+  await emit(tool(4, "Orders", "started"), tool(5, "Orders", "completed"))
+  await page.clock.runFor(32)
+  await expect(line).toHaveText("Orders · Completed · Inventory · In progress")
+  await emit(tool(6, "Inventory", "completed"))
+  await page.clock.runFor(32)
+  await expect(line).toHaveText("Inventory · Completed · Review · In progress")
+  await page.clock.runFor(5200)
+  await expect(line).toHaveText("Waiting for cloud response")
+  await expect(page.getByTestId("swap-line")).toHaveCSS("animation-name", "activity-sweep")
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await expect(line).toHaveCSS("animation-name", "none")
+  await expect(page.getByTestId("swap-line")).toHaveCSS("animation-name", "none")
+  await expect(line).toHaveCSS("mask-image", "none")
+  await emit(tool(7, "Review", "completed"), { seq: 8, kind: "done", text: "Finished" })
+  await page.clock.runFor(500)
+  await expect(page.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+  await expect(page.getByTestId("swap-line")).toHaveCount(0)
+})
+
+test("keeps the inspected tools open when the manager reads an earlier steer", async ({ page }) => {
+  const emit = await replayActivity(page)
+  await freshConversation(page)
+  await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+  await emit(
+    { seq: 1, kind: "user_message", text: "Review records" },
+    { seq: 2, kind: "steer", role: "human", text: "Include adjustments" },
+    { seq: 3, kind: "tool_call", tool_call_id: "first", text: 'read({"file_path":"summary.csv"})' },
+    { seq: 4, kind: "tool_call", tool_call_id: "second", text: 'read({"file_path":"changes.csv"})' },
+  )
+  const transcript = page.getByTestId("transcript")
+  const group = transcript.getByTestId("work-fold")
+  await expect(transcript.getByTestId("queued-steers")).toContainText("Include adjustments")
+  await group.press("Space")
+  await expect(group).toHaveAttribute("aria-expanded", "true")
+  await emit(
+    { seq: 5, kind: "tool_result", tool_call_id: "first", text: "Ready" },
+    { seq: 6, kind: "tool_result", tool_call_id: "second", text: "Ready" },
+    { seq: 7, kind: "steer_consumed", text: "2" },
+  )
+  await expect(transcript.getByTestId("steer")).toContainText("Include adjustments")
+  await expect(transcript.getByTestId("queued-steers")).toHaveCount(0)
+  await expect(group).toBeFocused()
+  await expect(group).toHaveAttribute("aria-expanded", "true")
+  await expect(transcript.getByRole("button", { name: /summary\.csv/ })).toBeVisible()
+  await page.keyboard.press("Space")
+  await expect(group).toHaveAttribute("aria-expanded", "false")
+})
+
+test("keeps the keyboard disclosure open through the first worker and its spawn receipt", async ({ page }) => {
+  const emit = await replayActivity(page)
+  await freshConversation(page)
+  await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+  await emit(
+    { seq: 1, kind: "user_message", text: "Review records" },
+    { seq: 2, kind: "tool_call_delta", tool_call_id: "new", text: "spawn_agent(64)" },
+  )
+  const transcript = page.getByTestId("transcript")
+  const group = transcript.getByTestId("work-fold")
+  await group.press("Space")
+  await expect(group).toHaveAttribute("aria-expanded", "true")
+  await emit(
+    { seq: 3, kind: "tool_call", tool_call_id: "new", text: "spawn_agent({})" },
+    { seq: 4, kind: "spawned", agent_id: "worker_1", role: "Reviewer", text: "Check totals" },
+  )
+  const worker = transcript.getByRole("button", { name: /Reviewer/ })
+  await expect(worker).toBeVisible()
+  await expect(group).toBeFocused()
+  await emit(
+    { seq: 5, kind: "tool_result", tool_call_id: "new", text: "started" },
+    { seq: 6, kind: "tool_call", tool_call_id: "read", text: 'read({"file_path":"changes.csv"})' },
+  )
+  await expect(group).toContainText("changes.csv")
+  await expect(worker).toBeVisible()
+  await expect(group).toBeFocused()
+  await page.keyboard.press("Space")
+  await expect(group).toHaveAttribute("aria-expanded", "false")
+  await expect(worker).toBeHidden()
+})
+
+test("opening five calls preserves progress and shows the failed child without its parent", async ({ page }, info) => {
+  const emit = await replayActivity(page)
+  await freshConversation(page)
+  await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+  const cloud = (seq: number, id: string, status: string, text?: string, schema = "agent_output.v2") => ({
+    seq, kind: "builtin_tool", text: JSON.stringify({
+      type: "aigateway.tool", request_id: "reports", id, status, event_index: seq, tool_name: id,
+      agent: id === "Review", parent_call_id: id === "Review" ? undefined : "Review",
+      error_message: status === "failed" ? "Record unavailable" : undefined,
+      schema: text && schema, text,
+    }),
+  })
+  const names = ["Invoices", "Orders", "Returns", "Shipments", "Balances"]
+  const note = "I’ll compare the five ledgers."
+  await emit(
+    { seq: 1, kind: "user_message", text: "Compare the ledgers." },
+    { seq: 2, kind: "reasoning", text: "Manager draft" },
+    cloud(3, "Review", "running"), cloud(4, "Review", "running", "Agent draft", "agent_reasoning.v2"),
+    cloud(5, "Review", "running", note),
+    ...names.map((name, index) => cloud(6 + index, name, index === 1 ? "failed" : "completed")),
+    cloud(11, "Review", "running", "I’ll check the totals."), cloud(12, "Totals", "started"),
+  )
+  const transcript = page.getByTestId("transcript")
+  const [progress, button] = [transcript.getByTestId("cloud-progress").first(), transcript.getByTestId("work-fold").first()]
+  await expect(progress).toHaveText(note)
+  await expect(button).toHaveAttribute("aria-invalid", "true")
+  await expect(button).toContainText("5 calls completed")
+  const top = (await progress.boundingBox())!.y
+  const buttonTop = (await button.boundingBox())!.y
+  await button.click()
+  await expect(button).toHaveAttribute("aria-expanded", "true")
+  const calls = transcript.getByTestId("cloud-tool-notice")
+  await expect(calls).toHaveCount(5)
+  for (const [index, name] of names.entries()) await expect(calls.nth(index)).toContainText(name)
+  await expect(calls.nth(1)).toContainText("Record unavailable")
+  await expect(transcript.getByTestId("thought-toggle")).toHaveCount(1)
+  await expect(transcript.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+  await expect(transcript.getByTestId("gateway-agent-activity")).toHaveCount(0)
+  await expect(progress).toHaveText(note)
+  expect(Math.abs((await progress.boundingBox())!.y - top)).toBeLessThan(2)
+  expect(Math.abs((await button.boundingBox())!.y - buttonTop)).toBeLessThan(2)
+  await page.screenshot({ path: info.outputPath("five-calls.png"), animations: "disabled" })
+  await button.click()
+  await expect(calls).toHaveCount(0)
+  await expect(progress).toHaveText(note)
+})
+
+for (const palette of ["zwai", "fofa"]) {
+  test(`keeps consecutive cloud steps intact when reopening the elapsed time in ${palette}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1280, height: 820 })
+    await page.route("**/api/meta", async route => {
+      const response = await route.fetch()
+      const meta = await response.json()
+      await route.fulfill({ response, json: { ...meta, ui: { ...meta.ui, locale: "zh", palette, transcript_mode: "user" } } })
+    })
+    const emit = await replayActivity(page)
+    await freshConversation(page)
+    await expect(page.locator("html")).toHaveAttribute("data-palette", palette)
+    await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+    const cloud = (seq: number, id: string, status: string, text?: string) => ({
+      seq, kind: "builtin_tool", text: JSON.stringify({
+        type: "aigateway.tool", request_id: "records", id, status, event_index: seq,
+        agent: id === "review", parent_call_id: id === "review" ? undefined : "review",
+        tool_name: { review: "清单核对", dates: "核对日期", owners: "核对负责人", calendar: "核对日历" }[id],
+        schema: text && "agent_output.v2", text,
+      }),
+    })
+    const note = "我会先对照两份清单，核对负责人和交付日期。"
+    const next = "两份清单的负责人一致。我会再对照项目日历，确认是否需要调整排期。"
+    await emit(
+      { seq: 1, kind: "user_message", text: "帮我核对两份清单。" },
+      cloud(2, "review", "running"), cloud(3, "review", "running", note), cloud(4, "dates", "started"),
+      cloud(5, "owners", "started"),
+    )
+    const transcript = page.getByTestId("transcript")
+    const preview = transcript.getByTestId("cloud-progress")
+    const toggle = transcript.getByTestId("work-fold")
+    await expect(preview).toHaveText(note)
+    await expect(preview.getByRole("img", { name: "云端任务进度" })).toBeVisible()
+    await expect(transcript.getByTestId("assistant-message")).toHaveCount(0)
+    await emit(cloud(6, "owners", "completed"), cloud(7, "dates", "completed"))
+    await expect(toggle).toHaveText("已完成 2 次工具调用")
+    await expect(transcript.getByTestId("live-activity")).toHaveText("正在等待云端响应")
+    await expect(transcript.getByTestId("turn-process")).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath(`${palette}-cloud-wait.png`), animations: "disabled" })
+    await expect(preview).toBeInViewport()
+    const top = (await preview.boundingBox())!.y
+    await emit(cloud(8, "review", "running", next), cloud(9, "calendar", "started"))
+    await expect(preview).toHaveText([note, next])
+    await expect(toggle.first()).toContainText("已完成 2 次工具调用")
+    await expect(toggle.last()).toContainText("核对日历 · 已开始")
+    await expect(transcript.getByTestId("swap-line")).toHaveCount(1)
+    await expect(transcript).not.toContainText("正在等待云端响应")
+    expect(Math.abs((await preview.first().boundingBox())!.y - top)).toBeLessThan(2)
+    expect((await toggle.first().boundingBox())!.y).toBeLessThan((await preview.last().boundingBox())!.y)
+    expect((await preview.last().boundingBox())!.y).toBeLessThan((await toggle.last().boundingBox())!.y)
+    await page.screenshot({ path: info.outputPath(`${palette}-cloud-steps.png`), animations: "disabled" })
+    await toggle.first().press("Space")
+    await expect(preview).toHaveText([note, next])
+    await expect(transcript.getByTestId("cloud-tool-notice")).toHaveText([/核对日期 · 已完成/, /核对负责人 · 已完成/])
+    await expect(transcript.getByTestId("gateway-agent-activity")).toHaveCount(0)
+    expect(Math.abs((await preview.first().boundingBox())!.y - top)).toBeLessThan(2)
+    await expect(toggle.first()).toBeFocused()
+    await expect(toggle.last()).toHaveAttribute("aria-expanded", "false")
+    await toggle.first().press("Space")
+    await emit(cloud(10, "calendar", "completed"), cloud(11, "review", "running", "清单核对报告"), cloud(12, "review", "completed"))
+    await expect(preview).toHaveText([note, next])
+    await expect(transcript).not.toContainText("清单核对报告")
+    await emit({ seq: 13, kind: "agent_message", text: "已核对。" }, { seq: 14, kind: "done", text: "已核对。" })
+    await expect(transcript.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+    await expect(transcript.getByTestId("turn-process")).toHaveText("用时 13 秒")
+    await expect(transcript.getByTestId("assistant-message")).toHaveText(/已核对。/)
+    await expect(transcript).not.toContainText(note)
+    await expect(preview).toHaveCount(0)
+    await transcript.getByTestId("turn-process").click()
+    await expect(preview).toHaveText([note, next])
+    await expect(toggle).toHaveText(["已完成 2 次工具调用", "已完成 1 次工具调用"])
+    await expect(transcript.getByTestId("swap-line")).toHaveCount(0)
+    await expect(transcript.getByTestId("cloud-tool-notice")).toHaveCount(0)
+    await expect(transcript).not.toContainText("清单核对报告")
+    await page.screenshot({ path: info.outputPath(`${palette}-cloud-reopened.png`), animations: "disabled" })
+    await toggle.first().press("Space")
+    await expect(transcript.getByTestId("cloud-tool-notice")).toHaveText([/核对日期 · 已完成/, /核对负责人 · 已完成/])
+    await expect(toggle.last()).toHaveAttribute("aria-expanded", "false")
+    await toggle.first().press("Space")
+    await toggle.last().press("Space")
+    await expect(transcript.getByTestId("cloud-tool-notice")).toHaveText(/核对日历 · 已完成/)
+    await transcript.getByTestId("cloud-step-details").click()
+    await expect(transcript.getByTestId("gateway-agent-activity")).toContainText("清单核对报告")
+    await expect(transcript.getByText(next, { exact: true })).toHaveCount(1)
+    await transcript.getByTestId("turn-process").click()
+    await expect(preview).toHaveCount(0)
+    await expect(transcript.getByTestId("assistant-message")).toHaveText(/已核对。/)
+  })
+
+  test(`keeps commentary in place until the final answer in ${palette}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1100, height: 780 })
+    await page.route("**/api/meta", async route => {
+      const response = await route.fetch()
+      const meta = await response.json()
+      await route.fulfill({ response, json: {
+        ...meta, ui: { ...meta.ui, locale: "zh", palette, transcript_mode: "user" },
+        swarm: { ...meta.swarm, composer_predictions: false },
+        speech_by_source: {},
+        speech: { ...meta.speech, output: { ...meta.speech?.output, enabled: true, ready: true } },
+      } })
+    })
+    const emit = await replayActivity(page)
+    const capture = (name: string) => page.screenshot({ path: info.outputPath(`${palette}-${name}.png`), animations: "disabled" })
+    await page.goto("/")
+    await expect(page.locator("html")).toHaveAttribute("data-palette", palette)
+    await expect(page.locator("#welcome-title")).toBeVisible()
+    await capture("home")
+    await openSavedConversation(page)
+    await expect(page.locator("html")).toHaveAttribute("data-activity-ready", "true")
+    await expect(page.getByTestId("composer-input")).toBeEnabled()
+    const progress = "两份清单已读完。我会再核对交付日期和负责人。"
+    const answer = "两份清单中有 **2 处变更**。\n\n| 项目 | 原计划 | 最新计划 |\n|---|---|---|\n| 交付日期 | 6 月 12 日 | 6 月 15 日 |\n| 负责人 | 设计组 | 研发组 |"
+    await emit(
+      { seq: 1, kind: "user_message", text: "对比两份项目清单，整理这次调整的内容。" },
+      { seq: 2, kind: "reasoning", text: "internal draft" },
+      { seq: 3, kind: "tool_call", tool_call_id: "old", text: 'read({"file_path":"原计划.md"})' },
+      { seq: 4, kind: "tool_result", tool_call_id: "old", text: "原计划" },
+      { seq: 5, kind: "tool_call", tool_call_id: "new", text: 'read({"file_path":"最新计划.md"})' },
+      { seq: 6, kind: "tool_result", tool_call_id: "new", text: "最新计划" },
+      { seq: 7, kind: "agent_message", text: progress },
+      { seq: 8, kind: "reasoning", text: "internal draft" },
+      { seq: 9, kind: "tool_call", tool_call_id: "extra", text: 'read({"file_path":"补充说明.md"})' },
+    )
+    const transcript = page.getByTestId("transcript")
+    const groups = transcript.getByTestId("work-fold")
+    const note = transcript.getByText(progress)
+    const process = transcript.getByTestId("turn-process")
+    await expect(groups).toHaveCount(1)
+    await expect(transcript.getByTestId("single-work").last()).toContainText("补充说明.md")
+    await expect(transcript).not.toContainText("internal draft")
+    await expect(page.getByTestId("composer-input")).toBeInViewport()
+    await capture("live")
+    const top = (await note.boundingBox())!.y
+    const commentary = transcript.getByTestId("assistant-message").filter({ hasText: progress })
+    await commentary.hover()
+    const actions = commentary.getByTestId("message-meta")
+    await expect(actions).toHaveCSS("opacity", "1")
+    await expect(actions.getByRole("button", { name: "复制", exact: true })).toBeEnabled()
+    await expect(actions.getByRole("button", { name: "朗读", exact: true })).toBeEnabled()
+    await expect(commentary.getByTestId("assistant-message-time")).toHaveCount(0)
+    const actionBox = (await actions.boundingBox())!
+    const noteBox = (await note.boundingBox())!
+    expect(actionBox.y).toBeLessThan(noteBox.y + noteBox.height)
+    expect(actionBox.x).toBeGreaterThanOrEqual(noteBox.x + noteBox.width)
+    await capture("actions")
+    await page.getByTestId("composer-input").hover()
+    await emit(
+      { seq: 10, kind: "tool_result", tool_call_id: "extra", text: "缺少补充说明", err: "missing" },
+      { seq: 11, kind: "tool_call", tool_call_id: "check", text: 'read({"file_path":"变更记录.md"})' },
+    )
+    await expect(groups).toHaveCount(2)
+    await expect(groups.last()).toHaveAttribute("aria-invalid", "true")
+    await expect(groups.last().getByTestId("swap-line")).toContainText("变更记录.md")
+    await expect(transcript.getByTestId("swap-line")).toHaveCount(1)
+    expect(Math.abs((await note.boundingBox())!.y - top)).toBeLessThan(2)
+    await emit({ seq: 12, kind: "tool_result", tool_call_id: "check", text: "已核对" })
+    await expect(groups.last()).toContainText("已完成 2 次工具调用")
+    await expect(transcript.getByTestId("live-activity")).toContainText("已返回")
+    await emit({ seq: 0, kind: "delta", text: answer })
+    await expect(transcript.getByRole("table")).toBeVisible()
+    await expect(note).toBeVisible()
+    await expect(process).toHaveCount(0)
+    await emit({ seq: 13, kind: "agent_message", text: answer }, { seq: 34, kind: "done", text: answer })
+    await expect(process).toHaveAttribute("aria-expanded", "false")
+    await expect(groups).toHaveCount(0)
+    await expect(transcript.getByTestId("assistant-message")).toHaveCount(1)
+    await expect(transcript.getByRole("table")).toBeVisible()
+    await capture("done")
+    await process.press("Enter")
+    await expect(note).toBeVisible()
+    await expect(groups).toHaveCount(2)
+    await expect(groups.last()).toHaveAttribute("aria-invalid", "true")
+    await groups.last().press("Space")
+    await expect(transcript.getByRole("button", { name: /补充说明.md/ })).toHaveAttribute("aria-invalid", "true")
+    await capture("details")
+    await process.click()
+    await expect(note).toHaveCount(0)
+    const sidebar = page.locator("[data-sidebar-toggle]")
+    await sidebar.click()
+    await expect(sidebar).toHaveAttribute("aria-expanded", "false")
+    await expect(transcript.getByRole("table")).toBeInViewport()
+    await capture("rail")
+  })
+}

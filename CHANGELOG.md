@@ -328,6 +328,34 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Desktop and Web render cloud tool summaries as compact rows. The process
   border is removed, with a left guide for child-agent details.
+- Desktop and Web chat now show one live activity line per group of
+  steps. Live labels shimmer and wipe in from left to right on replacement, including
+  when waiting for a cloud response. Cloud tool updates appear immediately.
+  A fast child call's result
+  can share the line with ongoing work. Each cloud progress message stays
+  above its batch of calls, including when you reopen the elapsed time.
+  Opening a batch shows
+  just the counted calls and keeps the message in place. Settled tool batches
+  (including groups that also contain thinking) use one consistent completed-calls
+  label and icon whether all calls succeeded or some failed, adding only a warning
+  marker when failures are present. Once a batch's tools finish, the batch settles
+  immediately while trailing thinking or cloud-wait status renders on a separate
+  live row below it, and cloud tool receipts close any prior streaming thought.
+  Intermediate process commentary uses muted styling matching cloud progress notes.
+  Live thinking rows stream a single-line left-to-right preview of the latest
+  thought line beside "Thinking" and settle in place into their own collapsible
+  "Thought" toggle once finished rather than folding back into adjacent tool
+  batches. Delivered mid-turn steer messages render as
+  standard user message bubbles once read by the model instead of dashed status
+  cards. User view keeps the
+  title bar's running clock while the activity line shows progress and cloud
+  wait status without a timer. The total duration
+  appears when the turn ends.
+  You can copy or read aloud finished progress messages while the
+  turn runs. Scheduling a future check keeps running tools
+  visible. An expanded group keeps keyboard focus when a worker appears
+  or the manager reads an earlier follow-up.
+  Open the elapsed time to revisit the messages, tool results and failed calls.
 - Desktop and wide Web windows (`>= 1120px`, where the side panel docks beside
   the conversation) now preview workspace files in a non-blocking multi-tab
   workbench inside the right-hand **Files** panel instead of a modal dialog,

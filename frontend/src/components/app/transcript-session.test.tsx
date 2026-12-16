@@ -238,9 +238,10 @@ describe("goal session answers", () => {
     const { rerender } = render(<Transcript state={live} loaded onSelectAgent={() => {}} />)
     expect(screen.queryByTestId("turn-process")).toBeNull()
     expect(screen.getByText("first result")).toBeVisible()
-    expect(screen.getAllByTestId("work-fold")).toHaveLength(1)
+    const thoughts = screen.getAllByTestId("thought-toggle")
+    expect(thoughts).toHaveLength(2)
     if (inspecting) {
-      fireEvent.click(screen.getAllByTestId("thought-toggle")[0])
+      fireEvent.click(thoughts[0])
       expect(screen.getByText("first private reasoning")).toBeVisible()
     }
     rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
@@ -250,7 +251,6 @@ describe("goal session answers", () => {
     expect(screen.getByText("second result")).toBeVisible()
     expect(screen.queryByText("first result")).toBeNull()
     fireEvent.click(process)
-    expect(screen.queryByTestId("work-fold")).toBeNull()
     expect(screen.getAllByTestId("thought-toggle")).toHaveLength(2)
     expect(screen.getByText("first result")).toBeVisible()
     expect(screen.queryByText("first tool output")).toBeNull()
@@ -414,9 +414,10 @@ describe("goal session answers", () => {
     }
     render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
     const folds = screen.getAllByTestId("work-fold")
-    expect(folds).toHaveLength(2)
+    expect(folds).toHaveLength(1)
+    expect(screen.getByTestId("single-work")).toHaveTextContent("Collecting sub-agent results")
     expect(folds[0]).not.toHaveTextContent("Planning next moves")
-    expect(folds[0]).toHaveTextContent("Thought · 1 tool")
+    expect(folds[0]).toHaveTextContent("1 call completed")
     expect(screen.getByText("Collecting sub-agent results")).toBeInTheDocument()
   })
 })

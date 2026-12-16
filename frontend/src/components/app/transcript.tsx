@@ -31,7 +31,6 @@ import { CloudToolNotice } from "@/components/app/cloud-tool-notice"
 import { isScheduleNotice, ScheduleNotice } from "@/components/app/schedule-notice"
 import { MemoMarkdown } from "@/components/app/markdown"
 import { bindGraphTextSource } from "@/lib/graph/corrections"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToolResultBody } from "@/components/app/tool-result"
@@ -150,7 +149,7 @@ export function Transcript({
       const all = slices.flat()
       const answer = responseClockBlockId(all)
       split.set(id, collapseProcess
-        ? { answer, items: foldTurnItems(all, "user"), hasProcess: hasTurnProcess(all, answer) }
+        ? { answer, items: slices.flatMap((slice) => foldTurnItems(slice, "user")), hasProcess: hasTurnProcess(all, answer) }
         : { answer })
     }
     return split
@@ -287,7 +286,8 @@ export function Transcript({
             const shared = managed ? {
               items: split?.items,
               standaloneActivity: i === liveAt,
-              open: processOpen[choice] ?? live,
+              onInspect: unpin,
+              open: processOpen[choice] ?? false,
               setOpen: (open: boolean) => {
                 // Opening is a reading gesture. Release the live edge before
                 // the rows mount, including historical details that load later.
@@ -311,12 +311,12 @@ export function Transcript({
                 completedAnswer={managed && !live ? completedAnswer : inlineCompletion ? clockAnswerId : undefined}
                 findQuery={findQuery}
                 footer={inlineCompletion ? undefined : completion}
-                renderBlock={(b, elapsed, revealHistory) => (
+                renderBlock={(b, activitySuffix, revealHistory) => (
                   <BlockView
                     key={b.id}
                     block={b}
                     questionDisplay={b.kind === "question" ? (live ? "live" : "history") : undefined}
-                    elapsed={elapsed}
+                    activitySuffix={activitySuffix}
                     collapseProcess={collapseProcess}
                     threadId={threadId}
                     reveal={revealHistory || revealIds.has(b.id) || (
@@ -327,7 +327,8 @@ export function Transcript({
                     finalAnswer={b.id === finalAnswerId}
                     completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
-                    showClock={b.kind === "user" || b.id === clockAnswerId}
+                    showClock={b.kind === "user" || (b.id === clockAnswerId && !(live && collapseProcess))}
+                    liveCommentary={live && collapseProcess && b.kind === "answer" && !b.streaming}
                     onSelectAgent={onSelectAgent}
                     onResendUser={currentEdit?.seq === b.seq ? resendEdit : onResendUser}
                     onRetry={b.kind === "error" && canRetryInput(b.turnId) ? () => void retryInput(b.turnId) : undefined}
@@ -377,9 +378,10 @@ const BlockView = memo(function TranscriptBlockView({
   reveal,
   revealIds,
   showClock,
+  liveCommentary,
   finalAnswer,
   completion,
-  elapsed,
+  activitySuffix,
   onReadAnswer,
   collapseProcess,
   onSelectAgent,
@@ -397,9 +399,10 @@ const BlockView = memo(function TranscriptBlockView({
   reveal?: boolean
   revealIds?: Set<string>
   showClock?: boolean
+  liveCommentary?: boolean
   finalAnswer?: boolean
   completion?: ReactNode
-  elapsed?: ReactNode
+  activitySuffix?: ReactNode
   onReadAnswer: () => void
   collapseProcess?: boolean
   onSelectAgent: (id: string) => void
@@ -430,28 +433,24 @@ const BlockView = memo(function TranscriptBlockView({
 
     case "steer":
       return (
-        <div className="mb-2 flex justify-end" data-testid="steer">
-          <div className="flex max-w-[85%] items-start gap-2 rounded-2xl rounded-br-md border border-dashed border-border px-3 py-2 text-(length:--chrome-font-size) text-muted-foreground">
-            <Badge variant="outline" className="mt-0.5 shrink-0">
-              {t(block.steerConsumed ? "delivery.consumed" : "transcript.steer")}
-            </Badge>
-            <div className="min-w-0">
-              <InputThumbs
-                threadId={threadId}
-                images={block.images}
-                className={block.text ? "mb-1" : undefined}
-              />
+        <div className="mb-2 mt-4 flex w-full min-w-0 justify-end">
+          <div className="group/msg flex min-w-0 max-w-[85%] flex-col items-end">
+            <div data-testid="steer" className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
+              <InputThumbs threadId={threadId} images={block.images} className={block.text ? "mb-2" : undefined} />
               {block.text ? <QuotedMessageBody text={block.text} /> : null}
             </div>
+            <MessageMeta at={block.at} timeTestId="steer-message-time" timeFirst>
+              {block.text ? <CopyButton text={displayQuotedText(block.text)} aria-label={t("transcript.copyMessage")} size="icon-2xs" className="text-muted-foreground" /> : null}
+            </MessageMeta>
           </div>
         </div>
       )
 
     case "reasoning":
-      return <Reasoning elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
+      return <Reasoning activitySuffix={activitySuffix} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "answer":
-      return <Answer block={block} threadId={threadId} showClock={showClock}
+      return <Answer block={block} threadId={threadId} showClock={showClock} liveCommentary={liveCommentary}
         finalAnswer={finalAnswer} completion={completion} onReadAnswer={onReadAnswer} />
 
     case "image_generation":
@@ -463,9 +462,9 @@ const BlockView = memo(function TranscriptBlockView({
       // it shows the sub-agents it is waiting on and what each is doing right
       // now rather than a bare "running…".
       if (block.tool?.name === "wait_agents" && (block.tool.pending || collapseProcess)) {
-        return <WaitProgress elapsed={elapsed} block={block} onSelect={onSelectAgent} reveal={reveal} />
+        return <WaitProgress block={block} onSelect={onSelectAgent} reveal={reveal} />
       }
-      return <ToolRow elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
+      return <ToolRow activitySuffix={activitySuffix} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
 
     case "question": {
       const card = block.question
@@ -590,8 +589,9 @@ function graphEvidenceBody(node: Element | null, threadId: string | undefined, b
     : undefined)
 }
 
-function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAnswer }: {
+function Answer({ block, threadId, showClock, liveCommentary, finalAnswer, completion, onReadAnswer }: {
   block: Block; threadId?: string; showClock?: boolean; finalAnswer?: boolean; completion?: ReactNode; onReadAnswer: () => void
+  liveCommentary?: boolean
 }) {
   const t = useT()
   const answerRef = useRef<HTMLDivElement>(null)
@@ -609,24 +609,26 @@ function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAns
     observer.observe(pane)
     return () => observer.disconnect()
   }, [finalAnswer])
-  const copy =
-    showClock && !block.streaming && block.text.length > 0 ? (
-      <CopyButton text={block.text} size="icon-2xs" className="text-muted-foreground" />
-    ) : null
+  const showMeta = showClock || liveCommentary
+  const copy = showMeta && !block.streaming && block.text.length > 0
+    ? <CopyButton text={block.text} size="icon-2xs" className="text-muted-foreground" /> : null
   return (
-    <div ref={answerRef} tabIndex={finalAnswer ? -1 : undefined} className="group/msg relative min-w-0 py-2" data-testid="assistant-message" data-slot="assistant-message" data-final-answer={finalAnswer || undefined}>
-      <div className="md" ref={(node) => graphEvidenceBody(node, threadId, block)}>
+    <div ref={answerRef} tabIndex={finalAnswer ? -1 : undefined}
+      className={cn("group/msg relative min-w-0 scroll-mt-3 py-2", liveCommentary && "flex items-start gap-2")}
+      data-testid="assistant-message" data-slot="assistant-message" data-final-answer={finalAnswer || undefined}>
+      <div className={cn("md", liveCommentary && "min-w-0 flex-1")} ref={(node) => graphEvidenceBody(node, threadId, block)}>
         <MemoMarkdown text={block.text} streaming={block.streaming} />
       </div>
-      {showClock ? (
-        <MessageMeta at={block.at} timeTestId="assistant-message-time">
+      {showMeta ? (
+        <MessageMeta at={showClock ? block.at : ""} timeTestId="assistant-message-time">
           {copy}
           {copy ? <SpeechReadButton id={block.id} text={block.text} /> : null}
           {finalAnswer && longAnswer ? (
             <Button type="button" variant="ghost" size="sm" onClick={() => {
               onReadAnswer()
               answerRef.current?.focus({ preventScroll: true })
-              answerRef.current?.scrollIntoView({ block: "start" })
+              const behavior: ScrollBehavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+              answerRef.current?.scrollIntoView({ block: "start", behavior })
             }}>
               <ArrowUpToLine aria-hidden />{t("transcript.answerStart")}
             </Button>
@@ -649,7 +651,6 @@ function waitResultLabel(raw: string | undefined, t: Translate): string {
 }
 
 export function WaitProgress({
-  elapsed,
   block,
   agents,
   pulse,
@@ -657,7 +658,6 @@ export function WaitProgress({
   onSelect,
 }: {
   block: Block
-  elapsed?: ReactNode
   agents?: Record<string, AgentState>
   reveal?: boolean
   pulse?: Pulse
@@ -680,11 +680,11 @@ export function WaitProgress({
   return (
     <div className="wb-wait-progress" data-pending={pending} data-failed={tool?.failed || undefined}>
       <button type="button" className="wb-wait-toggle" aria-expanded={expanded} onClick={() => setOpened(!expanded)}>
-        {pending ? <Loader2 aria-hidden className="wb-wait-glyph motion-safe:animate-spin" />
+        {pending ? <Loader2 aria-hidden className="wb-wait-glyph animate-spin motion-reduce:animate-none" />
           : tool?.failed ? <CircleAlert aria-hidden className="wb-wait-glyph" />
           : <CircleCheck aria-hidden className="wb-wait-glyph" />}
         <MarqueeText
-          active={false}
+          active={pending}
           text={
             !pending ? (tool?.failed ? t("transcript.waitFailed") : waitResultLabel(tool?.result, t)) : waiting > 0
               ? t("transcript.waitingFor", {
@@ -697,7 +697,6 @@ export function WaitProgress({
         {pending && watched.length > 0 ? (
           <span className="wb-wait-count">{t("transcript.waitCompleted", { done: completed, total: ids.length })}</span>
         ) : null}
-        {elapsed}
         <ChevronRight aria-hidden className="wb-wait-chevron size-3.5 shrink-0" />
       </button>
       {pending ? <div className="wb-wait-rows" hidden={!expanded}>

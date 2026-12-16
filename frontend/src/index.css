@@ -114,8 +114,7 @@
   --animate-accordion-down: accordion-down var(--duration-base) var(--ease-out);
   --animate-accordion-up: accordion-up var(--duration-fast) var(--ease-in);
   --animate-breathe: breathe 1.6s var(--ease-in-out) infinite;
-  --animate-swap-in: swap-in var(--duration-base) var(--ease-out) both;
-  --animate-swap-out: swap-out var(--duration-base) var(--ease-in) both;
+  --animate-swap-in: swap-in 150ms linear both;
   /* Arrival for a banner, toast or floating control: a short rise, never a
      slide across the screen. Paired with a fade so the edge never flashes. */
   --animate-rise-in: rise-in var(--duration-base) var(--ease-out) both;
@@ -150,22 +149,10 @@
   }
   @keyframes swap-in {
     from {
-      transform: translateY(100%);
-      opacity: 0;
+      mask-position: 100% center;
     }
     to {
-      transform: translateY(0);
-      opacity: 1;
-    }
-  }
-  @keyframes swap-out {
-    from {
-      transform: translateY(0);
-      opacity: 1;
-    }
-    to {
-      transform: translateY(-100%);
-      opacity: 0;
+      mask-position: 0% center;
     }
   }
   @keyframes rise-in {
@@ -706,12 +693,57 @@
    a chat that looks unscrollable is a chat people think is broken. */
 }
 
+.thought-preview-fade {
+  mask-image: linear-gradient(to right, transparent 0, black 20px, black 100%);
+}
+
+[data-process-commentary] [data-slot="assistant-message"] {
+  @apply px-2 py-1;
+}
+
+[data-process-commentary] [data-slot="assistant-message"] .md {
+  color: hsl(var(--muted-foreground));
+  font-size: var(--chrome-font-size);
+  line-height: 1.625;
+}
+
+[data-process-commentary] [data-slot="assistant-message"] .md :is(h1, h2, h3, h4, h5, h6, strong) {
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-swap-in {
+    mask-image: linear-gradient(to right, black 47%, rgb(0 0 0 / 28%) 53%);
+    mask-size: 220% 100%;
+  }
+
+  .activity-sweep {
+    animation: activity-sweep 1.5s linear infinite;
+  }
+
+  .activity-sweep .animate-swap-in,
+  .activity-sweep [data-marquee="shimmer"] {
+    background-position: inherit;
+  }
+
+  .activity-sweep .animate-shimmer {
+    animation: none;
+    background-image: linear-gradient(105deg, hsl(var(--muted-foreground)) 32%, hsl(var(--foreground)) 47% 53%, hsl(var(--muted-foreground)) 68%);
+    background-size: 300% 100%;
+    background-position: inherit;
+  }
+}
+
+@keyframes activity-sweep {
+  from { background-position: 100% center; }
+  67%, to { background-position: 0% center; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-ping,
   .animate-breathe,
   .animate-pulse,
   .animate-swap-in,
-  .animate-swap-out,
   .animate-rise-in,
   .animate-pop-in {
     animation: none !important;

@@ -3031,7 +3031,7 @@ pure and unit-tested; the store around it only moves data.
 Unread steering is split out of the turn body (`splitQueuedSteers`) and rendered
 under the live working line: the event is recorded when the text is accepted,
 but the manager only reads it at the next model call, and a bubble sitting above
-"Working for…" reads as already applied. That pin has **Interrupt** (abort the
+the activity line reads as already applied. That pin has **Interrupt** (abort the
 current manager tool so every unread steer lands now) and per-bubble **Delete**
 (retract; `steer_retracted` hides it, including when history paging loads the
 `steer` later). The pencil on that pin retracts one caption and loads it
@@ -3095,17 +3095,38 @@ live behavior, with process content initially collapsed in user view.
 Pending registry calls retain the ticker because their own
 tool rows are hidden. Multi-row groups use `WorkFold`,
 whose live summary is a one-line `SwapLine` (`frontend/src/components/app/swap-line.tsx`).
-Answers stay visible and split the fold, including completed goal-session
-answers; there is no outer session disclosure hiding answer text.
-A new activity slides the previous line up; the current line is always
-`MarqueeText`, so overflow still scrolls left-to-right. The copy is the
-latest thought line (or **Thinking**), **Planning next moves** under a
-closed answer while the newest running turn is in the gap (not on the fold
-above that text, and not while the answer is still streaming), and **Editing** / **Reading** /
-**Exec** `{name}` for a pending tool. Earlier turns — even ones still
-marked running in the store — keep the collapsed thought / tool count.
-Developer view is the previous every-row log. `ask_user`, iteration-limit, errors and notices stay outside
-the fold. Find still opens a matching collapsed row. The Agents tab is
+While a turn runs, each manager reply separates independently expandable
+groups. Only the latest active slice drives the ticker. It shows **Thinking**,
+local tool activity, delegated cloud work or a tool receipt. The display
+uses `receiptSeq` to select the latest result of parallel calls while `seq`
+keeps their rows in call order. `SwapLine` shows the current activity on
+each render. A new activity wipes in from left to right over 150 ms
+without restarting the running highlight or moving vertically. Updates
+to the same activity stay in place. There is no delay or queue.
+A new child receipt can share the line with a parallel call or a parent
+that has not reported a stage, even if both child events arrived in one frame.
+During a turn and when reopening its duration, `cloudWorkSteps` splits a delegation at each completed
+`agent_output.v2` passage followed by a new child call from the same agent.
+The group previews each passage above its calls. Earlier batches remain
+independently expandable. Manual expansion renders only the counted cloud
+calls beneath the existing message. Find can still reveal the full record.
+Projected call order keeps a late receipt with
+its original batch. After the last child result, the live row uses `receiptAt`
+to schedule a single wait hint after five quiet seconds. Late results get a
+brief display before the hint. New activity cancels the pending hint. User
+view reserves elapsed time for the completed turn. Developer view retains
+the header and pulse clocks. The projection never creates a manager message.
+Reopened batches have static summaries and keep their own disclosures.
+Step details within a batch give access to the parent and additional messages.
+`MarqueeText` handles overflow. A gap after a closed reply can show
+**Planning next moves** below the reply. A streaming reply needs no gap.
+While waiting for human input the pulse is hidden. It resumes after the
+answer or continuation, including in a slice containing only notices.
+The terminal event collapses the process and intermediate replies under
+the turn duration, leaving the final answer visible for each turn. Opening
+the duration exposes a single unsegmented group's rows directly, or separate
+groups in event order. Pending questions, required actions and errors remain outside.
+Find opens matching loaded rows. Developer view keeps its per-row log. The Agents tab is
 already an inspection surface and is not folded. Its roster keeps running
 workers above finished ones. Inside each group the order is last update,
 newest first, until the reader picks created time or the name on the row
