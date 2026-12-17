@@ -2,6 +2,7 @@ import { MessageSquareText, Pencil, Trash2, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { QuoteCommentSheet } from "@/components/quote-comment-sheet"
+import { installAndroidBack } from "@/lib/android-back"
 import { t } from "@/lib/i18n"
 import type { QuoteInput, QuotedItem } from "@/lib/quote"
 
@@ -45,6 +46,14 @@ export function MobileComposerQuotes({
     document.addEventListener("mousedown", onPointerDown)
     return () => document.removeEventListener("mousedown", onPointerDown)
   }, [open, editingIndex])
+
+  useEffect(() => {
+    if (!open) return
+    return installAndroidBack(() => {
+      setOpen(false)
+      return true
+    })
+  }, [open])
 
   if (items.length === 0) return null
   const label = quoteChipLabel(items.length)

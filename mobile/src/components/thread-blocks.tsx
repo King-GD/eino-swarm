@@ -9,6 +9,7 @@ import { GoalProgressNotice } from "../../../frontend/src/components/goal-progre
 import { PeerMessage } from "../../../frontend/src/lib/static-markdown"
 import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
+import { installAndroidBack } from "@/lib/android-back"
 import { getLocale, localizeModelFailure, t } from "@/lib/i18n"
 import { continuePauseTarget, type ContinuePauseDecision } from "@/lib/iteration-limit"
 import { parseQuotedMessage } from "@/lib/quote"
@@ -180,9 +181,24 @@ function QuotedPhoneChip({ quotes }: { quotes: { text: string; note?: string }[]
   const label = quotes.length === 1 ? t("quote.chipOne") : t("quote.chipMany", { n: quotes.length })
 
   useEffect(() => {
-    if (!open || !rootRef.current) return
-    const top = rootRef.current.getBoundingClientRect().top
-    setPlace(top > 0 && top < 220 ? "below" : "above")
+    if (!open) return
+    if (rootRef.current) {
+      const top = rootRef.current.getBoundingClientRect().top
+      setPlace(top > 0 && top < 220 ? "below" : "above")
+    }
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current?.contains(event.target as Node | null)) return
+      setOpen(false)
+    }
+    document.addEventListener("mousedown", onPointerDown)
+    const releaseBack = installAndroidBack(() => {
+      setOpen(false)
+      return true
+    })
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown)
+      releaseBack()
+    }
   }, [open])
 
   return (

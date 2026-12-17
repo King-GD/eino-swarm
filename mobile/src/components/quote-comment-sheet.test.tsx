@@ -1,7 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { MobileComposerQuotes } from "./composer-quotes"
 import { QuoteCommentSheet } from "./quote-comment-sheet"
+import { ThreadLog } from "./thread-blocks"
+import { installAndroidBack } from "@/lib/android-back"
+import { setLocale } from "@/lib/i18n"
+import { formatQuotedMessage } from "@/lib/quote"
 
 type FakeViewport = {
   height: number
@@ -95,5 +100,72 @@ describe("QuoteCommentSheet", () => {
 
     fireEvent.keyDown(input, { key: "Escape" })
     expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it("consumes Android Back for composer quote popovers and sheets before thread navigation", () => {
+    setLocale("en")
+    const onBack = vi.fn(() => true)
+    const releaseRoot = installAndroidBack(onBack, "root")
+    try {
+      render(
+        <MobileComposerQuotes
+          quotes={[{ text: "Selected passage", note: "old note" }]}
+          onChange={vi.fn()}
+        />,
+      )
+      fireEvent.click(screen.getByTestId("quote-chip"))
+      expect(screen.getByTestId("quote-details")).toBeVisible()
+
+      // Opening the edit sheet layers on top of the popover: Back closes sheet first.
+      fireEvent.click(screen.getByRole("button", { name: "Edit comment for annotation 1" }))
+      expect(screen.getByTestId("quote-comment-sheet")).toBeVisible()
+      act(() => {
+        expect(window.__zwaiAndroidBack?.()).toBe(true)
+      })
+      expect(screen.queryByTestId("quote-comment-sheet")).toBeNull()
+      expect(screen.getByTestId("quote-details")).toBeVisible()
+      expect(onBack).not.toHaveBeenCalled()
+
+      // Next Back dismisses the composer quote popover without leaving the thread.
+      act(() => {
+        expect(window.__zwaiAndroidBack?.()).toBe(true)
+      })
+      expect(screen.queryByTestId("quote-details")).toBeNull()
+      expect(onBack).not.toHaveBeenCalled()
+
+      // Once all overlays are dismissed, Back reaches thread navigation.
+      act(() => {
+        expect(window.__zwaiAndroidBack?.()).toBe(true)
+      })
+      expect(onBack).toHaveBeenCalledTimes(1)
+    } finally {
+      releaseRoot()
+    }
+  })
+
+  it("consumes Android Back while a sent-message quote popover is open before thread navigation", () => {
+    setLocale("en")
+    const onBack = vi.fn(() => true)
+    const releaseRoot = installAndroidBack(onBack, "root")
+    try {
+      const text = formatQuotedMessage([{ text: "quoted source", note: "why?" }], "follow up")
+      render(<ThreadLog blocks={[{ id: "u1", kind: "user", text }]} />)
+
+      fireEvent.click(screen.getByTestId("quoted-message-chip"))
+      expect(screen.getByTestId("quoted-message-popover")).toBeVisible()
+
+      act(() => {
+        expect(window.__zwaiAndroidBack?.()).toBe(true)
+      })
+      expect(screen.queryByTestId("quoted-message-popover")).toBeNull()
+      expect(onBack).not.toHaveBeenCalled()
+
+      act(() => {
+        expect(window.__zwaiAndroidBack?.()).toBe(true)
+      })
+      expect(onBack).toHaveBeenCalledTimes(1)
+    } finally {
+      releaseRoot()
+    }
   })
 })

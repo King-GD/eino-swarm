@@ -232,6 +232,22 @@ describe("user message actions", () => {
     expect(row).not.toHaveTextContent("<user_request>")
   })
 
+  it("renders Markdown inside a quoted user request while keeping the annotation chip separate", () => {
+    const body = "**check** [guide](https://example.com)\n\n| Item |\n| --- |\n| Value |"
+    const state = quotedTurn()
+    state.agents.manager.blocks[0].text = formatQuotedMessage(
+      [{ text: "**literal**", note: "review this" }],
+      body,
+    )
+    render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    const message = screen.getByTestId("user-message")
+    expect(message.querySelector('[data-testid="quoted-message-chip"]')).toHaveTextContent("1 annotation")
+    expect(screen.getByRole("strong")).toHaveTextContent("check")
+    expect(screen.getByRole("link", { name: "guide" })).toHaveAttribute("href", "https://example.com")
+    expect(screen.getByRole("table")).toBeVisible()
+    expect(screen.getByRole("cell")).toHaveTextContent("Value")
+  })
+
   it("edits the request without dumping the quote tags into the box", () => {
     const onResendUser = vi.fn()
     render(
