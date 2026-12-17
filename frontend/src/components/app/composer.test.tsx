@@ -383,23 +383,22 @@ describe("Composer file drop", () => {
     })
   }
 
-  it("shows a drop overlay while files hover the box, then clears it", () => {
+  it("accepts file drags without changing the composer", () => {
     renderComposer()
     const zone = screen.getByTestId("composer-drop")
-    fireEvent.dragEnter(zone, { dataTransfer: fileTransfer([notes]) })
-    expect(screen.getByTestId("composer-drop-overlay")).toHaveTextContent(
-      "Drop files to attach",
-    )
-    fireEvent.dragLeave(zone, { dataTransfer: fileTransfer([notes]) })
-    expect(screen.queryByTestId("composer-drop-overlay")).toBeNull()
+    const before = zone.innerHTML
+    const dataTransfer = fileTransfer([notes])
+    expect(fireEvent.dragEnter(zone, { dataTransfer })).toBe(false)
+    expect(fireEvent.dragOver(zone, { dataTransfer })).toBe(false)
+    expect(dataTransfer).toHaveProperty("dropEffect", "copy")
+    expect(zone.innerHTML).toBe(before)
   })
 
-  it("does not arm the overlay for dragged text", () => {
+  it("leaves dragged text to the browser", () => {
     renderComposer()
-    fireEvent.dragEnter(screen.getByTestId("composer-drop"), {
+    expect(fireEvent.dragEnter(screen.getByTestId("composer-drop"), {
       dataTransfer: { types: ["text/plain"], files: [], items: [] },
-    })
-    expect(screen.queryByTestId("composer-drop-overlay")).toBeNull()
+    })).toBe(true)
   })
 
   it("drops an image as a vision thumb and a file as a workspace chip", async () => {
@@ -409,6 +408,9 @@ describe("Composer file drop", () => {
     renderComposer({ onSend, onUpload })
     dropOn([png, notes])
     expect(screen.getByAltText("shot.png")).toHaveAttribute("src", "blob:preview")
+    const box = screen.getByTestId("composer-input").closest("[data-composer-box]")
+    expect(box).toContainElement(screen.getByTestId("composer-attachments"))
+    expect(box).toContainElement(screen.getByAltText("shot.png"))
     expect(screen.getByTestId("composer-attachments")).toHaveTextContent("notes.txt")
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))

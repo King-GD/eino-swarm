@@ -44,6 +44,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- 桌面端与 Web 端工作区源码文件预览改为复用 `CodeBlock` 与 Shiki 语法高亮（补充 `jsonc`、`jsonl`、`ndjson` 等后缀映射，超长单行或超大文件保持完整纯文本），默认保留缩进并横向滚动，消除窄栏下折行导致的空行与缩进错位；共享 Shiki 高亮配色切换为 `one-light` / `one-dark-pro`，提升 JSON 键值与各类 token 的明暗区分度。
+
 - 桌面端和 Web 端的网关工具行直接显示单独的 `progress_message` 文案，省略字段名。单个参数的行内显示上限从 96 提高到 120 个字符，多行或多个参数仍可展开查看。
 - 「设置 → 记忆」只保留一个常用开关。启用后，可展开「高级设置」或直接搜索复盘、召回、归档及用量选项。关闭再开启会沿用原设置。
 - 启用记忆的项目现在默认按任务召回知识。选中的内容会发送给对话模型，可在「设置 → 记忆 → 高级设置」关闭召回。配置中明确保存的关闭选择继续生效。旧版可能省略关闭值，缺少该项时升级后需重新关闭。
@@ -152,6 +154,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - 仅安装手机端依赖时，TypeScript 也能解析共享 Markdown 组件的依赖，手机端可独立构建。
 - 修复任务失败后点击「重试」、执行途中再重启引擎时，旧错误导致任务停止的问题。恢复时会保留原回合和已完成的工具进度。
 - 长回答末尾的「下一步」选项会优先出现在推荐中，按原顺序每项一条，剩余位置再补充其他建议。
+- Desktop and Web keep pending images and workspace files together inside the composer, in selection order, with bounded internal scrolling. Dragging files over the composer leaves the draft and existing attachments visible without resizing the box. On the home screen, the greeting and composer top edge stay anchored while drafts grow downward, and FOFA's static home earth keeps a stable size while softly dimming and hiding suggestions until the draft is cleared.
 - 定时检查和“立即运行”连续提交相同报告时，系统会核验已收到的结果，避免模型持续调用报告工具。同一轮重复指定相同周期会保留原定检查时间。升级时，仍待核验的连续相同报告只发布一次，原始回执保留。
 - 启用相关项目上下文后，主管和子智能体同批查阅专题并提交文件时，先返回原文，拒绝本次文件写入或编辑。提交计划和改动笔记、技能也要分开发出。
 - 实施计划时只采用会话中已保存的草稿。首次保存失败后残留的文件不能用来启动执行。

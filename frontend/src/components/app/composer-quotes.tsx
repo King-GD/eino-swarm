@@ -45,6 +45,7 @@ export function ComposerQuotes({
     <div
       ref={rootRef}
       className="relative"
+      data-slot="composer-quotes"
       data-testid="composer-quotes"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}

@@ -215,8 +215,6 @@ export const en = {
   "composer.send": "Send",
   "composer.sendHint": "Send (Enter)",
   "composer.model": "Model",
-  "composer.drop": "Drop files to attach",
-  "composer.adding": "Adding files…",
   "composer.removeNamed": "Remove {name}",
 
   "model.search": "Search models",

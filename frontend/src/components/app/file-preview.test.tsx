@@ -53,15 +53,49 @@ describe("Workspace file preview", () => {
     expect(screen.getByRole("heading", { name: "Report" })).toBeInTheDocument()
   })
 
-  it("keeps source text literal and highlights supported code", async () => {
+  it("keeps source text literal and highlights supported code with Shiki inside CodeBlock", async () => {
     const text = 'const value = "<script>bad()</script>"\n'
     vi.mocked(readFilePreview).mockResolvedValue({ kind: "text", text })
     preview("sample.ts")
     const source = await screen.findByTestId("file-source")
     expect(source.textContent).toBe(text)
-    expect(source.querySelector(".text-syntax-keyword")).toHaveTextContent("const")
+    expect(source.closest("[data-slot='code-block']")).toBeInTheDocument()
+    expect(source).not.toHaveAttribute("data-wrap")
+    await waitFor(() => expect(screen.getByText("const").getAttribute("style")).toContain("--shiki-light"))
+    expect(source.textContent).toBe(text)
     expect(source.querySelector("script")).toBeNull()
     expect(screen.queryByRole("button", { name: "Source" })).not.toBeInTheDocument()
+  })
+
+  it("highlights JSON keys and values with distinct Shiki colors while preserving indentation", async () => {
+    const text = '{\n  "name": "demo",\n  "count": 42,\n  "ok": true\n}\n'
+    vi.mocked(readFilePreview).mockResolvedValue({ kind: "text", text })
+    preview("work/report.json")
+    const source = await screen.findByTestId("file-source")
+    expect(source.textContent).toBe(text)
+    await waitFor(() => expect(source.querySelector("[style*='--shiki-light']")).toBeTruthy())
+    const keyStyle = screen.getByText('"name"').getAttribute("style")
+    const valueStyle = screen.getByText('"demo"').getAttribute("style")
+    expect(keyStyle).toContain("--shiki-light")
+    expect(valueStyle).toContain("--shiki-light")
+    expect(keyStyle).not.toBe(valueStyle)
+    expect(screen.getByText("42").getAttribute("style")).toContain("--shiki-light")
+    expect(screen.getByText("true").getAttribute("style")).toContain("--shiki-light")
+    expect(source.textContent).toBe(text)
+  })
+
+  it("keeps overlong lines and unknown extensions as literal plain text", async () => {
+    const longJson = `{"blob":"${"a".repeat(5000)}"}\n`
+    vi.mocked(readFilePreview).mockResolvedValueOnce({ kind: "text", text: longJson })
+      .mockResolvedValueOnce({ kind: "text", text: "plain notes\n" })
+    const view = preview("huge-line.json")
+    const longSource = await screen.findByTestId("file-source")
+    expect(longSource.textContent).toBe(longJson)
+    expect(longSource.querySelector("[style*='--shiki-light']")).toBeNull()
+
+    view.rerender(<FilePreviewDialog {...base} path="notes.txt" />)
+    await waitFor(() => expect(screen.getByTestId("file-source").textContent).toBe("plain notes\n"))
+    expect(screen.getByTestId("file-source").querySelector("[style*='--shiki-light']")).toBeNull()
   })
 
   it("never evaluates raw HTML or MDX components in Markdown", async () => {

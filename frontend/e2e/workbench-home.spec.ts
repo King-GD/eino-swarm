@@ -234,33 +234,199 @@ for (const theme of ["light", "dark"] as const) {
     expect(earthRequests).toEqual([expect.stringContaining(`fofa-earth-${theme}-`)])
     await stage.locator(".wb-idea").first().click()
     await expect(page.getByTestId("composer-input")).not.toHaveValue("")
+    await waitForDraftSaved(page)
     await page.getByTestId("composer-input").fill("")
     await waitForDraftSaved(page)
   })
 }
 
-test("FOFA home earth stays inside the narrowest tall layout", async ({ page }) => {
+test("FOFA home earth stays inside the narrowest tall layout and clear of wrapped suggestions", async ({ page }) => {
   // Below the 600px container breakpoint the earth gets a smaller height cap;
-  // that cap must still respect the 2.4 aspect ratio against the width, or a
-  // 320px window with room to grow vertically scrolls sideways.
+  // that cap must respect both the 2.4 aspect ratio against width (320x970)
+  // and wrapped suggestions on a narrow, short window (320x580).
   await page.setViewportSize({ width: 320, height: 970 })
   await pinTheme(page, "light", { palette: "fofa" })
   await page.goto("/")
   await expect(page.locator("#welcome-title")).toBeVisible()
   await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
-  await expect(page.getByTestId("composer-stage").locator(".wb-home-earth")).toBeVisible()
-  await expect.poll(() => page.evaluate(() => {
-    const stage = document.querySelector<HTMLElement>("[data-testid='composer-stage']")
-    const earth = stage?.querySelector<HTMLElement>(".wb-home-earth")
-    if (!stage || !earth) return null
-    const scrollers = [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), stage]
-    const e = earth.getBoundingClientRect()
-    const s = stage.getBoundingClientRect()
-    return {
-      overflow: scrollers.map(el => el ? el.scrollWidth - el.clientWidth : null),
-      earthInside: Math.floor(e.left) >= Math.floor(s.left) && Math.ceil(e.right) <= Math.ceil(s.right),
+  const stage = page.getByTestId("composer-stage")
+  const earth = stage.locator(".wb-home-earth")
+  const ideas = stage.locator(".wb-ideas")
+  await expect(earth).toBeVisible()
+  for (const vp of [{ width: 320, height: 970 }, { width: 320, height: 580 }]) {
+    await page.setViewportSize(vp)
+    await expect.poll(() => page.evaluate(() => {
+      const s = document.querySelector<HTMLElement>("[data-testid='composer-stage']")
+      const e = s?.querySelector<HTMLElement>(".wb-home-earth")
+      const i = s?.querySelector<HTMLElement>(".wb-ideas")
+      if (!s || !e || !i) return null
+      const scrollers = [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), s]
+      const er = e.getBoundingClientRect()
+      const sr = s.getBoundingClientRect()
+      const ir = i.getBoundingClientRect()
+      return {
+        overflow: scrollers.map(el => el ? el.scrollWidth - el.clientWidth : null),
+        earthInside: Math.floor(er.left) >= Math.floor(sr.left) && Math.ceil(er.right) <= Math.ceil(sr.right),
+        clearOfIdeas: er.height === 0 || er.y >= ir.y + ir.height,
+      }
+    }), { message: `FOFA home earth must fit without overflowing or overlapping ideas at ${vp.width}x${vp.height}` }).toEqual({
+      overflow: [0, 0, 0],
+      earthInside: true,
+      clearOfIdeas: true,
+    })
+  }
+})
+
+test("FOFA home earth keeps a stable size while typing multiline text, attaching files, and clearing", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await pinTheme(page, "light", { palette: "fofa" })
+  await page.goto("/")
+  const title = page.locator("#welcome-title")
+  await expect(title).toBeVisible()
+  const stage = page.getByTestId("composer-stage")
+  const box = stage.locator("[data-composer-box]")
+  const input = page.getByTestId("composer-input")
+  const earth = stage.locator(".wb-home-earth")
+  const ideas = stage.locator(".wb-ideas")
+  await expect(earth).toBeVisible()
+  await expect(ideas).toBeVisible()
+  await expect(earth).toHaveCSS("opacity", "1")
+
+  const snapshot = async () => {
+    const titleBox = (await title.boundingBox())!
+    const composerBox = (await box.boundingBox())!
+    const earthBox = (await earth.boundingBox())!
+    const ideasBox = await ideas.boundingBox()
+    const inputBox = (await input.boundingBox())!
+    const stageBox = (await stage.boundingBox())!
+    const overflow = await page.evaluate(() => {
+      const s = document.querySelector<HTMLElement>("[data-testid='composer-stage']")
+      return [document.documentElement, document.querySelector<HTMLElement>(".wb-conversation-surface"), s]
+        .map(el => el ? el.scrollWidth - el.clientWidth : null)
+    })
+    return { titleBox, composerBox, earthBox, ideasBox, inputBox, stageBox, overflow }
+  }
+
+  try {
+    const empty = await snapshot()
+    expect(empty.earthBox.height).toBeGreaterThan(200)
+    expect(empty.earthBox.y).toBeGreaterThanOrEqual(empty.ideasBox!.y + empty.ideasBox!.height)
+    expect(empty.overflow).toEqual([0, 0, 0])
+
+    const multiline = Array.from({ length: 12 }, (_, i) => `Line ${i + 1} of a longer request`).join("\n")
+    const draftSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+    await input.fill(multiline)
+    await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThanOrEqual(195)
+    await expect(ideas).toBeHidden()
+    await expect(earth).toHaveCSS("opacity", "0.35")
+    await draftSaved
+
+    const filled = await snapshot()
+    expect(Math.abs(filled.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+    expect(Math.abs(filled.composerBox.y - empty.composerBox.y)).toBeLessThan(1)
+    expect(filled.composerBox.height).toBeGreaterThan(empty.composerBox.height + 100)
+    expect(Math.abs(filled.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+    expect(Math.abs(filled.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+    expect(Math.abs(filled.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+    expect(Math.ceil(filled.earthBox.x + filled.earthBox.width)).toBeLessThanOrEqual(Math.ceil(filled.stageBox.x + filled.stageBox.width))
+    expect(filled.overflow).toEqual([0, 0, 0])
+    await expect(earth.locator(".wb-earth-pulse")).toHaveCount(3)
+
+    // Attaching multiple files and dropping an image inside the composer keeps
+    // the title, composer top edge, and dimmed earth completely stationary.
+    const fileSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+    await page.getByTestId("file-input").setInputFiles([
+      { name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%test\n") },
+      { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("draft notes") },
+    ])
+    await expect(page.getByTestId("composer-selection")).toBeVisible()
+    await expect(page.getByTestId("composer-attachments")).toHaveCount(2)
+    await fileSaved
+
+    const imageSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+    await page.getByTestId("composer-drop").evaluate(async el => {
+      const canvas = document.createElement("canvas")
+      canvas.width = 32
+      canvas.height = 32
+      const ctx = canvas.getContext("2d")!
+      ctx.fillStyle = "#2486ff"
+      ctx.fillRect(0, 0, 32, 32)
+      const blob = await new Promise<Blob>(resolve => canvas.toBlob(b => resolve(b!), "image/png"))
+      const dt = new DataTransfer()
+      dt.items.add(new File([blob], "preview.png", { type: "image/png" }))
+      el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }))
+    })
+    await expect(page.getByTestId("composer-images")).toHaveCount(1)
+    await imageSaved
+
+    const combined = await snapshot()
+    expect(Math.abs(combined.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+    expect(Math.abs(combined.composerBox.y - empty.composerBox.y)).toBeLessThan(1)
+    expect(Math.abs(combined.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+    expect(Math.abs(combined.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+    expect(Math.abs(combined.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+    expect(combined.overflow).toEqual([0, 0, 0])
+    await expect(ideas).toBeHidden()
+    await expect(earth).toHaveCSS("opacity", "0.35")
+
+    // On a short 820x480 window, the top anchor and bottom earth stay fixed
+    // while overflow scrolls inside the stage rather than shrinking Row 1.
+    await page.setViewportSize({ width: 820, height: 480 })
+    const shortCombined = await snapshot()
+    const scroll = await stage.evaluate(element => {
+      const composer = element.querySelector("[data-slot=composer]")!
+      const bottom = composer.getBoundingClientRect().bottom - element.getBoundingClientRect().top + element.scrollTop
+      return { height: element.scrollHeight, limit: Math.max(element.clientHeight, Math.ceil(bottom) + 16) }
+    })
+    expect(scroll.height).toBeLessThanOrEqual(scroll.limit)
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // Clear text and remove all files/images; suggestions and earth opacity restore.
+    const textCleared = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+    await input.fill("")
+    await textCleared
+    await expect(ideas).toBeHidden()
+    await expect(earth).toHaveCSS("opacity", "0.35")
+
+    for (const name of ["preview.png", "report.pdf", "notes.txt"]) {
+      const removed = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+      await page.getByRole("button", { name: `Remove ${name}`, exact: true }).click()
+      await removed
     }
-  }), { message: "FOFA home must not overflow horizontally at 320x970" }).toEqual({ overflow: [0, 0, 0], earthInside: true })
+    await expect(page.getByTestId("composer-selection")).toHaveCount(0)
+    await expect(ideas).toBeVisible()
+    await expect(earth).toHaveCSS("opacity", "1")
+
+    const restored = await snapshot()
+    expect(Math.abs(restored.titleBox.y - empty.titleBox.y)).toBeLessThan(1)
+    expect(Math.abs(restored.composerBox.y - empty.composerBox.y)).toBeLessThan(1)
+    expect(Math.abs(restored.earthBox.width - empty.earthBox.width)).toBeLessThan(1)
+    expect(Math.abs(restored.earthBox.height - empty.earthBox.height)).toBeLessThan(1)
+    expect(Math.abs(restored.earthBox.y - empty.earthBox.y)).toBeLessThan(1)
+    expect(restored.earthBox.y).toBeGreaterThanOrEqual(restored.ideasBox!.y + restored.ideasBox!.height)
+    expect(restored.overflow).toEqual([0, 0, 0])
+
+    // Compare short window empty vs heavy draft: Row 1 and earth stay fixed.
+    await page.setViewportSize({ width: 820, height: 480 })
+    const shortEmpty = await snapshot()
+    expect(Math.abs(shortCombined.titleBox.y - shortEmpty.titleBox.y)).toBeLessThan(1)
+    expect(Math.abs(shortCombined.composerBox.y - shortEmpty.composerBox.y)).toBeLessThan(1)
+    expect(Math.abs(shortCombined.earthBox.width - shortEmpty.earthBox.width)).toBeLessThan(1)
+    expect(Math.abs(shortCombined.earthBox.height - shortEmpty.earthBox.height)).toBeLessThan(1)
+    expect(Math.abs(shortCombined.earthBox.y - shortEmpty.earthBox.y)).toBeLessThan(1)
+  } finally {
+    // Always leave the shared new:home draft clean if an assertion fails mid-test.
+    if ((await input.inputValue()) !== "") {
+      const p = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok()).catch(() => undefined)
+      await input.fill("")
+      await p
+    }
+    while (await page.locator("[data-testid='composer-selection'] button").count() > 0) {
+      const p = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok()).catch(() => undefined)
+      await page.locator("[data-testid='composer-selection'] button").first().click()
+      await p
+    }
+  }
 })
 
 test("home shows no earth outside the FOFA palette", async ({ page }) => {
