@@ -22,7 +22,7 @@ func TestReviewEventLineProjectsCitableBuiltinTools(t *testing.T) {
 	}{
 		{
 			name: "completed result",
-			ev: store.Event{Kind: KindBuiltinTool, Seq: 1, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"total_records=5564 unique_ips=2677"}`},
+			ev:   store.Event{Kind: KindBuiltinTool, Seq: 1, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"total_records=5564 unique_ips=2677"}`},
 			ok:   true,
 			sub:  stats,
 		},
@@ -33,7 +33,7 @@ func TestReviewEventLineProjectsCitableBuiltinTools(t *testing.T) {
 		},
 		{
 			name: "agent output",
-			ev: store.Event{Kind: KindBuiltinTool, Seq: 3, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"total_records=5564 unique_ips=2677"}`},
+			ev:   store.Event{Kind: KindBuiltinTool, Seq: 3, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"total_records=5564 unique_ips=2677"}`},
 			ok:   true,
 			sub:  stats,
 		},
