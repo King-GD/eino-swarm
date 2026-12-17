@@ -168,7 +168,7 @@ for (const theme of ["light", "dark"] as const) {
     await toolbar.getByRole("button", { name: "停止朗读" }).click()
     await toolbar.getByRole("button", { name: "翻译", exact: true }).click()
     await expect(menu.getByRole("region", { name: "译文" })).toContainText("离线选区翻译。")
-    await expect(page.getByTestId("quote-draft")).toHaveCount(0)
+    await expect(page.getByTestId("quote-chip")).toHaveCount(0)
     await expect(input).toHaveValue("")
     const box = await menu.boundingBox()
     expect(box!.y).toBeGreaterThanOrEqual(0)
@@ -176,7 +176,10 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: info.outputPath(`translation-${theme}.png`) })
     await toolbar.getByRole("button", { name: "加入对话" }).click()
     await expect(menu).toHaveCount(0)
-    await expect(page.getByTestId("quote-draft")).toHaveValue("Here is what changed:")
+    await expect(page.getByTestId("quote-comment-sheet")).toContainText("Here is what changed:")
+    await page.getByTestId("selection-note-confirm").click()
+    await page.getByTestId("quote-chip").click()
+    await expect(page.getByTestId("quote-details")).toContainText("Here is what changed:")
   })
 }
 
@@ -197,7 +200,10 @@ test("expanded thinking text offers add to chat", async ({ page }) => {
   const menu = page.locator("[data-phone-quote-action]")
   await expect(menu.getByRole("button", { name: "加入对话" })).toBeVisible()
   await menu.getByRole("button", { name: "加入对话" }).click()
-  await expect(page.getByTestId("quote-draft")).toHaveValue("Reading the current shape before touching it.")
+  await expect(page.getByTestId("quote-comment-sheet")).toContainText("Reading the current shape before touching it.")
+  await page.getByTestId("selection-note-confirm").click()
+  await page.getByTestId("quote-chip").click()
+  await expect(page.getByTestId("quote-details")).toContainText("Reading the current shape before touching it.")
 })
 
 test("worker selections can be read, translated and added to the parent draft", async ({ page }, info) => {
@@ -224,15 +230,18 @@ test("worker selections can be read, translated and added to the parent draft", 
   await toolbar.getByRole("button", { name: "翻译" }).tap()
   await expect(page.getByRole("region", { name: "译文" })).toContainText("离线选区翻译。")
   await expect(source).toBeInViewport()
-  await expect(page.getByTestId("quote-draft")).toHaveCount(0)
+  await expect(page.getByTestId("quote-chip")).toHaveCount(0)
   await page.screenshot({ path: info.outputPath("worker-selection-translation.png") })
 
   await toolbar.getByRole("button", { name: "加入对话" }).tap()
   await expect(toolbar).toHaveCount(0)
+  await expect(page.getByTestId("quote-comment-sheet")).toContainText("Worker evidence")
+  await page.getByTestId("selection-note-confirm").tap()
   await expect(transcript).not.toContainText("Worker evidence")
   await expect(page.getByRole("button", { name: /子 Agent.*3/ })).toBeVisible()
   await expect(page.getByLabel("消息", { exact: true })).toHaveValue("")
-  await expect(page.getByTestId("quote-draft")).toHaveValue("Worker evidence")
+  await page.getByTestId("quote-chip").tap()
+  await expect(page.getByTestId("quote-details")).toContainText("Worker evidence")
 })
 
 test("changing the highlighted occurrence clears the previous translation without expanding the quote", async ({ page }) => {
@@ -261,5 +270,8 @@ test("changing the highlighted occurrence clears the previous translation withou
   await toolbar.getByRole("button", { name: "翻译" }).tap()
   await expect(translation).toContainText("离线选区翻译。")
   await toolbar.getByRole("button", { name: "加入对话" }).tap()
-  await expect(page.getByTestId("quote-draft")).toHaveValue("seal")
+  await expect(page.getByTestId("quote-comment-sheet")).toContainText("seal")
+  await page.getByTestId("selection-note-confirm").tap()
+  await page.getByTestId("quote-chip").tap()
+  await expect(page.getByTestId("quote-details")).toContainText("seal")
 })

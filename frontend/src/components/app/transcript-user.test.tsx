@@ -223,9 +223,11 @@ describe("user message actions", () => {
       />,
     )
     const row = screen.getByTestId("user-message")
+    expect(row).toHaveTextContent("1 annotation")
+    expect(row).toHaveTextContent("do this")
+    fireEvent.mouseEnter(screen.getByTestId("quoted-message"))
     expect(row).toHaveTextContent("Selected text:")
     expect(row).toHaveTextContent("alpha beta")
-    expect(row).toHaveTextContent("do this")
     expect(row).not.toHaveTextContent("<selected_text>")
     expect(row).not.toHaveTextContent("<user_request>")
   })

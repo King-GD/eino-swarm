@@ -483,10 +483,7 @@ export function Composer({
       }
     }
     if (unavailableEffort && !waitingForAnswer && (mode === "queue" || !activeTurnId)) return
-    const payload = formatQuotedMessage(
-      quoted.map((q) => q.text),
-      text,
-    )
+    const payload = formatQuotedMessage(quoted, text)
     if (!payload && pending.length === 0 && pasted.length === 0) return
     if (echoRef.current && payload.trim() === echoRef.current) return
     submittingRef.current = true
@@ -679,7 +676,8 @@ export function Composer({
               {t("composer.thinkingChoose")}
             </p>
           ) : null}
-          <ComposerQuotes quotes={quoted} onChange={changeQuotes} />
+          <ComposerQuotes quotes={quoted} onChange={changeQuotes}
+            onSubmit={() => { void submit(running ? "steer" : "queue") }} onFocusMain={() => areaRef.current?.focus()} />
           <CapabilityNotice />
           <ComposerAttachments files={attachments} uploading={uploading} disabled={disabled} onRemove={removeAttachments} />
           {awaitingArg ? (
@@ -725,7 +723,7 @@ export function Composer({
                     ? t("composer.placeholderAsk")
                     : running
                       ? t("composer.placeholderRunning")
-                      : suggestionText || t("composer.placeholder")
+                      : suggestionText || (quoted.length > 0 ? t("composer.placeholderWithQuotes") : t("composer.placeholder"))
             }
             className={cn(
               composerTextLayout,

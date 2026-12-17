@@ -182,6 +182,7 @@ describe("ThreadScreen", () => {
     const add = () => screen.getByRole("button", { name: "Add to chat" })
     select(screen.getByText("Main evidence"))
     fireEvent.click(add())
+    fireEvent.click(screen.getByTestId("selection-note-confirm"))
     fireEvent.click(screen.getByRole("button", { name: "Agents (1)" }))
     const openWorker = () => fireEvent.click(screen.getByRole("button", { name: /reader worker-1.*running/i }))
     openWorker()
@@ -195,9 +196,12 @@ describe("ThreadScreen", () => {
     fireEvent.click(screen.getByTestId("phone-thought-toggle"))
     select(screen.getByTestId("phone-thought"))
     fireEvent.click(add())
+    fireEvent.click(screen.getByTestId("selection-note-confirm"))
     expect(screen.getByRole("heading", { name: "talk" })).toBeVisible()
-    expect(screen.getByRole("textbox", { name: "Edit quote 1" })).toHaveValue("Main evidence")
-    expect(screen.getByRole("textbox", { name: "Edit quote 2" })).toHaveValue("Checked the source")
+    fireEvent.click(screen.getByTestId("quote-chip"))
+    const snippets = screen.getAllByTestId("quote-snippet")
+    expect(snippets[0]).toHaveTextContent("Main evidence")
+    expect(snippets[1]).toHaveTextContent("Checked the source")
     expect(onSend).not.toHaveBeenCalled()
   })
 
@@ -240,11 +244,13 @@ describe("ThreadScreen", () => {
     window.getSelection()?.addRange(range)
     fireEvent(document, new Event("selectionchange"))
     fireEvent.click(screen.getByRole("button", { name: "Add to chat" }))
-    expect(screen.getByRole("textbox", { name: "Edit quote 1" })).toHaveValue("alpha beta")
+    fireEvent.change(screen.getByTestId("selection-note-input"), { target: { value: "check A" } })
+    fireEvent.click(screen.getByTestId("selection-note-confirm"))
+    expect(screen.getByTestId("quote-chip")).toHaveTextContent("1 annotation")
     fireEvent.change(screen.getByLabelText("Message"), { target: { value: "explain" } })
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(onSend).toHaveBeenCalledWith(
-      "<selected_text>\nalpha beta\n</selected_text>\n\n<user_request>\nexplain\n</user_request>",
+      "<selected_text>\nalpha beta\n</selected_text>\n<selected_text_note>\ncheck A\n</selected_text_note>\n\n<user_request>\nexplain\n</user_request>",
     )
   })
 
@@ -281,18 +287,8 @@ describe("ThreadScreen", () => {
 
   it("does not quote selected composer text", () => {
     setLocale("en")
-    render(
-      <ThreadScreen
-        detail={{ id: "t1", title: "talk" }}
-        blocks={[{ id: "a1", kind: "answer", text: "alpha beta" }]}
-        onBack={vi.fn()}
-        onSend={vi.fn()}
-        onInsert={vi.fn()}
-        onStop={vi.fn()}
-        onAnswer={vi.fn()}
-        onAnswerStructured={vi.fn()}
-      />,
-    )
+    render(<ThreadScreen detail={{ id: "t1", title: "talk" }} blocks={[{ id: "a1", kind: "answer", text: "alpha beta" }]}
+      onBack={vi.fn()} onSend={vi.fn()} onInsert={vi.fn()} onStop={vi.fn()} onAnswer={vi.fn()} onAnswerStructured={vi.fn()} />)
     const box = screen.getByLabelText("Message")
     fireEvent.change(box, { target: { value: "outside" } })
     const range = document.createRange()
@@ -342,7 +338,9 @@ describe("ThreadScreen", () => {
     fireEvent.click(screen.getByTestId("phone-thought-toggle"))
     select(screen.getByTestId("phone-thought"))
     fireEvent.click(screen.getByRole("button", { name: "Add to chat" }))
-    expect(screen.getByRole("textbox", { name: "Edit quote 1" })).toHaveValue("checked the path")
+    fireEvent.click(screen.getByTestId("selection-note-confirm"))
+    fireEvent.click(screen.getByTestId("quote-chip"))
+    expect(screen.getByTestId("quote-snippet")).toHaveTextContent("checked the path")
     unmount()
 
     render(<ThreadScreen {...props} blocks={[

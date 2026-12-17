@@ -143,9 +143,11 @@ describe("thread blocks", () => {
         })}
       </>,
     )
+    expect(screen.getByTestId("quoted-message-chip")).toHaveTextContent("1 annotation")
+    fireEvent.click(screen.getByTestId("quoted-message-chip"))
     expect(screen.getByTestId("quoted-message")).toHaveTextContent("Selected text:")
     expect(screen.getByTestId("quoted-message")).toHaveTextContent("alpha")
-    expect(screen.getByText(/Selected text:/)).toHaveClass("line-clamp-3")
+    expect(screen.getByText(/Selected text:/).closest("p")).toHaveClass("line-clamp-3")
     expect(screen.getByText("this").closest("strong")).toBeTruthy()
     expect(screen.queryByText(/<selected_text>/)).not.toBeInTheDocument()
   })

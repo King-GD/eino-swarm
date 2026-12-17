@@ -63,8 +63,9 @@ describe("SelectionMenu", () => {
     // Another hidden terminal's cleanup cannot dismiss this terminal's menu.
     terminalSelection(document.createElement("div"), null)
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
+    fireEvent.keyDown(screen.getByTestId("selection-note-input"), { key: "Enter" })
     expect(onAdd).toHaveBeenCalledTimes(1)
-    expect(onAdd).toHaveBeenCalledWith("terminal provenance\noutput")
+    expect(onAdd).toHaveBeenCalledWith("terminal provenance\noutput", "")
     expect(clear).toHaveBeenCalledOnce()
     expect(screen.queryByRole("menuitem")).toBeNull()
 
@@ -73,7 +74,8 @@ describe("SelectionMenu", () => {
     fireEvent.mouseDown(screen.getByText("transcript"))
     fireEvent.mouseUp(screen.getByText("transcript"))
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    expect(onAdd).toHaveBeenLastCalledWith("transcript")
+    fireEvent.keyDown(screen.getByTestId("selection-note-input"), { key: "Enter" })
+    expect(onAdd).toHaveBeenLastCalledWith("transcript", "")
   })
 
   it("leaves terminal provenance out of translation but retains it for Add to chat", async () => {
@@ -87,7 +89,8 @@ describe("SelectionMenu", () => {
     expect(translate).toHaveBeenCalledWith("th", "status", expect.any(AbortSignal), undefined)
     expect(await screen.findByText("状态")).toBeVisible()
     fireEvent.click(screen.getByRole("menuitem", { name: "加入对话" }))
-    expect(onAdd).toHaveBeenCalledWith(quote)
+    fireEvent.click(screen.getByTestId("selection-note-confirm"))
+    expect(onAdd).toHaveBeenCalledWith(quote, "")
   })
 
   it("keeps terminal snapshots on programmatic scroll but dismisses on user movement or escape", () => {
@@ -97,13 +100,13 @@ describe("SelectionMenu", () => {
     terminalSelection(terminal, "output")
     expect(screen.queryByRole("menuitem")).toBeNull()
     fireEvent.mouseUp(terminal)
-    expect(screen.getByRole("menuitem")).toBeVisible()
+    expect(screen.getByRole("menuitem", { name: "Add to chat" })).toBeVisible()
     fireEvent.scroll(terminal)
-    expect(screen.getByRole("menuitem")).toBeVisible()
+    expect(screen.getByRole("menuitem", { name: "Add to chat" })).toBeVisible()
     fireEvent.scroll(document)
-    expect(screen.getByRole("menuitem")).toBeVisible()
+    expect(screen.getByRole("menuitem", { name: "Add to chat" })).toBeVisible()
     fireEvent.keyUp(terminal, { key: "Escape" })
-    expect(screen.queryByRole("menuitem")).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Add to chat" })).toBeNull()
     for (const dismiss of [
       () => fireEvent.wheel(document),
       () => fireEvent.touchMove(document),
@@ -112,9 +115,9 @@ describe("SelectionMenu", () => {
       () => terminalSelection(terminal, null),
     ]) {
       terminalSelection(terminal, "output")
-      expect(screen.getByRole("menuitem")).toBeVisible()
+      expect(screen.getByRole("menuitem", { name: "Add to chat" })).toBeVisible()
       dismiss()
-      expect(screen.queryByRole("menuitem")).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Add to chat" })).toBeNull()
     }
   })
   it("offers Add to chat after a selection inside a quote source", () => {
@@ -132,7 +135,8 @@ describe("SelectionMenu", () => {
     expect(screen.queryByRole("menuitem", { name: "Translate" })).toBeNull()
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    expect(onAdd).toHaveBeenCalledWith("alpha beta")
+    fireEvent.keyDown(screen.getByTestId("selection-note-input"), { key: "Enter" })
+    expect(onAdd).toHaveBeenCalledWith("alpha beta", "")
     expect(screen.queryByRole("menuitem", { name: "Add to chat" })).toBeNull()
   })
 
@@ -360,7 +364,8 @@ describe("SelectionMenu", () => {
     fireEvent.wheel(result)
     fireEvent.scroll(result)
     fireEvent.click(screen.getByRole("menuitem", { name: "加入对话" }))
-    expect(onAdd).toHaveBeenCalledWith("book")
+    fireEvent.click(screen.getByTestId("selection-note-confirm"))
+    expect(onAdd).toHaveBeenCalledWith("book", "")
   })
 
   it("keeps the original translation when streaming prose grows during a passive scroll", async () => {
@@ -431,5 +436,43 @@ describe("SelectionMenu", () => {
     fireEvent.wheel(document)
     expect(signal?.aborted).toBe(true)
     expect(screen.queryByRole("menu")).toBeNull()
+  })
+
+  it("lets the user attach a per-quote prompt inline from the selection popover without losing drafts on scroll or outside click", () => {
+    const onAdd = vi.fn()
+    render(<><div data-quote-source="">important finding</div><SelectionMenu onAdd={onAdd} /></>)
+    selectAll(screen.getByText("important finding"))
+    fireEvent.mouseUp(document)
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
+    const input = screen.getByTestId("selection-note-input")
+    expect(input).toHaveFocus()
+    expect(screen.queryByRole("menuitem", { name: "Add to chat" })).toBeNull()
+
+    fireEvent.change(input, { target: { value: "verify this claim" } })
+    // Scrolling or clicking outside while a non-empty note is open must not drop it.
+    fireEvent.wheel(document)
+    fireEvent.mouseUp(document)
+    expect(screen.getByTestId("selection-note-input")).toHaveValue("verify this claim")
+
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onAdd).toHaveBeenCalledWith("important finding", "verify this claim")
+    expect(screen.queryByTestId("selection-menu")).toBeNull()
+  })
+
+  it("supports multi-line comments in the pill via Shift+Enter without premature submit", () => {
+    const onAdd = vi.fn()
+    render(<><div data-quote-source="">multi line target</div><SelectionMenu onAdd={onAdd} /></>)
+    selectAll(screen.getByText("multi line target"))
+    fireEvent.mouseUp(document)
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
+    const input = screen.getByTestId("selection-note-input")
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true })
+    expect(onAdd).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: "line one\nline two" } })
+    expect(screen.getByTestId("selection-menu").className).toMatch(/\brounded-2xl\b/)
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(onAdd).toHaveBeenCalledWith("multi line target", "line one\nline two")
   })
 })

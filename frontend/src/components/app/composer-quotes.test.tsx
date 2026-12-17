@@ -10,79 +10,82 @@ function reveal() {
 }
 
 describe("ComposerQuotes", () => {
-  it("keeps the highlight collapsed to the count chip until hover", () => {
+  it("keeps the composer compact to a count chip at rest until hover or click", () => {
     render(<ComposerQuotes quotes={quotes} onChange={vi.fn()} />)
-    expect(screen.getByLabelText("1 annotation")).toBeInTheDocument()
     expect(screen.getByLabelText("1 annotation")).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByTestId("quote-snippet")).toBeNull()
     expect(screen.queryByTestId("quote-details")).toBeNull()
-    expect(screen.queryByText("alpha beta")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Edit selected text 1" })).toBeNull()
+    expect(screen.queryByTestId("quote-snippet")).toBeNull()
+    expect(screen.getByTestId("quote-clear-all")).toBeInTheDocument()
   })
 
-  it("reveals the snippet to read, edit or drop on hover", () => {
-    render(<ComposerQuotes quotes={quotes} onChange={vi.fn()} />)
+  it("floats the annotation list on hover and shows each quote with its comment", () => {
+    render(
+      <ComposerQuotes
+        quotes={[
+          { id: "q1", text: "alpha beta", note: "explain why" },
+          { id: "q2", text: "gamma delta" },
+        ]}
+        onChange={vi.fn()}
+      />,
+    )
     reveal()
-    expect(screen.getByLabelText("1 annotation")).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByLabelText("2 annotations")).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByTestId("quote-details")).toBeInTheDocument()
-    expect(screen.getByTestId("quote-snippet")).toHaveTextContent("Selected text:")
-    expect(screen.getByTestId("quote-snippet")).toHaveTextContent("alpha beta")
-    expect(screen.getByTestId("quote-snippet-text")).toHaveClass("line-clamp-3")
-    expect(screen.getByRole("button", { name: "Edit selected text 1" })).toBeInTheDocument()
+    const snippets = screen.getAllByTestId("quote-snippet")
+    expect(snippets).toHaveLength(2)
+    expect(snippets[0]).toHaveTextContent("alpha beta")
+    expect(snippets[0]).toHaveTextContent("explain why")
+    expect(snippets[1]).toHaveTextContent("gamma delta")
+    expect(screen.getByRole("button", { name: "Edit comment for annotation 1" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Remove selected text 1" })).toBeInTheDocument()
   })
 
-  it("hides the snippet again when the pointer leaves", () => {
+  it("hides the floating popover when the pointer leaves unless pinned or editing", () => {
     render(<ComposerQuotes quotes={quotes} onChange={vi.fn()} />)
     const root = screen.getByTestId("composer-quotes")
     fireEvent.mouseEnter(root)
     expect(screen.getByTestId("quote-snippet")).toBeInTheDocument()
     fireEvent.mouseLeave(root)
     expect(screen.queryByTestId("quote-snippet")).toBeNull()
-  })
 
-  it("opens the snippet when the chip is focused, for a keyboard pass", () => {
-    render(<ComposerQuotes quotes={quotes} onChange={vi.fn()} />)
-    fireEvent.focus(screen.getByLabelText("1 annotation"))
-    expect(screen.getByTestId("quote-snippet")).toHaveTextContent("alpha beta")
-    fireEvent.blur(screen.getByLabelText("1 annotation"))
-    expect(screen.queryByTestId("quote-snippet")).toBeNull()
-  })
-
-  it("pins the snippet on a chip click so a tap screen can reach edit", () => {
-    render(<ComposerQuotes quotes={quotes} onChange={vi.fn()} />)
     fireEvent.click(screen.getByLabelText("1 annotation"))
-    expect(screen.getByTestId("quote-snippet")).toBeInTheDocument()
-    fireEvent.mouseLeave(screen.getByTestId("composer-quotes"))
+    fireEvent.mouseLeave(root)
     expect(screen.getByTestId("quote-snippet")).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText("1 annotation"))
     expect(screen.queryByTestId("quote-snippet")).toBeNull()
   })
 
-  it("edits the snippet in place from the hover panel", () => {
+  it("edits a quote's own comment in place from the pencil button and submits on Cmd/Ctrl+Enter", () => {
     const onChange = vi.fn()
-    render(<ComposerQuotes quotes={quotes} onChange={onChange} />)
+    const onSubmit = vi.fn()
+    render(<ComposerQuotes quotes={quotes} onChange={onChange} onSubmit={onSubmit} />)
     reveal()
-    fireEvent.click(screen.getByRole("button", { name: "Edit selected text 1" }))
-    const area = screen.getByLabelText("Edit selected text 1")
-    fireEvent.change(area, { target: { value: "gamma" } })
-    fireEvent.keyDown(area, { key: "Enter" })
-    expect(onChange).toHaveBeenCalledWith([{ id: "q1", text: "gamma" }])
+    fireEvent.click(screen.getByRole("button", { name: "Edit comment for annotation 1" }))
+    fireEvent.mouseLeave(screen.getByTestId("composer-quotes"))
+    const input = screen.getByTestId("quote-note-input")
+    expect(input).toHaveFocus()
+    fireEvent.change(input, { target: { value: "check boundary" } })
+    expect(onChange).toHaveBeenCalledWith([{ id: "q1", text: "alpha beta", note: "check boundary" }])
+    fireEvent.keyDown(input, { key: "Enter", metaKey: true })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
   })
 
-  it("drops the snippet from the next send", () => {
+  it("drops a single annotation or clears all annotations via the chip x button", () => {
     const onChange = vi.fn()
-    render(<ComposerQuotes quotes={quotes} onChange={onChange} />)
+    render(
+      <ComposerQuotes
+        quotes={[
+          { id: "q1", text: "alpha" },
+          { id: "q2", text: "beta" },
+        ]}
+        onChange={onChange}
+      />,
+    )
     reveal()
     fireEvent.click(screen.getByRole("button", { name: "Remove selected text 1" }))
-    expect(onChange).toHaveBeenCalledWith([])
-  })
+    expect(onChange).toHaveBeenCalledWith([{ id: "q2", text: "beta" }])
 
-  it("keeps the editor open if the pointer leaves while editing", () => {
-    render(<ComposerQuotes quotes={quotes} onChange={vi.fn()} />)
-    reveal()
-    fireEvent.click(screen.getByRole("button", { name: "Edit selected text 1" }))
-    fireEvent.mouseLeave(screen.getByTestId("composer-quotes"))
-    expect(screen.getByLabelText("Edit selected text 1")).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("quote-clear-all"))
+    expect(onChange).toHaveBeenLastCalledWith([])
   })
 })

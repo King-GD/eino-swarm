@@ -701,6 +701,9 @@
     background-color: hsl(var(--find-active));
     color: hsl(var(--find-active-foreground));
   }
+  ::highlight(zwai-quote-active) {
+    background-color: rgba(59, 130, 246, 0.28);
+  }
 
   /* Scrollbars: the default macOS overlay bar disappears in a dark webview, and
    a chat that looks unscrollable is a chat people think is broken. */

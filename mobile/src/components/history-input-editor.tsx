@@ -6,7 +6,7 @@ import { installAndroidBack } from "@/lib/android-back"
 import { linkError, remoteError } from "@/lib/client"
 import { MAX_PAYLOAD } from "@/lib/frame"
 import { t } from "@/lib/i18n"
-import { formatQuotedMessage, parseQuotedMessage } from "@/lib/quote"
+import { formatQuotedMessage, parseQuotedMessage, type QuotedItem } from "@/lib/quote"
 import { encodeRequest, inputOp, nextRPCId, OpEditInput, PROTOCOL_V, type RemoteResponse } from "@/lib/rpc"
 import type { TranscriptImageOwner } from "./transcript-image"
 
@@ -28,7 +28,7 @@ export function HistoryInputEditor({ owner: { link, threadId }, seq, planning, d
   disabled?: boolean
   onClose: (seq: number) => void
 }) {
-  const [original, setOriginal] = useState<{ quotes: string[]; hasImages: boolean }>()
+  const [original, setOriginal] = useState<{ quotes: QuotedItem[]; hasImages: boolean }>()
   const [draft, setDraft] = useState("")
   const [error, setError] = useState("")
   const [sending, setSending] = useState(false)
@@ -103,9 +103,14 @@ export function HistoryInputEditor({ owner: { link, threadId }, seq, planning, d
       }}
       onSubmit={(event) => { event.preventDefault(); void submit() }}>
       {original?.quotes.map((quote, i) => (
-        <p key={i} className="line-clamp-2 whitespace-pre-wrap wrap-break-word text-xs text-muted-foreground">
-          {t("quote.selected")}: {quote}
-        </p>
+        <div key={i} className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          <p className="line-clamp-2 whitespace-pre-wrap wrap-break-word">
+            {t("quote.selected")}: {quote.text}
+          </p>
+          {quote.note ? (
+            <p className="whitespace-pre-wrap wrap-break-word text-foreground">{quote.note}</p>
+          ) : null}
+        </div>
       ))}
       {original?.hasImages ? <p className="text-xs text-muted-foreground">{t("editInput.keepImages")}</p> : null}
       {original ? <Textarea

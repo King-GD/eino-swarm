@@ -46,7 +46,7 @@ import {
 } from "@/components/app/transcript-session"
 import { hasTurnProcess } from "@/components/app/work-fold"
 import { QueuedSteers } from "@/components/app/queued-steers"
-import { QuotedMessageBody, QuoteSnippet } from "@/components/app/quoted-message"
+import { QuotedMessageBody, QuotedMessageChip, QuoteSnippet } from "@/components/app/quoted-message"
 import { TurnNav } from "@/components/app/turn-nav"
 import { CopyButton } from "@/components/app/copy-button"
 import { TranscriptError } from "@/components/app/transcript-error"
@@ -360,7 +360,7 @@ export function Transcript({
           size="icon"
           data-testid="jump-to-latest"
           aria-label={t("transcript.jumpLatest")}
-          className="absolute left-1/2 -translate-x-1/2 z-20 rounded-full bg-background shadow-sm motion-safe:animate-pop-in bottom-[calc(var(--composer-pad)+0.75rem)]"
+          className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-background shadow-sm motion-safe:animate-pop-in bottom-[calc(var(--composer-pad)+0.75rem)]"
           onClick={jumpToLatest}
         >
           <ChevronDown />
@@ -882,8 +882,8 @@ function UserMessage({
             {quoted.quotes.length > 0 ? (
               <ul className="mb-2 flex flex-col gap-1.5">
                 {quoted.quotes.map((q, i) => (
-                  <li key={`${i}-${q.slice(0, 24)}`}>
-                    <QuoteSnippet index={i} text={q} />
+                  <li key={`${i}-${q.text.slice(0, 24)}`}>
+                    <QuoteSnippet index={i} text={q.text} note={q.note} />
                   </li>
                 ))}
               </ul>
@@ -941,20 +941,32 @@ function UserMessage({
           </div>
         ) : (
           <>
-            <div
-              data-testid="user-message"
-              className={cn(
-                contentTypeClass,
-                "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5",
-              )}
-            >
-              <InputThumbs
-                threadId={threadId}
-                images={block.images}
-                className={block.text ? "mb-2" : undefined}
-              />
-              {block.text ? <div ref={(node) => graphEvidenceBody(node, threadId, block)}><QuotedMessageBody text={block.text} /></div> : null}
-            </div>
+            {quoted.quotes.length > 0 ? (
+              <div data-testid="user-message" className="flex min-w-0 max-w-full flex-col items-end gap-1.5">
+                <QuotedMessageChip quotes={quoted.quotes} align="right" />
+                {quoted.body || (block.images && block.images.length > 0) ? (
+                  <div className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
+                    <InputThumbs threadId={threadId} images={block.images} className={quoted.body ? "mb-2" : undefined} />
+                    {quoted.body ? <div ref={(node) => graphEvidenceBody(node, threadId, block)}><p className="stream-text whitespace-pre-wrap">{quoted.body}</p></div> : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div
+                data-testid="user-message"
+                className={cn(
+                  contentTypeClass,
+                  "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5",
+                )}
+              >
+                <InputThumbs
+                  threadId={threadId}
+                  images={block.images}
+                  className={block.text ? "mb-2" : undefined}
+                />
+                {block.text ? <div ref={(node) => graphEvidenceBody(node, threadId, block)}><QuotedMessageBody text={block.text} /></div> : null}
+              </div>
+            )}
             <MessageMeta at={block.at} timeTestId="user-message-time" timeFirst>
               {block.text ? (
                 <CopyButton

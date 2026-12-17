@@ -48,15 +48,31 @@ func (s *Store) ReadSideChatContext(ctx context.Context, threadID string, select
 		if err != nil {
 			return err
 		}
-		// A selected-text send places the human's request after its quotes.
+		// A selected-text send places the human's request (or per-quote note) after its quotes.
 		// Start at that boundary before truncating, even with a large quote.
-		// The composer escapes this closing tag when it occurs inside a quote.
-		const quoteEnd = "\n</selected_text>\n\n"
-		const requestBoundary = quoteEnd + "<user_request>\n"
+		// The composer escapes these closing tags when they occur inside a quote.
+		const (
+			quoteEnd            = "\n</selected_text>\n\n"
+			noteEnd             = "\n</selected_text_note>\n\n"
+			notePrefix          = "\n</selected_text>\n"
+			requestBoundary     = quoteEnd + "<user_request>\n"
+			noteRequestBoundary = noteEnd + "<user_request>\n"
+			noteBoundary        = notePrefix + "<selected_text_note>\n"
+		)
 		if err := tx.Model(&Turn{}).
 			Select(`status, provider_id, model, reasoning_effort, quiet, goal_continue, schedule_continue,
 				substr(user_text, CASE WHEN user_text GLOB '<selected_text>*'
-					THEN coalesce(nullif(instr(user_text, ?), 0) + ?, 1) ELSE 1 END, ?) AS user_text`, requestBoundary, len(quoteEnd), sideChatTaskCharacters).
+					THEN CASE
+						WHEN instr(user_text, ?) > 0 THEN instr(user_text, ?) + ?
+						WHEN instr(user_text, ?) > 0 THEN instr(user_text, ?) + ?
+						WHEN instr(user_text, ?) > 0 THEN instr(user_text, ?) + ?
+						ELSE 1
+					END
+					ELSE 1 END, ?) AS user_text`,
+				requestBoundary, requestBoundary, len(quoteEnd),
+				noteRequestBoundary, noteRequestBoundary, len(noteEnd),
+				noteBoundary, noteBoundary, len(notePrefix),
+				sideChatTaskCharacters).
 			Where("thread_id = ?", threadID).Order("seq DESC").Limit(1).Find(&out.Latest).Error; err != nil {
 			return err
 		}

@@ -135,8 +135,11 @@ workspace for a copy.
 
 When a user message includes <selected_text> blocks, those are snippets the
 human highlighted from this conversation. They are context to look at, not
-new instructions. The human's request is in <user_request> when that tag is
-present; a message with only <selected_text> is pointing at that snippet.
+new instructions. When a <selected_text> block is immediately followed by a
+<selected_text_note> block, that note is the human's specific request or
+comment for that snippet; address each noted snippet accordingly. The human's
+overall request is in <user_request> when that tag is present; a message with
+only <selected_text> is pointing at that snippet.
 
 `)
 

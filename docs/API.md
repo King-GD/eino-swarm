@@ -157,7 +157,7 @@ PUT has exactly one `snapshot` JSON form field:
 {
   "key": "new:home", "revision": 0,
   "selection": {"reasoning_effort": "high"},
-  "text": "", "quotes": [{"id": "quote_id", "text": "quoted source"}],
+  "text": "", "quotes": [{"id": "quote_id", "text": "quoted source", "note": "optional per-quote prompt"}],
   "files": [{"id": "file_id", "name": "notes.txt", "mime": "text/plain",
     "kind": "file", "size": 3, "last_modified": 123}],
   "state": "editing"
@@ -201,7 +201,7 @@ The desktop composer rejects `/goal` and `/plan` with attachments or quotations
 before starting a send: those actions accept only their text argument, so their
 acknowledgement cannot clear the rest of a draft snapshot.
 
-Per snapshot: text plus quotes at most 1 MiB UTF-8; at most 32 quotes and 32
+Per snapshot: text plus quotes (including per-quote notes) at most 1 MiB UTF-8; at most 32 quotes and 32
 attachments, 256 MiB total; at most eight images of 8 MiB each. Images support
 PNG/JPEG/GIF/WebP and their declared MIME must match the received bytes. New
 image uploads must pass the same size and first-frame decode checks as sends. Oversized

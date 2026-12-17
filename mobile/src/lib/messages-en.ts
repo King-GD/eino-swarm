@@ -348,9 +348,17 @@ export const en = {
   "thread.rosterUndelivered": "{n} undelivered",
 
   "quote.selected": "Selected text",
+  "quote.userComment": "User comment",
+  "quote.chipOne": "1 annotation",
+  "quote.chipMany": "{n} annotations",
   "quote.add": "Add to chat",
+  "quote.confirm": "Add annotation",
+  "quote.save": "Save",
+  "quote.notePlaceholder": "Add optional comment…",
   "quote.edit": "Edit quote {n}",
+  "quote.editNote": "Edit comment for annotation {n}",
   "quote.remove": "Remove quote {n}",
+  "quote.clearAll": "Clear annotations",
 
   "notice.scheduleArmed": "A wait is armed.",
   "notice.scheduleCancelled": "A wait was cancelled.",

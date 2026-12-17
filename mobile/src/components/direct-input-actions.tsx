@@ -67,9 +67,14 @@ export function DirectInputEditor({ message, disabled, onCancel, onSubmit }: {
         void onSubmit(replacement).catch((cause: Error) => setError(cause.message))
       }}>
       {quotes.map((quote, i) => (
-        <p key={i} className="line-clamp-2 whitespace-pre-wrap wrap-break-word text-xs text-muted-foreground">
-          {t("quote.selected")}: {quote}
-        </p>
+        <div key={i} className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          <p className="line-clamp-2 whitespace-pre-wrap wrap-break-word">
+            {t("quote.selected")}: {quote.text}
+          </p>
+          {quote.note ? (
+            <p className="whitespace-pre-wrap wrap-break-word text-foreground">{quote.note}</p>
+          ) : null}
+        </div>
       ))}
       {message.attachments?.length ? (
         <ul className="text-xs text-muted-foreground">
