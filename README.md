@@ -135,6 +135,12 @@ remaining work. `/goal --verify "<command>" <objective>` adds a visible
 completion check. `/plan` explores and writes a plan before changing files.
 Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use **Distill** in a project’s Memory panel to update notes and Skills in one run. Open **Note activity** in the same panel to sort notes by date or use.
 
+To send just the final answer, open **Export & share** from the conversation
+header or its sidebar menu. Choose **Clear all**, check the answer and uncheck
+**Include title**. Save a local PDF or Markdown file, or choose **Share link**
+to review the snapshot before creating an expiring link. Anyone with the
+link can read it. See [Export and share](docs/USAGE.md#export-and-share).
+
 Keep longer facts under **Memory → Long-term knowledge**. With project memory
 enabled, zwai sends matching paragraphs to the conversation model by default.
 If graph tools are on, it can also include supported findings from the project

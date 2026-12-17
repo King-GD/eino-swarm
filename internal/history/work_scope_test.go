@@ -57,7 +57,7 @@ func TestWorkToolPayloadsStayInTheirOwningHistory(t *testing.T) {
 					t.Fatalf("ordinary history %q was removed", label)
 				}
 			}
-			if strings.Contains(payload, "private checkpoint") || strings.Contains(payload, "foreign-work-result") {
+			if strings.Contains(payload, "private checkpoint") || strings.Contains(payload, "unexecuted markup") || strings.Contains(payload, "foreign-work-result") {
 				t.Fatal("work projection widened existing private history")
 			}
 		})

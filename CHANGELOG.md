@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Scheduled checks no longer publish an unexecuted tool call printed as
+  answer text. The manager gets one chance to send a structured call or a
+  text result. A repeat visibly fails the check. Trace keeps the original
+  output for diagnosis.
 - Cross-desktop phone tests now recognize the optional graph citation on an
   unchanged child answer and reject mismatched or extra content (Issue #248).
 - A desktop opening a task on another computer now waits for Pairlink setup
@@ -27,6 +31,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   otherwise make `make test-go` report an unrelated side chat change.
 
 ### Added
+
+- 桌面端和 Web 端可选择对话消息，在本机导出 PDF 或 Markdown。登录支持分享的网关后，可核对内容并明确确认，生成有期限的只读链接，之后可在账号菜单撤销。
 
 - 已配对的手机可在菜单里检查 Mac 上的 zwai 更新，核对主机和版本后确认升级。Mac 校验安装包并重启应用，手机重连后可查看恢复进度和结果。
 

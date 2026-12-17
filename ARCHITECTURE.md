@@ -437,6 +437,20 @@ flowchart LR
 
 ## Manager scheduling reports
 
+For a scheduled check, `manager_answer_buffer.go` tracks whether the final
+manager request offered tools and the reply omitted structured calls. Before
+preparing an answer or checking its claims, `scheduled_tool_prose.go` checks
+that reply for unquoted call markup. It never turns model text into a command.
+The original output and message ID stay in a `scheduled_tool_prose_rejected`
+Trace event. Live delivery and client replay carry the identity with empty
+text. History queries exclude the diagnostic. The manager removes rejected
+prose from its next input while retaining real tool receipts. It records
+`model_retry` with reason `scheduled_tool_prose` before one correction in the
+same turn. Pending human guidance can supersede the output before that
+correction. Trace keeps the diagnostic and the allowance stays available.
+The allowance survives restart and is independent of empty replies and claim
+verification. A repeat after the correction ends the check with an unread error.
+
 Manager prose admission for scheduled-work claims lives in
 `internal/engine/schedule_answer.go` and `manager_answer_buffer.go`. Successful
 arming tool receipts include an English and a Chinese confirmation rendered by
@@ -1104,6 +1118,26 @@ cancellable, tool-free request using the OCR role. The adapter resolves the
 role's own provider and protocol and sends the selected stored image. The
 result belongs to the open preview. Conversation sends use the conversation
 model's visual input path, independently of OCR availability.
+
+## Conversation export and explicit sharing
+
+The local server reads a single SQLite snapshot through `internal/store`.
+The engine applies steer edits, retractions, quiet-turn exclusions and the
+manager message identity rules before forming a text-only
+`internal/conversationdoc.Document`. Both downloads and shares select from a
+fresh read using the reviewed thread-bound revision and ordered indices.
+Downloads are generated locally without contacting a renderer or fetching
+message resources. PDF work is serialized per server. A browser downloads the
+blob. The native file bridge checks the engine origin and writes only after
+a user-chosen save destination, returning a path-free receipt.
+
+The dialog holds selection, account binding and one-time read link in memory.
+Opening the local preview makes no sharing calls. The remote adapter checks
+the configured account, origin, authenticated bootstrap and sharing capability
+before any upload. Confirmed publication submits a fixed projection without
+local IDs or file access. The gateway owns encryption, random read-code
+reservation, expiration and account-scoped revocation. The public page has no
+connection back to the engine. See `F-423` and `C-066`.
 
 ## Desktop task continuation
 
@@ -2268,10 +2302,10 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    the worker-watchdog failure limit retain their stop/cleanup boundaries.
    Before a scheduled turn returns from `runManager`, its current final text
    and durable tool-result/report events are checked (`schedule_completion.go`).
-   Automatic tool selection allows a nonempty text result to finish without
-   tools through the existing findings fallback. Only a blank final with no
+   After the tool-markup check, automatic tool selection allows a nonempty
+   text result to finish through the existing findings fallback. A blank final with no
    real tool result or report preserves the transcript and continues once
-   in the same registry/turn; a second empty response remains an error.
+   in the same registry and turn. A second empty response remains an error.
    Model-error cleanup results are excluded. Explicit empty reports retain
    precedence over final text for schedule findings and unread. Separate Chat
    visibility is decided on the successful terminal event. Run now and a

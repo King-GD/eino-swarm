@@ -1,4 +1,4 @@
-import { Folder, MessageSquare, PanelLeft, PanelRight, SquareTerminal, WifiOff } from "lucide-react"
+import { Folder, MessageSquare, PanelLeft, PanelRight, Share2, SquareTerminal, WifiOff } from "lucide-react"
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react"
 
 import { AskMark } from "@/components/app/ask-mark"
@@ -20,6 +20,7 @@ import type { Project, Thread, ThreadStatus } from "@/lib/types"
 import { cn, formatDuration } from "@/lib/utils"
 import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
+import { openConversationExport } from "@/store/conversation-export"
 
 export interface SideChatToggle {
   open: boolean
@@ -195,6 +196,14 @@ export function Header({
         ) : null}
 
         <div className="flex shrink-0 items-center gap-1" data-no-drag>
+          {thread?.id && !scheduled && (
+            <Button type="button" variant="ghost" size="icon-sm"
+              className={cn(actionClass, "text-muted-foreground")}
+              aria-label={t("export.open")} title={t("export.open")}
+              onClick={() => openConversationExport(thread.id)}>
+              <Share2 />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-sm"

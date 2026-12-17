@@ -46,6 +46,7 @@ export type EventKind =
   | "model_retry"
   | "model_backoff"
   | "model_attempt_rejected"
+  | "scheduled_tool_prose_rejected"
   | "title"
   | "decision"
   | "composer_prediction"

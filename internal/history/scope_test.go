@@ -36,6 +36,7 @@ func projectScopeFixture(t *testing.T) (string, *sql.DB) {
 		`INSERT INTO schedules VALUES ('current-wake','current-thread','','foreign-thread'),('current-job','','current','foreign-thread'),('foreign-target-stale-project','foreign-thread','current','current-thread'),('foreign-job','','foreign','current-thread'),('global-job','','','current-thread'),('missing-thread','missing','current','current-thread'),('null-thread-current',NULL,'current','foreign-thread')`,
 		`INSERT INTO schedule_runs VALUES ('current-result','current-thread','foreign-job','own result'),('foreign-result','foreign-thread','current-job','foreign result'),('current-empty','','current-job','own empty'),('current-null',NULL,'current-wake','own null'),('global-empty','','global-job','global'),('foreign-empty','','foreign-job','foreign'),('orphan-empty','','missing','orphan'),('missing-thread','missing','current-job','unknown')`,
 		`INSERT INTO events VALUES ('checkpoint','current-thread','engine_restart_checkpoint','private checkpoint')`,
+		`INSERT INTO events VALUES ('rejected','current-thread','scheduled_tool_prose_rejected','unexecuted markup')`,
 	}
 	for _, statement := range statements {
 		if _, err := db.Exec(statement); err != nil {

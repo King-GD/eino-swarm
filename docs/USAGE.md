@@ -145,6 +145,55 @@ and saved draft. Repeated failures stop with a native error. A system WebKit
 fault can still occur after a successful recovery. Diagnostics are in
 [desktop recovery](API.md#desktop-recovery-diagnostics).
 
+## Export and share
+
+Open a saved conversation and choose **Export & share** in the header. You can
+also open the conversation's **More** menu in the sidebar. Check the messages
+to include. Turn off **Include title** to omit the title from the document,
+the suggested filename and the shared snapshot. **Clear all** is useful when
+you only want to send the answer. A new, unsent draft has no saved messages.
+
+The preview uses the saved user and assistant text, including earlier history
+and edited follow-ups. It excludes attachments, reasoning, tool calls, worker
+logs and unsent drafts. A message can itself contain sensitive text, quoted
+material, paths, links or keys. Read the selected text before sending it.
+If the conversation changes, reload the preview and make a new selection.
+
+### Save a local file
+
+- **Export PDF** creates a searchable, paginated PDF with an embedded font.
+  Characters outside the font, including some emoji, appear as Unicode codes.
+  For more than 1,000 pages, select fewer messages or choose Markdown.
+- **Export Markdown** keeps the message source, including code fences and
+  links. Check your Markdown viewer's settings before loading external media.
+
+Both work without a gateway account. The desktop app asks where to save the
+file. In Web, the browser handles the download. Neither action creates a link.
+The files are for reading and are separate from restorable backups.
+
+### Give someone a read-only link
+
+1. Sign in from the account menu using a gateway that supports conversation sharing.
+2. Choose **Share link**. Check the gateway, account, selected text and title.
+   Choose 1 day (the default), 7 days or 30 days.
+3. Check the consent box and choose **Create link**. Only this action uploads
+   the selected text. Copy the full link, including the part after `#`. The
+   read code is shown once.
+4. The recipient can open the link in a browser, including on a phone, without
+   signing in. Anyone with the link can read, copy and forward this snapshot.
+   New messages and later edits do not appear.
+
+Use **Account → Manage links** or **Export & share → Manage links** to revoke
+a link. Revocation and expiry block future reads. They cannot erase copies or
+text already displayed on another device. Deleting the local conversation or
+going offline leaves the snapshot available until expiry or revocation. If a
+creation response is lost, check the active list first. Revoke an unwanted or
+lost link before making a new one.
+
+Each account can have 20 active links. Select fewer messages if a snapshot
+exceeds 10,000 messages or the 2 MiB request limit. A missing or unsupported
+gateway leaves local file export available.
+
 ## First launch and Settings
 
 Open **Settings** (⌘,) — a full-page sheet that starts on **General**, with
@@ -982,9 +1031,15 @@ A scheduled check can return its result directly as text. Tools remain
 optional. `report_schedule` can also report the result. Run now and checks
 you watch keep their thinking and answer in the conversation, including
 after reopening it. An unattended automatic check with no findings stays
-quiet once it finishes successfully. Only a blank response with no tool result or report
-continues once in the same turn. A second empty response visibly fails. This
+quiet once it finishes successfully. A blank response with no tool result or
+report continues once in the same turn. A second empty response visibly fails. This
 also applies to **Run now**.
+
+If the manager writes a tool call in its answer, the check tells you the
+call did not run. It asks the manager once to use a structured tool call or
+return a text result. A second printed call leaves the check failed and
+unread. To inspect the original output, open **Trace**, expand the full log
+and open the rejected output. Chat and the check summary omit its arguments.
 
 If the manager keeps submitting the same finding, the check moves on to
 verification. Trace keeps the calls and shows which original report the

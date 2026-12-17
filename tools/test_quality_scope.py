@@ -11,6 +11,7 @@ from quality_scope import PROTOCOL_PATHS, audit_paths, main, scope
 class QualityScopeTests(unittest.TestCase):
     def test_non_code_inputs_start_the_job_that_consumes_them(self):
         for path in ("internal/desktop/AppIcon.icns", "internal/desktop/appicon.png",
+                     "internal/conversationdoc/fonts/ExportSans.ttf.gz", "internal/conversationdoc/fonts/OFL.txt",
                      "internal/slash/testdata/submit-commands.json", "internal/engine/testdata/fuzz/example/seed"):
             selected = scope({path})
             self.assertTrue(selected["go"] and selected["go_inputs"], path)
@@ -85,6 +86,23 @@ class QualityScopeTests(unittest.TestCase):
             self.assertNotIn("—", groups, contract)
             self.assertEqual(len(groups.split(", ")), len(set(groups.split(", "))), contract)
         self.assertEqual({name for _, groups in rows for name in groups.split(", ")}, set(MODELS))
+
+    def test_conversation_publication_checks_consent_and_the_browser_flow(self):
+        cases = {c.name for c in CASES if c.model == "conversation-share"}
+        self.assertIn("conversation-share-current", cases)
+        for path in ("internal/conversationdoc/document.go", "internal/engine/conversation_export.go",
+                     "internal/store/conversation_export.go", "internal/server/conversation_share.go",
+                     "internal/desktop/conversation_file.go", "internal/remote/conversation_share.go",
+                     "frontend/src/components/app/conversation-share.tsx", "frontend/src/lib/use-conversation-share.ts",
+                     "frontend/src/lib/conversation-export.ts", "frontend/e2e/conversation-export.spec.ts"):
+            selected = scope({path})
+            self.assertTrue(selected["pc"], path)
+            self.assertLessEqual(cases, set(selected["model_cases"].split()), path)
+        workflow = (ROOT / ".github/workflows/quality.yml").read_text()
+        self.assertIn("conversation-share-current", workflow)
+        self.assertIn("./internal/conversationdoc ./internal/desktop", workflow)
+        self.assertIn("Test(Conversation|PDF|SelectionBinds", workflow)
+        self.assertIn("specs+=(conversation-export.spec.ts)", workflow)
 
     def test_backup_download_runs_the_browser_and_lifetime_checks(self):
         for path in ("internal/backup/create.go", "internal/server/backup.go",

@@ -2,6 +2,8 @@ import { generationNotice } from "@/lib/transcript-generation"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 
+import { api } from "@/lib/api"
+import { SCHEDULED_TOOL_PROSE_REJECTED } from "@/lib/transcript-trace"
 import { reviewTraceMetadata } from "@/lib/review-diagnostics"
 import { cloudToolSummary } from "@/lib/cloud-tool"
 import { reviewNotice } from "@/lib/transcript-review"
@@ -126,22 +128,24 @@ export function TraceTab({
                 key={`${row.at}-${i}`}
                 className={cn(
                   "flex items-start gap-2 rounded px-2 py-1 text-[12px] hover:bg-accent/60",
-                  row.details && "flex-wrap",
+                  (row.details || row.rejected) && "flex-wrap",
                   row.failed ? "text-destructive" : "",
                 )}
               >
                 <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
                   {formatTime(row.at)}
                 </span>
-                <span className="shrink-0 font-medium">{row.kind}</span>
+                <span className={cn("font-medium", row.rejected ? "min-w-0 wrap-anywhere" : "shrink-0")}>{row.kind}</span>
                 <span className="shrink-0 text-muted-foreground">{row.agent}</span>
                 <div
                   className={cn(
-                    row.details ? "w-full min-w-0" : "min-w-0 flex-1 truncate",
+                    row.details || row.rejected ? "w-full min-w-0" : "min-w-0 flex-1 truncate",
                     row.failed ? "text-destructive" : "text-muted-foreground",
                   )}
                 >
-                  {row.details ? (
+                  {row.rejected ? (
+                    <RejectedToolOutput key={`${turnId}:${row.rejected.seq}`} turnId={turnId} {...row.rejected} />
+                  ) : row.details ? (
                     <details>
                       <summary data-testid="review-trace-details" className="cursor-pointer truncate" title={row.text.split("\n")[0]}>{row.text.split("\n")[0]}</summary>
                       {row.text.includes("\n") ? <p className="mt-1 whitespace-pre-wrap">{row.text.split("\n").slice(1).join("\n")}</p> : null}
@@ -155,6 +159,39 @@ export function TraceTab({
         </Disclosure>
       ) : null}
     </div>
+  )
+}
+
+// The conversation stream carries only the diagnostic identity. Load the
+// original model text exclusively on an explicit Trace expansion.
+function RejectedToolOutput({ turnId, seq, messageId }: { turnId: string; seq: number; messageId?: string }) {
+  const t = useT()
+  const [source, setSource] = useState<"loading" | "unavailable" | { text: string }>()
+  async function load() {
+    if (source && source !== "unavailable") return
+    setSource("loading")
+    try {
+      const trace = await api.trace(turnId)
+      const row = trace.events.find((ev) => ev.kind === SCHEDULED_TOOL_PROSE_REJECTED &&
+        ev.turn_id === turnId && ev.seq === seq && ev.message_id === messageId)
+      if (trace.turn.id === turnId && row?.text) {
+        setSource({ text: row.text })
+        return
+      }
+    } catch {
+      // Closing and reopening this row retries a failed read.
+    }
+    setSource("unavailable")
+  }
+  return (
+    <details data-testid="rejected-tool-output" onToggle={(event) => {
+      if (event.currentTarget.open) void load()
+    }}>
+      <summary className="cursor-pointer">{t("panel.rejectedToolOutput")}</summary>
+      {source === "loading" && <p role="status">{t("panel.traceLoading")}</p>}
+      {source === "unavailable" && <p role="status">{t("panel.traceUnavailable")}</p>}
+      {typeof source === "object" && <pre className="thin-scrollbar max-h-80 overflow-auto whitespace-pre-wrap wrap-break-word">{source.text}</pre>}
+    </details>
   )
 }
 
@@ -216,12 +253,14 @@ function collectRows(transcript: TranscriptState, turnId: string, locale: Locale
     text: string
     failed: boolean
     details?: string
+    rejected?: { seq: number; messageId?: string }
   }[] = []
   for (const id of transcript.agentOrder) {
     for (const b of transcript.agents[id].blocks) {
       if (b.turnId !== turnId) continue
       rows.push({
         at: b.at,
+        rejected: b.traceKind === SCHEDULED_TOOL_PROSE_REJECTED ? { seq: b.seq, messageId: b.messageId } : undefined,
         kind: b.traceKind ?? (b.askRecovery ? "ask_recovered" : b.generation ? "generation_interrupted" : b.cloudTool ? "builtin_tool" : b.kind === "tool" ? (b.tool?.name ?? "tool") : b.kind),
         agent: b.agentId || id,
         text: b.askRecovery ? (b.askRecovery.tool_call_id ?? "") : b.generation ? generationNotice(b.generation, locale) : b.cloudTool ? cloudToolSummary(b.cloudTool, locale) : b.review ? (reviewNotice(b.review, locale) ?? b.text) : b.kind === "tool" ? (b.tool?.args ?? "") : b.text,

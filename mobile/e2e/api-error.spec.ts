@@ -22,6 +22,20 @@ for (const history of ["model-request-blocked", "legacy-model-request-blocked"])
   })
 }
 
+test("phone keeps one scheduled tool prose correction and the failed check after reload", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "zh"))
+  await page.goto("/?mock=1&tick=0&history=scheduled-tool-prose")
+  for (const stage of ["initial", "replayed"]) {
+    await page.getByRole("button", { name: "返回", exact: true }).click()
+    await page.getByRole("button", { name: "打开 Sweep the unused exports", exact: true }).click()
+    const transcript = page.getByTestId("transcript")
+    await expect(transcript.getByText("模型把工具调用写进了正文，调用未执行。正在请求纠正。", { exact: true })).toHaveCount(1)
+    await expect(transcript.locator("p.text-destructive")).toHaveText("模型再次把工具调用写进了正文。这次调用未执行，定时检查失败。")
+    await expect(transcript).not.toContainText("scheduled_tool_prose")
+    if (stage === "initial") await page.reload()
+  }
+})
+
 test("phone localizes an interrupted model response and its retries after reload", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "zh"))
   await page.goto("/?mock=1&tick=0&history=model-read-timeout")

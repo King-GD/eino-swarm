@@ -56,9 +56,10 @@ func (rt *runtime) uncollectedWorkers(reg *swarm.Registry) []swarm.PendingAgent 
 }
 
 type managerCompletionReceipts struct {
-	workerCollection bool
-	visibleFinal     bool
-	scheduledEmpty   bool
+	workerCollection   bool
+	visibleFinal       bool
+	scheduledEmpty     bool
+	scheduledToolProse bool
 }
 
 // Receipts belong to the durable turn and use the same restore snapshot
@@ -92,6 +93,8 @@ func recordedManagerCompletions(events []store.Event) managerCompletionReceipts 
 				receipts.visibleFinal = true
 			case scheduledNoActivityReason:
 				receipts.scheduledEmpty = true
+			case scheduledToolProseReason:
+				receipts.scheduledToolProse = true
 			}
 		}
 	}

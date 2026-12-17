@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext } from "@playwright/test"
 import { mkdir, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
-import { freshConversation, reloadOpenConversation, statusBadge } from "./session"
+import { freshConversation, openSidePanel, reloadOpenConversation, statusBadge } from "./session"
 
 const thought = "Inspecting the recorded verification."
 const result = "The assigned inputs passed verification."
@@ -287,5 +287,99 @@ test("repeating a successful report settles the check and keeps its first deadli
   } finally {
     try { if (scheduleID) await request.delete(`/api/schedules/${scheduleID}`, { timeout: 5000 }) }
     finally { await model.close() }
+  }
+})
+
+test("scheduled tool prose stays in Trace after one correction and reload", async ({ page, request }, info) => {
+  test.skip(process.env.ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT !== "1", "requires the offline scheduled manager")
+  await mkdir(info.outputDir, { recursive: true })
+  const originals = [1, 2].map((n) => `Inspecting.\n<function=exec>\n<parameter=command>echo withheld-${n}</parameter>\n</function>`)
+  const errors: string[] = []
+  let requests = 0
+  const model = createServer(async (incoming, response) => {
+    try {
+      const chunks: Buffer[] = []
+      for await (const chunk of incoming) chunks.push(Buffer.from(chunk))
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as ModelInput & { tool_choice?: string }
+      if (incoming.headers.authorization || incoming.url !== "/chat/completions" || !body.stream ||
+        !body.tools?.some((tool) => tool.function.name === "exec") || (body.tool_choice && body.tool_choice !== "auto")) {
+        throw new Error("Expected only a keyless manager stream with optional tools")
+      }
+      if (requests >= 2 || body.messages.some((m) => m.content?.includes("withheld-")) ||
+        (requests === 1 && !body.messages.at(-1)?.content?.includes("tool_calls"))) {
+        throw new Error("Unexpected correction, replay, or missing structured call instruction")
+      }
+      const content = originals[requests++]
+      response.writeHead(200, { "Content-Type": "text/event-stream" })
+      response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`)
+    } catch (error) {
+      errors.push(String(error))
+      response.writeHead(400)
+      response.end()
+    }
+  })
+  await new Promise<void>((resolve, reject) => {
+    model.once("error", reject)
+    model.listen(0, "127.0.0.1", () => { model.off("error", reject); resolve() })
+  })
+  let scheduleID = ""
+  try {
+    const address = model.address()
+    if (!address || typeof address === "string") throw new Error("Missing offline fixture address")
+    await configureScheduledModel(request, `http://127.0.0.1:${address.port}`)
+    await freshConversation(page)
+    const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    const armed = await request.post("/api/schedules", { data: {
+      kind: "thread", thread_id: threadID, title: "Verify current state", prompt: "Inspect the available evidence.", every_s: 3600,
+    } })
+    expect(armed.status()).toBe(201)
+    scheduleID = (await armed.json()).schedule.id
+    const path = `/api/schedules/${scheduleID}`
+    const fired = await request.post(`${path}/run`)
+    expect(fired.status()).toBe(202)
+    const { turn } = await fired.json()
+    await expect.poll(async () => (await (await request.get(path)).json()).runs[0]?.status).toBe("error")
+    const { runs } = await (await request.get(path)).json()
+    expect(runs).toMatchObject([{ turn_id: turn.id, summary: expect.stringContaining("did not run") }])
+    expect(errors).toEqual([])
+    expect(requests).toBe(2)
+    const trace = await (await request.get(`/api/trace/${turn.id}`)).json()
+    const events = trace.events as { kind: string; text: string; message_id?: string }[]
+    expect(trace.turn.status).toBe("error")
+    expect(trace.turn.final || "").toBe("")
+    expect(events.filter((event) => ["agent_message", "tool_call", "tool_result", "schedule_report"].includes(event.kind))).toEqual([])
+    const rejected = events.filter((event) => event.kind === "scheduled_tool_prose_rejected")
+    expect(rejected.map((event) => event.text)).toEqual(originals)
+    expect(new Set(rejected.map((event) => event.message_id)).size).toBe(2)
+    const log = await (await request.get(`/api/threads/${threadID}/log?view=messages`)).json()
+    expect(JSON.stringify(log)).not.toContain("withheld-")
+    const transcript = page.getByTestId("transcript")
+    for (const phase of ["live", "reloaded"]) {
+      if (phase === "reloaded") await reloadOpenConversation(page)
+      await expect(transcript).toContainText("that call did not run")
+      await expect(transcript).not.toContainText(/<function=|<parameter=|withheld-/)
+      const panel = await openSidePanel(page)
+      await panel.getByRole("tab", { name: "Trace", exact: true }).click()
+      const full = panel.getByTestId("trace-log")
+      if (!(await full.isVisible())) await panel.getByTestId("trace-log-toggle").click()
+      const rows = full.getByTestId("rejected-tool-output")
+      await expect(rows).toHaveCount(2)
+      for (const [index, raw] of originals.entries()) {
+        const row = rows.nth(index)
+        await expect(row.locator("summary")).toBeVisible()
+        await expect(row.locator("pre")).toHaveCount(0)
+        await row.locator("summary").click()
+        await expect(row.locator("pre")).toHaveCount(1)
+        expect(await row.locator("pre").textContent()).toBe(raw)
+      }
+      await expect(transcript).not.toContainText("withheld-")
+      await writeFile(info.outputPath(`tool-prose-${phase}.png`), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    }
+  } finally {
+    try { if (scheduleID && !page.isClosed()) await request.delete(`/api/schedules/${scheduleID}`, { timeout: 5000 }) }
+    finally {
+      model.closeAllConnections()
+      await new Promise<void>((resolve) => model.close(() => resolve()))
+    }
   }
 })

@@ -797,7 +797,7 @@ const reviewShutdownGrace = 5 * time.Second
 // Replay returns a conversation's persisted events after seq, for a client
 // that is catching up.
 func (e *Engine) Replay(threadID string, since int64) ([]store.Event, error) {
-	return e.store.ListEvents(threadID, since, 0)
+	return e.store.ListClientEvents(threadID, since, 0)
 }
 
 // broadcast fans one event out to the conversation's subscribers.

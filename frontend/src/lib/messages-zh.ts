@@ -1,3 +1,4 @@
+import { conversationExportZh } from "./messages-conversation-export"
 import { toolNamesZh } from "./messages-tool-names"
 import { welcomeZh } from "./messages-welcome"
 import { imageGenerationZh } from "./messages-image-generation"
@@ -25,6 +26,7 @@ import type { en } from "./messages-en"
 import { speechZh } from "./messages-speech"
 
 export const zh: { [K in keyof typeof en]: string } = {
+  ...conversationExportZh,
   ...modelPolicyZh,
   ...imageGenerationZh,
   ...modelSettingsZh,
@@ -352,6 +354,9 @@ export const zh: { [K in keyof typeof en]: string } = {
   "panel.copy": "复制",
   "panel.copied": "已复制",
   "panel.thinking": "{level} 思考",
+  "panel.rejectedToolOutput": "查看未执行的原始调用",
+  "panel.traceUnavailable": "无法读取这条记录。请折叠后重新展开以重试。",
+  "panel.traceLoading": "正在读取记录…",
   "panel.traceLog": "完整记录 ({n})",
   "usage.contextPct": "上下文已用 {pct}%",
   "usage.tokensUsed": "已用 {used} tokens",
@@ -553,6 +558,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "notice.modelRetryResponse": "模型服务返回的响应无法解析，正在重试。",
   "notice.modelServiceResponse": "模型服务返回的响应无法解析。",
   "notice.modelRetryIdle": "模型服务停止发送数据，正在重试。",
+  "notice.scheduledToolProseRetry": "模型把工具调用写进了正文，调用未执行。正在请求纠正。",
+  "notice.scheduledToolProseFailed": "模型再次把工具调用写进了正文。这次调用未执行，定时检查失败。",
   "notice.scheduleClaimCheck": "上一份终稿的调度声明无法核对，已请求一次纠正。",
   "notice.scheduleClaimFailed": "本回合的调度声明无法核对，终稿未发布（schedule_claim_unverified / {code}）。",
   "notice.workerCollection": "正在收取子任务结果，收取后才能完成本回合。",

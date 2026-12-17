@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { setLocale } from "@/lib/i18n"
-import { phoneWorkTicker } from "@/lib/transcript"
+import { applyEvent, phoneWorkTicker } from "@/lib/transcript"
 
 import { renderBlock, ThreadLog } from "./thread-blocks"
 
@@ -55,6 +55,20 @@ describe("thread blocks", () => {
     fireEvent.click(screen.getByRole("button", { name: /web_search/ }))
     expect(screen.getByText("actual search result")).toBeInTheDocument()
     expect(screen.queryByText("original search query")).not.toBeInTheDocument()
+  })
+
+  it("shows an unexecuted call correction and failure without printing markup", () => {
+    setLocale("zh")
+    try {
+      const base = { thread_id: "thread", turn_id: "turn", created_at: "2026-01-01T00:00:00Z" }
+      const retried = applyEvent([], { ...base, seq: 1, kind: "model_retry", text: '{"reason":"scheduled_tool_prose","attempt":1,"cap":1}' })
+      const blocks = applyEvent(retried, { ...base, seq: 2, kind: "error", text: "", err: "the model printed a tool call as text again, so that call did not run" })
+      render(<ThreadLog blocks={blocks} />)
+      expect(screen.getByText("模型把工具调用写进了正文，调用未执行。正在请求纠正。")).toBeInTheDocument()
+      expect(screen.getByText("模型再次把工具调用写进了正文。这次调用未执行，定时检查失败。")).toBeInTheDocument()
+    } finally {
+      setLocale("en")
+    }
   })
 
   it("localizes model response decoding independently of tool arguments", () => {

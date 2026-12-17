@@ -400,6 +400,8 @@ export const en = {
   "notice.scheduleAnswerDeferred": "Answer verification was deferred. The unpublished answer is retained.",
   "notice.scheduleAnswerDeferredInvalid": "The verification response was invalid. The unpublished answer is retained.",
   "notice.scheduleAnswerDeferredUnavailable": "The verification request failed. The unpublished answer is retained.",
+  "notice.scheduledToolProseRetry": "The model printed a tool call as text. The call did not run. Requesting a correction.",
+  "notice.scheduledToolProseFailed": "the model printed a tool call as text again, so that call did not run",
   "notice.scheduleClaimCheck": "Checking the schedule before reporting it as arranged.",
   "notice.workerCollection": "Collecting delegated work before completing this turn.",
   "notice.invalidToolJSON": "the model returned a tool call that was not valid JSON",

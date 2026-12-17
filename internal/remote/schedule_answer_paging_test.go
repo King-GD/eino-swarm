@@ -14,6 +14,7 @@ func TestPhoneEarlierKeepsVisibleRetryNoticesAndSkipsInvisiblePayloads(t *testin
 		want bool
 	}{
 		{"workers_uncollected", `{"reason":"workers_uncollected"}`, true},
+		{"scheduled_tool_prose", `{"reason":"scheduled_tool_prose"}`, true},
 		{"schedule_claim_unverified", `{"reason":"schedule_claim_unverified"}`, true},
 		{"context_overflow", `{"reason":"context_overflow"}`, true},
 		{"invalid_tool_json", `{"reason":"invalid_tool_json"}`, true},

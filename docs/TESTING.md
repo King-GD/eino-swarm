@@ -152,6 +152,37 @@ an unavailable cache may still leave a disabled Gateway snapshot. Connection tes
 wait until a dial has started before unmount and account for retained sockets when
 switching PCs; a reused valid ticket intentionally avoids another connect request.
 
+## Conversation export and explicit sharing (F-423 / C-066)
+
+Run the projection, file, origin, account and gateway adapter checks with
+
+```sh
+go test -race -cover -timeout 2m ./internal/store ./internal/engine ./internal/conversationdoc ./internal/server ./internal/remote ./internal/desktop -run 'Test(Conversation|PDF|SelectionBinds|FailureClassification)'
+cd frontend
+npm run lint
+npm test -- conversation-export desktop-account-menu i18n
+npm run e2e -- conversation-export.spec.ts --workers=1 --retries=0
+```
+
+The Quality workflow selects these Go checks, the `conversation-share` TLC
+cases and the browser scenario for changes to the export and share modules.
+The model includes the previously observed JSON null to index-zero conversion.
+Use independent ports, data and output directories for concurrent browser
+runs. The browser test checks saved messages, downloaded bytes, hidden title,
+account refusal and stale selection. The component tests exercise explicit
+consent, ambiguous creation, disabled controls and owner revocation.
+
+For a cross-service check, use an isolated gateway with a temporary approved
+desktop account. Select part of a synthetic conversation, hide its title,
+create a link once, then open it in a fresh signed-out browser. Check the
+actual read response, rendered inert markup and absence of requests to
+message URLs. Delete the original thread, revoke in the account menu and
+verify a fresh read returns 404. Keep codes and credentials out of reports.
+
+Native save acceptance uses the isolated guest lifecycle in
+[NATIVE_TESTING_FAST_PATH.md](NATIVE_TESTING_FAST_PATH.md). Check the real
+save panel, chosen file bytes and cancellation independently of Web downloads.
+
 ## Desktop task continuation (F-136 / C-065)
 
 Use `internal/pairing.OpenInitiator` for a fresh Go client connection with
@@ -8261,6 +8292,23 @@ results in one request, blank recovery can end with text in the same run,
 requests keep automatic tool selection, explicit quiet reports keep precedence,
 and wholly empty output and Stop retain their bounded failure/cancellation.
 No external model is called.
+The XML regression in that fixture checks that two unexecuted calls never
+reach answer admission. `internal/engine/scheduled_tool_prose_test.go` also
+splits tags across stream chunks, checks on-disk effects and actual tool
+results before and after correction, and covers quotes, storage refusal and
+independent empty-reply recovery. A human steer during the original HTTP
+request must reach the next request once and preserve the diagnostic.
+`schedule_completion_restart_test.go` replaces the engine while the correction
+is in flight and checks recovery of pre-upgrade private candidates. The
+replacement must retain the original turn, run and spent allowance.
+If storage refuses both rejection and terminal cleanup, the failed run and
+terminal error must survive. After storage recovers, a fresh engine must clear
+the private candidate without another model request or any tool execution.
+`schedule_answer_responses_test.go` inspects the actual Responses input for
+replayed text, a stale continuation ID and retained reasoning.
+`ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT=1` selects the offline Web suite
+which checks Chat and full Trace before and after reload.
+`mobile/e2e/api-error.spec.ts` covers paired-phone retry and failure replay.
 The desktop notice reducer and localization tests distinguish this continuation
 from a genuine model error while preserving older retry envelopes.
 `frontend/src/lib/schedule-view.test.ts` and
