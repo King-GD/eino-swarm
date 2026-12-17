@@ -147,8 +147,11 @@ binary. Different source executables get different bundles.
 
 On macOS the native shell checks renderer liveness every five seconds using a
 double `requestAnimationFrame` challenge and a native `WKWebView` snapshot.
-When available, a separate window sample checks for a blank body. A nonblank
-frozen image can pass these checks if callbacks and snapshots still succeed.
+The same image must carry the current challenge in a low-contrast top edge
+and show contrast in the body before the shell can renew health or accept
+a successor. When available, a separate
+window sample checks for a blank body. A single frozen content layer can
+escape detection if the edge continues to update.
 After its 30-second startup grace, a 20-second health failure triggers one page
 reload and a 15-second wait, then an owned shell replacement with a 30-second
 deadline. At most two replacements are allowed until five continuous healthy,

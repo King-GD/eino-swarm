@@ -7,10 +7,6 @@
 #include "recovery_snapshot_darwin.h"
 extern int presentedFrameStatus(unsigned char *pixels, int length, int width, int height);
 
-// Nearest samples of our own window. Averaging would erase text and make a
-// healthy window look flat. The Go decision ignores the top band.
-enum { zwaiPresentedSampleWidth = 480, zwaiPresentedSampleHeight = 270 };
-
 typedef struct {
     os_unfair_lock lock;
     int done;
@@ -39,7 +35,9 @@ static void zwaiFinishPresented(zwaiPresentDelivery *delivery, int status) {
     if (freeDelivery) free(delivery);
 }
 
-static int zwaiCopyPresentedSamples(CGImageRef image, unsigned char **out, int *width, int *height) {
+// Nearest samples of our own window. Averaging would erase text and make a
+// healthy window look flat. The Go decision ignores the top band.
+int zwaiCopyPresentedSamples(CGImageRef image, unsigned char **out, int *width, int *height) {
     if (image == NULL || CGImageGetWidth(image) == 0 || CGImageGetHeight(image) == 0) return 0;
     size_t bytes = (size_t)zwaiPresentedSampleWidth * (size_t)zwaiPresentedSampleHeight * 4;
     unsigned char *grid = calloc(1, bytes);

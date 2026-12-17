@@ -18,7 +18,7 @@ func TestRecoveryReportsThePendingProbeBeforeReload(t *testing.T) {
 					h.responsive.Store(false)
 					return
 				}
-				h.c.capture = func(ctx context.Context) error {
+				h.c.capture = func(ctx context.Context, _ string) error {
 					started <- struct{}{}
 					<-ctx.Done()
 					return ctx.Err()
@@ -56,7 +56,7 @@ func TestSnapshotFailureKeepsItsCategoryWithoutLoggingNativeErrorContent(t *test
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
-				h.c.capture = func(context.Context) error {
+				h.c.capture = func(context.Context, string) error {
 					return tc.err
 				}
 			})
@@ -70,7 +70,7 @@ func TestSnapshotFailureKeepsItsCategoryWithoutLoggingNativeErrorContent(t *test
 
 func TestFlatPresentedWindowReloadsThroughTheExistingRecoveryPath(t *testing.T) {
 	h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
-		h.c.capture = func(context.Context) error {
+		h.c.capture = func(context.Context, string) error {
 			return errPresentedFrameBlank
 		}
 	})
@@ -100,7 +100,7 @@ func TestRecoveryPendingSuccessorReportsItsProbeBeforeTheParentDeadline(t *testi
 				case "location_pending":
 					h.c.windowURL = recoveryLocation{ThreadID: "th_missing"}.windowURL(h.c.origin)
 				case "snapshot_pending":
-					h.c.capture = func(ctx context.Context) error {
+					h.c.capture = func(ctx context.Context, _ string) error {
 						started <- struct{}{}
 						<-ctx.Done()
 						return ctx.Err()

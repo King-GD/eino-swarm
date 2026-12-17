@@ -3394,10 +3394,14 @@ releasing those results; observation failure cannot turn user close into retry.
 
 `go test -race ./internal/desktop` runs the injected JavaScript in Node to
 check double-frame timing, location notifications and document epochs. Separate
-controller tests exercise repeated successful captures, `snapshot_error` and
-`presentation_blank` through the existing recovery budget.
-`frontend/e2e/root-overscroll.spec.ts` runs the script with CSS zoom and
-dialogs, checks that no marker is added, and verifies root overscroll and
+controller tests exercise repeated successful captures, `snapshot_error`,
+`snapshot_mismatch` and `presentation_blank` through the existing recovery budget.
+The Darwin tests pass synthetic images through the CoreGraphics adapter at
+five backing widths, replay a prior image and check a fresh edge above flat
+and transparent bodies with no window sample.
+`frontend/e2e/root-overscroll.spec.ts` runs fresh challenges with CSS zoom and
+dialogs, reads challenge pairs from page screenshots, checks focus and the
+absence of a corner block, and verifies root overscroll and
 Settings scrolling in a simulated Mac desktop shell. Browser tests cannot
 verify native trackpad elasticity, WebKit capture or successor activation.
 
@@ -6843,14 +6847,17 @@ python3 tools/model_check.py --fetch phone-roster-current phone-roster-ignore-ti
 ## Renderer recovery decision (C-034)
 
 `models/desktop/RendererRecovery.tla` checks the paint acknowledgement, not
-pixel thresholds, ScreenCaptureKit or the wall-clock grace. A valid snapshot is
-healthy only when the visible body is not flat. A missed, hidden or refused
+pixel thresholds, ScreenCaptureKit or the wall-clock grace. A current WebKit
+snapshot requires challenge pixels and body contrast. A flat presented frame
+can still veto it. A missed, hidden or refused
 capture stays with the WebKit result. The first foreground failure reloads
 once; a later failure opens a successor on the same engine, and the second
 successor exhausts the budget. Leaving the foreground starts a new grace and
 does not spend it. The five-minute stable reset is outside this model.
 
-`renderer-recovery-ignore-presented` restores the decision shipped through
+`renderer-recovery-unverified-paint` accepts an unverified WebKit image
+and must break `HealthRequiresCurrentPaint`, including when window capture
+is unavailable. `renderer-recovery-ignore-presented` restores the decision shipped through
 v0.1.77 and must break `VisibleFlatIsNotHealthy`.
 `renderer-recovery-unknown-as-flat` counts an unknown capture as a blank body
 and must break `UnknownPreservesSnapshot`. `renderer-recovery-skip-reload`
@@ -6862,7 +6869,7 @@ successor and a healthy unknown capture reachable. `make model-check` includes
 these cases. The Go tests still own the sampled image and the real controller.
 
 ```bash
-python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends
+python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-unverified-paint renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends
 ```
 
 ## Diagram paint admission (`C-005`)

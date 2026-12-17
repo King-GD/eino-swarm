@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,8 +89,13 @@ func histogramOutliers(hist *[256]int, median int) int {
 // body cell. Faint rules and a few specks stay under that floor. Too little
 // opaque sample is unknown, not a blank frame.
 func presentedFrameBlank(pixels []byte, width, height int) bool {
+	blank, _ := frameBody(pixels, width, height)
+	return blank
+}
+
+func frameBody(pixels []byte, width, height int) (blank, known bool) {
 	if width < presentationGridX*4 || height < presentationGridY*4 || len(pixels) != width*height*4 {
-		return false
+		return false, false
 	}
 	hist := make([][256]int, presentationGridY*presentationGridX)
 	counts := make([]int, presentationGridY*presentationGridX)
@@ -112,7 +118,7 @@ func presentedFrameBlank(pixels []byte, width, height int) bool {
 		}
 	}
 	if opaque < presentationMinOpaque {
-		return false
+		return false, false
 	}
 	minMedian, maxMedian, usable := 255, 0, 0
 	for cy := 1; cy < presentationGridY; cy++ {
@@ -123,7 +129,7 @@ func presentedFrameBlank(pixels []byte, width, height int) bool {
 			}
 			median := histogramMedian(&hist[slot], counts[slot])
 			if histogramOutliers(&hist[slot], median) >= presentationCellOpaque {
-				return false
+				return false, true
 			}
 			if usable == 0 || median < minMedian {
 				minMedian = median
@@ -134,7 +140,7 @@ func presentedFrameBlank(pixels []byte, width, height int) bool {
 			usable++
 		}
 	}
-	return usable > 0 && maxMedian-minMedian < presentationContrast
+	return usable > 0 && maxMedian-minMedian < presentationContrast, usable > 0
 }
 
 func presentedSampleStatus(pixels []byte, width, height int) int {
@@ -151,6 +157,36 @@ func presentedSampleStatus(pixels []byte, width, height int) int {
 	return 0
 }
 
+var errRecoveryPaintMismatch = errors.New("snapshot lacks current challenge pixels or readable content")
+
+func recoveryPaintCode(challenge string) string {
+	digest := sha256.Sum256([]byte(challenge))
+	var bits [128]byte
+	for index := range bits {
+		bits[index] = '0' + (digest[index/8] >> (7 - index%8) & 1)
+	}
+	return string(bits[:])
+}
+
+func matchesRecoveryPaint(challenge string, pixels []byte) bool {
+	code := recoveryPaintCode(challenge)
+	if challenge == "" || len(pixels) != len(code)*8 {
+		return false
+	}
+	matched := 0
+	for index, bit := range code {
+		pair := pixels[index*8 : index*8+8]
+		if pair[3] < 240 || pair[7] < 240 {
+			continue
+		}
+		difference := (int(pair[0]) - int(pair[2])) - (int(pair[4]) - int(pair[6]))
+		if bit == '1' && difference >= 2 || bit == '0' && difference <= -2 {
+			matched++
+		}
+	}
+	return matched >= 112
+}
+
 func recoveryProbeScript(expected, session string, generation int, challenge string, document int) string {
 	payload, _ := json.Marshal(map[string]any{"type": "zwai:recovery", "session": session, "generation": generation, "challenge": challenge, "document": document})
 	origin, _ := json.Marshal(expected)
@@ -158,5 +194,33 @@ func recoveryProbeScript(expected, session string, generation int, challenge str
 const send=window._wails?.invoke?.bind(window._wails)||window.webkit?.messageHandlers?.external?.postMessage?.bind(window.webkit.messageHandlers.external)||window.chrome?.webview?.postMessage?.bind(window.chrome.webview);if(!send)return;
 const previous=window.__zwaiRecoveryLocationBridge;if(!previous||previous.session!==p.session||previous.generation!==p.generation||previous.document!==p.document){if(previous)window.removeEventListener("zwai:recovery-location",previous.publish);const publish=()=>{const a=window.__zwaiRecoveryAttribution||{};send(JSON.stringify({type:"zwai:recovery-location",session:p.session,generation:p.generation,document:p.document,thread_id:typeof a.thread_id==="string"?a.thread_id:"",turn_id:typeof a.turn_id==="string"?a.turn_id:"",project_id:typeof a.project_id==="string"?a.project_id:"",draft_key:typeof a.draft_key==="string"?a.draft_key:""}));};window.__zwaiRecoveryLocationBridge={session:p.session,generation:p.generation,document:p.document,publish};window.addEventListener("zwai:recovery-location",publish);publish();}
 if(!window.__zwaiNativeRuntimeReady){send("wails:runtime:ready");window.__zwaiNativeRuntimeReady=true;}
-requestAnimationFrame(()=>requestAnimationFrame(()=>{const a=window.__zwaiRecoveryAttribution||{};send(JSON.stringify({...p,thread_id:typeof a.thread_id==="string"?a.thread_id:"",turn_id:typeof a.turn_id==="string"?a.turn_id:"",project_id:typeof a.project_id==="string"?a.project_id:"",draft_key:typeof a.draft_key==="string"?a.draft_key:""}));}));})();`, origin, string(payload))
+const code="%s";
+let edge=document.getElementById("zwai-paint");
+if(!edge){
+  edge=document.createElement("canvas");
+  edge.id="zwai-paint";
+  edge.inert=true;
+  edge.setAttribute("aria-hidden","true");
+  edge.width=code.length*2;
+  edge.height=1;
+  edge.style.cssText="all:initial;position:fixed;top:0;left:0;width:100%%;height:3px;transform-origin:top left;pointer-events:none;image-rendering:pixelated;z-index:2147483647;forced-color-adjust:none";
+  if(edge.showPopover)edge.popover="manual";
+  document.documentElement.appendChild(edge);
+}
+const viewport=window.visualViewport;
+if(viewport)edge.style.transform="translate("+viewport.offsetLeft+"px,"+viewport.offsetTop+"px) scale("+1/viewport.scale+")";
+const brush=edge.getContext("2d");
+brush.clearRect(0,0,edge.width,1);
+for(let index=0;index<code.length;index++){
+  const first=index*2+Number(code[index]);
+  brush.fillStyle="#0000ff02";
+  brush.fillRect(first,0,1,1);
+  brush.fillStyle="#ff000002";
+  brush.fillRect(first^1,0,1,1);
+}
+if(edge.showPopover){
+  if(edge.matches(":popover-open"))edge.hidePopover();
+  edge.showPopover();
+}
+requestAnimationFrame(()=>requestAnimationFrame(()=>{const a=window.__zwaiRecoveryAttribution||{};send(JSON.stringify({...p,thread_id:typeof a.thread_id==="string"?a.thread_id:"",turn_id:typeof a.turn_id==="string"?a.turn_id:"",project_id:typeof a.project_id==="string"?a.project_id:"",draft_key:typeof a.draft_key==="string"?a.draft_key:""}));}));})();`, origin, string(payload), recoveryPaintCode(challenge))
 }

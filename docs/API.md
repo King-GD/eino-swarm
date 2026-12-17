@@ -244,7 +244,9 @@ This endpoint reports interface recovery; it never restarts or completes work.
 
 Before reload or replacement, `probe_failed` reports the last observed boundary:
 `callback_missing`, `location_pending`, `snapshot_pending`, `snapshot_error`,
-`presentation_blank`, or no pending probe. `presentation_blank`
+`snapshot_mismatch`, `presentation_blank`, or no pending probe.
+`snapshot_mismatch` means the WebKit image lacked the current challenge
+or enough opaque body content with contrast. `presentation_blank`
 means the visible window's own image is one flat colour below its top control
 band. A missed, hidden, or refused capture stays on the WebKit result and is
 not this reason. These are observations, not proof of a

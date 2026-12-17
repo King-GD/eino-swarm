@@ -13,9 +13,11 @@ responsive page. The report does not identify which condition occurred on
 the user's machine. A separate downward-drag report showed the corner marker
 outside its native cover.
 
-The macOS shell now checks the current double-frame response, a nonempty
-WebKit image and, when available, contrast in the presented window body.
-It creates no marker or cover. The controller receives the snapshot status
-without copying WebKit pixels. A nonblank stale image can still pass while
-callbacks and captures succeed. The change does not address independent
+The macOS shell now checks the current double-frame response and verifies a
+low-contrast challenge across the top edge of the WebKit snapshot. The body
+of that same image must also show opaque content with contrast. It needs
+no corner block or cover. A blank or stale snapshot cannot pass on dimensions
+alone when window capture is unavailable. Where available, a second sample
+checks for contrast in the presented window body. A frozen content layer can
+still coexist with an updating edge. The change does not address independent
 activation failures or change the successor deadline.

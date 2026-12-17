@@ -369,8 +369,8 @@ The shell checks both origin URLs and applies only newer revisions on the UI
 thread. DWM uses the system default caption colour in high-contrast mode.
 
 The macOS desktop shell limits overscroll on `html`, `body` and `#root`.
-Content panes retain their own scroll areas. The health check leaves the DOM
-untouched and needs no native cover view. When the window is
+Content panes retain their own scroll areas. The health check reuses one inert
+canvas along the top edge and needs no native cover view. When the window is
 visible, the same check also samples the process's own presented frame via
 ScreenCaptureKit. A flat body below the top control band fails the probe even
 when WebKit's snapshot succeeded; a missed, hidden, or refused sample does not.
@@ -805,9 +805,16 @@ bytes from SQLite. Dirty, conflicted and sending sessions retain their ownership
 
 `internal/desktop/recovery*.go` runs outside WebContent. A same-origin main-frame
 challenge must return after two animation frames. The controller then requests a
-WKWebView snapshot. The native adapter checks for an image with nonzero dimensions
-and returns status only. A successful snapshot cannot establish that a nonblank
-frame has changed. A
+WKWebView snapshot of the view. A three-CSS-pixel edge encodes the
+first 128 bits of the challenge's SHA-256 digest in adjacent red/blue pairs
+at alpha 2/255. The adapter samples 256 positions across the actual view.
+At least 112 pairs must have the expected sign and a red-minus-blue difference
+of at least two levels. This tolerates local interference while binding the
+sample to the full challenge. A 480×270 nearest-neighbour sample of the same
+image must also show opaque content with contrast below the control band.
+Only a verified request can renew health or
+acknowledge a successor, even if window capture times out. The edge proves
+its own paint, not a refresh of every content layer. A
 deadline first requests one reload, then invokes the launcher's attach-only
 successor path. `cmd/zwai/desktop_recovery_darwin.go` holds engine presence,
 checks the original lease identity and launches a private immutable app copy.
@@ -847,7 +854,7 @@ boundary and age using the same diagnostic path. A successor waiting for its
 first paint reports unresolved probe boundaries during the existing wait, so
 the shared journal can record them before the parent's deadline. Recovery
 ownership still requires commit. Callback absence is distinct from a pending
-snapshot, capture error and a blank presented body. Lease failures keep
+snapshot, capture error, unverified WebKit image and a blank presented body. Lease failures keep
 `ErrUnreachable` while exposing only safe HTTP categories, status and elapsed
 time. Parent prelaunch, successor attach and post-ready precommit validation
 have separate error prefixes.

@@ -204,7 +204,7 @@ func TestRecoverySuccessorRequiresFocusCurrentChallengeAndValidSnapshot(t *testi
 	ticks, snapshots := make(chan time.Time), make(chan error, 2)
 	controller.now = func() time.Time { return time.Unix(0, clock.Load()) }
 	controller.ticks = ticks
-	controller.capture = func(ctx context.Context) error {
+	controller.capture = func(ctx context.Context, _ string) error {
 		select {
 		case err := <-snapshots:
 			return err

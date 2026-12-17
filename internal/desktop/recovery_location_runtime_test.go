@@ -55,7 +55,10 @@ func TestRecoveryBootstrapHomeCannotOverwriteTheRequestedScopeOrProveReady(t *te
 		realProbe = h.c.probe
 		h.c.probe = func(script string) { scripts <- script }
 		capture := h.c.capture
-		h.c.capture = func(ctx context.Context) error { captures.Add(1); return capture(ctx) }
+		h.c.capture = func(ctx context.Context, challenge string) error {
+			captures.Add(1)
+			return capture(ctx, challenge)
+		}
 	})
 	h.advance(1)
 	oldScript := <-scripts
@@ -197,13 +200,13 @@ func TestSelectionWhileSnapshotIsPendingStillControlsRecovery(t *testing.T) {
 	var attempt RecoveryAttempt
 	h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
 		capture := h.c.capture
-		h.c.capture = func(ctx context.Context) error {
+		h.c.capture = func(ctx context.Context, challenge string) error {
 			if calls.Add(1) == 2 {
 				close(started)
 				<-ctx.Done()
 				return ctx.Err()
 			}
-			return capture(ctx)
+			return capture(ctx, challenge)
 		}
 		h.c.opts.Relaunch = func(_ context.Context, next RecoveryAttempt) error { attempt = next; return nil }
 	})

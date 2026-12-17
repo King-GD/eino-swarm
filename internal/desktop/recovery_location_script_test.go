@@ -62,6 +62,7 @@ function receiver(options = {}) {
   const calls = { add: 0, remove: 0, replace: 0, bridge: [], created: 0 };
   const window = { __zwaiRecoveryAttribution: options.attribution };
   const makeElement = () => ({
+    getContext() { return { clearRect() {}, fillRect() {} }; },
     style: {}, children: [], setAttribute() {},
     appendChild(child) { this.children.push(child); },
     replaceChildren() { calls.replace++; this.children = []; }
@@ -131,8 +132,8 @@ check("repeated probes keep one listener and emit each independent nonce after t
   assert.equal(r.locations().length, 1, "a paint probe must not duplicate location bootstrap");
   r.notify(); assert.equal(r.locations().length, 2);
   assert.equal(r.messages.filter((message) => message === "wails:runtime:ready").length, 1);
-  assert.equal(r.calls.created, 0, "liveness probe must never create visible DOM elements");
-  assert.equal(r.nodes.size, 0, "liveness probe must never append DOM nodes");
+  assert.equal(r.calls.created, 1);
+  assert.equal(r.nodes.size, 1);
   r.frame(); assert.equal(r.health().length, 0);
   r.window.__zwaiRecoveryAttribution = { thread_id: "th_after_frame", draft_key: "thread:th_after_frame" };
   r.frame();
@@ -185,10 +186,11 @@ for (const options of [{ origin: "https://unrelated.invalid" }, { root: "missing
   assert.deepEqual(r.messages, []); assert.equal(r.listeners.size, 0); assert.equal(r.calls.created, 0); assert.equal(r.frames.length, 0);
   if (options.origin) assert.equal(r.window.__zwaiRecoveryDocument, undefined);
 });
-check("repeated liveness probes never mutate DOM or duplicate location listeners", () => {
+check("repeated probes reuse one inert edge and one location listener", () => {
   const r = receiver(); r.run(); r.run("nextChallenge");
-  assert.equal(r.calls.created, 0);
-  assert.equal(r.nodes.size, 0);
+  assert.equal(r.calls.created, 1);
+  assert.equal(r.nodes.size, 1);
+  assert.equal(r.nodes.get("zwai-paint").inert, true);
   assert.equal(r.calls.add, 1);
 });
 console.log(JSON.stringify({ tests: results.length, failed: results.filter((result) => !result.passed).length, results }));

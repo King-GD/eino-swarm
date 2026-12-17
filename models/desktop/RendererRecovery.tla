@@ -2,7 +2,8 @@
 EXTENDS Naturals
 
 (* Renderer liveness and presentation acknowledgement for one desktop window.
-   A WebKit double-rAF + non-empty snapshot is not enough when the visible body
+   A current WebKit snapshot has challenge pixels and a nonflat body in one image.
+   Even that evidence is not enough when the visible body
    is one flat colour. A missed, hidden, refused or timed-out capture is not
    flat: the WebKit result stands. The first foreground failure reloads once; a
    later failure opens a successor on the same engine, at most MaxReplacements
@@ -20,6 +21,7 @@ EXTENDS Naturals
    second engine. *)
 
 CONSTANTS
+    AcceptUnverifiedPaint,
     IgnorePresentedFrame,
     UnknownCountsAsFlat,
     BlankSkipsReload,
@@ -35,7 +37,7 @@ vars == <<foreground, presented, webkit, appliedPresented, appliedWebkit,
           decision, phase, grace, reloads, replacements, reloadsAway, probes, sampled>>
 
 Bodies == {"none", "content", "flat", "unknown"}
-Paints == {"none", "valid", "failed"}
+Paints == {"none", "current", "unverified", "failed"}
 Decisions == {"none", "healthy", "blank", "failed"}
 Phases == {"watching", "reloading", "exhausted"}
 
@@ -72,7 +74,7 @@ TypeOK ==
     /\ (~sampled => presented = "none" /\ webkit = "none")
 
 Classify(body, paint) ==
-    IF paint = "failed" THEN "failed"
+    IF paint = "failed" \/ (paint = "unverified" /\ ~AcceptUnverifiedPaint) THEN "failed"
     ELSE IF body = "flat" /\ ~IgnorePresentedFrame THEN "blank"
     ELSE IF body = "unknown" /\ UnknownCountsAsFlat THEN "blank"
     ELSE "healthy"
@@ -83,7 +85,7 @@ Sample ==
     /\ probes < MaxProbes
     /\ phase \in {"watching", "reloading"}
     /\ \E body \in {"content", "flat", "unknown"}:
-         \E paint \in {"valid", "failed"}:
+         \E paint \in {"current", "unverified", "failed"}:
             /\ presented' = body
             /\ webkit' = paint
             /\ sampled' = TRUE
@@ -198,7 +200,10 @@ VisibleFlatIsNotHealthy ==
     decision = "healthy" => appliedPresented /= "flat"
 
 UnknownPreservesSnapshot ==
-    (appliedPresented = "unknown" /\ appliedWebkit = "valid") => decision = "healthy"
+    (appliedPresented = "unknown" /\ appliedWebkit = "current") => decision = "healthy"
+
+HealthRequiresCurrentPaint ==
+    decision = "healthy" => appliedWebkit = "current"
 
 \* The one reload happens before any successor.
 ReplacementFollowsReload ==

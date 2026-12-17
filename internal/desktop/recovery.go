@@ -97,7 +97,7 @@ type recoveryController struct {
 	navigation      atomic.Uint32
 	initialActivity recoveryWindowActivity
 	probe           func(string)
-	capture         func(context.Context) error
+	capture         func(context.Context, string) error
 	reload          func(string)
 	quit            func()
 	showError       func()
@@ -314,6 +314,8 @@ func (c *recoveryController) run(ctx context.Context) {
 				switch {
 				case errors.Is(input.err, errPresentedFrameBlank):
 					probeStage = "presentation_blank"
+				case errors.Is(input.err, errRecoveryPaintMismatch):
+					probeStage = "snapshot_mismatch"
 				case input.err != nil:
 					probeStage = "snapshot_error"
 				}
@@ -350,7 +352,7 @@ func (c *recoveryController) run(ctx context.Context) {
 			snapshotCancel = cancelSnapshot
 			go func(token string, probeCtx context.Context, cancelCapture context.CancelFunc) {
 				defer cancelCapture()
-				err := c.capture(probeCtx)
+				err := c.capture(probeCtx, token)
 				select {
 				case c.in <- recoveryInput{probe: token, err: err}:
 				case <-ctx.Done():

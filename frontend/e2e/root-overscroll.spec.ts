@@ -1,13 +1,18 @@
 import { expect, test, type Page } from "@playwright/test"
 import { readFileSync } from "node:fs"
+import { createHash, randomBytes } from "node:crypto"
 
 const source = readFileSync(new URL("../../internal/desktop/recovery_probe.go", import.meta.url), "utf8")
-const template = source.match(/return fmt\.Sprintf\(`([\s\S]*?)`, origin, string\(payload\)\)/)?.[1]
+const template = source.match(/return fmt\.Sprintf\(`([\s\S]*?)`, origin, string\(payload\), recoveryPaintCode\(challenge\)\)/)?.[1]
 if (!template) throw new Error("missing native recovery probe")
 
 async function checkProbe(page: Page, zoom: string) {
-  const payload = { type: "zwai:recovery", session: "desktop", generation: 2, challenge: zoom, document: 0 }
-  const script = template!.replace("%s", JSON.stringify(new URL(page.url()).origin)).replace("%s", JSON.stringify(payload))
+  const challenge = randomBytes(16).toString("hex")
+  const payload = { type: "zwai:recovery", session: "desktop", generation: 2, challenge, document: 0 }
+  const code = Array.from(createHash("sha256").update(challenge).digest().subarray(0, 16),
+    byte => byte.toString(2).padStart(8, "0")).join("")
+  const script = template!.replace("%s", JSON.stringify(new URL(page.url()).origin))
+    .replace("%s", JSON.stringify(payload)).replace("%s", code).replaceAll("%%", "%")
   const result = await page.evaluate(async ({ script, zoom }) => {
     document.documentElement.style.zoom = zoom
     const messages: string[] = []
@@ -15,25 +20,43 @@ async function checkProbe(page: Page, zoom: string) {
     const previous = host._wails
     host._wails = { invoke: message => messages.push(message) }
     try {
-      const observer = new MutationObserver(() => {})
-      observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true })
+      const focus = document.activeElement
       window.eval(script)
-      const mutations = observer.takeRecords().length
-      observer.disconnect()
       await new Promise(requestAnimationFrame)
       const early = messages.some(message => message.includes('"challenge"'))
       await new Promise(requestAnimationFrame)
       const receipt = messages.find(message => message.includes('"challenge"'))
-      return { mutations, early, receipt: receipt && JSON.parse(receipt) }
+      return { focusPreserved: focus === document.activeElement, early, receipt: receipt && JSON.parse(receipt) }
     } finally {
       host._wails = previous
     }
   }, { script, zoom })
-  expect(result).toMatchObject({ mutations: 0, early: false, receipt: payload })
+  expect(result).toMatchObject({ focusPreserved: true, early: false, receipt: payload })
   await expect(page.locator("#zwai-native-render-probe")).toHaveCount(0)
+  const edge = page.locator("#zwai-paint")
+  await expect(edge).toHaveCSS("pointer-events", "none")
+  const screenshot = await page.screenshot({ clip: { x: 0, y: 0, width: page.viewportSize()!.width, height: 2 } })
+  const matches = await edge.evaluate(async (element, { code, png }) => {
+    const canvas = element as HTMLCanvasElement
+    const pixels = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, 1).data
+    if (pixels.some((value, index) => index % 4 === 3 && value > 2)) return -1
+    const image = new Image()
+    image.src = `data:image/png;base64,${png}`
+    await image.decode()
+    const sample = document.createElement("canvas").getContext("2d")!
+    sample.imageSmoothingEnabled = false
+    sample.drawImage(image, 0, 0, 256, 1)
+    const row = sample.getImageData(0, 0, 256, 1).data
+    return Array.from(code).filter((bit, index) => {
+      const offset = index * 8
+      const delta = row[offset] - row[offset + 2] - row[offset + 4] + row[offset + 6]
+      return bit === "1" ? delta >= 2 : delta <= -2
+    }).length
+  }, { code, png: screenshot.toString("base64") })
+  expect(matches).toBeGreaterThanOrEqual(112)
 }
 
-test("Mac desktop probes leave the corner untouched across zoom, modal and inner scrolling", async ({ page }) => {
+test("Mac desktop paint proof survives zoom, modal and inner scrolling without a corner block", async ({ page, browserName }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }))
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.setViewportSize({ width: 1280, height: 680 })
@@ -44,6 +67,15 @@ test("Mac desktop probes leave the corner untouched across zoom, modal and inner
     await expect(page.locator(target)).toHaveCSS("overflow-y", "hidden")
   }
   await checkProbe(page, "100%")
+  if (browserName === "chromium") {
+    const session = await page.context().newCDPSession(page)
+    await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.25 })
+    await checkProbe(page, "100%")
+    expect(await page.locator("#zwai-paint").evaluate(edge =>
+      Math.abs(edge.getBoundingClientRect().width - window.visualViewport!.width))).toBeLessThan(1)
+    await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 })
+    await session.detach()
+  }
   await page.mouse.move(10, 120)
   await page.mouse.wheel(0, -600)
   await checkProbe(page, "110%")

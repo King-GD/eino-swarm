@@ -44,10 +44,10 @@ func (h *recoveryTestHost) Probe(script string) {
 		h.probe(script)
 	}
 }
-func (*recoveryTestHost) Snapshot(context.Context) error { return nil }
-func (*recoveryTestHost) Reload(string)                  {}
-func (*recoveryTestHost) Quit()                          {}
-func (*recoveryTestHost) ShowError()                     {}
+func (*recoveryTestHost) Snapshot(context.Context, string) error { return nil }
+func (*recoveryTestHost) Reload(string)                          {}
+func (*recoveryTestHost) Quit()                                  {}
+func (*recoveryTestHost) ShowError()                             {}
 
 type recoveryNavigationWindow struct {
 	application.Window

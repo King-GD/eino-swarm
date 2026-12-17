@@ -51,7 +51,7 @@ func newRecoveryHarness(t *testing.T, attempts int, configure ...func(*recoveryH
 		body, _ := json.Marshal(map[string]any{"type": "zwai:recovery", "session": "session", "generation": 2, "challenge": match[1], "thread_id": "th_real", "turn_id": "tn_real", "project_id": "pr_real", "draft_key": "thread:th_real"})
 		h.c.raw(window, string(body), &application.OriginInfo{Origin: h.c.origin, IsMainFrame: true})
 	}
-	h.c.capture = func(context.Context) error { return nil }
+	h.c.capture = func(context.Context, string) error { return nil }
 	for _, setup := range configure {
 		setup(h)
 	}
@@ -184,7 +184,7 @@ func TestRecoveryDropsTheTickQueuedDuringAThirtySecondSuccessorTimeout(t *testin
 		h.ticks = make(chan time.Time, 1)
 		h.c.ticks = h.ticks
 		h.responsive.Store(false)
-		h.c.capture = func(context.Context) error { return errors.New("empty image") }
+		h.c.capture = func(context.Context, string) error { return errors.New("empty image") }
 		h.c.opts.Relaunch = func(ctx context.Context, attempt RecoveryAttempt) error {
 			h.actions <- "replace"
 			if attempt.Attempts == 2 {
@@ -238,7 +238,7 @@ func TestRecoveryDropsTheTickQueuedDuringAThirtySecondSuccessorTimeout(t *testin
 
 func TestRecoveryLoopRefusesEmptySnapshotsAndShowsOneBoundedNativeError(t *testing.T) {
 	h := newRecoveryHarness(t, 1)
-	h.c.capture = func(context.Context) error { return errors.New("empty image") }
+	h.c.capture = func(context.Context, string) error { return errors.New("empty image") }
 	var calls atomic.Int64
 	h.c.opts.Relaunch = func(context.Context, RecoveryAttempt) error {
 		calls.Add(1)
@@ -409,7 +409,10 @@ func TestRendererThatMountsAfterTheFirstProbeIsReadyOnTheNextProbeInterval(t *te
 	h.c.probe = func(script string) { originalProbe(script); once.Do(func() { close(firstProbe) }) }
 	var snapshots atomic.Int64
 	capture := h.c.capture
-	h.c.capture = func(ctx context.Context) error { snapshots.Add(1); return capture(ctx) }
+	h.c.capture = func(ctx context.Context, challenge string) error {
+		snapshots.Add(1)
+		return capture(ctx, challenge)
+	}
 	h.advance(1)
 	<-firstProbe
 	h.advance(1)
@@ -430,11 +433,11 @@ func TestStartupProbeRetryKeepsTheOneRealSnapshotInFlight(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	capture := h.c.capture
-	h.c.capture = func(ctx context.Context) error {
+	h.c.capture = func(ctx context.Context, challenge string) error {
 		close(started)
 		select {
 		case <-release:
-			return capture(ctx)
+			return capture(ctx, challenge)
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -590,11 +593,14 @@ func TestFocusAndUnminimizeDoNotOverrideTheOtherHiddenState(t *testing.T) {
 	}
 }
 
-func TestRepeatedLiveSnapshotsNeedNoPixelPattern(t *testing.T) {
+func TestRepeatedCurrentPaintRenewsRendererHealth(t *testing.T) {
 	completed := make(chan struct{}, 1)
 	harness := newRecoveryHarness(t, 0, func(harness *recoveryHarness) {
-		harness.c.capture = func(ctx context.Context) error {
+		harness.c.capture = func(ctx context.Context, challenge string) error {
 			context.AfterFunc(ctx, func() { completed <- struct{}{} })
+			if !matchesRecoveryPaint(challenge, recoveryPaintFixture(challenge)) {
+				return errRecoveryPaintMismatch
+			}
 			return nil
 		}
 	})
