@@ -154,6 +154,23 @@ switching PCs; a reused valid ticket intentionally avoids another connect reques
 
 ## Desktop task continuation (F-136 / C-065)
 
+Use `internal/pairing.OpenInitiator` for a fresh Go client connection with
+one outgoing session, including the phone fixtures. Pairlink can return its
+link before the initial discovery write finishes. The first request could
+then be dropped despite a successful send. The helper waits for the matching
+setup callback within the caller's context. A shared receiving socket keeps
+its existing callback.
+
+Run `go test -race -count=1 ./internal/pairing ./internal/desktoppair`.
+The ordering tests hold setup open, release it on either side of the opener
+return, reject a different link, peer or session and check cancellation.
+`TestDesktopFirstCallAfterEncryptedOpen` runs two desktop services against a
+loopback relay and scripted account replies. It requires one dispatch and
+the matching response. Keep the first version refusal in
+`TestHostUpdateRequiresReadyEngineAndCurrentPairedLink` as the first RPC.
+Offline host tests register Stop before Start so even a failed registration
+cannot continue dialing during later tests.
+
 Run the affected race suites in `internal/engine`, `internal/desktoppair`,
 `internal/peerfiles`, `internal/peerresource`, `internal/server`,
 `internal/remote` and `internal/app`.
@@ -182,8 +199,13 @@ Run them serially when sharing device identities. Both start two real engines.
 The phone test sends ordinary text over Pairlink and observes the manager
 and sub-agent HTTP model requests. It checks that the manager delegates
 through `continue_desktop_task` and receives the final result with an optional
-graph source reference. The `desktop_peer` definition and original source
-evidence reach only the child.
+graph source reference. The local delegation and phone model fixtures require
+exactly one unchanged child answer. An optional passage must name the same
+reference and repeat that answer exactly, with no extra fields. Run
+`TestPhoneContinuationAcceptsChildAnswerWithOptionalCitation` and
+`TestPeerCompletionRequiresOneUnchangedResultAndMatchingSource` without
+Gateway credentials to check the model handler and malformed annotations.
+The `desktop_peer` definition and original source evidence reach only the child.
 The child reads B's task and verified file and produces an output in A's
 current task. The test checks the output through ordinary phone file RPC
 and verifies that B's task stays intact.

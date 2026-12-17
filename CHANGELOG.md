@@ -8,6 +8,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Cross-desktop phone tests now recognize the optional graph citation on an
+  unchanged child answer and reject mismatched or extra content (Issue #248).
+- A desktop opening a task on another computer now waits for Pairlink setup
+  before sending its first request. The paired-phone Go fixtures use the same
+  check, and offline test hosts stop reconnecting at teardown (Issue #248).
 - `make test-go` Pairlink LAN direct tests no longer need a real LAN peer or
   macOS Local Network permission: they use a hermetic loopback listener, and
   the host admits a peer from any advertised candidate subnet so multi-homed

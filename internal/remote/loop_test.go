@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/pairing"
 	"github.com/LubyRuffy/pairlink/client"
 	"github.com/LubyRuffy/pairlink/crypto"
 	"github.com/LubyRuffy/pairlink/protocol"
@@ -98,7 +99,7 @@ func TestUDPBlockedListAndSendStayOnRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = devC.Close() })
-	devL, err := devC.OpenInitiator(ctx, hostPub, sid)
+	devL, err := pairing.OpenInitiator(ctx, devC, hostPub, sid)
 	if err != nil {
 		t.Fatal(err)
 	}

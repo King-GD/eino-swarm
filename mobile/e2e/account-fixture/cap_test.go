@@ -14,6 +14,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/pairing"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/remote"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -51,7 +52,7 @@ func TestNativeCapFixtureWaitsForRealEncryptedPhoneDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer peer.Close()
-	link, err := peer.OpenInitiator(ctx, hostPub, sid)
+	link, err := pairing.OpenInitiator(ctx, peer, hostPub, sid)
 	if err != nil {
 		t.Fatal(err)
 	}
