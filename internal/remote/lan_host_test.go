@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,12 +22,21 @@ import (
 	"github.com/LubyRuffy/pairlink/protocol"
 )
 
-func requireLANInterface(t *testing.T) {
+// useHermeticLAN binds Pairlink direct tests to loopback so they do not need a
+// real LAN peer, macOS Local Network permission, or multi-homed hairpin routing.
+func useHermeticLAN(t *testing.T) {
 	t.Helper()
-	subnets, err := localLANSubnets()
-	if err != nil || len(subnets) == 0 {
-		t.Skip("a private on-link address is required for the real TLS listener")
+	originalDiscover, originalAllow := lanDiscoverSubnets, lanAllowAddr
+	lanDiscoverSubnets = func() ([]netip.Prefix, error) {
+		return []netip.Prefix{netip.MustParsePrefix("127.0.0.1/8")}, nil
 	}
+	lanAllowAddr = func(address netip.Addr) bool {
+		return (address.Is4() && address.IsLoopback()) || lanLocalAddress(address)
+	}
+	t.Cleanup(func() {
+		lanDiscoverSubnets = originalDiscover
+		lanAllowAddr = originalAllow
+	})
 }
 
 func sendFixtureLANControl(t *testing.T, p *hostLinkPhone, id, kind, nonce string) {
@@ -71,7 +81,6 @@ func fixtureLANOffer(t *testing.T, p *hostLinkPhone) lanControl {
 }
 
 func dialFixtureLAN(offer lanControl) (*tls.Conn, error) {
-	address := offer.Endpoints[0]
 	config := &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		// The offer contains the pin from the encrypted, authenticated relay.
@@ -87,7 +96,18 @@ func dialFixtureLAN(offer lanControl) (*tls.Conn, error) {
 		},
 	}
 	dialer := &net.Dialer{Timeout: 450 * time.Millisecond}
-	return tls.DialWithDialer(dialer, "tcp", net.JoinHostPort(address.Host, strconv.Itoa(address.Port)), config)
+	var errs []error
+	for _, address := range offer.Endpoints {
+		conn, err := tls.DialWithDialer(dialer, "tcp", net.JoinHostPort(address.Host, strconv.Itoa(address.Port)), config)
+		if err == nil {
+			return conn, nil
+		}
+		errs = append(errs, err)
+	}
+	if len(errs) == 0 {
+		return nil, errors.New("LAN offer had no endpoints")
+	}
+	return nil, errors.Join(errs...)
 }
 
 func attachFixtureLAN(t *testing.T, offer lanControl) *tls.Conn {
@@ -137,7 +157,7 @@ func readFixtureLAN(t *testing.T, conn *tls.Conn, output any) int {
 }
 
 func TestHostReliableLANDeliversWholeRepliesWithoutRelay(t *testing.T) {
-	requireLANInterface(t)
+	useHermeticLAN(t)
 	e := testEngine(t)
 	thread, err := e.CreateThread("large watch reply", "", "")
 	if err != nil {
@@ -216,7 +236,7 @@ func TestHostReliableLANDeliversWholeRepliesWithoutRelay(t *testing.T) {
 }
 
 func TestHostReliableLANAcknowledgesFallbackBeforeResolvingAnUncertainWrite(t *testing.T) {
-	requireLANInterface(t)
+	useHermeticLAN(t)
 	e := testEngine(t)
 	r := newHostLinkRelay(t, e)
 	p := r.phone(t)
@@ -284,7 +304,7 @@ func TestLANReportRefusesInsecureHubAndMalformedAttempt(t *testing.T) {
 }
 
 func TestLANReportsExpiredOfferAndDirectLoss(t *testing.T) {
-	requireLANInterface(t)
+	useHermeticLAN(t)
 	hub := newHostLinkRelay(t, testEngine(t))
 	peer := hub.phone(t)
 	token, err := hub.host.cfg.HostToken()
@@ -330,7 +350,7 @@ func TestLANReportsExpiredOfferAndDirectLoss(t *testing.T) {
 }
 
 func TestHostReliableLANRecoversWithoutInterruptingRelay(t *testing.T) {
-	requireLANInterface(t)
+	useHermeticLAN(t)
 	peer := newHostLinkRelay(t, testEngine(t)).phone(t)
 	for _, round := range []string{"first", "second"} {
 		sendFixtureLANControl(t, peer, "lan-retry", "retry", round)
@@ -361,7 +381,7 @@ func TestHostReliableLANRecoversWithoutInterruptingRelay(t *testing.T) {
 }
 
 func TestHostReliableLANRejectsLateAttachAndExpiresRevokedAuthority(t *testing.T) {
-	requireLANInterface(t)
+	useHermeticLAN(t)
 	r := newHostLinkRelay(t, testEngine(t))
 	t.Run("unresolved local revocation closes background listeners but leaves plain relay alone", func(t *testing.T) {
 		plain := r.phone(t)
@@ -492,7 +512,7 @@ func TestHostReliableLANRejectsLateAttachAndExpiresRevokedAuthority(t *testing.T
 }
 
 func TestHostReliableLANRejectsAnUnpinnedCertificateAndWrongTicket(t *testing.T) {
-	requireLANInterface(t)
+	useHermeticLAN(t)
 	r := newHostLinkRelay(t, testEngine(t))
 	p := r.phone(t)
 	offer := fixtureLANOffer(t, p)
