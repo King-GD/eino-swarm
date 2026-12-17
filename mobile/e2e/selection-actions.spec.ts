@@ -263,3 +263,66 @@ test("changing the highlighted occurrence clears the previous translation withou
   await toolbar.getByRole("button", { name: "加入对话" }).tap()
   await expect(page.getByTestId("quote-draft")).toHaveValue("seal")
 })
+
+test("English phone UI offers Translate for Chinese and English on a narrow screen", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto("/?mock=1&tick=0&speech=local")
+  const input = page.getByLabel("Message", { exact: true })
+  const chinese = "到站后请下车。"
+  const phrase = "get off"
+  const message = chinese + " Please get off at the next stop."
+  // Place a full turn above the selection so both ends of the viewport are scrollable.
+  await input.fill("Earlier message")
+  await page.locator("form button[type=submit]").click()
+  await expect(page.getByTestId("transcript").getByText("Here is what changed:")).toBeVisible()
+  await input.fill(message)
+  await page.locator("form button[type=submit]").click()
+  await expect(page.getByTestId("transcript").getByText("Here is what changed:")).toHaveCount(2)
+  const body = page.getByTestId("transcript").getByText(message, { exact: true })
+  const menu = page.locator("[data-phone-quote-action]")
+  const actions = menu.getByRole("toolbar", { name: "Selected text actions" })
+  const result = menu.getByRole("region", { name: "Translation" })
+  for (const [text, reply] of [[chinese, "Offline translation."], [phrase, "Offline explanation.\n离线双语释义。"]]) {
+    // Keep the selected line visible near the composer, with room for one row.
+    await body.evaluate((el, text) => {
+      const viewport = el.closest('[data-testid="transcript"]')!
+      const node = el.firstChild!
+      const start = node.textContent!.indexOf(text)
+      const range = document.createRange()
+      range.setStart(node, start)
+      range.setEnd(node, start + text.length)
+      viewport.scrollTop += range.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom + 90
+      window.getSelection()!.removeAllRanges()
+      window.getSelection()!.addRange(range)
+      document.dispatchEvent(new Event("selectionchange"))
+    }, text)
+    await expect(result).toBeHidden()
+    const translate = actions.getByRole("button", { name: "Translate" })
+    await expect(translate).toBeInViewport({ ratio: 0.999 })
+    const selectedLineFits = () => body.evaluate((el, text) => {
+      const viewport = el.closest('[data-testid="transcript"]')!.getBoundingClientRect()
+      const menu = document.querySelector("[data-phone-quote-action]")!
+      const panel = menu.getBoundingClientRect()
+      const node = el.firstChild!
+      const start = node.textContent!.indexOf(text)
+      const range = document.createRange()
+      range.setStart(node, start)
+      range.setEnd(node, start + text.length)
+      const line = range.getBoundingClientRect()
+      return line.top >= viewport.top && line.bottom <= Math.min(panel.top, viewport.bottom) &&
+        panel.bottom <= menu.parentElement!.getBoundingClientRect().bottom
+    }, text)
+    await expect.poll(selectedLineFits).toBe(true)
+    await page.screenshot({ path: info.outputPath(text === phrase ? "select-english.png" : "select-chinese.png") })
+    await translate.tap()
+    await expect(result).toHaveText(reply)
+    await expect.poll(selectedLineFits).toBe(true)
+    await expect(menu).toBeInViewport({ ratio: 0.999 })
+    expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await expect(page.getByTestId("quote-draft")).toHaveCount(0)
+  }
+  await page.screenshot({ path: info.outputPath("translation-en-narrow.png") })
+  await actions.getByRole("button", { name: "Add to chat" }).tap()
+  await expect(page.getByTestId("quote-draft")).toHaveValue(phrase)
+})

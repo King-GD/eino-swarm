@@ -80,6 +80,7 @@ import {
   type ThreadView,
 } from "./rpc"
 import { mockInput } from "./mock-planning-input"
+import { mockSelectionTranslation } from "./mock-selection"
 import { stopReplayEnd, stopReplayStart } from "./mock-stop-replay"
 
 /** A phone with no PC in reach. The walkthrough host answers the same ops
@@ -771,7 +772,7 @@ export class MockLink {
     if (req.op.startsWith("project_")) return this.host.projects.handle(req)
     switch (req.op) {
       case "translate_selection":
-        return this.ok({ id, translation: "离线选区翻译。" })
+        return this.ok({ id, translation_mode: req.translation_mode, translation: mockSelectionTranslation(req.translation_mode) })
       case "cancel_translation":
         return this.ok({ id })
       case "continue":

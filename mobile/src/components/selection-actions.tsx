@@ -3,11 +3,11 @@ import { usePairedFeature } from "@/lib/paired-capabilities"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { GitBranch, Languages, Loader2, MessageCircleMore, MessageSquarePlus, Square, Volume2, X } from "lucide-react"
 import type { SelectionContext } from "../../../frontend/src/lib/selection-context"
-import { englishSelection } from "../../../frontend/src/lib/selection-language"
+import { selectionTranslationMode } from "../../../frontend/src/lib/selection-language"
 import { speechPlayback } from "../../../frontend/src/lib/speech-media"
 import { speechText } from "../../../frontend/src/lib/speech-text"
 import { Button } from "@/components/ui/button"
-import { getLocale, t } from "@/lib/i18n"
+import { getLocale, subscribeLocale, t } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
 import { cancelPhoneSpeech, synthesizePhoneSpeech, usePhoneSpeech } from "@/lib/phone-speech"
 import { nextRPCId, OpCancelTranslation, OpTranslateSelection } from "@/lib/rpc"
@@ -27,6 +27,7 @@ export function SelectionActions({ text, context, threadId, link, providerID, on
   onDismiss: () => void
   onExpand: () => void
 }) {
+  const locale = useSyncExternalStore(subscribeLocale, getLocale)
   const speech = usePhoneSpeech(providerID)
   useEffect(() => { window.dispatchEvent(new Event(GATEWAY_CAPABILITY_REFRESH_EVENT)) }, [])
   const playback = useSyncExternalStore(speechPlayback.subscribe, speechPlayback.getSnapshot, speechPlayback.getSnapshot)
@@ -35,7 +36,7 @@ export function SelectionActions({ text, context, threadId, link, providerID, on
   const prose = useMemo(() => Boolean(speechText(text)), [text])
   const canRead = speech.outputReady && prose
   const translationAllowed = usePairedFeature(link, providerID, "translation")
-  const canTranslate = translationAllowed && getLocale() === "zh" && Boolean(link) && englishSelection(text)
+  const translationMode = translationAllowed && link && threadId ? selectionTranslationMode(text, locale) : undefined
   const [translation, setTranslation] = useState<{ status: "loading" | "done" | "error"; text: string } | null>(null)
   const [readError, setReadError] = useState("")
   const request = useRef<AbortController | null>(null)
@@ -76,10 +77,10 @@ export function SelectionActions({ text, context, threadId, link, providerID, on
   useLayoutEffect(() => {
     setTranslation(null)
     return () => request.current?.abort()
-  }, [link, providerID, threadId, text, context?.before, context?.after, canTranslate])
+  }, [link, providerID, threadId, text, context?.before, context?.after, translationMode])
 
   const translate = () => {
-    if (!canTranslate || !link?.alive() || translation?.status === "loading") return
+    if (!translationMode || !link?.alive() || translation?.status === "loading") return
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
@@ -90,12 +91,15 @@ export function SelectionActions({ text, context, threadId, link, providerID, on
     controller.signal.addEventListener("abort", cancel, { once: true })
     setTranslation({ status: "loading", text: "" })
     onExpand()
-    void link.rpc({ id, op: OpTranslateSelection, thread_id: threadId, text, context }, {
+    void link.rpc({ id, op: OpTranslateSelection, thread_id: threadId, text, context, translation_mode: translationMode }, {
       signal: controller.signal, timeoutMs: 65000, dropOnTimeout: false,
     }).then((response) => {
       if (controller.signal.aborted || !alive.current) return
       if (!response.ok || !response.translation?.trim()) {
         setTranslation({ status: "error", text: t(response.code === "unknown_op" ? "selection.updatePC" : response.code === "selection_translation_too_long" ? "selection.tooLong" : "selection.failed") })
+      } else if ((response.translation_mode ?? "zh") !== translationMode) {
+        // Older PCs ignore translation_mode and return the Chinese-only result.
+        setTranslation({ status: "error", text: t("selection.updatePC") })
       } else setTranslation({ status: "done", text: response.translation })
     }).catch(() => {
       if (!controller.signal.aborted && alive.current) {
@@ -118,7 +122,7 @@ export function SelectionActions({ text, context, threadId, link, providerID, on
         {reading && playback.state === "loading" ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : reading ? <Square aria-hidden className="size-4" /> : <Volume2 aria-hidden className="size-4" />}
         {t(reading ? "thread.stop" : "speech.read")}
       </Button> : null}
-      {canTranslate ? <Button variant="ghost" className={actionClass} onClick={translate} disabled={translation?.status === "loading"}>
+      {translationMode ? <Button variant="ghost" className={actionClass} onClick={translate} disabled={translation?.status === "loading"}>
         {translation?.status === "loading" ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : <Languages aria-hidden className="size-4" />}
         {t("selection.translate")}
       </Button> : null}

@@ -4,6 +4,7 @@ import { desktopProcessID, desktopShell } from "./shell"
 import { readLocalePref, resolveLocale, t } from "./i18n"
 import type { DeliveryMode, InsertMode } from "./delivery-mode"
 import type { SelectionContext } from "./selection-context"
+import type { SelectionTranslationMode } from "./selection-language"
 import type { SelectedMessageRef } from "./selection"
 
 import type {
@@ -235,10 +236,14 @@ export async function requestResponse(path: string, init?: RequestInit): Promise
   return res
 }
 
-function translateSelection(id: string, text: string, signal: AbortSignal, context?: SelectionContext): Promise<{ text: string }> {
+function translateSelection(id: string, input: {
+  text: string
+  context?: SelectionContext
+  translation_mode: SelectionTranslationMode
+}, signal: AbortSignal): Promise<{ text: string }> {
   return request<{ text: string }>(`/api/threads/${id}/translation`, {
     method: "POST",
-    body: JSON.stringify({ text, context }),
+    body: JSON.stringify(input),
     signal,
   })
 }

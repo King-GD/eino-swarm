@@ -13,7 +13,7 @@ import {
   type PageSelection,
   type SelectedMessageRef,
 } from "@/lib/selection"
-import { englishSelection } from "@/lib/selection-language"
+import { selectionTranslationMode } from "@/lib/selection-language"
 import type { GraphCorrectionSourceDraft } from "@/lib/graph/corrections"
 import { speechPlayback } from "@/lib/speech-media"
 import { synthesizeSpeech } from "@/lib/speech-api"
@@ -64,7 +64,7 @@ export function SelectionMenu({
   const canRead = Boolean(speech?.output.enabled && speech.output.ready && prose)
   const translationAllowed = useApp(s => selectionTranslationAvailable(s.meta?.model_policy, s.threads.find(th => th.id === threadId)?.provider_id || s.meta?.default_provider))
   useEffect(() => { if (active) void refreshCapabilities().catch(() => undefined) }, [Boolean(active)])
-  const showTranslate = translationAllowed && t.locale === "zh" && Boolean(threadId) && englishSelection(translationText)
+  const translationMode = translationAllowed && threadId ? selectionTranslationMode(translationText, t.locale) : undefined
   const reading = playback.key === selectionSpeechKey && playback.state !== "idle"
 
   useEffect(() => {
@@ -199,13 +199,7 @@ export function SelectionMenu({
   useLayoutEffect(() => {
     setTranslation(null)
     return () => translateAbort.current?.abort()
-  }, [translationText, active?.context?.before, active?.context?.after, threadId, providerId])
-
-  useEffect(() => {
-    if (translationAllowed) return
-    translateAbort.current?.abort()
-    setTranslation(null)
-  }, [translationAllowed])
+  }, [translationText, active?.context?.before, active?.context?.after, threadId, providerId, translationMode])
 
   useEffect(() => () => {
     if (speechPlayback.getSnapshot().key === selectionSpeechKey) speechPlayback.stop()
@@ -230,7 +224,7 @@ export function SelectionMenu({
     el.style.left = `${left}px`
     el.style.top = `${top}px`
     el.style.transform = place === "above" ? "translate(-50%, -100%)" : "translate(-50%, 0)"
-  }, [active, canAsk, canRead, showTranslate, onGraphCorrection, t.locale, translation?.status])
+  }, [active, canAsk, canRead, translationMode, onGraphCorrection, t.locale, translation?.status])
 
   if (!active) return null
   const choose = (action: (text: string) => void) => {
@@ -256,12 +250,14 @@ export function SelectionMenu({
     })
   }
   const translate = () => {
-    if (!threadId) return
+    if (!threadId || !translationMode || translation?.status === "loading") return
     translateAbort.current?.abort()
     const controller = new AbortController()
     translateAbort.current = controller
     setTranslation({ status: "loading", text: "" })
-    void api.translateSelection(threadId, translationText, controller.signal, active.context).then(
+    void api.translateSelection(threadId, {
+      text: translationText, context: active.context, translation_mode: translationMode,
+    }, controller.signal).then(
       (result) => {
         if (controller.signal.aborted) return
         if (!result.text.trim()) {
@@ -334,12 +330,13 @@ export function SelectionMenu({
             {readLabel}
           </Button>
         ) : null}
-        {showTranslate ? (
+        {translationMode ? (
           <Button
             role="menuitem"
             variant="ghost"
             size="sm"
             aria-busy={translation?.status === "loading"}
+            disabled={translation?.status === "loading"}
             onMouseDown={(event) => event.preventDefault()}
             onClick={translate}
           >
@@ -348,12 +345,13 @@ export function SelectionMenu({
           </Button>
         ) : null}
       </div>
+      {/* Start with a readable width, then span the full toolbar when its labels need more room. */}
       {translation ? (
         <div
           role="status"
           aria-live="polite"
           aria-label={t("selection.translation")}
-          className="max-h-[min(45vh,20rem)] w-md max-w-full overflow-auto overscroll-contain border-t border-border px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere"
+          className="max-h-[min(45vh,26rem)] w-md min-w-full max-w-full overflow-auto overscroll-contain border-t border-border px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere"
         >
           {translation.status === "loading" ? t("selection.translating")
             : translation.status === "error" ? <span className="text-destructive">{translation.error}</span>

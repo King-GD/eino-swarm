@@ -12017,13 +12017,25 @@ or shared-state write occurred.
 Selection-translation regressions exercise the dedicated offline translator and
 legacy role-off fallback. `internal/provider/translation_policy_test.go` keeps
 negotiated denial separate. `internal/engine/selection_context_test.go` checks
-the two prompts, bounded context and tool-free loopback model requests.
-HTTP and Pairlink tests check the exact selection at the model boundary.
+the contextual reading order, guidance on distinct senses and idiom usage,
+bounded context and tool-free loopback model requests.
+HTTP and Pairlink tests check the exact selection and mode-specific prompt
+at the model boundary, including legacy requests and rejection of unknown
+modes. Both menu suites check language changes during a pending request.
+The phone also checks a PC response missing the requested mode.
 `frontend/e2e/selection-translation.spec.ts` checks the offline echo before
-substituting multiline output to check layout. The paired phone tests in
+substituting multiline output to check layout. It covers Chinese UI and
+English UI with Chinese, English word, phrase and sentence selections.
+The English test turns Translation on in Settings and double-clicks an
+answer heading with Read aloud enabled, without reloading the page. It
+also checks that a multiline bilingual note uses the full toolbar width and
+shows both examples at the desktop test size.
+The paired phone tests in
 `mobile/src/components/thread-screen-translation.test.tsx` and
 `mobile/e2e/selection-actions.spec.ts` change occurrences of the same word
-and verify that previous results disappear. These fixtures verify transport
+and verify that previous results disappear. At 320 px the phone also checks
+that a wrapped English toolbar stays above the composer for a visible
+selection near the bottom. These fixtures verify transport
 and presentation. They do not measure a live model's translation quality.
 The `selection-translation` TLC cases check matching cancellation, link closure
 and panel rebind. `TestPhoneCancelBeforePublicationSuppressesAnAlreadyComputedTranslation`

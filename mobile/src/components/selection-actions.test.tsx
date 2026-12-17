@@ -66,7 +66,7 @@ it("keeps translations in the menu and suppresses duplicate requests while loadi
   fireEvent.click(button)
   expect(rpc).toHaveBeenCalledOnce()
   expect(rpc.mock.calls[0]).toEqual([
-    { id: expect.any(String), op: "translate_selection", thread_id: p.threadId, text: p.text }, expect.anything(),
+    { id: expect.any(String), op: "translate_selection", thread_id: p.threadId, text: p.text, translation_mode: "zh" }, expect.anything(),
   ])
   expect(screen.getByText("正在翻译…")).toBeVisible()
   await act(async () => resolve({ ok: true, translation: "保留两台主机。" }))
@@ -130,7 +130,7 @@ it("cancels timed-out translation and permits explicit retry", async () => {
   expect(rpc.mock.calls[1][0].op).toBe("cancel_translation")
 })
 
-it("offers translation only for English in Chinese UI with a PC and preserves quote and close actions", () => {
+it("keeps the PC requirement and quote and close actions across locales", () => {
   const p = props()
   const remote = link()
   const view = render(<SelectionActions {...p} link={remote} />)
@@ -143,9 +143,46 @@ it("offers translation only for English in Chinese UI with a PC and preserves qu
   expect(screen.queryByRole("button", { name: "翻译" })).toBeNull()
   view.rerender(<SelectionActions {...p} />)
   expect(screen.queryByRole("button", { name: "翻译" })).toBeNull()
-  setLocale("en")
+  act(() => setLocale("en"))
   view.rerender(<SelectionActions {...p} link={remote} />)
+  expect(screen.getByRole("button", { name: "Translate" })).toBeVisible()
+  view.rerender(<SelectionActions {...p} />)
   expect(screen.queryByRole("button", { name: "Translate" })).toBeNull()
+})
+
+it.each([["取件", "en"], ["pick up", "bilingual"]])("requests the phone's English UI mode for %s", async (text, mode) => {
+  setLocale("en")
+  const rpc = vi.fn().mockResolvedValue({ ok: true, translation: "A reading\n释义", translation_mode: mode })
+  const p = { ...props(), text, context: { before: "前文 ", after: " next." } }
+  render(<SelectionActions {...p} link={link(rpc)} />)
+  fireEvent.click(screen.getByRole("button", { name: "Translate" }))
+  expect(rpc).toHaveBeenCalledWith({
+    id: expect.any(String), op: "translate_selection", thread_id: p.threadId, text, context: p.context, translation_mode: mode,
+  }, expect.anything())
+  await waitFor(() => expect(screen.getByRole("region", { name: "Translation" }).textContent).toBe("A reading\n释义"))
+  expect(p.onAdd).not.toHaveBeenCalled()
+})
+
+it("asks for a PC update if an old host silently ignores the requested mode", async () => {
+  setLocale("en")
+  render(<SelectionActions {...props()} link={link()} />)
+  fireEvent.click(screen.getByRole("button", { name: "Translate" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("Update the PC app")
+  expect(screen.queryByText("保留两台主机。")).toBeNull()
+})
+
+it("cancels on locale change even when both menus offer translation", async () => {
+  setLocale("en")
+  let finish!: (value: unknown) => void
+  const rpc = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValue({ ok: true })
+  const p = { ...props(), link: link(rpc) }
+  render(<SelectionActions {...p} />)
+  fireEvent.click(screen.getByRole("button", { name: "Translate" }))
+  act(() => setLocale("zh"))
+  expect(rpc).toHaveBeenLastCalledWith({ op: "cancel_translation", call_id: rpc.mock.calls[0][0].id }, expect.anything())
+  await act(async () => finish({ ok: true, translation: "stale", translation_mode: "bilingual" }))
+  expect(screen.queryByRole("region", { name: "译文" })).toBeNull()
+  expect(screen.getByRole("button", { name: "翻译" })).toBeEnabled()
 })
 
 it("dismisses and stops owned work when backgrounded", () => {

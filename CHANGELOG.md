@@ -8,6 +8,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- With translation enabled, the English selection menu on desktop, Web and
+  paired phones now offers **Translate**. Chinese text translates into English.
+  English words, phrases and sentences get an English explanation and a Chinese
+  reading in context, followed by other applicable meanings and bilingual
+  examples. Changing language clears the previous result. Wrapped phone
+  toolbars move above the composer when space runs out.
+
 - Scheduled checks no longer publish an unexecuted tool call printed as
   answer text. The manager gets one chance to send a structured call or a
   text result. A repeat visibly fails the check. Trace keeps the original

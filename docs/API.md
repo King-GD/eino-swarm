@@ -1942,9 +1942,13 @@ this operation a 30-second wait without disconnecting the link on timeout,
 retains its previous list on error, and ignores responses from an old link or
 refresh generation. An older host's `unknown_op` becomes an update-PC message
 inside the model picker. Refresh never silently replaces an explicit selection.
-`translate_selection` takes `thread_id`, `text` and optional `context` with
-`before` and `after` strings of up to 240 Unicode characters each. It returns
-`{translation}` using the PC's translation role or current conversation model,
+`translate_selection` takes `thread_id`, `text`, optional `context` with
+`before` and `after` strings of up to 240 Unicode characters each, and optional
+`translation_mode` with the same values as the HTTP translation endpoint.
+Unknown modes return `bad_request`. The response carries `translation` and
+echoes the requested nonempty `translation_mode`. A missing mode means legacy
+Chinese output. The phone prompts an update if the reply does not confirm
+the requested mode. The call uses the PC's translation role or current conversation model,
 with no tools or conversation writes (`C-049`). One translation runs per link
 outside the receive loop. Stop and ordinary reads stay responsive. The selection
 is limited to 8000 Unicode characters, the answer to 12000, and the escaped
@@ -3139,16 +3143,23 @@ and can also end sooner at the provider boundary.
 
 ### `POST /api/threads/:id/translation` → `200`
 
-Translate one English selection into Simplified Chinese. Send
-`{"text":"…","context":{"before":"…","after":"…"}}`. The optional `context`
-contains the immediate neighbours of this occurrence. Either side may be
+Send `{"text":"…","translation_mode":"bilingual","context":{"before":"…","after":"…"}}`.
+The optional `translation_mode` selects one of three fixed instructions.
+
+| Mode | Requested output |
+|---|---|
+| `zh`, empty or omitted | Translate English into Simplified Chinese. A word gets its contextual sense, other applicable meanings and bilingual examples. A longer selection gets a complete translation with optional notes. |
+| `en` | Translate the entire Chinese or mixed Chinese-English selection into natural English. |
+| `bilingual` | Explain English in context in plain English and Simplified Chinese. Interpret expressions as a unit. Give a full paraphrase and translation for sentences and passages, then other applicable meanings and bilingual examples. |
+
+Unknown modes return `400 selection_translation_invalid` before model dispatch.
+The optional `context` contains the immediate neighbours of this occurrence. Either side may be
 omitted. Each side is limited to 240 Unicode characters independently of
 `text`. Exceeding either limit returns `400 selection_translation_too_long`.
 
 The response is `{"text":"…"}` with `Cache-Control: no-store`. The value is
-plain text and may contain line breaks. A word gets its contextual meaning,
-other common senses when applicable and bilingual examples. A longer
-selection gets a full translation followed by optional notes.
+plain text and may contain line breaks. The model uses the neighbouring
+fragments only to resolve the meaning of the highlighted text.
 The request writes no event, queued follow-up or Trace row. The model
 receives no tools.
 
