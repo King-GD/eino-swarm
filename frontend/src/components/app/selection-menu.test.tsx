@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError, api } from "@/lib/api"
@@ -76,17 +76,20 @@ describe("SelectionMenu", () => {
     expect(onAdd).toHaveBeenLastCalledWith("transcript")
   })
 
-  it("leaves terminal provenance out of translation but retains it for Add to chat", async () => {
-    useApp.setState({ locale: "zh" })
+  it.each([
+    ["zh", "翻译", "加入对话", "zh"],
+    ["en", "Translate", "Add to chat", "bilingual"],
+  ] as const)("leaves terminal provenance out of %s translation but retains it for Add to chat", async (locale, action, add, mode) => {
+    useApp.setState({ locale })
     const translate = vi.spyOn(api, "translateSelection").mockResolvedValue({ text: "状态" })
     const onAdd = vi.fn()
     render(<><div data-testid="terminal" /><SelectionMenu threadId="th" onAdd={onAdd} /></>)
     const quote = "status\nInitial directory: 目录"
     terminalSelection(screen.getByTestId("terminal"), quote, vi.fn(), "status")
-    fireEvent.click(screen.getByRole("menuitem", { name: "翻译" }))
-    expect(translate).toHaveBeenCalledWith("th", "status", expect.any(AbortSignal), undefined)
+    fireEvent.click(screen.getByRole("menuitem", { name: action }))
+    expect(translate).toHaveBeenCalledWith("th", { text: "status", translation_mode: mode }, expect.any(AbortSignal))
     expect(await screen.findByText("状态")).toBeVisible()
-    fireEvent.click(screen.getByRole("menuitem", { name: "加入对话" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: add }))
     expect(onAdd).toHaveBeenCalledWith(quote)
   })
 
@@ -322,7 +325,7 @@ describe("SelectionMenu", () => {
     selectAll(screen.getByText("Do not restart."))
     fireEvent.mouseUp(document)
     fireEvent.click(screen.getByRole("menuitem", { name: "翻译" }))
-    expect(translate).toHaveBeenCalledWith("th_1", "Do not restart.", expect.any(AbortSignal), undefined)
+    expect(translate).toHaveBeenCalledWith("th_1", { text: "Do not restart.", translation_mode: "zh" }, expect.any(AbortSignal))
     expect(await screen.findByRole("status", { name: "译文" })).toHaveTextContent("不要重启。")
     expect(onAdd).not.toHaveBeenCalled()
     expect(screen.getByRole("menuitem", { name: "加入对话" })).toBeVisible()
@@ -343,7 +346,7 @@ describe("SelectionMenu", () => {
     selectAll(words[0])
     fireEvent.mouseUp(document)
     click()
-    expect(translate).toHaveBeenCalledWith("th_1", "book", expect.any(AbortSignal), { before: "Read the ", after: "." })
+    expect(translate).toHaveBeenCalledWith("th_1", { text: "book", translation_mode: "zh", context: { before: "Read the ", after: "." } }, expect.any(AbortSignal))
     fireEvent.mouseDown(words[1], { detail: 1 })
     selectAll(words[1])
     fireEvent.mouseUp(words[1], { detail: 1 })
@@ -352,7 +355,7 @@ describe("SelectionMenu", () => {
     window.getSelection()?.removeAllRanges()
     fireEvent(document, new Event("selectionchange"))
     click()
-    expect(translate).toHaveBeenLastCalledWith("th_1", "book", expect.any(AbortSignal), { before: "Please ", after: " two seats." })
+    expect(translate).toHaveBeenLastCalledWith("th_1", { text: "book", translation_mode: "zh", context: { before: "Please ", after: " two seats." } }, expect.any(AbortSignal))
     await act(async () => finish({ text: "stale" }))
     const result = screen.getByRole("status")
     expect(result.textContent).toContain("订票。\n例句")
@@ -380,7 +383,7 @@ describe("SelectionMenu", () => {
     expect(screen.getByRole("status")).toHaveTextContent("演奏")
   })
 
-  it("offers translation only for English text while the interface is Chinese", () => {
+  it("keeps Chinese UI translation English-only and reacts to a locale switch", () => {
     useApp.setState({ locale: "zh" })
     render(
       <>
@@ -401,8 +404,53 @@ describe("SelectionMenu", () => {
     expect(screen.getByRole("menuitem", { name: "翻译" })).toBeVisible()
 
     act(() => useApp.setState({ locale: "en" }))
-    expect(screen.queryByRole("menuitem", { name: "Translate" })).toBeNull()
+    expect(screen.getByRole("menuitem", { name: "Translate" })).toBeVisible()
     expect(screen.queryByRole("menuitem", { name: "翻译" })).toBeNull()
+  })
+
+  it.each([
+    ["请稍候。", "en"],
+    ["先保存 PDF。", "en"],
+    ["hold", "bilingual"],
+    ["hold off", "bilingual"],
+    ["We can hold off.", "bilingual"],
+  ])("offers Translate in English and binds the context and mode for %s", async (text, mode) => {
+    const translate = vi.spyOn(api, "translateSelection").mockResolvedValue({ text: "First line\n第二行" })
+    const onAdd = vi.fn()
+    render(<><div data-quote-source=""><p>前文 <strong>{text}</strong> next.</p></div>
+      <SelectionMenu threadId="th" onAdd={onAdd} onAsk={vi.fn()} /></>)
+    selectAll(screen.getByText(text))
+    fireEvent.mouseUp(document)
+    fireEvent.click(screen.getByRole("menuitem", { name: "Translate" }))
+    expect(translate).toHaveBeenCalledWith("th", {
+      text, translation_mode: mode, context: { before: "前文 ", after: " next." },
+    }, expect.any(AbortSignal))
+    await waitFor(() => expect(screen.getByRole("status", { name: "Translation" }).textContent).toBe("First line\n第二行"))
+    expect(onAdd).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
+    expect(onAdd).toHaveBeenCalledWith(text)
+  })
+
+  it("drops a pending bilingual result on locale change and respects the feature switch", async () => {
+    let finish!: (result: { text: string }) => void
+    const translate = vi.spyOn(api, "translateSelection").mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    render(<><div data-quote-source="">drop off</div><SelectionMenu threadId="th" onAdd={vi.fn()} /></>)
+    selectAll(screen.getByText("drop off"))
+    fireEvent.mouseUp(document)
+    const button = screen.getByRole("menuitem", { name: "Translate" })
+    fireEvent.click(button)
+    expect(button).toBeDisabled()
+    fireEvent.click(button)
+    expect(translate).toHaveBeenCalledOnce()
+    act(() => useApp.setState({ locale: "zh" }))
+    expect(translate.mock.calls[0][2].aborted).toBe(true)
+    await act(async () => finish({ text: "stale" }))
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(screen.getByRole("menuitem", { name: "翻译" })).toBeVisible()
+    const meta = useApp.getState().meta!
+    act(() => useApp.setState({ locale: "en", meta: { ...meta, model_policy: { ...meta.model_policy!, selection_translation: false } } }))
+    expect(screen.queryByRole("menuitem", { name: "Translate" })).toBeNull()
+    expect(translate).toHaveBeenCalledOnce()
   })
 
   it("shows a translation failure without the provider message and cancels when the menu closes", async () => {

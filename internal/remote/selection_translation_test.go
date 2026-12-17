@@ -84,8 +84,11 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 		name, output, code string
 		status             int
 		before, after      string
+		mode, text, prompt string
 	}{
 		{name: "success", output: "保留两台主机。", status: 200},
+		{name: "to English", mode: "en", text: "请保存。", prompt: "natural English", output: "Please save.", status: 200},
+		{name: "bilingual", mode: "bilingual", text: "check in", before: "Please ", after: " here.", prompt: "Other meanings", output: "A reading\n释义", status: 200},
 		{name: "with context", output: "译文\n要点", status: 200, before: "They said, “", after: "” Then they left."},
 		{name: "escaped frame", output: strings.Repeat("<", 12000), status: 200, code: "selection_translation_too_long"},
 		{name: "empty", status: 200, code: "selection_translation_unavailable"},
@@ -93,6 +96,9 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := map[string]string{"text": "Keep two hosts.", "before": tc.before, "after": tc.after}
+			if tc.text != "" {
+				want["text"] = tc.text
+			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var request struct {
 					Model    string                           `json:"model"`
@@ -106,6 +112,9 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 					t.Errorf("unexpected model request: %+v", request)
 					w.WriteHeader(http.StatusBadRequest)
 					return
+				}
+				if request.Messages[0].Role != "system" || !strings.Contains(request.Messages[0].Content, tc.prompt) {
+					t.Errorf("wrong mode %q at model: %q", tc.mode, request.Messages[0].Content)
 				}
 				var got map[string]string
 				if err := json.Unmarshal([]byte(request.Messages[1].Content), &got); err != nil || !maps.Equal(got, want) {
@@ -128,6 +137,9 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 			}
 			// Dispatch the phone's wire format so mismatched JSON keys fail here.
 			input := map[string]any{"id": "tr", "op": OpTranslateSelection, "thread_id": thread.ID, "text": want["text"]}
+			if tc.mode != "" {
+				input["translation_mode"] = tc.mode
+			}
 			if tc.before != "" || tc.after != "" {
 				input["context"] = map[string]string{"before": tc.before, "after": tc.after}
 			}
@@ -146,6 +158,12 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 				t.Fatalf("translation=%q", resp.Translation)
 			}
 			raw, _ := json.Marshal(resp)
+			var receipt struct {
+				Mode string `json:"translation_mode"`
+			}
+			if json.Unmarshal(raw, &receipt) != nil || receipt.Mode != tc.mode {
+				t.Fatalf("missing translation mode in %s", raw)
+			}
 			if strings.Contains(string(raw), "private-upstream-key") || strings.Contains(string(raw), server.URL) || len(raw) > plaintextBudget() {
 				t.Fatal("unsafe response")
 			}
@@ -172,6 +190,7 @@ func TestPhoneSelectionValidationAndCancellation(t *testing.T) {
 	}{
 		{Request{V: ProtocolV + 1, Op: OpTranslateSelection}, "bad_version"},
 		{Request{Op: OpTranslateSelection, ThreadID: thread.ID}, "bad_request"},
+		{Request{Op: OpTranslateSelection, ThreadID: thread.ID, Text: "ok", TranslationMode: "untrusted"}, "bad_request"},
 		{Request{Op: OpTranslateSelection, ThreadID: thread.ID, Text: strings.Repeat("字", 8001)}, "selection_translation_too_long"},
 		{Request{Op: OpTranslateSelection, ThreadID: thread.ID, Text: "Text", SelectionContext: engine.SelectionContext{After: strings.Repeat("字", 241)}}, "selection_translation_too_long"},
 		{Request{Op: OpTranslateSelection, ThreadID: "missing", Text: "Text"}, "not_found"},

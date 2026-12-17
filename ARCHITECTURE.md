@@ -3227,13 +3227,19 @@ of the quote into the textarea —
 and tagged onto the next send as `<selected_text>` / `<user_request>` so the
 model can tell a highlight from the instruction (`frontend/src/lib/quote.ts`,
 `frontend/src/lib/selection.ts`). When spoken output is enabled and ready, the
-same menu reads the settled selection through the shared player. On a Chinese
-interface, an English selection can also be translated. Desktop, Web and
-paired phones capture nearby prose from the settled DOM range with
-`frontend/src/lib/selection-context.ts`. Only translation sends this context,
+same menu reads the settled selection through the shared player.
+Desktop, Web and paired phones use `frontend/src/lib/selection-language.ts`
+to choose a translation mode from the reader's resolved interface language
+and highlighted text. In English, Chinese selections translate into English
+and English selections get bilingual explanations. In Chinese, English
+selections translate into Chinese. The clients capture nearby prose from the
+settled DOM range with `frontend/src/lib/selection-context.ts`. Only
+translation sends this context,
 through `POST /api/threads/:id/translation` or `translate_selection` on Pairlink.
-The engine selects a word or passage prompt and separates the selected text
-and both context fragments in the user message. The translation role or
+Both requests carry `translation_mode` so a phone can use its own language.
+The engine maps that value to a fixed prompt. Only the selection and the
+two context fragments enter the JSON user message. A phone checks the
+returned mode before showing a result from the PC. The translation role or
 conversation model receives no tools. The result stays in the menu and
 creates no quote, turn, event or follow-up.
 The highlight wraps and stops at three

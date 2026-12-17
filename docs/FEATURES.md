@@ -503,8 +503,9 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-181 Selection reading and translation
 
-- 目的：在 PC 和配对手机选区菜单中朗读已选文字，并在中文界面把英文选区译成简体中文。使用者：桌面、Web 和配对手机用户。入口：选中可引用来源中的文字后出现的菜单；输入：已经稳定的选区；输出：朗读，或仍留在菜单里的译文；前置条件：朗读需要语音输出已启用且就绪，翻译需要界面语言为中文、当前打开了会话，且选区判定为英文，PC 已在「可选 AI 功能」启用翻译。网关来源必须协商到可用 `translation` 角色，使用该角色发布的 Chat Completions／Responses 协议和预置或显式模型；角色缺失、未知或不可用时隐藏入口并拒绝回退。独立 LOCAL provider 保持原有翻译能力。失败表现：朗读显示可重试错误，翻译在菜单内显示失败。两者都不加入引用，也不创建回合、事件或跟进。关联契约：`C-048`、`C-049`。实现证据：`frontend/src/components/app/selection-menu.tsx`、`frontend/src/lib/selection-language.ts`、`frontend/src/lib/speech-media.ts`、`internal/engine/selection_translation.go`、`internal/server/selection_translation.go`。验证：`frontend/src/components/app/selection-menu.test.tsx`、`frontend/src/lib/selection-language.test.ts`、`internal/engine/selection_translation_test.go`、`internal/server/selection_translation_http_test.go`、`internal/server/selection_translation_limit_test.go`。
-- 选中单词后，先解释它在句中的意思、词性和判断依据，再列其他常见义和中英例句。语境不足时提示不确定性。短语或句子先给完整译文，遇到容易误解的表达再补充要点。只在翻译时附带同段前后文，每侧最多 240 个字符。切换到另一处同形词会清除旧释义。实现见 `frontend/src/lib/selection-context.ts` 和 `internal/engine/selection_translation.go`。验证见 `internal/engine/selection_context_test.go`、`frontend/e2e/selection-translation.spec.ts` 和 `mobile/e2e/selection-actions.spec.ts`。
+- 目的：在 PC 和配对手机选区菜单中朗读、翻译文本或查看双语释义。使用者：桌面、Web 和配对手机用户。入口：选中可引用来源中的文字后出现的菜单；输入：已经稳定的选区；输出：朗读，或仍留在菜单里的译文；前置条件：朗读需要语音输出已启用且就绪，翻译需要已打开会话、选区符合当前语言规则，且 PC 已在「可选 AI 功能」启用翻译。网关来源必须协商到可用 `translation` 角色，使用该角色发布的 Chat Completions／Responses 协议和预置或显式模型；角色缺失、未知或不可用时隐藏入口并拒绝回退。独立 LOCAL provider 保持原有翻译能力。失败表现：朗读显示可重试错误，翻译在菜单内显示失败。两者都不加入引用，也不创建回合、事件或跟进。关联契约：`C-048`、`C-049`。实现证据：`frontend/src/components/app/selection-menu.tsx`、`frontend/src/lib/selection-language.ts`、`frontend/src/lib/speech-media.ts`、`internal/engine/selection_translation.go`、`internal/server/selection_translation.go`。验证：`frontend/src/components/app/selection-menu.test.tsx`、`frontend/src/lib/selection-language.test.ts`、`internal/engine/selection_translation_test.go`、`internal/server/selection_translation_http_test.go`、`internal/server/selection_translation_limit_test.go`。
+- 英文界面选中中文或中英混排文本时整段译成英文。选中英文时，按语境先用英文释义，再给出中文解释和判断依据，用常见搭配区分其他义项，并给出保留原句用法的中英例句。单词会标出原形和词性，短语按整体解释，句子或段落先给完整英文改述和中文翻译。配对手机按手机界面语言请求，旧电脑无法确认对应模式时提示更新。
+- 中文界面选中英文单词后，先解释它在句中的意思、词性和判断依据，再列其他常见义和中英例句。语境不足时提示不确定性。短语或句子先给完整译文，遇到容易误解的表达再补充要点。只在翻译时附带同段前后文，每侧最多 240 个字符。切换到另一处同形词会清除旧释义。实现见 `frontend/src/lib/selection-context.ts` 和 `internal/engine/selection_translation.go`。验证见 `internal/engine/selection_context_test.go`、`frontend/e2e/selection-translation.spec.ts` 和 `mobile/e2e/selection-actions.spec.ts`。
 
 ### F-182 Generate images in chat
 
@@ -606,7 +607,7 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-221 Quote PC conversation text
 
 - 编辑引用时，发送操作随软键盘上移；从模型或思考面板返回后可在原引用光标处继续输入。关联契约 `C-017`，验证见 `mobile/e2e/composer-layout.spec.ts`。
-- 手机选区操作使用明暗主题下均不透明的高对比面板、44px 触控按钮及关闭按钮；朗读和英文选区翻译复用 `F-181`，译文留在有界面板内，不自动引用或发送。实现：`mobile/src/components/selection-actions.tsx`、`internal/remote/selection_translation.go`；验证：`mobile/src/components/selection-actions.test.tsx`、`mobile/e2e/selection-actions.spec.ts`。
+- 手机选区操作使用明暗主题下均不透明的高对比面板、44px 触控按钮及关闭按钮；朗读和选区翻译复用 `F-181`，译文留在有界面板内，不自动引用或发送。实现：`mobile/src/components/selection-actions.tsx`、`internal/remote/selection_translation.go`；验证：`mobile/src/components/selection-actions.test.tsx`、`mobile/e2e/selection-actions.spec.ts`。
 
 - 点击选区之外收起「加入对话」并释放旧选区；点击该操作仍将原文插入草稿，不发送。证据：`mobile/src/components/thread-screen.test.tsx`、`mobile/e2e/composer-layout.spec.ts`。
 - 子 Agent 详情里的回答和已展开思考也显示选区操作：朗读、翻译不离开详情，「加入对话」回到主会话并追加草稿引用。证据：`mobile/src/components/thread-screen.test.tsx`、`mobile/e2e/selection-actions.spec.ts`、`mobile/e2e/ios-wait-layout.swift`。

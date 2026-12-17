@@ -185,13 +185,18 @@ selected PC’s speech output is enabled and ready, using the same phone speech
 route and player as completed answers. The main language of the selected text
 chooses the Chinese or English voice for the whole selection. An unset language
 voice or a selection without a clear language match uses the default voice.
-In a Chinese UI, English selections also offer Translate through the PC's
-translation role or current conversation model. When available, Translate
-includes up to 240 characters on each side of the selection from the same
-paragraph to help distinguish meanings. For a word, the panel shows the
-meaning and part of speech in context, other common senses when applicable,
-and examples in English and Chinese. A sentence gets a full translation
-first and brief notes on any tricky expressions.
+When translation is enabled on the paired PC, **Translate** uses the phone's
+interface language and the PC's translation role or current conversation model.
+In English, select Chinese to translate it into English. Select an English
+word, phrase or sentence to see its meaning in context in both languages,
+then other common meanings where applicable and bilingual examples. In
+Chinese, **翻译** translates English into Chinese, with contextual word
+meanings and examples or a full passage translation with optional notes.
+If the actions wrap and no longer fit below the selection, the toolbar moves
+above the composer. Translate includes up to 240 characters on each side of the selection from
+the same paragraph to help distinguish meanings. Changing phone language
+clears the result. If the PC only supports the original Chinese output,
+requesting an English translation or bilingual explanation prompts an update.
 Results stay in the scrollable panel and create no turn or quote. Read aloud
 and Add to chat still use only the highlighted text.
 PCs without translation support show an update message. Closing the panel,
