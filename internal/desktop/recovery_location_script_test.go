@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"image/color"
 	"os"
 	"os/exec"
 	"testing"
@@ -18,14 +17,12 @@ func TestNativeRecoveryLocationBridgeScript(t *testing.T) {
 	if err != nil {
 		t.Fatal("Node is required to exercise the actual native recovery script:", err)
 	}
-	first := color.NRGBA{R: 40, G: 60, B: 80}
-	second := color.NRGBA{R: 215, G: 195, B: 175}
 	scripts := map[string]string{
-		"current":        recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "a53c9e1172d4b608", first, second, 0),
-		"nextChallenge":  recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "b53c9e1172d4b609", first, second, 0),
-		"nextGeneration": recoveryProbeScript("http://127.0.0.1:1234", "session-a", 3, "b53c9e1172d4b609", first, second, 0),
-		"nextSession":    recoveryProbeScript("http://127.0.0.1:1234", "session-b", 2, "b53c9e1172d4b609", first, second, 0),
-		"nextDocument":   recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "b53c9e1172d4b609", first, second, 1),
+		"current":        recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "a53c9e1172d4b608", 0),
+		"nextChallenge":  recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "b53c9e1172d4b609", 0),
+		"nextGeneration": recoveryProbeScript("http://127.0.0.1:1234", "session-a", 3, "b53c9e1172d4b609", 0),
+		"nextSession":    recoveryProbeScript("http://127.0.0.1:1234", "session-b", 2, "b53c9e1172d4b609", 0),
+		"nextDocument":   recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "b53c9e1172d4b609", 1),
 	}
 	// A private historical output lets the exact same receiver assertions prove
 	// RED against the frozen release without rewriting shared production files.
@@ -67,9 +64,7 @@ function receiver(options = {}) {
   const makeElement = () => ({
     style: {}, children: [], setAttribute() {},
     appendChild(child) { this.children.push(child); },
-    replaceChildren() { calls.replace++; this.children = []; },
-    ...(options.layout ? { getBoundingClientRect() { return { width: 17.6 }; } } : {}),
-    ...(options.hostile ? { getBoundingClientRect() { return { width: "x".repeat(5000) }; } } : {})
+    replaceChildren() { calls.replace++; this.children = []; }
   });
   let root = options.root === "missing" ? null : { firstElementChild: options.root === "empty" ? null : {} };
   const document = {
@@ -77,19 +72,6 @@ function receiver(options = {}) {
     createElement() { calls.created++; return makeElement(); },
     documentElement: { appendChild(child) { nodes.set(child.id, child); } }
   };
-  if (options.layout) {
-    window.devicePixelRatio = 2;
-    window.visualViewport = { scale: 1 };
-    window.getComputedStyle = () => ({ zoom: "1.1" });
-    document.querySelector = (selector) => { assert.equal(selector, ":modal,:popover-open"); return {}; };
-  }
-  if (options.hostile) {
-    // Measurements are untrusted page state: none may block or enlarge the receipt.
-    window.devicePixelRatio = BigInt(2);
-    window.visualViewport = { get scale() { return { toJSON() { throw new Error("hostile toJSON"); } }; } };
-    window.getComputedStyle = () => ({ zoom: "9".repeat(5000) });
-    document.querySelector = () => { throw new SyntaxError("unsupported selector"); };
-  }
   window.addEventListener = (name, callback) => { assert.equal(name, locationType); calls.add++; listeners.add(callback); };
   window.removeEventListener = (name, callback) => { assert.equal(name, locationType); calls.remove++; listeners.delete(callback); };
   const install = (kind) => {
@@ -149,7 +131,8 @@ check("repeated probes keep one listener and emit each independent nonce after t
   assert.equal(r.locations().length, 1, "a paint probe must not duplicate location bootstrap");
   r.notify(); assert.equal(r.locations().length, 2);
   assert.equal(r.messages.filter((message) => message === "wails:runtime:ready").length, 1);
-  assert.equal(r.nodes.get("zwai-native-render-probe").children.length, 64);
+  assert.equal(r.calls.created, 0, "liveness probe must never create visible DOM elements");
+  assert.equal(r.nodes.size, 0, "liveness probe must never append DOM nodes");
   r.frame(); assert.equal(r.health().length, 0);
   r.window.__zwaiRecoveryAttribution = { thread_id: "th_after_frame", draft_key: "thread:th_after_frame" };
   r.frame();
@@ -202,27 +185,11 @@ for (const options of [{ origin: "https://unrelated.invalid" }, { root: "missing
   assert.deepEqual(r.messages, []); assert.equal(r.listeners.size, 0); assert.equal(r.calls.created, 0); assert.equal(r.frames.length, 0);
   if (options.origin) assert.equal(r.window.__zwaiRecoveryDocument, undefined);
 });
-check("paint repair remains independent of listener replacement", () => {
-  const r = receiver(); r.run();
-  r.nodes.get("zwai-native-render-probe").children.pop(); r.run();
-  assert.equal(r.nodes.get("zwai-native-render-probe").children.length, 64);
-  assert.equal(r.calls.replace, 2); assert.equal(r.calls.add, 1);
-});
-check("page geometry is optional and cannot override the challenge", () => {
-  const bare = receiver(); bare.run(); bare.frame(); bare.frame();
-  const plain = bare.health()[0];
-  for (const key of ["dpr", "viewport_scale", "probe_width", "root_zoom", "top_layer"]) assert.equal(key in plain, false, key);
-  assert.equal(plain.challenge, "a53c9e1172d4b608");
-  const measured = receiver({ layout: true }); measured.run(); measured.frame(); measured.frame();
-  const health = measured.health()[0];
-  assert.equal(health.dpr, 2); assert.equal(health.viewport_scale, 1); assert.equal(health.probe_width, 17.6);
-  assert.equal(health.root_zoom, 1.1); assert.equal(health.top_layer, true);
-  assert.equal(health.type, healthType); assert.equal(health.challenge, "a53c9e1172d4b608"); assert.equal(health.session, "session-a");
-  const hostile = receiver({ hostile: true }); hostile.run(); hostile.frame(); hostile.frame();
-  assert.equal(hostile.health().length, 1, "hostile measurements blocked the health callback");
-  const guarded = hostile.health()[0];
-  for (const key of ["dpr", "viewport_scale", "probe_width", "root_zoom", "top_layer"]) assert.equal(key in guarded, false, key);
-  assert.ok(JSON.stringify(guarded).length < 2048, "receipt exceeded the native message limit");
+check("repeated liveness probes never mutate DOM or duplicate location listeners", () => {
+  const r = receiver(); r.run(); r.run("nextChallenge");
+  assert.equal(r.calls.created, 0);
+  assert.equal(r.nodes.size, 0);
+  assert.equal(r.calls.add, 1);
 });
 console.log(JSON.stringify({ tests: results.length, failed: results.filter((result) => !result.passed).length, results }));
 if (results.some((result) => !result.passed)) process.exitCode = 1;

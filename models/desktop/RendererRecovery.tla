@@ -1,30 +1,22 @@
 ----------------------------- MODULE RendererRecovery -----------------------------
 EXTENDS Naturals
 
-(* Paint acknowledgement for one desktop window. A WebKit snapshot that
-   matches the current challenge is not enough when the visible body is one
-   flat colour. A missed, hidden, refused or timed-out capture is not flat:
-   the WebKit result stands. A fresh snapshot that only hides the current
-   pattern ("miss": zoom, top-layer content) comes from a live renderer and is
-   healthy unless the visible body is flat. A snapshot that still shows the
-   previous challenge's complete pattern is stale and fails. The first
-   foreground failure reloads once; a later failure opens a successor on the
-   same engine, at most MaxReplacements times. Leaving the foreground starts a
-   new grace and does not spend that budget.
+(* Renderer liveness and presentation acknowledgement for one desktop window.
+   A WebKit double-rAF + non-empty snapshot is not enough when the visible body
+   is one flat colour. A missed, hidden, refused or timed-out capture is not
+   flat: the WebKit result stands. The first foreground failure reloads once; a
+   later failure opens a successor on the same engine, at most MaxReplacements
+   times. Leaving the foreground starts a new grace and does not spend that
+   budget.
 
    IgnorePresentedFrame is the decision shipped through v0.1.77.
    UnknownCountsAsFlat treats a missing capture as a blank body.
    BlankSkipsReload opens a successor without the one reload.
    BackgroundSpendsRecovery spends the budget while the window is away,
    including during grace.
-   MismatchSpendsRecovery is the decision shipped through v0.2.13: a live
-   snapshot without the current pattern fails like a stalled renderer.
-   StaleCountsAsLive accepts a frame that still shows the previous challenge.
 
    Pixel thresholds, capture timeouts and the wall-clock grace are not this
-   protocol. "stale" is a sampled input: which earlier challenges a frame is
-   compared with (the controller's history) is checked by the Go regressions,
-   not here. The successor is the same engine because this model has no
+   protocol. The successor is the same engine because this model has no
    second engine. *)
 
 CONSTANTS
@@ -32,8 +24,6 @@ CONSTANTS
     UnknownCountsAsFlat,
     BlankSkipsReload,
     BackgroundSpendsRecovery,
-    MismatchSpendsRecovery,
-    StaleCountsAsLive,
     MaxProbes,
     MaxReplacements
 
@@ -45,9 +35,8 @@ vars == <<foreground, presented, webkit, appliedPresented, appliedWebkit,
           decision, phase, grace, reloads, replacements, reloadsAway, probes, sampled>>
 
 Bodies == {"none", "content", "flat", "unknown"}
-Paints == {"none", "match", "miss", "stale"}
-Decisions == {"none", "healthy", "blank", "mismatch", "stale"}
-Failures == {"blank", "mismatch", "stale"}
+Paints == {"none", "valid", "failed"}
+Decisions == {"none", "healthy", "blank", "failed"}
 Phases == {"watching", "reloading", "exhausted"}
 
 Init ==
@@ -82,12 +71,10 @@ TypeOK ==
     /\ (sampled => presented /= "none" /\ webkit /= "none")
     /\ (~sampled => presented = "none" /\ webkit = "none")
 
-\* Same order as the controller: a flat visible body is reported first.
 Classify(body, paint) ==
-    IF body = "flat" /\ ~IgnorePresentedFrame THEN "blank"
+    IF paint = "failed" THEN "failed"
+    ELSE IF body = "flat" /\ ~IgnorePresentedFrame THEN "blank"
     ELSE IF body = "unknown" /\ UnknownCountsAsFlat THEN "blank"
-    ELSE IF paint = "stale" /\ ~StaleCountsAsLive THEN "stale"
-    ELSE IF paint = "miss" /\ MismatchSpendsRecovery THEN "mismatch"
     ELSE "healthy"
 
 Sample ==
@@ -96,7 +83,7 @@ Sample ==
     /\ probes < MaxProbes
     /\ phase \in {"watching", "reloading"}
     /\ \E body \in {"content", "flat", "unknown"}:
-         \E paint \in {"match", "miss", "stale"}:
+         \E paint \in {"valid", "failed"}:
             /\ presented' = body
             /\ webkit' = paint
             /\ sampled' = TRUE
@@ -140,7 +127,7 @@ Successor ==
 
 Spend ==
     /\ phase = "watching"
-    /\ decision \in Failures
+    /\ decision \in {"blank", "failed"}
     /\ (foreground \/ BackgroundSpendsRecovery)
     /\ (grace = 0 \/ (BackgroundSpendsRecovery /\ ~foreground))
 
@@ -149,7 +136,7 @@ Tick ==
     /\ \/ /\ foreground
           /\ phase = "watching"
           /\ grace > 0
-          /\ decision \in Failures
+          /\ decision \in {"blank", "failed"}
           /\ grace' = grace - 1
           /\ UNCHANGED <<foreground, presented, webkit, appliedPresented, appliedWebkit,
                          decision, phase, reloads, replacements, reloadsAway, probes, sampled>>
@@ -207,21 +194,11 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* A matching challenge is not healthy paint when the visible body is flat.
 VisibleFlatIsNotHealthy ==
     decision = "healthy" => appliedPresented /= "flat"
 
-\* Losing the presented frame does not cancel a WebKit match.
-UnknownMatchStaysHealthy ==
-    (appliedPresented = "unknown" /\ appliedWebkit = "match") => decision = "healthy"
-
-\* A live snapshot that only hides the current pattern is not a failed paint.
-UnverifiedLiveStaysHealthy ==
-    (appliedPresented \in {"content", "unknown"} /\ appliedWebkit = "miss") => decision = "healthy"
-
-\* The previous challenge's complete pattern is never healthy paint.
-StaleIsNotHealthy ==
-    decision = "healthy" => appliedWebkit /= "stale"
+UnknownPreservesSnapshot ==
+    (appliedPresented = "unknown" /\ appliedWebkit = "valid") => decision = "healthy"
 
 \* The one reload happens before any successor.
 ReplacementFollowsReload ==
@@ -240,9 +217,5 @@ NeverReloaded == reloads = 0
 NeverReplaced == replacements = 0
 
 NeverUnknownHealthy == ~(decision = "healthy" /\ appliedPresented = "unknown")
-
-NeverUnverifiedHealthy == ~(decision = "healthy" /\ appliedWebkit = "miss")
-
-NeverStale == decision /= "stale"
 
 =============================================================================

@@ -546,9 +546,6 @@ func desktopRecoveryReporter(spec desktopRecoverySpec) (func(desktop.RecoveryDia
 				continue
 			default:
 			}
-			if event.JournalOnly() {
-				continue
-			}
 			body, _ := json.Marshal(event)
 			request, err := http.NewRequestWithContext(requestContext, http.MethodPost, spec.Engine.URL+"/api/desktop/recovery", bytes.NewReader(body))
 			var response *http.Response

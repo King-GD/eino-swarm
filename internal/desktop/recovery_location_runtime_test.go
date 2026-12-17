@@ -55,7 +55,7 @@ func TestRecoveryBootstrapHomeCannotOverwriteTheRequestedScopeOrProveReady(t *te
 		realProbe = h.c.probe
 		h.c.probe = func(script string) { scripts <- script }
 		capture := h.c.capture
-		h.c.capture = func(ctx context.Context) ([]byte, error) { captures.Add(1); return capture(ctx) }
+		h.c.capture = func(ctx context.Context) error { captures.Add(1); return capture(ctx) }
 	})
 	h.advance(1)
 	oldScript := <-scripts
@@ -64,7 +64,7 @@ func TestRecoveryBootstrapHomeCannotOverwriteTheRequestedScopeOrProveReady(t *te
 	h.c.raw(h.c.window, recoveryLocationBody(t, want), &application.OriginInfo{Origin: h.c.origin, IsMainFrame: true})
 	flushRecoveryLocations(t, h)
 	oldToken := regexp.MustCompile(`"challenge":"([a-f0-9]+)"`).FindStringSubmatch(oldScript)[1]
-	h.c.in <- recoveryInput{probe: oldToken, pixels: h.pixels}
+	h.c.in <- recoveryInput{probe: oldToken}
 	// An acknowledged location is a queue barrier, not a health acknowledgement.
 	h.c.raw(h.c.window, recoveryLocationBody(t, want), &application.OriginInfo{Origin: h.c.origin, IsMainFrame: true})
 	flushRecoveryLocations(t, h)
@@ -197,11 +197,11 @@ func TestSelectionWhileSnapshotIsPendingStillControlsRecovery(t *testing.T) {
 	var attempt RecoveryAttempt
 	h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
 		capture := h.c.capture
-		h.c.capture = func(ctx context.Context) ([]byte, error) {
+		h.c.capture = func(ctx context.Context) error {
 			if calls.Add(1) == 2 {
 				close(started)
 				<-ctx.Done()
-				return nil, ctx.Err()
+				return ctx.Err()
 			}
 			return capture(ctx)
 		}

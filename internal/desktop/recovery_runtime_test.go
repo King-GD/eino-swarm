@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image/color"
 	"regexp"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -26,8 +24,6 @@ type recoveryHarness struct {
 	actions    chan string
 	done       chan struct{}
 	cancel     context.CancelFunc
-	mu         sync.Mutex
-	pixels     []byte
 }
 
 func newRecoveryHarness(t *testing.T, attempts int, configure ...func(*recoveryHarness)) *recoveryHarness {
@@ -48,30 +44,14 @@ func newRecoveryHarness(t *testing.T, attempts int, configure ...func(*recoveryH
 			return
 		}
 		match := regexp.MustCompile(`"challenge":"([a-f0-9]+)"`).FindStringSubmatch(script)
-		colours := regexp.MustCompile(`rgb\((\d+),(\d+),(\d+)\)`).FindAllStringSubmatch(script, -1)
-		if len(match) != 2 || len(colours) != 2 {
+		if len(match) != 2 {
 			t.Errorf("invalid render challenge: %s", script)
 			return
 		}
-		inks := [2]color.NRGBA{{A: 255}, {A: 255}}
-		for j := range inks {
-			r, _ := strconv.Atoi(colours[j][1])
-			g, _ := strconv.Atoi(colours[j][2])
-			b, _ := strconv.Atoi(colours[j][3])
-			inks[j].R, inks[j].G, inks[j].B = byte(r), byte(g), byte(b)
-		}
-		pixels := probePixels(match[1], inks[0], inks[1], 0, 0, false)
-		h.mu.Lock()
-		h.pixels = pixels
-		h.mu.Unlock()
 		body, _ := json.Marshal(map[string]any{"type": "zwai:recovery", "session": "session", "generation": 2, "challenge": match[1], "thread_id": "th_real", "turn_id": "tn_real", "project_id": "pr_real", "draft_key": "thread:th_real"})
 		h.c.raw(window, string(body), &application.OriginInfo{Origin: h.c.origin, IsMainFrame: true})
 	}
-	h.c.capture = func(context.Context) ([]byte, error) {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		return append([]byte(nil), h.pixels...), nil
-	}
+	h.c.capture = func(context.Context) error { return nil }
 	for _, setup := range configure {
 		setup(h)
 	}
@@ -129,7 +109,7 @@ func (h *recoveryHarness) action(t *testing.T, want string) {
 	}
 }
 
-func TestRecoveryLoopVerifiesPixelsBeforeReadyAndPreservesActualContext(t *testing.T) {
+func TestRecoveryLoopPreservesActualContextAfterReady(t *testing.T) {
 	h := newRecoveryHarness(t, 0)
 	h.advance(1)
 	event := h.phase(t, "ready")
@@ -204,7 +184,7 @@ func TestRecoveryDropsTheTickQueuedDuringAThirtySecondSuccessorTimeout(t *testin
 		h.ticks = make(chan time.Time, 1)
 		h.c.ticks = h.ticks
 		h.responsive.Store(false)
-		h.c.capture = func(context.Context) ([]byte, error) { return nil, nil }
+		h.c.capture = func(context.Context) error { return errors.New("empty image") }
 		h.c.opts.Relaunch = func(ctx context.Context, attempt RecoveryAttempt) error {
 			h.actions <- "replace"
 			if attempt.Attempts == 2 {
@@ -246,7 +226,7 @@ func TestRecoveryDropsTheTickQueuedDuringAThirtySecondSuccessorTimeout(t *testin
 	}
 	h.advance(2)
 	if event := h.phase(t, "probe_failed"); event.Reason != "snapshot_error" {
-		t.Fatalf("fresh retry did not inspect its own pixels: %+v", event)
+		t.Fatalf("fresh retry did not inspect its own snapshot: %+v", event)
 	}
 	h.advance(20)
 	if event := h.phase(t, "replacing"); event.Attempt != 2 || event.Reason != "snapshot_error" || event.At.Sub(failed.At) < recoveryRetryDelay+recoveryHealthTimeout {
@@ -258,7 +238,7 @@ func TestRecoveryDropsTheTickQueuedDuringAThirtySecondSuccessorTimeout(t *testin
 
 func TestRecoveryLoopRefusesEmptySnapshotsAndShowsOneBoundedNativeError(t *testing.T) {
 	h := newRecoveryHarness(t, 1)
-	h.c.capture = func(context.Context) ([]byte, error) { return nil, errors.New("empty image") }
+	h.c.capture = func(context.Context) error { return errors.New("empty image") }
 	var calls atomic.Int64
 	h.c.opts.Relaunch = func(context.Context, RecoveryAttempt) error {
 		calls.Add(1)
@@ -378,7 +358,7 @@ func TestRecoveryCleanupFailureAndMissingLauncherNeverCreateUnboundedSuccessors(
 
 func TestRecoveryDiscardsStaleProbeAndTreatsSuspendedClockAsANewGrace(t *testing.T) {
 	h := newRecoveryHarness(t, 0)
-	h.c.in <- recoveryInput{probe: "old", pixels: make([]byte, recoverySnapshotSide*recoverySnapshotSide*4)}
+	h.c.in <- recoveryInput{probe: "old"}
 	h.c.in <- recoveryInput{message: "{}", origin: nil}
 	h.advance(1)
 	h.phase(t, "ready")
@@ -429,7 +409,7 @@ func TestRendererThatMountsAfterTheFirstProbeIsReadyOnTheNextProbeInterval(t *te
 	h.c.probe = func(script string) { originalProbe(script); once.Do(func() { close(firstProbe) }) }
 	var snapshots atomic.Int64
 	capture := h.c.capture
-	h.c.capture = func(ctx context.Context) ([]byte, error) { snapshots.Add(1); return capture(ctx) }
+	h.c.capture = func(ctx context.Context) error { snapshots.Add(1); return capture(ctx) }
 	h.advance(1)
 	<-firstProbe
 	h.advance(1)
@@ -450,13 +430,13 @@ func TestStartupProbeRetryKeepsTheOneRealSnapshotInFlight(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	capture := h.c.capture
-	h.c.capture = func(ctx context.Context) ([]byte, error) {
+	h.c.capture = func(ctx context.Context) error {
 		close(started)
 		select {
 		case <-release:
 			return capture(ctx)
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
 	}
 	h.advance(1)
@@ -607,6 +587,39 @@ func TestFocusAndUnminimizeDoNotOverrideTheOtherHiddenState(t *testing.T) {
 			default:
 			}
 		})
+	}
+}
+
+func TestRepeatedLiveSnapshotsNeedNoPixelPattern(t *testing.T) {
+	completed := make(chan struct{}, 1)
+	harness := newRecoveryHarness(t, 0, func(harness *recoveryHarness) {
+		harness.c.capture = func(ctx context.Context) error {
+			context.AfterFunc(ctx, func() { completed <- struct{}{} })
+			return nil
+		}
+	})
+	for round := 0; round < 12; round++ {
+		if round == 0 {
+			harness.advance(1)
+		} else {
+			harness.advance(int(recoveryProbeInterval / time.Second))
+		}
+		select {
+		case <-completed:
+		case <-time.After(time.Second):
+			t.Fatalf("missing snapshot on round %d", round)
+		}
+		flushRecoveryLocations(t, harness)
+		if round == 0 {
+			harness.phase(t, "ready")
+		}
+		select {
+		case event := <-harness.phases:
+			t.Fatalf("healthy snapshot triggered recovery: %+v", event)
+		case action := <-harness.actions:
+			t.Fatalf("unexpected action: %s", action)
+		default:
+		}
 	}
 }
 

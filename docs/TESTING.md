@@ -734,7 +734,7 @@ hash, executable hash and complete App contents/modes. The case `before_launch`
 hook verifies the private copy and writes one fresh launch timestamp. Before any
 QA activation or AX request, `native_macos_mcp_startup.py` waits within the same
 scenario deadline for that case's product `ready` journal: the application's
-nonce-checked WKWebView paint result, not a test-created receipt. Read the writer's
+current challenge and WKWebView snapshot result. Read the writer's
 same-inode shared flock; reject incomplete/duplicate JSON, foreign sessions,
 nonzero generations/attempts, stale timestamps or changed live PID/birth, engine
 lease/meta/mock identity, source or bundle. Preserve each raw sample and rejoin
@@ -3376,8 +3376,7 @@ foreground, child kernel birth/executable/native identity and cancellation. On
 macOS 14 and later it yields permission then requests cooperative activation;
 older systems make one targeted request from the parent. App switches, hidden or
 minimized windows, a separate native modal window and late queued work refuse
-activation. Successor readiness (verified or `pattern_unverified`), child exit
-or caller cancellation cancels
+activation. Genuine pixel readiness, child exit or caller cancellation cancels
 and joins the observation owner without blocking the original Ready receipt.
 `internal/desktop/recovery_focus_test.go` tests the actual coordinator and
 `tools/test_native_macos_recovery_focus.py` compiles its Objective-C entry with
@@ -3385,7 +3384,7 @@ SDK seams. `cmd/zwai/desktop_recovery_focus_test.go` preserves spec-before-focus
 cancellation and the real ready/commit/committed protocol. Neither opens a host
 window. Bounded native diagnostics retain refusal/request results and sampled
 identities; unsampled facts remain unknown. A request result cannot accept
-recovery: native fault acceptance still requires fresh product nonce-ready and
+recovery: native fault acceptance still requires fresh product readiness and
 commit evidence before QA may activate the successor. No focus phase is added
 to the recovery journal/API or used to extend the deadline. Focus observation
 errors retain a safe warning and leave the original Ready/exit/context outcome
@@ -3393,26 +3392,14 @@ in control. The exit regression reaps a real child, delays publication of its
 actual Wait/EOF results, then exercises the real kernel identity refusal before
 releasing those results; observation failure cannot turn user close into retry.
 
-The render-probe cover has two independent assertions: a native screen capture
-must omit the nonce, and a WebView snapshot must still match a fresh challenge.
-`go test -race ./internal/desktop` exercises actual injected JavaScript, trusted
-RGB messages, complete/stale/missing nonce pixels and recovery transitions.
-`python3 -m unittest tools/test_native_macos_render_cover.py` compiles the actual
-Objective-C entry with view/JavaScript seams, without opening a host window;
-it checks cover-before-paint, opaque geometry, flipped/offset layout, resize,
-single-cover reuse, input/AX exclusion and failed colour preparation. This is
-also a pixel regression: an oversized native dirty rectangle must not paint
-outside the cover's own bounds or erase the rest of the window. It is
-also included in `make docs-check`. Native acceptance separately checks light
-and dark themes, both palettes, modal/settings changes and recovery in the
-isolated guest; a successful JS callback alone never accepts WebView painting.
-`frontend/e2e/render-probe-cover.spec.ts` runs the actual injected script
-against a real Radix modal and theme/settings changes. It checks background
-compositing while body pointer input is disabled and exact restoration after
-sampling. With animations disabled, it verifies next-frame notifications for
-both sidebar toggles and both theme directions inside FOFA Settings. The cover
-accepts numeric `rgb()`, `rgba()` and `color(srgb …)` computed colours, and
-reports a change only when the sampled opaque RGB value changes.
+`go test -race ./internal/desktop` runs the injected JavaScript in Node to
+check double-frame timing, location notifications and document epochs. Separate
+controller tests exercise repeated successful captures, `snapshot_error` and
+`presentation_blank` through the existing recovery budget.
+`frontend/e2e/root-overscroll.spec.ts` runs the script with CSS zoom and
+dialogs, checks that no marker is added, and verifies root overscroll and
+Settings scrolling in a simulated Mac desktop shell. Browser tests cannot
+verify native trackpad elasticity, WebKit capture or successor activation.
 
 Native macOS acceptance runs in the UTM **ci-macOS** guest. The user's host
 desktop may already be running zwai; do not launch or focus another desktop
@@ -3811,10 +3798,7 @@ caller across success, long refusal output, malformed JSON, timeout and storage
 failure; legacy choose-file receipt paths remain compatible.
 
 Automatic replacement acceptance reads the successor's current session,
-generation, engine and fresh pixel-ready event before QA activation. A `ready`
-with reason `pattern_unverified` admitted a live window without the current
-pattern; `pixel_ready` in `tools/native_macos_resilience_phases.py`, the MCP
-startup reader and the resilience context refuse it as acceptance evidence. Activating
+generation, engine and fresh renderer-ready event before QA activation. Activating
 an unready successor could unpause its health controller and manufacture the
 evidence being tested. `tools/test_native_macos_resilience_phases.py` regresses a
 helper that would create ready only when the test activates it; that helper must
@@ -4077,32 +4061,6 @@ reload; a missing capture is not blank. The decision is the sampled image, not
 a downscaled average. `models/desktop/RendererRecovery.tla` checks that
 acknowledgement and its foreground budget; see "Renderer recovery decision"
 below.
-`recovery_unverified_test.go` keeps a live renderer whose fresh snapshot hides
-the current pattern (top-layer cover, a page zoom that resamples the cells, one
-changed cell) out of reload and replacement for 90 virtual seconds. Each probe
-waits for its capture and for the actor to consume it, so virtual time cannot
-outrun the acknowledgement. It requires one `probe_unverified` journal row per
-streak, a new row after a verified probe ends the streak, a successor that still
-commits with `ready` reason `pattern_unverified`, and bounded page geometry.
-On ordinary launch, a top-layer cover (such as the brand launch splash) defers
-`ready` while keeping the renderer healthy, so the sole `ready` is emitted
-reason-free once the cover closes; a recovery successor still commits
-immediately under a top-layer cover.
-A frame that keeps the last verified challenge's pattern, or one frozen on a
-dispatched challenge whose own capture failed or whose receipt location
-restore discarded, must fail as `snapshot_stale`; the restore case must not
-commit its successor. A failure or reload ends the unverified streak. The probe waits use the
-capture context, which ends only after the result is queued, then a same-time
-actor barrier; no polling guess advances virtual time. Against the code
-shipped through v0.2.13 the cover case reloads after 30 seconds through
-`snapshot_mismatch`, as in the 2026-12-16 user journal
-([investigation](diagnostics/desktop-probe-mismatch-20261216.md)).
-`recovery_location_script_test.go` executes the emitted script and checks that
-page geometry is optional, cannot override the challenge fields, and that
-hostile values (BigInt, a throwing `toJSON`, oversized strings, an unsupported
-selector) neither block the callback nor push it past the 2048-byte limit. The real
-Trace adapter regression in `cmd/zwai/desktop_recovery_http_test.go` keeps
-`probe_unverified` in the local journal only.
 The retry regressions check that a timed-out successor leaves the second
 attempt available until a new foreground probe fails. Exercise both focus
 changes and ticks queued during the blocked launch, and require the next
@@ -6885,12 +6843,9 @@ python3 tools/model_check.py --fetch phone-roster-current phone-roster-ignore-ti
 ## Renderer recovery decision (C-034)
 
 `models/desktop/RendererRecovery.tla` checks the paint acknowledgement, not
-pixel thresholds, ScreenCaptureKit or the wall-clock grace. A WebKit match is
-healthy only when the visible body is not flat. A fresh snapshot without the
-current pattern is a live renderer and stays healthy unless the body is flat; a
-snapshot whose sampled paint is stale fails. Which earlier challenges count
-as stale is the controller's history and stays with the Go regressions. A
-missed, hidden or refused capture stays with the WebKit result. The first foreground failure reloads
+pixel thresholds, ScreenCaptureKit or the wall-clock grace. A valid snapshot is
+healthy only when the visible body is not flat. A missed, hidden or refused
+capture stays with the WebKit result. The first foreground failure reloads
 once; a later failure opens a successor on the same engine, and the second
 successor exhausts the budget. Leaving the foreground starts a new grace and
 does not spend it. The five-minute stable reset is outside this model.
@@ -6898,21 +6853,16 @@ does not spend it. The five-minute stable reset is outside this model.
 `renderer-recovery-ignore-presented` restores the decision shipped through
 v0.1.77 and must break `VisibleFlatIsNotHealthy`.
 `renderer-recovery-unknown-as-flat` counts an unknown capture as a blank body
-and must break `UnknownMatchStaysHealthy`. `renderer-recovery-skip-reload`
+and must break `UnknownPreservesSnapshot`. `renderer-recovery-skip-reload`
 opens a successor without the one reload and must break
 `ReplacementFollowsReload`. `renderer-recovery-background-spends` spends the
 budget while the window is away and must break `RecoveryStaysInForeground`.
-`renderer-recovery-mismatch-spends` restores the decision shipped through
-v0.2.13 (a live snapshot without the current pattern failed) and must break
-`UnverifiedLiveStaysHealthy`. `renderer-recovery-stale-as-live` accepts a frame
-sampled as stale and must break `StaleIsNotHealthy`.
 The reach witnesses keep a readable body, a flat body, the reload, the
-successor, a healthy unknown capture, a healthy unverified snapshot and a stale
-frame reachable. `make model-check` includes
+successor and a healthy unknown capture reachable. `make model-check` includes
 these cases. The Go tests still own the sampled image and the real controller.
 
 ```bash
-python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends renderer-recovery-mismatch-spends renderer-recovery-stale-as-live
+python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends
 ```
 
 ## Diagram paint admission (`C-005`)

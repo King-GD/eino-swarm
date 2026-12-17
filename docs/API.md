@@ -212,10 +212,9 @@ keeps its current draft visible and reports that persistence failed.
 
 ## Desktop recovery diagnostics
 
-The native on-screen probe cover does not supply a health acknowledgement or
-diagnostic phase. Only the WebView's underlying random challenge pixels satisfy
-the existing paint check; internal background-colour updates do not call this API
-or change its payload and recovery budgets.
+On macOS, `ready` requires the current double `requestAnimationFrame` response
+and a valid `WKWebView` snapshot. A blank body in an available window sample
+prevents readiness. The event cannot prove a nonblank frame was refreshed.
 Native focus coordination likewise adds no HTTP phase or field. Its local
 guard/activation logs cannot supply a `ready` or `recovered` acknowledgement.
 
@@ -245,30 +244,12 @@ This endpoint reports interface recovery; it never restarts or completes work.
 
 Before reload or replacement, `probe_failed` reports the last observed boundary:
 `callback_missing`, `location_pending`, `snapshot_pending`, `snapshot_error`,
-`snapshot_stale`, `presentation_blank`, or no pending probe. `presentation_blank`
+`presentation_blank`, or no pending probe. `presentation_blank`
 means the visible window's own image is one flat colour below its top control
 band. A missed, hidden, or refused capture stays on the WebKit result and is
-not this reason. `snapshot_error` includes an empty image. `snapshot_stale`
-means a fresh acknowledgement arrived but the snapshot still showed an earlier
-challenge's complete pattern. These are observations, not proof of a
+not this reason. These are observations, not proof of a
 JavaScript/GPU cause. `duration_ms` is the age of the latest dispatched probe
 when known, not a completed recovery duration. Native error text is excluded.
-A snapshot that is fresh but lacks the current pattern (`snapshot_mismatch`)
-comes from a live renderer: it counts as healthy and never reloads or replaces
-the window. The local journal records it once per streak as
-`probe_unverified` with an optional `probe` object: `matched_cells` (best
-count of the 64 ordered cells), and, when the page could measure them,
-`device_pixel_ratio`, `viewport_scale`, `probe_css_width`, `root_zoom` and
-`top_layer`. It carries no pixels. This journal-only phase is never posted to
-this endpoint and is not part of the accepted phase list. When liveness rather
-than the current pattern admitted the window, `ready` carries the reason
-`pattern_unverified`; a successor still commits on it, while an ordinary launch
-whose first unverified probe has `top_layer: true` (such as the launch splash)
-stays healthy and defers `ready` until the cover closes or pixels verify. Native
-acceptance treats only a `ready` without a reason as current-pixel evidence.
-`snapshot_stale` compares against the last verified challenge and the 16 most
-recently dispatched ones, including one whose capture failed or whose receipt
-was discarded by location restore.
 A successor waiting for its first paint sends bounded `probe_failed` records
 for unresolved probes during the existing wait. These use the successor's own
 PID and generation in the shared journal. A retry from the original window

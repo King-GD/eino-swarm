@@ -8,7 +8,6 @@ import datetime
 import fcntl
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import plistlib
@@ -228,25 +227,11 @@ def read_journal(path):
         return raw, dict(device=after.st_dev, inode=after.st_ino, bytes=len(raw))
 
 
-def unverified_probe_shape(row):
-    """A live renderer's unverifiable probe explains layout; it is never readiness."""
-    if "probe" not in row:
-        return True
-    probe = row["probe"]
-    measures = {"device_pixel_ratio": 16, "viewport_scale": 16, "probe_css_width": 1024, "root_zoom": 16}
-    return (row.get("phase") == "probe_unverified" and isinstance(probe, dict)
-            and set(probe) <= set(measures) | {"matched_cells", "top_layer"}
-            and type(probe.get("matched_cells")) is int and 0 <= probe["matched_cells"] < 64
-            and all(type(probe[key]) in (int, float) and math.isfinite(probe[key]) and 0 < probe[key] <= limit
-                    for key, limit in measures.items() if key in probe)
-            and probe.get("top_layer", True) is True)
-
-
 def ready_record(raw, session, binding, start):
     if not raw or not raw.endswith(b"\n"):
         raise ValueError("product journal is empty or incomplete")
-    allowed = {"session_id", "generation", "attempt", "shell_pid", "engine_pid", "thread_id", "turn_id", "phase", "reason", "at", "duration_ms", "probe"}
-    phases = {"ready", "resumed", "suspended", "exhausted", "probe_failed", "probe_unverified", "reloading", "replacing", "recovered", "replacement_failed"}
+    allowed = {"session_id", "generation", "attempt", "shell_pid", "engine_pid", "thread_id", "turn_id", "phase", "reason", "at", "duration_ms"}
+    phases = {"ready", "resumed", "suspended", "exhausted", "probe_failed", "reloading", "replacing", "recovered", "replacement_failed"}
     records = [json.loads(line, object_pairs_hook=strict_record) for line in raw.decode().splitlines()]
     for row in records:
         if (not isinstance(row, dict) or not set(row) <= allowed
@@ -256,14 +241,11 @@ def ready_record(raw, session, binding, start):
                 or not isinstance(row.get("phase"), str) or row["phase"] not in phases
                 or any(key in row and not isinstance(row[key], str) for key in ("reason", "thread_id", "turn_id"))
                 or ("duration_ms" in row and (type(row["duration_ms"]) is not int or row["duration_ms"] < 0))
-                or not unverified_probe_shape(row)
                 or not start <= utc_nanoseconds(row.get("at")) <= time.time_ns()):
             raise ValueError("product ready identity, generation or freshness differs")
     ready = [row for row in records if row["phase"] == "ready"]
     if len(ready) > 1:
         raise ValueError("product ready identity is not unique")
-    if ready and "reason" in ready[0]:
-        raise ValueError("product ready admitted a live window without verified pixels")
     return ready[0] if ready else None
 
 

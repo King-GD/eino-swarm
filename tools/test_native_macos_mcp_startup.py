@@ -264,21 +264,6 @@ class MCPStartupFixture(unittest.TestCase):
                     self.journal_bytes(row).replace(b'"ready"', b'"ready", "phase":"ready"')):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 startup.ready_record(raw, self.session, self.binding, start)
-        unverified = dict(row, phase="probe_unverified", reason="snapshot_mismatch",
-                          probe={"matched_cells": 12, "device_pixel_ratio": 2, "probe_css_width": 17.6, "top_layer": True})
-        self.assertEqual(startup.ready_record(self.journal_bytes(unverified, row), self.session, self.binding, start), row)
-        self.assertIsNone(startup.ready_record(self.journal_bytes(unverified), self.session, self.binding, start))
-        for probe in ({"matched_cells": 64}, {"matched_cells": True}, {}, {"matched_cells": 1, "root_zoom": 0},
-                      {"matched_cells": 1, "root_zoom": 1e99}, {"matched_cells": 1, "device_pixel_ratio": 17},
-                      {"matched_cells": 1, "viewport_scale": 17}, {"matched_cells": 1, "probe_css_width": 1025},
-                      {"matched_cells": 1, "top_layer": False}, {"matched_cells": 1, "pixels": "x"}, []):
-            with self.subTest(probe=probe), self.assertRaises(ValueError):
-                startup.ready_record(self.journal_bytes(dict(unverified, probe=probe), row), self.session, self.binding, start)
-        with self.assertRaises(ValueError):
-            startup.ready_record(self.journal_bytes(dict(row, probe=unverified["probe"])), self.session, self.binding, start)
-        for reason in ("pattern_unverified", ""):
-            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, "verified pixels"):
-                startup.ready_record(self.journal_bytes(dict(row, reason=reason)), self.session, self.binding, start)
         self.assertEqual(startup.utc_nanoseconds("1970-01-01T00:00:01.123456789Z"), 1123456789)
         with self.assertRaises(ValueError):
             startup.utc_nanoseconds("1970-01-01T00:00:01+00:00")

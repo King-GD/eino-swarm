@@ -13,41 +13,30 @@ import (
 func TestNativeSnapshotCancellationDropsLateCallbacksWithoutRetainingRequests(t *testing.T) {
 	previous := requestRecoverySnapshot
 	defer func() { requestRecoverySnapshot = previous }()
-	for _, status := range []int{0, 1, 2} {
+	for _, status := range []int{0, 1, 2, 3, 4} {
 		requestRecoverySnapshot = func(_ context.Context, _ application.Window, id uint64) {
-			pixels := make([]byte, recoverySnapshotSide*recoverySnapshotSide*4)
-			if status == 2 {
-				pixels = nil
-			}
-			deliverRecoverySnapshot(id, status, pixels)
+			deliverRecoverySnapshot(id, status)
+			deliverRecoverySnapshot(id, recoveryPresentationBlank)
 		}
-		pixels, err := captureRecoveryPixels(context.Background(), nil)
+		err := checkRecoverySnapshot(context.Background(), nil)
 		if status == 0 {
-			if err != nil || len(pixels) != recoverySnapshotSide*recoverySnapshotSide*4 {
-				t.Fatalf("valid snapshot missing: %d %v", len(pixels), err)
+			if err != nil {
+				t.Fatalf("valid snapshot missing: %v", err)
 			}
-		} else if err == nil {
+		} else if err == nil || errors.Is(err, errPresentedFrameBlank) {
 			t.Fatal("native snapshot failure was accepted")
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := captureRecoveryPixels(ctx, nil); !errors.Is(err, context.Canceled) {
+	if err := checkRecoverySnapshot(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation lost: %v", err)
 	}
-	deliverRecoverySnapshot(snapshotSequence.Load(), 0, make([]byte, recoverySnapshotSide*recoverySnapshotSide*4))
+	deliverRecoverySnapshot(snapshotSequence.Load(), 0)
 	count := 0
 	snapshotRequests.Range(func(_, _ any) bool { count++; return true })
 	if count != 0 {
 		t.Fatalf("timed out snapshots retained %d requests", count)
-	}
-	reply := make(chan snapshotReply, 1)
-	snapshotRequests.Store(uint64(999999), reply)
-	defer snapshotRequests.Delete(uint64(999999))
-	deliverRecoverySnapshot(999999, 0, nil)
-	deliverRecoverySnapshot(999999, 0, nil)
-	if result := <-reply; result.err == nil {
-		t.Fatal("invalid empty pixels became healthy")
 	}
 }
 
@@ -77,9 +66,9 @@ func TestBlankPresentationIsNotAGenericSnapshotFailure(t *testing.T) {
 	previous := requestRecoverySnapshot
 	defer func() { requestRecoverySnapshot = previous }()
 	requestRecoverySnapshot = func(_ context.Context, _ application.Window, id uint64) {
-		deliverRecoverySnapshot(id, recoveryPresentationBlank, nil)
+		deliverRecoverySnapshot(id, recoveryPresentationBlank)
 	}
-	_, err := captureRecoveryPixels(context.Background(), nil)
+	err := checkRecoverySnapshot(context.Background(), nil)
 	if !errors.Is(err, errPresentedFrameBlank) {
 		t.Fatalf("blank frame became %v", err)
 	}

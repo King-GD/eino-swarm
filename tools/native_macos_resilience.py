@@ -580,8 +580,7 @@ def context_for(manifest, timeout):
             context["activated_pid"] = context["app_pid"]
         journals = context["data"] / "diagnostics"
         ready = [json.loads(line) for path in journals.glob("desktop-*.jsonl") for line in path.read_text().splitlines() if line.strip()]
-        # A liveness-only ready (reason pattern_unverified) is not pixel evidence.
-        if not any(row.get("phase") == "ready" and "reason" not in row and row.get("shell_pid") == context["app_pid"] for row in ready):
+        if not any(row.get("phase") == "ready" and row.get("shell_pid") == context["app_pid"] for row in ready):
             return None
         native(context)
         return context

@@ -18,10 +18,10 @@ func TestRecoveryReportsThePendingProbeBeforeReload(t *testing.T) {
 					h.responsive.Store(false)
 					return
 				}
-				h.c.capture = func(ctx context.Context) ([]byte, error) {
+				h.c.capture = func(ctx context.Context) error {
 					started <- struct{}{}
 					<-ctx.Done()
-					return nil, ctx.Err()
+					return ctx.Err()
 				}
 			})
 			h.advance(1)
@@ -47,12 +47,17 @@ func TestRecoveryReportsThePendingProbeBeforeReload(t *testing.T) {
 }
 
 func TestSnapshotFailureKeepsItsCategoryWithoutLoggingNativeErrorContent(t *testing.T) {
-	// An empty image is a failed capture, not an unverifiable pattern.
-	for name, fail := range map[string]error{"native_error": errors.New("private native error content"), "empty_image": nil} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"native error", errors.New("private native error content")},
+		{"empty image", errors.New("native renderer snapshot failed (code 4)")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
-				h.c.capture = func(context.Context) ([]byte, error) {
-					return nil, fail
+				h.c.capture = func(context.Context) error {
+					return tc.err
 				}
 			})
 			h.advance(1)
@@ -65,8 +70,8 @@ func TestSnapshotFailureKeepsItsCategoryWithoutLoggingNativeErrorContent(t *test
 
 func TestFlatPresentedWindowReloadsThroughTheExistingRecoveryPath(t *testing.T) {
 	h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
-		h.c.capture = func(context.Context) ([]byte, error) {
-			return nil, errPresentedFrameBlank
+		h.c.capture = func(context.Context) error {
+			return errPresentedFrameBlank
 		}
 	})
 	h.advance(1)
@@ -95,10 +100,10 @@ func TestRecoveryPendingSuccessorReportsItsProbeBeforeTheParentDeadline(t *testi
 				case "location_pending":
 					h.c.windowURL = recoveryLocation{ThreadID: "th_missing"}.windowURL(h.c.origin)
 				case "snapshot_pending":
-					h.c.capture = func(ctx context.Context) ([]byte, error) {
+					h.c.capture = func(ctx context.Context) error {
 						started <- struct{}{}
 						<-ctx.Done()
-						return nil, ctx.Err()
+						return ctx.Err()
 					}
 				}
 			})

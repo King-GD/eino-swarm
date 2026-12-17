@@ -145,11 +145,10 @@ The executable-hash cache is immutable: preparation verifies a complete bundle
 under a per-hash lock, then reuses it without overwriting or signing a running
 binary. Different source executables get different bundles.
 
-On macOS the native shell checks actual painted probe pixels every five seconds.
-The marker is covered by an input-transparent native sibling and remains in
-WebView snapshots for validation. Its cover follows theme and modal backgrounds;
-temporary colour sampling failure behind an existing cover does not stop health
-checks. This adds no CLI option and does not change recovery deadlines.
+On macOS the native shell checks renderer liveness every five seconds using a
+double `requestAnimationFrame` challenge and a native `WKWebView` snapshot.
+When available, a separate window sample checks for a blank body. A nonblank
+frozen image can pass these checks if callbacks and snapshots still succeed.
 After its 30-second startup grace, a 20-second health failure triggers one page
 reload and a 15-second wait, then an owned shell replacement with a 30-second
 deadline. At most two replacements are allowed until five continuous healthy,
@@ -163,17 +162,14 @@ native error. The original engine and its task identities remain in place.
 Conversation/project selection is reported independently of that five-second
 paint check. Reload preserves its recovery scope in the native URL; initial
 Home state cannot overwrite a still-pending target. The matching selection needs
-a fresh challenge callback and snapshot (verified pixels or liveness) and does
-not extend the deadlines above. This
+a fresh liveness and snapshot check and does not extend the deadlines above. This
 internal bridge adds no CLI command or option (`C-034`, Issue #110).
 
 Recovery uses the internal `desktop-attach` entry through inherited private
 pipes, an immutable private app copy and the original engine lease. It is not a
 user command: ordinary arguments or missing pipes fail explicitly, without
 starting an engine or falling back to `desktop`. The old shell exits only after
-the successor becomes ready (verified pixels or liveness with reason
-`pattern_unverified`) and completes the ownership handshake; native acceptance
-requires a reason-free verified `ready`. After sending the
+the successor paints and completes the ownership handshake. After sending the
 private handoff, the original shell coordinates one focus request for that
 successor only while it still owns the foreground. Switching apps,
 hiding/minimizing or cancellation prevents it.
@@ -188,7 +184,7 @@ these alongside the journal; a successful request does not prove window focus.
 Native QA retains each helper's complete byte streams, process identity and timing
 in its private `native-actions/<id>/receipt.json`; a shortened terminal exception
 is not the full diagnostic record. QA activation follows the successor's own new
-pixel-ready event and cannot establish automatic recovery (`C-031`).
+renderer-ready event and cannot establish automatic recovery (`C-031`).
 
 For an unattended white screen, retain the diagnostic journal and the original
 turn's Trace. Probe failures distinguish missing callbacks from pending or failed
