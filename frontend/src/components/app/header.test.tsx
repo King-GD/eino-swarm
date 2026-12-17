@@ -116,9 +116,10 @@ describe("Header project chip", () => {
     expect(title.parentElement).toHaveClass("items-center")
   })
 
-  it("labels a draft as a direct chat", () => {
+  it("leaves the draft title area clear without hiding controls", () => {
     renderHeader()
-    expect(screen.getByText("Direct chat")).toBeVisible()
+    expect(screen.queryByText("Direct chat")).toBeNull()
+    expect(screen.queryByTestId("thread-scope-direct")).toBeNull()
     expect(screen.queryByTestId("thread-project")).not.toBeInTheDocument()
     expect(screen.queryByTestId("thread-title")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Toggle side panel" })).toBeInTheDocument()
@@ -130,10 +131,10 @@ describe("Header project chip", () => {
     expect(screen.queryByText("Direct chat")).not.toBeInTheDocument()
   })
 
-  it("does not label a conversation that is still loading as direct", () => {
-    // A selected id whose row has not arrived belongs to some project; saying
-    // "Direct chat" and then switching would be a false label.
-    renderHeader({ scopePending: true })
+  it.each(["", "Saved chat"])("shows only the saved conversation title %j", (title) => {
+    renderHeader({ thread: { id: "th_1", title, project_id: "", provider_id: "", reasoning_effort: "", archived: false, created_at: "", last_active_at: "", running: false } })
+    expect(screen.queryByTestId("thread-title")?.textContent ?? "").toBe(title)
+    expect(screen.queryByTestId("thread-scope-direct")).toBeNull()
     expect(screen.queryByText("Direct chat")).not.toBeInTheDocument()
     expect(screen.queryByTestId("thread-project")).not.toBeInTheDocument()
   })

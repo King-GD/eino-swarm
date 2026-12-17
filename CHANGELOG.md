@@ -33,6 +33,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - 实验性项目上下文标明原文覆盖范围，按原文排列完整文档和位置明确且包含标题的选段。在剩余空间中提示先核对适用对象，分开判断不同结果。代码块里的同名标题不会带入其他章节的条件。
 - 相关项目上下文在检索预算不足时保留首条结果，其余同分记录优先放入较短的完整内容。
 
+- Desktop and Web omit the direct-chat badge from drafts and saved conversations outside projects.
+
 - 专题查阅工具提示智能体对每项决定分别核对触发条件、前提和例外，依据充分后停止搜索。
 
 - 实验性项目上下文在请求明确提到单个已召回的标题时，可用剩余空间补充该节原文，保留原有结果和字符预算。

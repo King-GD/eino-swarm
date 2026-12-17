@@ -73,7 +73,6 @@ export function AppHeader({
     <Header
       thread={thread}
       project={project}
-      scopePending={Boolean(activeId && !thread) || Boolean(scopeId && !project)}
       status={status}
       waiting={Boolean(status.waiting) || Boolean(activeWake(schedules, activeId))}
       connected={connected || !activeId}

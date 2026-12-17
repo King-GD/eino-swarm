@@ -1094,8 +1094,8 @@ PowerShell commands through `exec`. The interactive terminal is unavailable.
 ## Projects
 
 Work that comes back belongs in a project. The title bar shows the conversation
-name followed by the project name. A new draft shows its project or the
-**Direct chat** label. The project list
+name followed by the project name, when present. A draft outside a project
+leaves the title area clear. The project list
 follows last use. Drag a row to pin it. The sidebar's **New conversation**
 opens the home draft in **Conversations**. Hover a project and use the
 new-conversation control on its row for a project draft. Click a folder to collapse its
