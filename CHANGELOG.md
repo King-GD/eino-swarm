@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Cross-desktop phone tests now recognize the optional graph citation on an
+  unchanged child answer and reject mismatched or extra content (Issue #248).
 - A desktop opening a task on another computer now waits for Pairlink setup
   before sending its first request. The paired-phone Go fixtures use the same
   check, and offline test hosts stop reconnecting at teardown (Issue #248).

@@ -77,33 +77,10 @@ func TestDesktopPeerChildKeepsItsToolSurfaceOutOfTheManager(t *testing.T) {
 				writePeerModelTurn(w, request.Stream, "delegate", "continue_desktop_task", map[string]string{"request": brief}, "")
 				return
 			}
-			// Graph citations can annotate this result at the model boundary.
-			// Require exactly the child answer and, when present, one valid ref.
-			if len(results) != 1 {
-				t.Errorf("manager did not receive exactly one delegated result: %q", results)
+			if !matchesPeerCompletion(results, childAnswer) {
+				t.Error("manager did not receive only the delegated child result")
 				w.WriteHeader(http.StatusBadRequest)
 				return
-			}
-			var ref int64
-			if results[0] != childAnswer {
-				annotations, body, _ := strings.Cut(results[0], "\n\n")
-				header, passage, _ := strings.Cut(annotations, "\n")
-				_, err := fmt.Sscanf(header, "Graph source ref: %d", &ref)
-				const passageHeader = "Graph source passages: "
-				var choices []struct {
-					Passage string `json:"passage"`
-					Text    string `json:"text"`
-				}
-				validPassage := strings.HasPrefix(passage, passageHeader) &&
-					json.Unmarshal([]byte(strings.TrimPrefix(passage, passageHeader)), &choices) == nil &&
-					len(choices) == 1 && strings.HasPrefix(choices[0].Passage, fmt.Sprintf("%d:p_", ref)) &&
-					choices[0].Text == childAnswer
-				if err != nil || ref <= 0 || header != fmt.Sprintf("Graph source ref: %d", ref) ||
-					body != childAnswer || (passage != "" && !validPassage) {
-					t.Errorf("manager did not receive only the delegated child result: %q", results)
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
 			}
 			writePeerModelTurn(w, request.Stream, "manager", "", nil, managerAnswer)
 		case slices.Contains(users, localPrompt):
@@ -482,7 +459,7 @@ func fixturePeerContinuationModel(t *testing.T, expectedDevice string, source pe
 				err = fmt.Errorf("manager did not receive the ordinary phone message")
 			case len(toolResults) == 0:
 				tool, args = "continue_desktop_task", map[string]string{"request": peerDelegation}
-			case !slices.Equal(toolResults, []string{peerChildAnswer}):
+			case !matchesPeerCompletion(toolResults, peerChildAnswer):
 				err = fmt.Errorf("manager did not receive just the child completion receipt")
 			}
 		case request.hasTool("desktop_peer"):

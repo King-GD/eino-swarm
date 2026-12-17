@@ -199,8 +199,13 @@ Run them serially when sharing device identities. Both start two real engines.
 The phone test sends ordinary text over Pairlink and observes the manager
 and sub-agent HTTP model requests. It checks that the manager delegates
 through `continue_desktop_task` and receives the final result with an optional
-graph source reference. The `desktop_peer` definition and original source
-evidence reach only the child.
+graph source reference. The local delegation and phone model fixtures require
+exactly one unchanged child answer. An optional passage must name the same
+reference and repeat that answer exactly, with no extra fields. Run
+`TestPhoneContinuationAcceptsChildAnswerWithOptionalCitation` and
+`TestPeerCompletionRequiresOneUnchangedResultAndMatchingSource` without
+Gateway credentials to check the model handler and malformed annotations.
+The `desktop_peer` definition and original source evidence reach only the child.
 The child reads B's task and verified file and produces an output in A's
 current task. The test checks the output through ordinary phone file RPC
 and verifies that B's task stays intact.
