@@ -7975,6 +7975,10 @@ Trace text, briefing input, stored session memory, compact disclosure,
 second manager request and final answer. `session_gateway_test.go` also
 covers interleaving, incomplete calls, bounded quotations, failed refreshes,
 cached and manual folds, goal progress and project-review isolation.
+Include both the start and terminal lifecycle receipts. Verify that the
+same stream before completion contributes no partial value. Use distinct
+markers for ordinary citable tool results and public agent answers, and
+check that an answer crossing a failed refresh reaches the next prompt once.
 The Gateway browser fixture in `e2e/gateway-tool-events.spec.ts` checks
 two separate answers in the expanded briefing before and after reopening.
 Its immediate reply can finish before a status poll observes Working, so
@@ -7994,6 +7998,13 @@ the prompt),
 a force refresh that is already caught up, a short extract still storing a
 briefing, cancel while another refresh holds
 the gate),
+`internal/engine/session_memory_builtin_test.go` (citable Gateway
+`builtin_tool` bodies and assembled `agent_output.v2` fragments reach forced
+session-memory input and fold into auto-compact; status-only completions and
+agent reasoning stay out),
+`internal/store/session_memory_builtin_test.go` (briefing projection reuses
+graph citation bodies, admits agent analysis fragments including join spaces,
+and the session-memory scan visits `builtin_tool` rows),
 `internal/engine/session_memory_incremental_test.go` (large recovery bodies
 stay out of the refresh gate and model input, worker state still reaches the
 model, and appends or rewinds during the model call respect its read boundary),

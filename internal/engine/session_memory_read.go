@@ -45,23 +45,30 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 		firstSeq := make(map[string]int64)
 		tokens, tools := lastTokens, 0
 		var lastActivity string
+		var sawBuiltin bool
 		visit := func(event store.Event) {
+			role, body, relevant := projectedEventLine(event, false)
+			if event.Kind == KindBuiltinTool {
+				// Count citable result text, never envelopes, private fields
+				// or per-frame overhead. Completed agents are counted below.
+				sawBuiltin = true
+				event.Text = body
+			}
 			if event.Seq > attemptSeq && event.Kind != KindGoalContinued {
 				tokens += estimateTextTokens(event.Text)
 			}
 			if lastActivity == "" {
 				switch event.Kind {
-				case swarm.NotifyToolCall.String(), swarm.NotifyAgentMessage.String(), swarm.NotifyDone.String():
+				case KindUser, swarm.NotifyToolCall.String(), KindBuiltinTool, swarm.NotifyAgentMessage.String(), swarm.NotifyDone.String():
 					lastActivity = event.Kind
 				}
 			}
 			if event.Seq <= th.SessionMemoryThroughSeq {
 				return
 			}
-			if event.Kind == swarm.NotifyToolCall.String() {
+			if event.Kind == swarm.NotifyToolCall.String() || (event.Kind == KindBuiltinTool && relevant) {
 				tools++
 			}
-			role, body, relevant := reviewEventLine(event)
 			if relevant || event.Kind == KindCleanup {
 				firstSeq[event.TurnID] = event.Seq
 			}
@@ -70,7 +77,7 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 			}
 		}
 		err := reader.ScanSessionMemoryEvents(threadID, attemptSeq, snapshot.ThroughSeq, visit)
-		if err != nil || (!force && !shouldRefreshSessionMemory(tokens, lastTokens, sessionMemoryMinToolCalls, true)) {
+		if err != nil || (!force && !sawBuiltin && !shouldRefreshSessionMemory(tokens, lastTokens, sessionMemoryMinToolCalls, true)) {
 			return err
 		}
 		rows, err := reader.ListSessionGatewayEvents(ctx, threadID, snapshot.ThroughSeq)
@@ -78,14 +85,23 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 			return err
 		}
 		answers := sessionHostedAnswers(rows)
+		for _, answer := range answers {
+			if answer.completed > attemptSeq {
+				tokens += estimateTextTokens(answer.text)
+			}
+			if answer.completed > th.SessionMemoryThroughSeq {
+				tools++
+			}
+		}
 		// A new completed answer must reach an imminent fold even below the
 		// update floor. A failed attempt still consumes this one opportunity.
 		freshAnswer := force && answers.through() > attemptSeq
 		if !freshAnswer && skipSessionMemoryRefresh(force, tokens, lastTokens, sessionMemoryMinToolCalls, true) {
 			return nil
 		}
-		endedWithTool := lastActivity == swarm.NotifyToolCall.String()
-		if lastActivity == "" {
+		endedWithTool := lastActivity == swarm.NotifyToolCall.String() || lastActivity == KindBuiltinTool
+		// A new user request also ends any tool-only tail in the prior turn.
+		if lastActivity == "" || lastActivity == KindUser {
 			endedWithTool, err = reader.SessionMemoryEndsWithTool(threadID, snapshot.ThroughSeq)
 			if err != nil {
 				return err

@@ -80,7 +80,8 @@ func sessionHostedAnswers(events []store.Event) hostedAnswers {
 			}
 		case "completed", "failed", "cancelled":
 			delete(active, key)
-			if call == nil || !receipt.Agent || receipt.Status != "completed" || strings.TrimSpace(call.text.String()) == "" {
+			if call == nil || !receipt.Agent || receipt.Status != "completed" ||
+				!store.SubstantiveSessionMemoryText(call.text.String()) || store.ToolResultCannotSettle(call.text.String()) {
 				continue
 			}
 			answer := hostedAnswer{first: call.first, last: call.last, completed: ev.Seq, turn: ev.TurnID}

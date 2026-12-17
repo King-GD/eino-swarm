@@ -20,6 +20,12 @@ func reviewSourceWithHistory(events, history []store.Event, sessionMemory, final
 }
 
 func reviewEventLine(ev store.Event) (role, text string, ok bool) {
+	return projectedEventLine(ev, true)
+}
+
+// A review can inspect an individual trace frame. The rolling briefing
+// joins agent outputs across refresh boundaries in its own bounded pass.
+func projectedEventLine(ev store.Event, includeAgentFragments bool) (role, text string, ok bool) {
 	// A conversation briefing feeds project review. Keep structured work
 	// traffic in its own ledger instead of copying it into that briefing.
 	if ev.WorkRecordPayload {
@@ -66,6 +72,18 @@ func reviewEventLine(ev store.Event) (role, text string, ok bool) {
 			}
 		}
 		return "tool", text, true
+	case KindBuiltinTool:
+		part, ok := store.SessionMemoryBuiltinProjection(ev)
+		if !ok || (part.Key != "" && !includeAgentFragments) {
+			return "", "", false
+		}
+		// Single-event projection keeps fragments as-is; session memory
+		// assembles agent_output increments before clipping.
+		body := part.Body
+		if part.Tool != "" {
+			body = "[" + part.Tool + "] " + body
+		}
+		return "tool", body, true
 	case swarm.NotifySpawned.String():
 		name := strings.TrimSpace(ev.AgentID)
 		if name == "" {

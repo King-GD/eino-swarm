@@ -2544,8 +2544,9 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
 
    For hosted agents the same read snapshot also looks back across refresh
    cursors at the latest 1,024 `builtin_tool` rows in the conversation. A
-   separate indexed query keeps their envelopes out of transcript token
-   estimates. The engine joins public `agent_output.v2` fragments in event
+   separate indexed query assembles the frames across cursor boundaries.
+   Token estimates count citable tool text and each completed agent answer
+   once, excluding envelopes. The engine joins public `agent_output.v2` fragments in event
    order by turn, owner, Gateway request, call, parent and tool. Only an
    observed successful completion can supply an answer. A new completion
    qualifies for one forced refresh before a fold, even below the normal

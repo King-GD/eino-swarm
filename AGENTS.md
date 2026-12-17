@@ -328,7 +328,8 @@ Do not `cap add` those platforms again.
   public output through the actual Gateway stream, a summarizer that omits
   the values, both compact events and the next model request. Preserve a
   whole quote or its Trace reference. Keep reasoning, status-only calls and
-  work-graph-only result bodies out of the briefing.
+  structured work-record payloads out. Distinguish citable hosted results
+  in briefing input from public agent answers shown in the compact notice.
 - A model generation and its worker have separate lifetimes. Persist each interrupted
   output identity, recorded cause and actual recovery state; close its old thinking
   stream through live, cold and paged replay. Restart/handoff recovery must not

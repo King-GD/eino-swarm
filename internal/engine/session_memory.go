@@ -147,7 +147,7 @@ func boundSessionMemoryInput(previous string, events []store.Event) (string, int
 func sessionMemorySource(previous string, events, history []store.Event) (string, int64) {
 	var lines sessionMemoryLines
 	for i := len(events) - 1; i >= 0 && !lines.full; i-- {
-		if role, text, ok := reviewEventLine(events[i]); ok && events[i].Kind != KindGoalContinued {
+		if role, text, ok := projectedEventLine(events[i], false); ok && events[i].Kind != KindGoalContinued {
 			lines.add(events[i].Seq, role, text)
 		}
 	}

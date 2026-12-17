@@ -65,6 +65,24 @@ func TestSessionMemorySnapshotWalksPagesWithoutRecoveryBodies(t *testing.T) {
 	}
 }
 
+func TestSessionMemoryUserRequestEndsAPriorHostedToolTail(t *testing.T) {
+	s := open(t)
+	th := &Thread{}
+	if err := s.CreateThread(th); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"builtin_tool", "user_message"} {
+		event := &Event{ThreadID: th.ID, Kind: kind}
+		if err := s.AppendEvent(event); err != nil {
+			t.Fatal(err)
+		}
+		ended, err := s.SessionMemoryEndsWithTool(th.ID, event.Seq)
+		if err != nil || ended != (kind == "builtin_tool") {
+			t.Fatalf("after %s: ended with tool=%v, err=%v", kind, ended, err)
+		}
+	}
+}
+
 func TestSessionGatewayEventsRespectTheSnapshotAndExcludePrivateBodies(t *testing.T) {
 	s := open(t)
 	th, other := &Thread{}, &Thread{}

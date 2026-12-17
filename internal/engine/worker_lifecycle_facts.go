@@ -302,7 +302,7 @@ func workerFactTurns(events []store.Event) []string {
 	seen := map[string]bool{}
 	var turns []string
 	for _, ev := range events {
-		_, _, meaningful := reviewEventLine(ev)
+		_, _, meaningful := projectedEventLine(ev, false)
 		if (meaningful || ev.Kind == KindCleanup) && !seen[ev.TurnID] {
 			turns = append(turns, ev.TurnID)
 			seen[ev.TurnID] = true
