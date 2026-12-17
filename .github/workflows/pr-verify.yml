@@ -1401,6 +1401,13 @@ jobs:
           go test -race -cover -timeout 4m -run "$tests|$main_flow" \
             ./cmd/zwai ./internal/engine ./internal/store ./internal/search ./internal/remote ./internal/server \
             2>&1 | tee "$RUNNER_TEMP/quality-go/focused.log"
+      - name: Verify local exports and explicit sharing
+        if: needs.scope.outputs.full != 'true' && contains(needs.scope.outputs.model_cases, 'conversation-share-current')
+        shell: bash
+        run: |
+          go test -race -cover -timeout 4m -run '^Test(Conversation|PDF|SelectionBinds|FailureClassification)' \
+            ./internal/conversationdoc ./internal/desktop ./internal/engine ./internal/store ./internal/remote ./internal/server \
+            2>&1 | tee "$RUNNER_TEMP/quality-go/conversation-export.log"
       - name: Verify history, keyword repair and managed profiles
         if: >-
           needs.scope.outputs.full != 'true' &&
@@ -1497,6 +1504,7 @@ jobs:
           FULL: ${{ needs.scope.outputs.full == 'true' }}
           SPEECH: ${{ contains(needs.scope.outputs.model_cases, 'dispatch-current') }}
           BACKUP: ${{ contains(needs.scope.outputs.model_cases, 'backup-download-current') }}
+          SHARE: ${{ contains(needs.scope.outputs.model_cases, 'conversation-share-current') }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/quality-browser"
@@ -1507,6 +1515,7 @@ jobs:
             specs=(plan.spec.ts task-workspace.spec.ts)
             if [[ "$SPEECH" == true ]]; then specs+=(speech-stream.spec.ts); fi
             if [[ "$BACKUP" == true ]]; then specs+=(backup.spec.ts); fi
+            if [[ "$SHARE" == true ]]; then specs+=(conversation-export.spec.ts); fi
           fi
           npm run e2e -- "${specs[@]}" --retries=0 --output="$RUNNER_TEMP/quality-browser/pc" \
             2>&1 | tee "$RUNNER_TEMP/quality-browser/pc.log"
