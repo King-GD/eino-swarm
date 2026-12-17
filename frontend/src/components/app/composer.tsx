@@ -848,7 +848,7 @@ export function Composer({
             }}
           />
 
-          <div className="composer-toolbar flex flex-wrap items-center gap-1 px-2 pb-2">
+          <div className="composer-toolbar flex flex-nowrap items-center gap-1 px-2 pb-2">
             <input
               ref={fileRef}
               type="file"
@@ -866,6 +866,7 @@ export function Composer({
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  className="shrink-0"
                   disabled={disabled}
                   onClick={() => fileRef.current?.click()}
                   aria-label={t("composer.attach")}
@@ -897,7 +898,7 @@ export function Composer({
                   variant="outline"
                   className={cn(
                     chromeTypeClass,
-                    "h-7 gap-1.5 border-transparent px-2 text-[length:var(--chrome-font-size)] font-medium text-content-foreground",
+                    "h-7 shrink-0 gap-1.5 border-transparent px-2 text-[length:var(--chrome-font-size)] font-medium text-content-foreground",
                   )}
                 >
                   <ShieldCheck className="size-3.5" />
@@ -909,7 +910,7 @@ export function Composer({
               </TooltipContent>
             </Tooltip>
 
-            <div className="wb-composer-actions ml-auto flex items-center gap-1">
+            <div className="wb-composer-actions ml-auto flex min-w-0 flex-[0_1_auto] flex-nowrap items-center justify-end gap-1">
               {hideModels ? null : (
                 <ModelPicker
                   open={composerMenu === "model"}
@@ -932,7 +933,7 @@ export function Composer({
                 <Button
                   size="icon"
                   variant="secondary"
-                  className={cn("size-8 rounded-full", restoreStop && "pointer-events-auto")}
+                  className={cn("size-8 shrink-0 rounded-full", restoreStop && "pointer-events-auto")}
                   disabled={stopping}
                   onClick={onStop}
                   aria-label={t(stopping ? "composer.stopping" : "composer.stop")}
