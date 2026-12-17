@@ -6382,11 +6382,15 @@ for the exact package and original-device acceptance requirements.
 - For documentation-only changes, run `python3 tools/docs_check.py` when
   checking links and contract references. `make docs-check` also runs the
   Python tools test suite.
-- Run the full checks when the affected behavior cannot be bounded to specific
-  suites, or when the integration or release workflow requires them. Keep the
-  full suite's 25-minute Go package timeout for that workflow. A timed-out run
-  remains incomplete. Base a retry on the failing test, timing evidence or
-  a confirmed environment change, and report which checks passed.
+- For a small change with a clear scope, run only the relevant checks above.
+  Once they pass, commit, integrate into local `main` and push `main`. Rerun
+  affected checks before pushing if integration changes what was tested.
+- Run the full suite if the impact cannot be bounded. Before every release,
+  run the [full release checks](../AGENTS.md#small-changes-and-release-checks)
+  on the final candidate. Keep the full suite's 25-minute Go package timeout.
+  A timed-out run remains incomplete. Base a retry on the failing test,
+  timing evidence or a confirmed environment change, and report which
+  checks passed.
 - On macOS ARM64, an old Go 1.26 patch release can crash or stall its race
   child before the requested shell starts. Preserve the first tool receipt,
   the child identity and its crash or sample stack. For the confirmed Go

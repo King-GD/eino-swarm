@@ -43,8 +43,21 @@ check inputs/admission, finish headless preparation, freeze the candidate, then
 run the affected guest scenarios serially through cleanup. It preserves the
 required checks below; ordinary smoke does not replace specialized acceptance.
 
-Before finishing any change: **it compiles, the relevant tests pass, and the docs match.**
-For local work, start with the regression for the affected behavior. Run Go
+`go run ./cmd/zwai desktop` (and `web`) rebuilds `frontend/dist` when sources
+change. `make build` generates it before embedding. Native iOS/Android trees
+under `mobile/ios` and `mobile/android` stay in git (Pods/.gradle/build stay out).
+Do not `cap add` those platforms again.
+
+## Small changes and release checks
+
+**For a small change with a clear scope, run only the checks that cover the
+affected behavior and its callers.** Once the changed code compiles, those
+checks pass and the docs match, commit the change and integrate it into
+local `main`. If integration changes what was tested, rerun the affected
+checks. Push `main` and verify that the remote contains the commit.
+Merging into `main` alone does not require a full test run.
+
+Start with the regression for the affected behavior. Run Go
 tests with `-race` in the changed package and at affected caller boundaries.
 Use a test filter in large suites such as `internal/engine`. A two-minute
 package timeout is a starting point for a focused Go run. Use the scenario's
@@ -53,15 +66,16 @@ the affected frontend and run its relevant tests. For user-visible changes,
 exercise the affected E2E flows. Follow the specialized model-check and native
 acceptance rules below when the change reaches those paths.
 
-Run the repository-wide checks when impact cannot be bounded to specific
-suites or when the integration or release workflow calls for them. A timeout
-records an incomplete run. Preserve it and use evidence to choose the next
-test. Report the scope actually verified. See [Testing](docs/TESTING.md#choosing-checks-for-a-local-change).
+Run repository-wide checks when the impact cannot be bounded. A timeout
+leaves a check incomplete. Preserve the evidence, use it to choose the next
+test and report what passed.
+See [Testing](docs/TESTING.md#choosing-checks-for-a-local-change).
 
-`go run ./cmd/zwai desktop` (and `web`) rebuilds `frontend/dist` when sources
-change. `make build` generates it before embedding. Native iOS/Android trees
-under `mobile/ios` and `mobile/android` stay in git (Pods/.gradle/build stay out).
-Do not `cap add` those platforms again.
+**Before every release, run the full test workflow on the final `main`
+candidate**, even if every change was small. Run `make check`,
+`make model-check` and `(cd mobile && npm run e2e)`. Complete the required
+native acceptance and platform checks before publishing each platform.
+All required checks must pass. Earlier focused runs cannot replace them.
 
 ## Non-negotiables
 
@@ -844,7 +858,8 @@ feature.
 ## Serial Issue integration and release
 
 - Finish and push each Issue as its own coherent commits, then integrate its
-  complete branch into local `main`, validate that candidate, and push `main`.
+  complete branch into local `main`, apply the
+  [checks for its scope](#small-changes-and-release-checks) and push `main`.
   Before the next Issue, fetch and synchronize this `main`; create or update
   the next task worktree from it. Do not keep independent tasks on stale bases.
 - Unrelated edits in another checkout do not block task commits or packaging.
