@@ -44,7 +44,7 @@ func backupFileMessageHandler(expectedURL string, choose func(application.Window
 }
 
 var (
-	saveBackupDialog = func(opts *application.SaveFileDialogOptions) (string, error) {
+	saveFileDialog = func(opts *application.SaveFileDialogOptions) (string, error) {
 		return application.Get().Dialog.SaveFileWithOptions(opts).PromptForSingleSelection()
 	}
 	openBackupDialog = func(opts *application.OpenFileDialogOptions) (string, error) {
@@ -55,7 +55,7 @@ var (
 func chooseNativeBackupFile(window application.Window, req backupFileRequest) (string, error) {
 	switch req.Action {
 	case "save":
-		return saveBackupDialog(saveBackupOptions(req, window))
+		return saveFileDialog(saveBackupOptions(req, window))
 	case "open":
 		return openBackupDialog(openBackupOptions(req, window))
 	default:

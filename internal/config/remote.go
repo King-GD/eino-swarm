@@ -22,6 +22,12 @@ const (
 	DefaultRemoteKeepAwake    = true
 	DefaultGatewayOrigin      = "https://ai.fofa.info:2440"
 	MaxRemoteDisplayName      = 40
+
+	// Conversation sharing v1 is discovered on the account's configured
+	// Gateway. Accept only the protocol routes implemented by this client.
+	GatewayCapabilitiesPath = "/client/models/v1/capabilities"
+	GatewaySharesPath       = "/client/desktop/v1/shares"
+	GatewayShareViewerPath  = "/share"
 )
 
 // RemoteConfig is the phone-pairing channel. A blank HubURL uses the official
