@@ -105,13 +105,19 @@ var executablePath = os.Executable
 // ThisBuild is the binary that is starting. A stat failure leaves the file
 // identity empty; version comparison still works for a stamped release.
 func ThisBuild(version string) Build {
-	b := Build{Version: version}
 	exe, err := executablePath()
 	if err != nil {
-		return b
+		return Build{Version: version}
 	}
-	b.Dev, b.Ino = fileIdentity(exe)
-	return b
+	return BuildAt(exe, version)
+}
+
+// BuildAt takes the same file identity as ThisBuild before an installed
+// executable is launched. Callers requiring positive identification must
+// reject a missing identity.
+func BuildAt(exe, version string) Build {
+	dev, ino := fileIdentity(exe)
+	return Build{Version: version, Dev: dev, Ino: ino}
 }
 
 // SameEngine reports whether the live process is this binary. A different

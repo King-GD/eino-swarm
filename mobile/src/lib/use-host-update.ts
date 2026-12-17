@@ -82,7 +82,7 @@ export function useHostUpdate(owner: SavedLink | undefined, link: RemoteLink | n
     if (pending) change(owner, previous => ({ ...previous, attempt: { ...pending, stage: "unconfirmed" } }))
   }, [owner, change, record])
 
-  const check = useCallback(async (manual: boolean) => {
+  const check = useCallback(async function check(manual: boolean) {
     const { owner, link, startup } = latest.current
     if (!owner || !link || !current({ owner, link })) return
     const scope = { owner, link }
@@ -101,7 +101,7 @@ export function useHostUpdate(owner: SavedLink | undefined, link: RemoteLink | n
     if (running && current(running.scope)) {
       if (manual && !running.manual) {
         running.manual = true
-        change(owner, previous => ({ ...previous, manual: true, check: previous.check ?? { status: "checking" } }))
+        change(owner, previous => ({ ...previous, manual: true, check: { status: "checking" } }))
       }
       return
     }
@@ -132,7 +132,11 @@ export function useHostUpdate(owner: SavedLink | undefined, link: RemoteLink | n
     } finally {
       if (checking.current === job) {
         checking.current = undefined
-        if (current(scope)) change(owner, previous => {
+        // A manual tap during automatic discovery still needs one fresh
+        // lookup. The host admits a single check per link at a time.
+        if (current(scope) && !manual && job.manual) {
+          void check(true)
+        } else if (current(scope)) change(owner, previous => {
           if (previous.attempt && !terminal(previous.attempt)) return previous
           const prior = previous.check
           // Foreground checks can land while the confirmation sheet is open.

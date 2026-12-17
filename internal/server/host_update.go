@@ -6,7 +6,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/update"
 )
 
-// ActiveWork includes the job that owns a Linux host update while its phone
+// ActiveWork includes the job that owns a host update while its phone
 // is disconnected. The idle watcher and the final idle commit use this count.
 func (s *Server) ActiveWork() int {
 	s.presence.mu.Lock()

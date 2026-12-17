@@ -8,9 +8,9 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/update"
 )
 
-// ConfigureHostUpdate attaches the portable Linux installer after Listen has
-// bound the address the replacement must keep. Existing phone pumps read it
-// from their host, including those connected during engine startup.
+// ConfigureHostUpdate binds either the installed Mac desktop or the Linux
+// supervisor to the paired links. Existing pumps see the Linux installer
+// even when it is attached after the listener has bound its address.
 func (a *App) ConfigureHostUpdate(ctx context.Context, current string, opts update.HostUpdateOptions) {
 	a.hostUpdate = update.NewHostService(ctx, a.Config.DataDir(), current, opts, a.Server.HoldHostUpdate, a.Logger)
 	a.Remote.SetHostUpdater(a.hostUpdate)

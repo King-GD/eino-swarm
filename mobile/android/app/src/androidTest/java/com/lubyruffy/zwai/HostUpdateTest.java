@@ -7,7 +7,10 @@ import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -17,7 +20,7 @@ import java.util.ArrayDeque;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-/** The disposable package selects /?mock=1&tick=0&host-update=1 before the app loads. */
+/** A disposable package selects host-update=1 (Linux) or host-update=mac before the app loads. */
 @RunWith(AndroidJUnit4.class)
 public class HostUpdateTest {
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
@@ -25,6 +28,15 @@ public class HostUpdateTest {
 
     @Test
     public void pairedLinuxHostCompletesOnlyAfterReconnect() throws Exception {
+        checkHostUpdate(false);
+    }
+
+    @Test
+    public void pairedMacHostUpdateFromMenu() throws Exception {
+        checkHostUpdate(true);
+    }
+
+    private void checkHostUpdate(boolean manual) throws Exception {
         Intent intent = instrumentation.getTargetContext().getPackageManager()
             .getLaunchIntentForPackage(instrumentation.getTargetContext().getPackageName());
         assertNotNull(intent);
@@ -32,12 +44,20 @@ public class HostUpdateTest {
         Activity activity = instrumentation.startActivitySync(intent);
         assertTrue(activity instanceof MainActivity);
         try {
-            waitFor("Update available on Walkthrough PC · 1.2.3 → 1.2.4");
-            click(waitFor("Update this host"));
+            String offer = "Update available on Walkthrough PC · 1.2.3 → 1.2.4";
+            if (manual) {
+                waitFor("Stop");
+                tap(waitFor("Back"));
+                tap(waitFor("Menu"));
+                assertNull("This case requires a manual check", find(offer));
+                tap(waitFor("Check this host for updates"));
+            }
+            waitFor(offer);
+            tap(waitFor("Update this host"));
             waitFor("Update Walkthrough PC?");
             waitFor("1.2.3 → 1.2.4");
             screenshot("confirmation");
-            click(waitFor("Confirm update"));
+            tap(waitFor("Confirm update"));
             waitFor("Waiting for the host to finish restoring…");
             assertNull("The new version has not finished restoring", find("Host update complete"));
             screenshot("restoring");
@@ -81,9 +101,23 @@ public class HostUpdateTest {
         return null;
     }
 
-    private void click(AccessibilityNodeInfo node) {
-        assertTrue(node.isEnabled());
-        assertTrue("The native accessibility click must reach the app", node.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    private void tap(AccessibilityNodeInfo node) {
+        assertEquals(instrumentation.getTargetContext().getPackageName(), String.valueOf(node.getPackageName()));
+        assertTrue(node.isEnabled() && node.isClickable());
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        assertFalse(bounds.isEmpty());
+        long start = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                bounds.centerX(), bounds.centerY(), 0);
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            try {
+                assertTrue("The touch must reach the app", ui.injectInputEvent(event, true));
+            } finally {
+                event.recycle();
+            }
+        }
     }
 
     private void screenshot(String phase) throws Exception {

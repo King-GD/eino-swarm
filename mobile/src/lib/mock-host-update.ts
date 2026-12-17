@@ -16,12 +16,16 @@ const attempts = new Map<string, Attempt>()
  *  its real operations, including application-level reconnect handling. */
 export function withMockHostUpdate(link: RemoteLink, saved: SavedLink): RemoteLink {
   const fixture = new URLSearchParams(location.search).get("host-update")
-  if (fixture !== "1" && fixture !== "pending") return link
+  const mac = fixture === "mac"
+  if (fixture !== "1" && fixture !== "pending" && !mac) return link
+  // Exercise the manual path from a direct session. Only a user check
+  // should switch this session to the relay for host updates.
+  if (mac) link.systemUpdateRequiresRelay = true
   const rpc = link.rpc.bind(link)
   link.rpc = async (req, opts) => {
     const attempt = attempts.get(saved.fingerprint)
     const elapsed = attempt ? Date.now() - attempt.started : -1
-    const restarting = fixture === "1" && elapsed >= restartAt
+    const restarting = fixture !== "pending" && elapsed >= restartAt
     const version = restarting ? targetVersion : currentVersion
     const reply = (part: Partial<RemoteResponse>): RemoteResponse => ({ v: PROTOCOL_V, id: req.id ?? "", ok: true, ...part })
     if (req.op === OpMeta) {
@@ -30,6 +34,7 @@ export function withMockHostUpdate(link: RemoteLink, saved: SavedLink): RemoteLi
         ...(restarting && (!attempt?.verified || elapsed < restoredAt) ? { startup: "restoring" } : {}),
       }
     }
+    if (mac && req.op === OpHostUpdateCheck && !req.fresh) return reply({ ok: false, code: "expected_manual_check" })
     if (req.op === OpHostUpdateCheck) return reply({ host_update_offer: version === targetVersion
       ? { status: "current", current: version }
       : { status: "available", current: version, offer: { version: targetVersion } },
@@ -38,8 +43,8 @@ export function withMockHostUpdate(link: RemoteLink, saved: SavedLink): RemoteLi
       if (!req.host_update_verify) return reply({ ok: false, code: "update_verification_required" })
       if (!attempt) {
         const challenge = req.operation_id.replaceAll("-", "").repeat(2)
-        attempts.set(saved.fingerprint, { id: req.operation_id, started: Date.now(), challenge, verified: false })
-        if (fixture === "1") window.setTimeout(() => {
+        attempts.set(saved.fingerprint, { id: req.operation_id, started: Date.now(), challenge, verified: mac })
+        if (fixture !== "pending") window.setTimeout(() => {
           if (!link.alive()) return
           const disconnected = link.onDisconnect
           link.close()

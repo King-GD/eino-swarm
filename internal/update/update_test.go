@@ -413,7 +413,7 @@ func TestDefaultFetchRejectsARedirectOffGitHub(t *testing.T) {
 
 func TestDownloadAndUnzipRejectGarbage(t *testing.T) {
 	svc := &Service{}
-	if err := svc.download(context.Background(), "https://evil.example/a.zip", filepath.Join(t.TempDir(), "a.zip")); err == nil {
+	if err := svc.download(context.Background(), &Offer{AssetURL: "https://evil.example/a.zip"}, filepath.Join(t.TempDir(), "a.zip"), nil); err == nil {
 		t.Fatal("foreign url")
 	}
 	svc.Fetch = func(context.Context, string) (*http.Response, error) {
@@ -425,7 +425,7 @@ func TestDownloadAndUnzipRejectGarbage(t *testing.T) {
 		}, nil
 	}
 	asset := "https://github.com/" + ReleaseRepo + "/releases/download/v1.2.4/zwai-1.2.4-darwin-arm64.zip"
-	if err := svc.download(context.Background(), asset, filepath.Join(t.TempDir(), "a.zip")); err == nil {
+	if err := svc.download(context.Background(), &Offer{AssetURL: asset}, filepath.Join(t.TempDir(), "a.zip"), nil); err == nil {
 		t.Fatal("404")
 	}
 	dir := t.TempDir()

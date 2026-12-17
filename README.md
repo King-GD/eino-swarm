@@ -91,7 +91,12 @@ Web UI and needs neither Go nor Node on the target. The printed URL is local;
 remote access still requires the existing authenticated server configuration.
 See [Linux packaging and acceptance](docs/RELEASE.md#linux-amd64arm64-webcli-packages).
 
-For unattended updates, [set up the Linux boot service once](docs/RELEASE.md#unattended-linux-host-updates).
+To update a Mac from a paired phone, run a released `zwai.app` that supports
+phone updates. On the phone, select that Mac and choose **Menu → Check this
+host for updates**. [Review the version and confirm](mobile/README.md#paired-host-updates)
+to restart zwai on the Mac.
+
+For unattended Linux updates, [set up the boot service once](docs/RELEASE.md#unattended-linux-host-updates).
 Then choose **Check this host for updates** from the paired phone's menu.
 The host stages the package for its architecture and keeps the previous data
 and executable available until the initiating phone verifies the trial.

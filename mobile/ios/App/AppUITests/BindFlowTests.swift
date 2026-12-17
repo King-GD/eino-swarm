@@ -41,17 +41,30 @@ final class BindFlowTests: XCTestCase {
   }
 
   func testPairedLinuxHostUpdateSurvivesReconnect() throws {
+    try checkHostUpdate(manual: false)
+  }
+
+  func testPairedMacHostUpdateFromMenu() throws {
+    try checkHostUpdate(manual: true)
+  }
+
+  private func checkHostUpdate(manual: Bool) throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launch()
+    if manual { XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 12)) }
     let back = app.buttons["Back"]
     if back.waitForExistence(timeout: 5) { back.tap() }
     let notice = app.staticTexts["Update available on Walkthrough PC · 1.2.3 → 1.2.4"]
-    XCTAssertTrue(notice.waitForExistence(timeout: 12), "the packaged app must show the selected host's version offer")
+    if !manual { XCTAssertTrue(notice.waitForExistence(timeout: 12)) }
+    XCTAssertTrue(app.buttons["Menu"].waitForExistence(timeout: 8))
+    if manual { XCTAssertFalse(notice.exists) }
     app.buttons["Menu"].tap()
-    XCTAssertTrue(app.descendants(matching: .any)["Check this host for updates"].firstMatch.waitForExistence(timeout: 5))
+    let check = app.descendants(matching: .any)["Check this host for updates"].firstMatch
+    XCTAssertTrue(check.waitForExistence(timeout: 5))
     XCTAssertFalse(app.descendants(matching: .any)["Check for updates"].firstMatch.exists)
-    app.buttons["Close"].tap()
+    if manual { check.tap() } else { app.buttons["Close"].tap() }
+    XCTAssertTrue(notice.waitForExistence(timeout: 12), "the packaged app must show the selected host's version offer")
 
     app.buttons["Update this host"].tap()
     XCTAssertTrue(app.staticTexts["Update Walkthrough PC?"].waitForExistence(timeout: 5))
