@@ -1046,6 +1046,20 @@ quiet once it finishes successfully. A blank response with no tool result or
 report continues once in the same turn. A second empty response visibly fails. This
 also applies to **Run now**.
 
+With answer verification enabled in **Settings → Swarm**, a check that
+only announces its next action without a result can fail with
+`scheduled_preamble_only`. The reply stays out of later conversation history.
+Three consecutive failures of this kind pause that recurring check. Open
+**Scheduled**, review the task description and the selected model, then
+resume the check. An unchanged result or an explanation of a blocker can
+still be a complete answer.
+
+For long conversations, the automatic compression setting in **Settings →
+Swarm** also limits how much history a scheduled check accumulates before
+folding it into a briefing. This works for account models with large context
+windows. To investigate a check, select its turn in **Trace**, expand the
+full log and open the model call details. Older calls can lack finish data.
+
 If the manager writes a tool call in its answer, the check tells you the
 call did not run. It asks the manager once to use a structured tool call or
 return a text result. A second printed call leaves the check failed and

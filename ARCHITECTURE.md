@@ -446,6 +446,28 @@ correction. Trace keeps the diagnostic and the allowance stays available.
 The allowance survives restart and is independent of empty replies and claim
 verification. A repeat after the correction ends the check with an unread error.
 
+For a normal scheduled final without execution evidence,
+`internal/engine/scheduled_result.go` adds a question to the same isolated
+answer policy. The input includes the scheduled task and the candidate
+messages. A finding, unchanged state, blocker, progress report or reminder
+can fulfill the request entirely in text. The host never scores language,
+length, similarity or wording. Only the explicit `preamble_only` verdict
+with no concrete current scheduling claim rejects an announcement that
+contains no result. A policy error cannot establish that verdict. The
+candidate stays private, including raw Responses output, and the check ends
+with an unread `scheduled_preamble_only` error without a manager retry.
+Recorded tool results, reports, worker progress, history reports and
+iteration limits retain their existing paths.
+
+`internal/store/scheduled_preamble.go` uses the predecessor recorded when
+each recurring fire is claimed. Only the current active owner can extend a
+consecutive count. The third confirmed error pauses that schedule in the
+same transaction as the count update. A busy skip leaves the link alone.
+A different outcome breaks the streak. Resume, rearm and edits affecting
+execution detach the previous owner. No text or wall-clock ordering is used
+to recreate these links. The count and pause precede worker retention so
+that a paused wake cannot keep workers alive by itself.
+
 Manager prose admission for scheduled-work claims lives in
 `internal/engine/schedule_answer.go` and `manager_answer_buffer.go`. Successful
 arming tool receipts include an English and a Chinese confirmation rendered by
@@ -477,12 +499,15 @@ needs an exact `scope_quote` from the claim's passage, and a claimed schedule
 ID must occur in that passage. If a classifier still returns an external item,
 the decoder requires its exact candidate quote, the external operator's
 verbatim `scope_quote` inside it, and the absence of an app schedule ID.
-The policy request carries candidate `messages` and `now`. After a persisted
+The policy request carries candidate `messages` and `now`, plus
+`scheduled_task` only when the result question applies. The optional
+Decisions prefilter then screens both possible claims and preambles.
+Only chat extraction can provide the verdict. After a persisted
 invalid result, the next chat extraction can also carry a complete bounded index
 of the candidate's sentences in `sources`. References select an inclusive range
 within one original message. The destination range must be inside the quoted
 range. The request never carries a schedule inventory. Decisions screening and
-candidates beyond the index limits use the original two fields. Code checks an
+candidates beyond the index limits omit the index. Code checks an
 explicit ID against the persisted object together with any explicitly stated scope. Without an
 ID or explicit scope, a concrete claim must have exactly one object satisfying all
 state, cadence, time and ownership requirements. Multiple matches refuse with
@@ -539,7 +564,9 @@ This decision does not establish a false schedule claim or consume its
 correction allowance.
 The same turn, Registry and workers keep their identities. An executable goal
 or active same-thread wake permits the next manager work slice with real tool
-receipts. An ordinary turn whose final candidate exhausted consecutive invalid
+receipts. A scheduled check without a real tool receipt or explicit report
+instead waits for human Continue or Stop after deferral. This rule also
+applies to a restored deferred answer. An ordinary turn whose final candidate exhausted consecutive invalid
 responses uses its actual tool receipts for a tool-free rewrite in the same
 turn. The rewrite drops superseded private prose and answer markers from its
 input, including legacy checkpoint history. It retains reasoning, Responses
@@ -1588,7 +1615,7 @@ test clock and is imported only by tests.
 | `internal/mcpclient` | MCP client sessions, transport adaptation, static lazy discovery/call proxies, timeouts and connection cleanup. |
 | `internal/memory` | a project's memory as files: `MEMORY.md` notes under a character budget, `skills/<name>/SKILL.md` procedures, the manager tools (`memory`, `skill_view`, `skill_manage` including `merge`), in-memory notes drafts with revision-checked commit, the prompt sections they are rendered into, the reviewer's instruction, and the deterministic family fold that keeps one subject as one skill. A copied skill is a separate file with `origin_*` front matter so a later pull can read the source; the prompt and `skill_view` do not include that link. Owns the files; knows nothing about conversations. |
 | `internal/workerstate` | the manager's System-message worker snapshot: `source: "runtime_worker_roster"`, an explicit historical-state note, and every worker's `agent_id`, role and `running` / `done` / `failed` status. Shared by runtime restoration and the offline model; it is neither tool history nor human authorization. |
-| `internal/engine` | one runtime per conversation: starts turns, queues follow-ups, steers running ones, preempts the current manager tool so unread steering lands on this turn, retracts one unread steer, interrupts, resumes leftover turns (and their in-flight sub-agents) after a crash or quit, keeps a rolling session briefing from the event log, folds earlier replay on `/compact` or automatically when a manager Generate would exceed `swarm.auto_compact_tokens` (microcompact of replayable tool results first, then the session briefing, optional pinned summarizer last; summarizer input is newest-first under a rune cap), pursues a standing `/goal` across turns until `complete_goal`, `block_goal`, an ordinary failed turn that is not a recoverable model error, a no-progress continuation (`goal_idle`), a pending thread wake (waiting is the next turn), a clear/interrupt, or `swarm.goal_max_auto_turns` (truncated tool JSON / `429` / a dropped stream / a mid-stream TCP read timeout retry in-turn then auto-continue), converts `swarm.Notification`s into persisted events, manages workspaces, projects and titles (placeholder, then a generated name), runs the post-turn memory review from effective events (successful turns receive a full review regardless of manager writes; failed project turns allow human requirements only; skill families fold only after successful turns), and resolves an in-app terminal's working directory from the conversation or project the client named. A clock + ticker (`StartScheduler`) fires due waits (`schedule_fired`) or skips a busy target (`schedule_skipped`) without bursting missed ticks; event kinds `schedule` / `schedule_fired` / `schedule_skipped` / `schedule_report` / `schedule_cancelled` are the wire contract. |
+| `internal/engine` | one runtime per conversation: starts turns, queues follow-ups, steers running ones, preempts the current manager tool so unread steering lands on this turn, retracts one unread steer, interrupts, resumes leftover turns (and their in-flight sub-agents) after a crash or quit, keeps a rolling session briefing from the event log, folds earlier replay on `/compact` or automatically when a manager request would exceed its prompt trigger (capped at `swarm.auto_compact_tokens` for scheduled checks) (microcompact of replayable tool results first, then the session briefing, optional pinned summarizer last; summarizer input is newest-first under a rune cap), pursues a standing `/goal` across turns until `complete_goal`, `block_goal`, an ordinary failed turn that is not a recoverable model error, a no-progress continuation (`goal_idle`), a pending thread wake (waiting is the next turn), a clear/interrupt, or `swarm.goal_max_auto_turns` (truncated tool JSON / `429` / a dropped stream / a mid-stream TCP read timeout retry in-turn then auto-continue), converts `swarm.Notification`s into persisted events, manages workspaces, projects and titles (placeholder, then a generated name), runs the post-turn memory review from effective events (successful turns receive a full review regardless of manager writes; failed project turns allow human requirements only; skill families fold only after successful turns), and resolves an in-app terminal's working directory from the conversation or project the client named. A clock + ticker (`StartScheduler`) fires due waits (`schedule_fired`) or skips a busy target (`schedule_skipped`) without bursting missed ticks; event kinds `schedule` / `schedule_fired` / `schedule_skipped` / `schedule_report` / `schedule_cancelled` are the wire contract. |
 | `internal/search` | ⌘K and paired-phone ranking. FTS5 is always on. The effective embedding model enables query vectors, which fuse with keywords via reciprocal rank fusion (`k=60`). Indexing embeddings is a background queue so a turn is not blocked on `/embeddings`. A failed query embed falls back to keywords. |
 | `internal/clients` | Retained parsers for local Claude, Codex and Cursor transcripts. Application endpoints return disabled compatibility responses without calling the scanner or transcript reader. |
 | `internal/server` | gin: REST, SSE, upload/download, trace, PTY terminals, embedded assets. See [docs/API.md](docs/API.md). |
@@ -2306,8 +2333,9 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    the worker-watchdog failure limit retain their stop/cleanup boundaries.
    Before a scheduled turn returns from `runManager`, its current final text
    and durable tool-result/report events are checked (`schedule_completion.go`).
-   After the tool-markup check, automatic tool selection allows a nonempty
-   text result to finish through the existing findings fallback. A blank final with no
+   With automatic tool selection, a text result that passes the tool-markup
+   and answer checks can finish through the existing findings fallback.
+   A confirmed preamble without a result ends in an unread error. A blank final with no
    real tool result or report preserves the transcript and continues once
    in the same registry and turn. A second empty response remains an error.
    Model-error cleanup results are excluded. Explicit empty reports retain
@@ -2422,7 +2450,10 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    `max(swarm.compact_output_reserve, swarm.max_completion_tokens)` tokens
    under the ceiling, because the request's `max_tokens` is counted against
    the window. An unknown
-   window uses `swarm.auto_compact_tokens`. Unbilled replay, including tool
+   window uses `swarm.auto_compact_tokens`. Automatic and manual scheduled fires
+   cap the known-window trigger at that same setting before each manager request.
+   This leaves the model catalog and ordinary goal trigger intact.
+   Unbilled replay, including tool
    results, estimates ASCII and non-ASCII text plus message framing before that check;
    event-log session memory uses the same estimate. A context-length rejection
    stores a lower per-model window when the error names a smaller ceiling,
@@ -2460,8 +2491,12 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    `BeforeModelRewriteState` middleware first clears older **replayable**
    tool results (file bodies, listings — not spawn/memory) once billed or
    estimated prompt tokens exceed the compact trigger (percent of a confirmed
-   window, else `swarm.auto_compact_tokens`). If that is
-   not enough, it folds older messages into a briefing. The preferred
+   window, else `swarm.auto_compact_tokens`, also capped at that setting on
+   scheduled checks). If that is insufficient, it folds older messages into
+   a briefing. Replay carries each message's private conversation and sequence
+   identity through checkpoints. Only folded occurrences advance the compact
+   watermark. Retained replay rows never become a second copy on persistence.
+   The preferred
    briefing is the conversation's rolling **session memory** (refreshed
    from the event log at token/tool breakpoints, newest events that fit a
    hard rune cap, tool results clipped harder than answers). A briefing that
@@ -3961,6 +3996,13 @@ freeze each recorded model request to its owner after shared backoff admission; 
 stream completion does not move the bill. Parked gaps retain the last owner,
 backoff observations sample their occurrence owner, and auxiliary post-turn
 models retain their original fixed turn. Trace queries use those recorded IDs.
+
+Each recorded model request observes terminal status and local function
+signals before and after SDK decoding. A request-local collector joins the
+HTTP headers and Chat or Responses envelope with the decoded output, including
+stream failures. Only bounded reason codes, signal state and a validated
+request ID accompany existing usage in `llm_calls`. The SDK receives the same
+body bytes. The observer has no execution or retry authority.
 
 The Injector also binds the worker invocation's fixed identity to each model
 request. Provider call records persist its positive worker generation only for

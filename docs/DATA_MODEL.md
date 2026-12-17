@@ -507,6 +507,14 @@ them and deleting the project removes them with it.
 
 ## `messages` — the transcript the model sees
 
+Replay attaches the stored conversation and message sequence to each input
+occurrence, including repaired manager answers. This private position can
+survive a checkpoint. Compaction advances `compact_through_seq` only through
+identified occurrences in the folded prefix. Identical text in the retained
+tail keeps its own position. Saving the new turn skips retained replay rows.
+Unmarked live messages and older checkpoints cannot advance the position by
+text matching.
+
 The conversation as the **model** reads it, replayed into the next turn. Tool
 calls and tool results are kept verbatim rather than summarized, because a model
 that sees a truncated tool result will re-run the tool.
@@ -613,6 +621,11 @@ rewinding the source turn removes its override with it. Ordinary model switching
 never writes this field. See `C-037` and `internal/store/worker_model_recovery.go`.
 
 ## `pending_schedule_answers` — private admission and recovery state
+
+A scheduled preamble identified by the tool-free policy follows ordinary
+private rejection. No answer is added to `messages`. The terminal error
+carries the reason `scheduled_preamble_only` and, when applicable, the
+consecutive count or pause outcome. Raw policy output is never a receipt.
 
 | column | type | notes |
 |---|---|---|
@@ -814,7 +827,7 @@ successful recovery both use `wait_ms:0`. A recovery receipt identifies the
 same candidate as its earlier waits and does not carry candidate prose. Invalid retry `detail`
 is one of `missing_message`, `json`, `trailing`, `claim_list`, `claim_meaning`,
 `claim_shape`, `unspecified_scope_quote`, `scope_quote`, `schedule_id`,
-`quote_not_in_candidate`, `next_run_at` or `decision_response`. Deferred
+`quote_not_in_candidate`, `next_run_at`, `scheduled_result` or `decision_response`. Deferred
 `detail` identifies the limit as `unavailable`, `invalid` or `attempts`.
 `last_failure` carries the final attempt's code and optional allowlisted
 invalid detail on deferral. It remains absent when older recovery records
@@ -905,8 +918,16 @@ the shared service failure. See `C-029`.
 | `input_chars`, `output_chars` | request and response size |
 | `prompt_tokens`, `completion_tokens`, `total_tokens` | billed usage from the endpoint. Zero means it did not say; the UI must not invent a tokenizer |
 | `cached_tokens`, `reasoning_tokens` | prompt-cache hits and thinking tokens, when the endpoint reports them |
+| `finish_reason` | bounded protocol reason for the model output. Unknown free-form reasons become `other` |
+| `response_status` | native Responses terminal status, separate from the normalized reason |
+| `tool_call_signal` | local function signal at the adapter boundary, one of `none`, `decoded`, `unparsed`, `unknown` when observed |
+| `request_id` | a single 32-hex-digit Gateway request identifier, when supplied |
 | `duration_ms` | wall clock |
 | `err` | the endpoint's error, when there was one |
+
+The four model outcome columns are optional. Existing rows retain no value.
+No response body or tool arguments are stored in them. A decoded fragment
+can precede a stream error. See [Trace](API.md) for the evidence limits.
 
 The worker generation comes from the fixed invocation identity in model-call
 context, only when its agent ID matches the model's actual caller. The request
@@ -1067,6 +1088,7 @@ engine enforces that exactly one is set.
 | `next_run_at`, `last_run_at` | UTC. Due = `status=active` AND `next_run_at <= now` |
 | `run_count`, `max_runs`, `until_at` | `0` / null means until cancelled |
 | `created_by` | `human` or `manager` |
+| `last_check_id` | Internal ID of the latest claimed recurring run for this task. Busy skips leave it unchanged. Resume, rearm and edits affecting the task, cadence, model or destination clear the link |
 | `armed_turn_id` | exact manager tool turn that last armed this thread wake, written in the same transaction as its create/replace/recadence. Initially empty for untouched legacy rows and public/human creates; a later manager tool arm records its turn without changing `created_by`. Goal completion filters manager-created thread wakes and uses this identity as well as the claimed run, so consuming a one-shot and creating a new wake ID cannot evade the same-turn conflict. Internal lifecycle metadata (`json:"-"`), not a client-supplied goal association; legacy rows are not heuristically backfilled |
 | `created_at`, `updated_at` | |
 
@@ -1089,11 +1111,20 @@ pinned to that `project_id`.
 | `schedule_id` | which schedule fired |
 | `thread_id` | the conversation that ran: the wake target, or the results conversation for a standalone fire. A later destination edit does not move it |
 | `turn_id` | the turn that ran, when one started. Empty on a skip |
+| `previous_check_id` | Internal predecessor captured in the same transaction that claims the run and updates the schedule link |
+| `preamble_streak` | Count of consecutive confirmed preambles on this schedule through this run. Defaults to zero and omitted from JSON at zero |
 | `kind` | `thread` or `standalone` at claim time. Quiet archive uses this, not the schedule row after a destination edit. Empty on fires claimed before the column: those still follow the schedule row |
 | `status` | `skipped_busy`, `running`, `findings`, `quiet`, `error` |
 | `summary` | short findings text from a fire. The inbox does not paint it on live rows; **Open findings** opens the conversation. Empty on quiet |
 | `unread` | true for `findings` and `error`. Quiet runs are not unread |
 | `created_at`, `updated_at`, `ended_at` | `ended_at` is null while `running` |
+
+Only an active repeating schedule that still owns this running fire, turn
+and destination can record a preamble. The immediately preceding run must
+be an error on the same schedule with a stored count to extend the streak.
+The count and the pause at three commit together before ordinary terminal
+processing. A failed write rolls both back. Old rows start unlinked with zero
+count. The engine never infers a count from an existing error or message.
 
 ## On disk
 

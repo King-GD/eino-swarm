@@ -53,7 +53,7 @@ func TestRunNowWithoutWorkOrReportFailsAfterOneContinuation(t *testing.T) {
 
 // A free-form final answer cannot be classified as an acknowledgement by its
 // wording. The model's terminal text must remain a valid completion channel.
-func TestScheduledTextReplyCompletesWithoutSemanticClassification(t *testing.T) {
+func TestScheduledTextResultCompletesInOneManagerRequest(t *testing.T) {
 	for _, mode := range []string{"once", "always"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("ZWAI_MOCK_SCHEDULE_ACK", mode)
@@ -99,72 +99,76 @@ func TestScheduledTextReplyCompletesWithoutSemanticClassification(t *testing.T) 
 }
 
 func TestScheduledChecksReuseTheWorkerRegistryAcrossWakes(t *testing.T) {
-	provider.SetMockScheduleSpawn(true)
-	t.Cleanup(func() { provider.SetMockScheduleSpawn(false) })
-	t.Setenv("ZWAI_MOCK_SCHEDULE_REPORT_WITHOUT_WAIT", "1")
-	t.Setenv("ZWAI_MOCK_WORKER_DELAY_MS", "2000")
-	e := newTestEngine(t)
+	// Hold both worker requests until the second manager has finished. A
+	// timer can let a worker finish naturally before the first observation.
+	e, f := newScheduleOwnershipEngine(t, "reviewer")
 	clk := newScheduleClock()
 	e.now = clk.Now
-	th, _ := e.CreateThread("", "", "")
+	th, err := e.CreateThread("Recurring inspection", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	sch := armDueWake(t, e, clk, th.ID, 60)
-
-	first, err := e.RunScheduleNow(sch.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := waitForTurn(t, e, first.ID); got.Status != store.TurnDone {
-		t.Fatalf("first check: %+v", got)
-	}
-	waitSettled(t, e, th.ID)
 	rt := e.runtimeFor(th.ID)
-	rt.mu.Lock()
-	parked := rt.parked
-	rt.mu.Unlock()
-	if parked == nil || hasKind(t, e, th.ID, KindCleanup) || e.Status(th.ID).Workers == 0 {
-		t.Fatal("the manager's report must not cancel the running sub-agents")
+	var original *swarm.Registry
+	workers := make(map[string]bool)
+	for i := range 2 {
+		if i == 1 {
+			f.setMode(2) // Report again without spawning replacements.
+		}
+		turn, err := e.RunScheduleNow(sch.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnDone {
+			t.Fatalf("check %d: status=%s error=%s", i+1, got.Status, got.Error)
+		}
+		if run := waitForScheduleRun(t, e, turn.ScheduleRunID); run.Status != store.ScheduleRunFindings {
+			t.Fatalf("check %d: report status=%s", i+1, run.Status)
+		}
+		ordinaryEventually(t, func() bool { return f.workers.Load() >= 2 }, "worker requests did not reach the HTTP adapter")
+		rt.mu.Lock()
+		reg := rt.parked
+		rt.mu.Unlock()
+		if reg == nil || (i == 1 && reg != original) || hasKind(t, e, th.ID, KindCleanup) {
+			t.Fatalf("check %d did not retain the original registry", i+1)
+		}
+		original = reg
+		progress := reg.Progress()
+		if len(progress) != 2 || f.workers.Load() != 2 || e.Status(th.ID).Workers != 2 || len(f.cancelled) > 0 {
+			t.Fatalf("check %d: workers=%+v requests=%d cancelled=%d", i+1, progress, f.workers.Load(), len(f.cancelled))
+		}
+		for _, worker := range progress {
+			if worker.AgentID == "" || !worker.Running || worker.Err != "" || i == 1 && !workers[worker.AgentID] {
+				t.Fatalf("check %d changed the live workers: %+v", i+1, progress)
+			}
+			workers[worker.AgentID] = true
+		}
 	}
 
-	second, err := e.RunScheduleNow(sch.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := waitForTurn(t, e, second.ID); got.Status != store.TurnDone {
-		t.Fatalf("second check: %+v", got)
-	}
-	waitSettled(t, e, th.ID)
-	rt.mu.Lock()
-	reused := rt.parked
-	rt.mu.Unlock()
-	if reused != parked {
-		t.Fatal("the next scheduled check must continue the same registry")
-	}
+	close(f.finish)
 	deadline := time.Now().Add(6 * time.Second)
 	for time.Now().Before(deadline) {
-		if e.Status(th.ID).Workers == 0 {
-			break
+		events, err := e.Replay(th.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		finished := make(map[string]bool)
+		for _, ev := range events {
+			if ev.Kind != swarm.NotifyFinished.String() {
+				continue
+			}
+			if !workers[ev.AgentID] || finished[ev.AgentID] || ev.Err != "" {
+				t.Fatalf("unexpected worker completion: id=%q err=%q", ev.AgentID, ev.Err)
+			}
+			finished[ev.AgentID] = true
+		}
+		if len(finished) == 2 && e.Status(th.ID).Workers == 0 && f.workers.Load() == 2 && len(f.cancelled) == 0 {
+			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if e.Status(th.ID).Workers != 0 {
-		t.Fatal("mock workers never finished")
-	}
-	events, err := e.Replay(th.ID, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	finished := 0
-	for _, ev := range events {
-		if ev.Kind == swarm.NotifyFinished.String() {
-			finished++
-			if ev.Err != "" {
-				t.Fatalf("worker failed after the scheduled handoff: %s", ev.Err)
-			}
-		}
-	}
-	if finished < 2 {
-		t.Fatalf("finished workers=%d, want the original pair", finished)
-	}
+	t.Fatalf("original workers did not finish cleanly: progress=%+v requests=%d cancelled=%d", original.Progress(), f.workers.Load(), len(f.cancelled))
 }
 
 func TestOrdinaryTurnDoesNotRequireScheduledEvidence(t *testing.T) {

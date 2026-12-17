@@ -711,7 +711,11 @@ Steer action starts it as a new turn when the PC is idle; the other rows stay
 queued while that turn runs. A later completion or failure continues the FIFO, whereas
 a second Stop leaves the remaining rows waiting. This queue runs on the paired PC;
 completion/error recovery requires the updated PC engine, not a new phone app.
-A failed scheduled check keeps its failed result and future wake.
+A failed scheduled check keeps its failed result. A recurring check normally
+keeps its next wake. With answer verification enabled, three consecutive
+confirmed replies that only announce work pause that schedule. The phone
+shows the count or pause and the recovery action after reload. Review the
+task or model and resume the schedule on the connected computer.
 If the manager writes a tool call as text during a scheduled check, the
 phone shows that the call did not run and the PC requested a correction.
 A repeat shows a failed check. The original text is available in the PC's

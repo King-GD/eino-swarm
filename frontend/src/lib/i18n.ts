@@ -1,3 +1,4 @@
+import { scheduledResultNotice } from "./scheduled-result-notice"
 import { goalEn } from "./messages-goal"
 import { en } from "./messages-en"
 import { zh } from "./messages-zh"
@@ -193,6 +194,8 @@ export function toolDisplayName(name: string, locale: Locale): string {
 /** Transcript chrome the reducer still emits in English. Model text and
  *  unknown notices pass through so a translation table cannot swallow them. */
 export function localizeNotice(text: string, locale: Locale): string {
+  const result = scheduledResultNotice(text)
+  if (result) return t(locale, result.key, result.vars)
   const scheduleFailure = /^schedule_claim_unverified: the claimed future check could not be verified; no unverified answer was published \(([a-z_]+)\)$/.exec(text)
   if (scheduleFailure?.[1] === "decision_model_unavailable") return t(locale, "notice.scheduleAnswerDecisionUnavailable")
   if (scheduleFailure) return t(locale, "notice.scheduleClaimFailed", { code: scheduleFailure[1] })

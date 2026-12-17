@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"strconv"
 	"strings"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
@@ -8,6 +9,31 @@ import (
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
 )
+
+// Bind replayed input to the stored occurrence. A string survives JSON
+// checkpoint round trips without turning a large sequence into a float.
+const replayPositionKey = "zwai_replay_position"
+
+func replayedMessage(m *schema.Message, row store.Message) *schema.Message {
+	if m.Extra == nil {
+		m.Extra = make(map[string]any)
+	}
+	m.Extra[replayPositionKey] = row.ThreadID + "/" + strconv.FormatInt(row.Seq, 10)
+	return m
+}
+
+func replayMessageSeq(threadID string, m *schema.Message) int64 {
+	if m == nil {
+		return 0
+	}
+	position, _ := m.Extra[replayPositionKey].(string)
+	if seq, ok := strings.CutPrefix(position, threadID+"/"); ok {
+		if n, err := strconv.ParseInt(seq, 10, 64); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 0
+}
 
 func (e *Engine) replayHistorySkipping(threadID, skipTurnID string) ([]adk.Message, error) {
 	th, err := e.store.GetThread(threadID)
@@ -41,14 +67,14 @@ func (e *Engine) replayHistorySkipping(threadID, skipTurnID string) ([]adk.Messa
 		switch schema.RoleType(r.Role) {
 		case schema.User:
 			if strings.TrimSpace(r.Content) != "" || len(r.Images) > 0 {
-				out = append(out, e.schemaUser(r))
+				out = append(out, replayedMessage(e.schemaUser(r), r))
 				if key := strings.TrimSpace(r.Content); key != "" {
 					seen[key] = struct{}{}
 				}
 			}
 		case schema.Assistant:
 			if strings.TrimSpace(r.Content) != "" {
-				out = append(out, schema.AssistantMessage(r.Content, nil))
+				out = append(out, replayedMessage(schema.AssistantMessage(r.Content, nil), r))
 				seen[strings.TrimSpace(r.Content)] = struct{}{}
 			}
 		}
@@ -71,9 +97,12 @@ func (e *Engine) appendMissingEventAnswers(threadID string, events []store.Event
 		if _, ok := seen[text]; ok {
 			continue
 		}
-		out = append(out, schema.AssistantMessage(ev.Text, nil))
+		m := schema.AssistantMessage(ev.Text, nil)
+		if seq := e.persistManagerAnswer(threadID, ev.TurnID, ev.Text); seq > 0 {
+			replayedMessage(m, store.Message{ThreadID: threadID, Seq: seq})
+		}
+		out = append(out, m)
 		seen[text] = struct{}{}
-		e.persistManagerAnswer(threadID, ev.TurnID, ev.Text)
 	}
 	return out, nil
 }

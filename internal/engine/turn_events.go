@@ -81,20 +81,20 @@ func isManagerAgent(id string) bool {
 	return id == "" || id == swarm.DefaultManagerID
 }
 
-func (e *Engine) persistManagerAnswer(threadID, turnID, text string) {
+func (e *Engine) persistManagerAnswer(threadID, turnID, text string) int64 {
 	if strings.TrimSpace(text) == "" {
-		return
+		return 0
 	}
 	if _, err := e.store.GetTurn(turnID); errors.Is(err, store.ErrNotFound) {
-		return
+		return 0
 	}
-	if err := e.store.AppendMessages(threadID, turnID, []store.Message{
-		{Role: string(schema.Assistant), Content: text, AgentID: swarm.DefaultManagerID},
-	}); err != nil {
+	rows := []store.Message{{Role: string(schema.Assistant), Content: text, AgentID: swarm.DefaultManagerID}}
+	if err := e.store.AppendMessages(threadID, turnID, rows); err != nil {
 		e.logPersistFailure("could not persist assistant message", err, "turn", turnID)
-		return
+		return 0
 	}
 	e.reindex(threadID)
+	return rows[0].Seq
 }
 
 // emit broadcasts an event without persisting it. Used for streamed deltas:
@@ -128,7 +128,9 @@ func (e *Engine) persistTranscript(threadID, turnID string, transcript []adk.Mes
 		if _, runtimeState := workerstate.Parse(m); runtimeState {
 			continue
 		}
-		if m == nil || isRuntimeMessage(m) {
+		// Compaction can move the retained replay tail past the persistence
+		// offset. It already belongs to an earlier turn.
+		if m == nil || isRuntimeMessage(m) || replayMessageSeq(threadID, m) > 0 {
 			continue
 		}
 		content := m.Content

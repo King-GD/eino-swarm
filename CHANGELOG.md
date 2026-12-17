@@ -15,6 +15,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   examples. Changing language clears the previous result. Wrapped phone
   toolbars move above the composer when space runs out.
 
+- With answer verification on, scheduled checks can reject a reply that
+  only announces work. The incomplete reply stays out of conversation
+  history. Three consecutive confirmed failures pause that recurring check
+  and show how to resume it. Text-only results still work.
+- Automatic checks and **Run now** respect the configured token trigger
+  even on models with large context windows. Compression tracks individual
+  messages so repeated text cannot hide a recent result or duplicate history.
+- The scheduled-check regression now holds two worker requests open across
+  both checks so a fast worker finishing normally cannot look like a cancellation.
 - Scheduled checks no longer publish an unexecuted tool call printed as
   answer text. The manager gets one chance to send a structured call or a
   text result. A repeat visibly fails the check. Trace keeps the original
@@ -38,6 +47,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   otherwise make `make test-go` report an unrelated side chat change.
 
 ### Added
+
+- Trace shows model finish reasons, Responses status, request IDs and
+  whether a structured function signal reached the model adapter. Older
+  calls keep their original unknown state.
 
 - 桌面端和 Web 端可选择对话消息，在本机导出 PDF 或 Markdown。登录支持分享的网关后，可核对内容并明确确认，生成有期限的只读链接，之后可在账号菜单撤销。
 

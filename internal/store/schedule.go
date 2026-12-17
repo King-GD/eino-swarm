@@ -79,7 +79,10 @@ type Schedule struct {
 	// ArmedTurnID attributes a manager tool's continuation to its exact turn.
 	// Legacy/public creates start empty. A scoped tool can subsequently arm
 	// either creator's row; callers cannot supply this internal field.
-	ArmedTurnID string    `gorm:"index;size:64" json:"-"`
+	ArmedTurnID string `gorm:"index;size:64" json:"-"`
+	// LastCheckID links recurring fires on the current task revision. An edit
+	// or resume breaks this chain, even if an old result arrives later.
+	LastCheckID string    `gorm:"size:64" json:"-"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -93,13 +96,15 @@ type ScheduleRun struct {
 	// Kind is the schedule kind at claim time. Quiet archive reads this,
 	// not the row after a later destination edit. Empty on fires claimed
 	// before the column existed: retarget freezes the old kind first.
-	Kind      string     `gorm:"size:32" json:"kind,omitempty"`
-	Status    string     `gorm:"size:32" json:"status"`
-	Summary   string     `json:"summary"`
-	Unread    bool       `json:"unread"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
-	EndedAt   *time.Time `json:"ended_at,omitempty"`
+	Kind            string     `gorm:"size:32" json:"kind,omitempty"`
+	PreviousCheckID string     `gorm:"size:64" json:"-"`
+	PreambleStreak  int        `gorm:"not null;default:0" json:"preamble_streak,omitempty"`
+	Status          string     `gorm:"size:32" json:"status"`
+	Summary         string     `json:"summary"`
+	Unread          bool       `json:"unread"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	EndedAt         *time.Time `json:"ended_at,omitempty"`
 }
 
 func prepareSchedule(row *Schedule) {
@@ -532,12 +537,14 @@ func (s *Store) ResumeScheduleUnderCap(id string, cap int) (*Schedule, error) {
 		// Same transaction as the count, and this process has one SQLite
 		// connection: the row we just saw paused cannot change under us.
 		if err := tx.Model(&Schedule{}).Where("id = ?", id).Updates(map[string]any{
-			"status":     ScheduleActive,
-			"updated_at": now,
+			"status":        ScheduleActive,
+			"last_check_id": "",
+			"updated_at":    now,
 		}).Error; err != nil {
 			return fmt.Errorf("store: update schedule: %w", err)
 		}
 		row.Status = ScheduleActive
+		row.LastCheckID = ""
 		row.UpdatedAt = now
 		out = &row
 		return nil
@@ -658,6 +665,12 @@ func (s *Store) PatchScheduleFields(id string, fields map[string]any, cap int) (
 		}
 		if _, assigned := fields["title"]; assigned {
 			fields["title_generated"] = false
+		}
+		for _, key := range []string{"status", "kind", "thread_id", "project_id", "provider_id", "model", "reasoning_effort", "prompt", "delay_s", "every_s", "cron"} {
+			if _, edited := fields[key]; edited {
+				fields["last_check_id"] = ""
+				break
+			}
 		}
 		fields["updated_at"] = time.Now().UTC()
 		res := tx.Model(&Schedule{}).Where("id = ?", id).Updates(fields)

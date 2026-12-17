@@ -29,7 +29,7 @@ type scheduleOwnershipFixture struct {
 	managerInputs        []string
 }
 
-func newScheduleOwnershipEngine(t *testing.T) (*Engine, *scheduleOwnershipFixture) {
+func newScheduleOwnershipEngine(t *testing.T, extraRoles ...string) (*Engine, *scheduleOwnershipFixture) {
 	t.Helper()
 	f := &scheduleOwnershipFixture{entered: make(chan struct{}), cancelled: make(chan struct{}, 8), stop: make(chan struct{}), finish: make(chan struct{})}
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,10 +101,20 @@ func newScheduleOwnershipEngine(t *testing.T) (*Engine, *scheduleOwnershipFixtur
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": message, "type": "invalid_request_error", "code": "invalid_request"}})
 			return
 		}
-		name, args := "", ""
 		if mode == 0 && step == 1 {
-			name, args = "spawn_agent", `{"role":"verifier","task":"inspect the assigned work"}`
-		} else if (mode == 0 && step == 2) || (mode == 2 && step == 1) {
+			var calls []any
+			for i, role := range append([]string{"verifier"}, extraRoles...) {
+				args, _ := json.Marshal(map[string]string{"role": role, "task": "inspect the assigned work"})
+				calls = append(calls, map[string]any{
+					"index": i, "id": "ownership-spawn-" + role, "type": "function",
+					"function": map[string]any{"name": "spawn_agent", "arguments": string(args)},
+				})
+			}
+			writeContextFlowReply(w, req.Stream, map[string]any{"tool_calls": calls}, "tool_calls")
+			return
+		}
+		name, args := "", ""
+		if (mode == 0 && step == 2) || (mode == 2 && step == 1) {
 			name, args = ToolReportSchedule, `{"findings":"The check was performed."}`
 		}
 		message, finish := map[string]any{"content": ""}, "stop"

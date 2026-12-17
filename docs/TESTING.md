@@ -4973,8 +4973,12 @@ after Stop, final-wake cancellation/pause, consumed one-shot without an owner,
 or an inactive goal. Receipt assertions bind exact owner/worker IDs to a
 persisted event before the manager's terminal error.
 
-Lifecycle fixtures must return valid `{"claims":[]}` for the exact tool-free
-schedule-answer classifier protocol and disable unrelated memory review.
+Lifecycle fixtures must recognize the exact tool-free classifier protocol
+and disable unrelated memory review. For a known answer with no scheduling
+claims, the ordinary request uses `{"claims":[]}`. The scheduled-result
+request also requires `"scheduled_result":"answer"`. A confirmed preamble
+uses `"scheduled_result":"preamble_only"`. Keep claims-only output examples
+out of the extended policy prompt so both instructions agree.
 Terminal-failure cases use the real scheduled no-activity limit or an explicit
 manager HTTP refusal. A plain-text fallback is invalid classification output;
 it exercises pending service recovery rather than terminal ownership. The first
@@ -8316,8 +8320,36 @@ results in one request, blank recovery can end with text in the same run,
 requests keep automatic tool selection, explicit quiet reports keep precedence,
 and wholly empty output and Stop retain their bounded failure/cancellation.
 No external model is called.
-The XML regression in that fixture checks that two unexecuted calls never
-reach answer admission. `internal/engine/scheduled_tool_prose_test.go` also
+
+`internal/engine/scheduled_result_http_test.go` and
+`scheduled_result_boundaries_test.go` exercise automatic and manual fires
+through loopback Chat and Responses. Inspect the isolated policy request,
+tool choice, status, error, unread run, replay and subsequent model input.
+The tests supply explicit verdicts, including opposite decisions for
+identical candidate text. They cover restart, resume, a one-shot, a failed
+count write, superseding input, Stop and exhausted invalid checks.
+One account advertises both protocols and a large context window. The
+test inspects negotiated Responses requests and the first manager call's
+own transport fields, then checks a second run for withheld input or a
+reused response cursor.
+`internal/store/scheduled_preamble_test.go` verifies claim links, rollback
+and migration from a database without outcome fields.
+`models/scheduling/ScheduledCheckOutcome.tla` checks publication, consecutive
+counts, stale ownership, pause and resume with four fault switches and three
+reachability witnesses. It assumes the policy verdict as an input. Neither
+a mock verdict nor a model check measures a remote model's accuracy.
+
+`internal/engine/schedule_context_budget_test.go` inspects the actual first
+HTTP input with an account window above the configured trigger, repeated
+scheduled pairs and unbilled history. The ordinary-turn control keeps the
+account window. The repeated-row test checks the stored watermark, retained
+tail and next persistence. `internal/provider/call_outcome_test.go` checks
+the wire fields and adapter output independently, including ignored or
+malformed calls, incomplete streams, concurrent close and bounded inspection.
+`internal/engine/schedule_trace_http_test.go` checks the resulting Trace.
+
+The XML regression in `schedule_completion_http_test.go` checks that two
+unexecuted calls never reach answer admission. `internal/engine/scheduled_tool_prose_test.go` also
 splits tags across stream chunks, checks on-disk effects and actual tool
 results before and after correction, and covers quotes, storage refusal and
 independent empty-reply recovery. A human steer during the original HTTP
@@ -8804,7 +8836,10 @@ Several things are tested here, some as pure logic and some in jsdom:
   worker `finished`, or a manager `error` closes tools left pending so they
   stop spinning. A clean manager `done` does not: leftover workers are parked
   for the next `/goal` session or armed thread wake. `TestScheduledChecksReuseTheWorkerRegistryAcrossWakes`
-  keeps real mock workers running across two scheduled turns and checks their final errors;
+  holds two worker requests open at the loopback HTTP adapter across both
+  checks. It verifies the same registry and worker IDs, then releases the
+  requests and waits for both successful completion events. A delay alone
+  cannot distinguish a cancelled worker from one already finished.
   `TestCancelLastWakeStopsParkedWorkers` and `TestPauseLastWakeStopsParkedWorkers`
   cover the terminal wait boundary. `goal_continued` must not paint them done
   or `wait_agents` sits next to a Done roster while the worker is still in

@@ -14,12 +14,13 @@ type chatStreamKey struct{}
 // errors pass through.
 type chatHeartbeatBody struct {
 	io.ReadCloser
-	reader     *bufio.Reader
-	pending    []byte
-	pendingErr error
-	continued  bool
-	comment    bool
-	boundary   bool
+	reader      *bufio.Reader
+	pending     []byte
+	pendingErr  error
+	continued   bool
+	comment     bool
+	boundary    bool
+	observation chatObservation
 }
 
 func (b *chatHeartbeatBody) Read(p []byte) (int, error) {
@@ -55,6 +56,7 @@ func (b *chatHeartbeatBody) Read(p []byte) (int, error) {
 		if b.comment || len(line) == 0 {
 			return 0, err
 		}
+		b.observation.feed(line, more, true)
 		b.pending = line
 		if !more {
 			b.pendingErr = err

@@ -275,7 +275,7 @@ func TestTruncatedToolJSONIsRefusedBeforeTheNextModelCall(t *testing.T) {
 	e := newTestEngine(t)
 	var refused error
 	ctx := context.Background()
-	for _, h := range e.autoCompactHandlers("th", "tn", nil, false) {
+	for _, h := range e.autoCompactHandlers(&store.Turn{ThreadID: "th", ID: "tn"}, nil, false) {
 		nextCtx, next, err := h.BeforeModelRewriteState(ctx, state, nil)
 		ctx, state = nextCtx, next
 		if err != nil {

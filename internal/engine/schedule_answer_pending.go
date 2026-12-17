@@ -93,6 +93,10 @@ func (rt *runtime) verifyPendingScheduleAnswer(ctx context.Context, turn *store.
 	if failure := e.restoreScheduleAnswerFailureBudget(turn, row); failure != nil {
 		return nil, failure
 	}
+	checkResult, err := e.needsScheduledResultReview(turn, row, candidate)
+	if err != nil {
+		return nil, &scheduleAnswerError{Code: "scheduled_result_unavailable", Cause: err}
+	}
 	for {
 		if ctx.Err() != nil {
 			return nil, interruptedScheduleAnswer(ctx)
@@ -121,7 +125,8 @@ func (rt *runtime) verifyPendingScheduleAnswer(ctx context.Context, turn *store.
 			}
 		}
 		if len(evidence) == 0 && failure == nil {
-			evidence, failure = e.verifyScheduleAnswer(ctx, turn, candidate.Text, row.ClassificationInvalids > 0, candidate.CommittedRearm...)
+			review := scheduleAnswerReview{retryInvalid: row.ClassificationInvalids > 0, checkResult: checkResult}
+			evidence, failure = e.reviewScheduleAnswer(ctx, turn, candidate.Text, review, candidate.CommittedRearm...)
 		}
 		if ctx.Err() != nil {
 			return nil, interruptedScheduleAnswer(ctx)

@@ -3057,7 +3057,10 @@ and 64000) reserved when the window exceeds that amount. The completion cap
 counts toward the window. Chat Completions sends it as `max_tokens` and
 Responses sends it as `max_output_tokens`.
 An unknown window (`0`) uses `swarm.auto_compact_tokens` (default
-80000). A context-length rejection lowers that model's stored window to the
+80000). Automatic checks and **Run now** also use this value as an upper
+bound on the known-window trigger before every manager request. The catalog
+window is unchanged. The trigger starts compaction. The retained tail, tool
+definitions and current input can still exceed it. A context-length rejection lowers that model's stored window to the
 stated maximum, or to the rejected prompt size when the error has no number,
 and never raises it. The turn still folds once and retries even when the
 stored window does not shrink — the local token estimate can sit under the
@@ -3944,7 +3947,7 @@ shortening only the bounded detail text.
 | `plan_implemented` | the human accepted the plan. Planning ended and an execute turn started. `text` is the generic cue |
 | `plan_cancelled` | the human left planning without implementing. `text` is `left planning` |
 | `goal_session` | historical: older builds forced a `/goal` turn to end so the next session could start. New runs do not emit it. `text` is JSON `{reason,elapsed_ms,rounds}` where `reason` is `time` (the removed wall-clock cut) or `iterations` (older builds that treated eino's ReAct slice as a session boundary). The turn is `done`, not cancelled. In-flight sub-agents were parked for the next session |
-| `compacted` | earlier replay was folded into a briefing, either by `/compact` or automatically at the compact trigger (percent of a confirmed window, else `swarm.auto_compact_tokens`). `text` is JSON `{summary,through_seq,chars_before?,chars_after?,auto?,tokens_before?,tokens_after?,phase?}`. `phase: "start"` is live only (`seq` 0) and means compression is in flight — clients keep the Working clock and show that in chrome (title bar **Compressing**, composer banner), not only as a transcript notice. A stored auto event has `auto: true` and the token counts. `err` is set when the summarizer failed and the thread is unchanged. The PC transcript shows successful compression as a secondary status, retaining token counts when supplied; a labelled disclosure expands or collapses the complete `summary` inline. Compression errors keep their notice card. This changes presentation only; original messages and event order remain intact |
+| `compacted` | earlier replay was folded into a briefing, either by `/compact` or automatically at the compact trigger (percent of a confirmed window, else `swarm.auto_compact_tokens`, also capped at that setting for scheduled checks). `text` is JSON `{summary,through_seq,chars_before?,chars_after?,auto?,tokens_before?,tokens_after?,phase?}`. `phase: "start"` is live only (`seq` 0) and means compression is in flight — clients keep the Working clock and show that in chrome (title bar **Compressing**, composer banner), not only as a transcript notice. A stored auto event has `auto: true` and the token counts. `err` is set when the summarizer failed and the thread is unchanged. The PC transcript shows successful compression as a secondary status, retaining token counts when supplied; a labelled disclosure expands or collapses the complete `summary` inline. Compression errors keep their notice card. This changes presentation only; original messages and event order remain intact |
 | `rewound` | stored. A client that receives it live or on catch-up drops rows from `text` (the cut seq) up to this event's seq; a page that contains it already lacks those rows. `seq` is 0 only if storing it failed |
 | `schedule` | a wait was armed. `text` is JSON `{id,kind,title,prompt,thread_id,origin_thread_id,status,next_run_at}`. Older rows omit the extra keys. The transcript shows a short chip; the id lives in `detail` so cancel can target it. The client also merges this payload into the inbox list immediately so the composer banner does not wait on `GET /api/schedules`. `next_run_at` on that chip is a snapshot of the first due slot — a later GET or fire must not be rewound if the event is replayed |
 | `schedule_fired` | the runtime started this turn because a wait fired. Not a `user_message`. `text` is the short chip (`Scheduled check.`). Same Working-clock rule as `goal_continued` |
@@ -4145,14 +4148,24 @@ The host rejects mixed evidence and resolves references against the original
 candidate before applying the normal plan matching rules. A completion estimate
 and an automatic step of existing work do not by themselves assert a new or
 active app schedule. Source text and references are private. Decisions
-prefilter requests still use only `messages` and `now`.
+prefilter requests omit quotes and sources. For a normal, nonblank scheduled
+final with no execution evidence, both policy routes also receive the current
+turn's `scheduled_task` as untrusted input. The Decisions question covers
+either a scheduling claim or a possible preamble. Only the chat verifier can
+identify an incomplete result. It must return exactly one `scheduled_result`
+alongside `claims`. The values are `answer` and `preamble_only`. A missing,
+ambiguous or contradictory verdict follows the invalid-response budget.
+Duplicate top-level fields are invalid. Other calls keep the claims-only format.
 
 Three consecutive request failures, three consecutive invalid responses, or
 six total attempts atomically defer that candidate and retain its unpublished
 bytes. These limits are internal config constants, not Settings fields. The
 old candidate stays private. An executable goal or active same-thread wake
-continues the next user-work slice within the same turn and Registry. In an
-ordinary turn, consecutive invalid responses for the final candidate lead to a
+normally continues the next user-work slice within the same turn and
+Registry. If a scheduled turn still lacks a real tool result or report,
+that owner cannot renew exhausted verification. The turn waits for human
+Continue or Stop with reason `classification_deferred`, including after
+recovery. In an ordinary turn, consecutive invalid responses for the final candidate lead to a
 tool-free rewrite from actual receipts. The replacement uses ordinary answer
 admission. If verification still cannot complete, the host can publish a fixed
 message explaining that the scheduling check prevented publication of the final
@@ -4180,7 +4193,8 @@ with `wait_ms:0`, immediately before `classification_deferred` with `wait_ms:0`.
 Invalid retry
 `detail` is limited to `missing_message`, `json`, `trailing`, `claim_list`,
 `claim_meaning`, `claim_shape`, `unspecified_scope_quote`, `scope_quote`,
-`schedule_id`, `quote_not_in_candidate`, `next_run_at` or `decision_response`. The deferred receipt
+`schedule_id`, `quote_not_in_candidate`, `next_run_at`, `scheduled_result` or
+`decision_response`. The deferred receipt
 instead identifies the exhausted limit with `detail:"unavailable"`, `"invalid"`
 or `"attempts"`. The same receipt carries the final attempt's
 `last_failure: {code, detail?}`. Its code is `classification_unavailable`
@@ -4853,6 +4867,10 @@ The cadence and its run receipt commit together against the observed schedule.
 ### `GET /api/schedules/:id`
 
 The row plus its runs, oldest first. Missing ids are `404`.
+A run may include `preamble_streak` when a recurring check failed with
+`scheduled_preamble_only`. The count is specific to that run. At three
+consecutive failures the schedule returns `status: "paused"`. Use the normal
+resume operation after reviewing the task or model.
 
 ```json
 {"schedule": {"id": "sch_ab12…", "…": "…"},
@@ -4952,7 +4970,27 @@ the final empty and the run unread. This allowance survives replacement
 and is separate from empty-response recovery.
 
 A nonempty text result may finish the check without any tool call or explicit
-`report_schedule`. It becomes findings and stays unread. Tool selection remains
+`report_schedule`. Unchanged state, a blocker or an answer that fulfills the
+task can all be legitimate. With answer verification on, an explicit
+`preamble_only` verdict with no concrete app scheduling claim withholds an
+announcement of future work that supplies no result. The host does not use
+wording, language, length or similarity tests. This path excludes recorded
+tool results, explicit reports, worker progress, history reports and
+iteration limits. It makes no judgment about whether a claimed finding is true.
+
+The withheld candidate stays out of public events, Trace and future manager
+history. The turn and run end in `error` with empty final and unread run.
+Trace exposes `scheduled_preamble_only` and the count or pause outcome in
+`turn.error`, the terminal error event's `err` and the run's `summary` in
+the schedules API. There is no automatic manager retry for this verdict.
+Automatic and manual fires count together. A busy skip preserves the count.
+A different result, resume, rearm or an edit to the task, destination, model
+or cadence breaks the chain. One-shot checks can fail without being paused.
+A count write failure is reported without claiming a pause. A failed
+execution-record lookup before review or deferred recovery returns
+`scheduled_result_unavailable` and withholds the reply without counting it.
+
+An accepted text result becomes findings and stays unread. Tool selection remains
 automatic, including recovery. A blank/whitespace final with neither a real
 tool result nor an explicit report continues once in the same turn
 (`model_retry`, reason `scheduled_no_activity`). A second empty response ends
@@ -5032,7 +5070,8 @@ cancellation retain their separate behavior.
  "llm_calls": [{"agent_id": "manager", "model": "some-model", "input_msgs": 6,
                 "input_chars": 4210, "output_chars": 880, "duration_ms": 2210,
                 "prompt_tokens": 90, "completion_tokens": 12, "total_tokens": 102,
-                "cached_tokens": 20, "reasoning_tokens": 0}]}
+                "cached_tokens": 20, "reasoning_tokens": 0,
+                "finish_reason": "stop", "tool_call_signal": "none"}]}
 ```
 
 When the turn had the work graph on (`turn.graph_tools`), the response adds
@@ -5045,6 +5084,25 @@ The CLI omits this count.
 Model calls record sizes, billed tokens and durations, not prompts: enough to
 explain why a turn was slow, expensive or failed, without turning the database
 into a transcript archive. Token fields are `0` when the endpoint did not say.
+
+For a recorded Chat request, `finish_reason` retains the observed reason
+such as `stop`, `length` or `tool_calls`, even across a trailing usage frame.
+Responses records the native `response_status` and uses the adapter's
+`stop` or `tool_calls` on a successful completion. An incomplete response
+uses its reported reason, such as `max_output_tokens`. Unrecognized reason
+text becomes `other`. A missing reason stays absent. `request_id` accepts
+one 32-hex-digit `X-Request-ID` for correlation with the Gateway.
+
+`tool_call_signal` describes local function calls seen by this client.
+`decoded` means at least one structured call or fragment reached the adapter
+output. `unparsed` means a wire field or terminal signalled a call but no
+fragment came through. `none` means no such signal was observed in inspected
+frames. `unknown` indicates incomplete inspection, including a malformed
+envelope or a Chat JSON body or SSE line above the 1 MiB inspection limit.
+An absent field carries no observation, including on older calls. Quoted
+tool syntax in prose and hosted tool events are separate. This summary
+cannot establish whether a gateway omitted data, whether all fragments were
+complete or whether any command ran. Check `tool_result` for execution.
 
 `llm_calls[].generation` optionally identifies the worker execution that made
 the request. It is a positive worker generation, separate from the model-output

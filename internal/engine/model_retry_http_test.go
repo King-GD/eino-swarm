@@ -51,7 +51,7 @@ func TestToolJSONGuardStopsInvalidReplayBeforeHTTP(t *testing.T) {
 			}
 			_, runErr := reg.RunWith(ctx, swarm.RunConfig{
 				Instruction: "Coordinate the requested work.", Messages: messages, MaxIterations: 3,
-				ManagerMiddlewares: e.autoCompactHandlers(thread.ID, turn.ID, thread, false),
+				ManagerMiddlewares: e.autoCompactHandlers(turn, thread, false),
 			}, nil)
 			requests := wire.snapshot()
 			t.Logf("HTTP requests=%d, run error=%v", len(requests), runErr)
@@ -95,7 +95,7 @@ func TestToolJSONGuardUsesTheCompactedStateInTheHTTPChain(t *testing.T) {
 	defer cancel()
 	reg := newToolJSONRegistry(t, e, ctx)
 	messages := append([]adk.Message{schema.UserMessage("old inspection"), schema.AssistantMessage("old-answer-must-fold", nil)}, toolJSONReplay(`{"path":"workspace"}`)...)
-	middlewares := e.autoCompactHandlers(thread.ID, "compact-run", thread, true)
+	middlewares := e.autoCompactHandlers(&store.Turn{ThreadID: thread.ID, ID: "compact-run"}, thread, true)
 	middlewares[0].(*autoCompact).keep = 3
 	_, err = reg.RunWith(ctx, swarm.RunConfig{
 		Instruction: "Coordinate the requested work.", Messages: messages, MaxIterations: 3,

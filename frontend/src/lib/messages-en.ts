@@ -1,3 +1,4 @@
+import { scheduledResultEn } from "./scheduled-result-notice"
 import { conversationExportEn } from "./messages-conversation-export"
 import { toolNamesEn } from "./messages-tool-names"
 import { welcomeEn } from "./messages-welcome"
@@ -38,6 +39,7 @@ export const en = {
   ...mcpEN,
   ...backoffEn,
   ...scheduleAnswerSettingsEn,
+  ...scheduledResultEn,
   ...desktopAccountEn,
   ...remoteLoginEn,
   ...draftEN,
@@ -356,6 +358,8 @@ export const en = {
   "panel.copied": "Copied",
   "panel.thinking": "{level} thinking",
   "panel.rejectedToolOutput": "Show the unexecuted model output",
+  "panel.modelOutcomes": "Model calls and finish reasons",
+  "panel.noModelOutcomes": "No finish details recorded.",
   "panel.traceUnavailable": "This record is unavailable. Close and reopen it to retry.",
   "panel.traceLoading": "Loading record…",
   "panel.traceLog": "Full log ({n})",
@@ -833,8 +837,7 @@ export const en = {
   "settings.swarm.keepHint":
     "Recent user and assistant messages that stay verbatim. Everything older becomes the briefing.",
   "settings.swarm.autoCompact": "Auto-compact at (tokens)",
-  "settings.swarm.autoCompactHint":
-    "Used when the model has no context window. A known window uses its saved percent. Older messages are folded into a briefing. The transcript is unchanged.",
+  "settings.swarm.autoCompactHint": "Used when the model window is unknown. Scheduled checks use the lower of this value and the window-based trigger. Compaction keeps the transcript intact.",
   "settings.swarm.goalTurns": "Goal auto-continue turns",
   "settings.swarm.goalTurnsHint":
     "How many consecutive turns the runtime may start to pursue an open /goal without another human message.",

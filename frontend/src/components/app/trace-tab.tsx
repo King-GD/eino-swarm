@@ -122,6 +122,7 @@ export function TraceTab({
             </>
           }
         >
+          <ModelCallOutcomes key={turnId} turnId={turnId} />
           <ul data-testid="trace-log" className="flex flex-col gap-0.5">
             {rows.map((row, i) => (
               <li
@@ -159,6 +160,52 @@ export function TraceTab({
         </Disclosure>
       ) : null}
     </div>
+  )
+}
+
+// Loading the full turn can be expensive. Fetch it only on expansion and
+// retain just the selected call metadata, without the event bodies.
+function ModelCallOutcomes({ turnId }: { turnId: string }) {
+  const t = useT()
+  const [calls, setCalls] = useState<"loading" | "unavailable" | string[]>()
+  async function load() {
+    if (calls === "loading") return
+    setCalls("loading")
+    try {
+      const trace = await api.trace(turnId)
+      if (trace.turn.id !== turnId) throw new Error("Unexpected turn")
+      const fields = ["finish_reason", "response_status", "tool_call_signal", "request_id"] as const
+      const lines = (trace.llm_calls ?? []).flatMap((value) => {
+        if (!value || typeof value !== "object") return []
+        const call = value as Record<string, unknown>
+        if (call.turn_id !== turnId || call.thread_id !== trace.turn.thread_id) return []
+        const details = fields.flatMap((field) => typeof call[field] === "string" && call[field] ? [`${field}=${call[field]}`] : [])
+        if (!details.length) return []
+        return [[call.agent_id, call.model, ...details].join(" · ")]
+      })
+      setCalls(lines)
+    } catch {
+      setCalls("unavailable")
+    }
+  }
+  return (
+    <details className="mb-1 px-2 py-1 text-xs" data-testid="trace-model-calls" onToggle={(event) => {
+      if (event.currentTarget.open) void load()
+    }}>
+      <summary className="cursor-pointer text-muted-foreground">{t("panel.modelOutcomes")}</summary>
+      {calls === "loading" && <p role="status">{t("panel.traceLoading")}</p>}
+      {calls === "unavailable" && <p role="status">{t("panel.traceUnavailable")}</p>}
+      {Array.isArray(calls) && (calls.length ? (
+        <ol className="thin-scrollbar mt-1 max-h-64 overflow-auto font-mono text-[11px]">
+          {calls.map((line, i) => (
+            <li key={i} className="flex items-start gap-1 py-0.5">
+              <span aria-hidden="true">{i + 1}.</span>
+              <span className="min-w-0 wrap-anywhere">{line}</span>
+            </li>
+          ))}
+        </ol>
+      ) : <p>{t("panel.noModelOutcomes")}</p>)}
+    </details>
   )
 }
 

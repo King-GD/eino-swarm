@@ -1,3 +1,4 @@
+import { scheduledResultNotice } from "../../../frontend/src/lib/scheduled-result-notice"
 import { BackoffNotice } from "./backoff-notice"
 import { GenerationNotice, ModelRequestBlockedNotice } from "./generation-notice"
 import { IterationLimitCard } from "./iteration-limit-card"
@@ -267,6 +268,8 @@ function clip(s: string, n: number): string {
 }
 
 function localizeNotice(text: string): string {
+  const result = scheduledResultNotice(text)
+  if (result) return t(result.key, result.vars)
   const backoff = /^Waiting (\d+)s before retrying the model request\.$/.exec(text)
   if (backoff) return t("notice.modelBackoff", { seconds: backoff[1] })
   const answerBackoff = /^Waiting (\d+)s before checking the unpublished answer again\.$/.exec(text)

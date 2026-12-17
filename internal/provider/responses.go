@@ -235,8 +235,10 @@ func (m *responsesModel) Generate(ctx context.Context, in []*schema.Message, opt
 	}
 	var out responsesResponse
 	if err = json.Unmarshal(raw, &out); err != nil {
+		outcomeFor(ctx).malformedResponse(raw)
 		return nil, &openai.RequestError{HTTPStatusCode: resp.StatusCode, HTTPStatus: resp.Status, Err: err}
 	}
+	outcomeFor(ctx).response("", out, responsesItem{})
 	observer := newResponsesObserver(ctx)
 	for _, item := range out.Output {
 		observer.item(item)

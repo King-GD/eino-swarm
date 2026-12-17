@@ -252,6 +252,7 @@ func (s *Store) RearmScheduleForTurn(scope *GoalTurnScope, id string, cap int, f
 				}
 			}
 		}
+		fields["last_check_id"] = ""
 		return tx.Model(&Schedule{}).Where("id = ?", id).Updates(fields).Error
 	})
 }
@@ -314,6 +315,7 @@ func (s *Store) ReplaceThreadWakeForTurn(scope *GoalTurnScope, threadID, id stri
 		if scope != nil {
 			fields["armed_turn_id"] = scope.TurnID
 		}
+		fields["last_check_id"] = ""
 		return tx.Model(&Schedule{}).Where("id = ?", id).Updates(fields).Error
 	})
 }

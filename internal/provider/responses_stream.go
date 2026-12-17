@@ -35,6 +35,7 @@ type responsesStreamState struct {
 	reasoning    string
 	calls        map[int]*responsesFunction
 	observer     *responsesObserver
+	outcome      *callOutcome
 	gatewayTools *gatewayToolStream
 	send         func(*schema.Message) bool
 	complete     func(responsesResponse)
@@ -54,6 +55,7 @@ func (m *responsesModel) Stream(ctx context.Context, in []*schema.Message, opts 
 		defer sw.Close()
 		state := &responsesStreamState{
 			calls: map[int]*responsesFunction{}, observer: newResponsesObserver(ctx),
+			outcome:      outcomeFor(ctx),
 			gatewayTools: newGatewayToolStream(ctx, streamRequestID(resp.Header)),
 			send:         func(msg *schema.Message) bool { return sw.Send(msg, nil) },
 			complete:     func(response responsesResponse) { plan.remember(ctx, response) },
@@ -111,6 +113,7 @@ func readResponsesStream(resp *http.Response, state *responsesStreamState) error
 			}
 			var event responsesEvent
 			if err := json.Unmarshal([]byte(raw), &event); err != nil {
+				state.outcome.malformedResponse([]byte(raw))
 				return &openai.RequestError{HTTPStatusCode: resp.StatusCode, HTTPStatus: resp.Status, Err: err}
 			}
 			if event.Type == "" {
@@ -136,6 +139,7 @@ func (s *responsesStreamState) emit(msg *schema.Message) error {
 }
 
 func (s *responsesStreamState) event(e responsesEvent) (bool, error) {
+	s.outcome.response(e.Type, e.Response, e.Item)
 	switch e.Type {
 	case "response.output_text.delta", "response.refusal.delta":
 		if s.structured && e.Type == "response.refusal.delta" {
