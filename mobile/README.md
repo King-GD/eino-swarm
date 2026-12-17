@@ -932,16 +932,29 @@ qualified batch. A desktop-only batch uploads only the Mac zip; a mobile
 batch publishes Android and iOS under one version. See
 [release setup](../docs/RELEASE.md).
 
-### Linux host updates
+### Paired host updates
 
-On Android or iOS, select a paired Linux host with the [boot service enabled](../docs/RELEASE.md#unattended-linux-host-updates).
-A newer compatible release
-appears with the host name, running version and target version. **Menu → Check
-this host for updates** refreshes that host's offer. Confirm **Update this host**
-to have the host download the package, save its running tasks and restart.
-Keep the initiating phone connected or let it reconnect during the trial.
-It verifies that exact candidate through the saved binding. If the trial
-cannot be verified, the boot service restores the previous version and data.
+On Android or iOS, select the paired computer you want to update. Open
+**Menu → Check this host for updates** to refresh its release information.
+Check the computer name and both versions, then tap **Update this host →
+Confirm update**. Cancel leaves the installation untouched. This restarts
+zwai on the selected computer. The phone app and operating system stay open.
+
+The phone shows download progress and reconnects using the saved pairing.
+If the connection drops, return to the same computer to follow the original
+update. Completion requires that computer to be running the confirmed
+version and to have finished restoring work.
+
+- **Mac** — Use a released `zwai.app` in a writable installation location.
+  Older versions without this capability need one local update first.
+  The Mac downloads and verifies its own ZIP, replaces the app and reopens
+  the same data directory. If the launch command fails, zwai restores the
+  previous app. If the phone asks you to open the updated app, open that
+  same installation on the Mac.
+- **Linux** — [Enable the boot service](../docs/RELEASE.md#unattended-linux-host-updates).
+  Keep the initiating phone connected or let it reconnect during the trial.
+  It verifies the candidate through the saved binding. If verification
+  fails, the boot service restores the previous version and data.
 
 ## Simulators
 

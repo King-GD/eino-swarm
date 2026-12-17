@@ -30,21 +30,30 @@ func (s *Service) Progress() Progress {
 	return snapshot
 }
 
-func (s *Service) setStage(stage string) {
+func (s *Service) setStage(stage string, phone *macAttempt) error {
 	s.mu.Lock()
 	s.progress.Stage = stage
 	s.mu.Unlock()
+	if phone != nil {
+		return phone.job.SetStage(stage)
+	}
+	return nil
 }
 
 type downloadReader struct {
 	io.Reader
 	service *Service
+	phone   *macAttempt
 }
 
 func (r downloadReader) Read(p []byte) (int, error) {
 	n, err := r.Reader.Read(p)
 	r.service.mu.Lock()
 	r.service.progress.DownloadedBytes += int64(n)
+	progress := r.service.progress
 	r.service.mu.Unlock()
+	if r.phone != nil {
+		r.phone.job.ReportDownload(progress.DownloadedBytes, progress.TotalBytes)
+	}
 	return n, err
 }

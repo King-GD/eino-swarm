@@ -3,9 +3,12 @@ package update
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"os"
@@ -31,7 +34,13 @@ var (
 
 // Apply downloads the offered version and swaps it over the running app.
 // desktopPIDs are window processes to close after the new app is opened.
-func (s *Service) Apply(ctx context.Context, version string, desktopPIDs []int) (err error) {
+func (s *Service) Apply(ctx context.Context, version string, desktopPIDs []int) error {
+	return s.apply(ctx, version, func() []int { return desktopPIDs }, nil)
+}
+
+// A phone and a local window share one reservation, bundle lock, download
+// and rollback path. Only the phone needs a receipt across engine lifetimes.
+func (s *Service) apply(ctx context.Context, version string, windows func() []int, phone *macAttempt) (err error) {
 	if s.os() == "windows" {
 		return errors.New("download the Windows ZIP and replace the closed application manually")
 	}
@@ -67,6 +76,9 @@ func (s *Service) Apply(ctx context.Context, version string, desktopPIDs []int) 
 		}
 		return errNoAsset
 	}
+	if phone != nil && !phone.accepts(result.Offer) {
+		return errors.New("the confirmed macOS release is missing its digest or has changed")
+	}
 	exe, err := s.executable()
 	if err != nil {
 		return err
@@ -88,27 +100,49 @@ func (s *Service) Apply(ctx context.Context, version string, desktopPIDs []int) 
 	}
 	defer os.RemoveAll(dir)
 	zipPath := filepath.Join(dir, "update.zip")
-	s.setStage("downloading")
-	if err := s.download(ctx, result.Offer.AssetURL, zipPath); err != nil {
+	if err := s.setStage("downloading", phone); err != nil {
 		return err
 	}
-	s.setStage("installing")
+	if err := s.download(ctx, result.Offer, zipPath, phone); err != nil {
+		return err
+	}
+	if err := s.setStage("installing", phone); err != nil {
+		return err
+	}
 	if err := unzipApp(zipPath, filepath.Join(dir, "unpack")); err != nil {
 		return err
 	}
 	src := filepath.Join(dir, "unpack", "zwai.app")
+	if phone != nil {
+		if err := phone.verify(ctx, src, app, want); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := swapApp(src, app); err != nil {
 		return err
 	}
-	if err := s.open(app); err != nil {
+	if phone != nil {
+		err = phone.recordTarget(app, want)
+	}
+	if err == nil {
+		err = s.open(app)
+	}
+	if err != nil {
 		launchErr := fmt.Errorf("launch updated desktop: %w", err)
 		if restoreErr := restorePrevious(app); restoreErr != nil {
 			return errors.Join(launchErr, fmt.Errorf("restore previous desktop: %w", restoreErr))
 		}
 		return launchErr
 	}
-	s.setStage("restarting")
-	s.signal(desktopPIDs)
+	if err := s.setStage("restarting", phone); err != nil {
+		// LaunchServices has already accepted the new process. The durable
+		// pending record is sufficient for the successor to finish readback.
+		slog.Warn("could not record Mac launch acknowledgement", "err", err)
+	}
+	s.signal(windows())
 	s.retirePrevious(app)
 	return nil
 }
@@ -224,7 +258,8 @@ func InstalledApp(exe string) (string, error) {
 	return filepath.FromSlash(slash[:i] + ".app"), nil
 }
 
-func (s *Service) download(ctx context.Context, rawURL, dest string) error {
+func (s *Service) download(ctx context.Context, offer *Offer, dest string, phone *macAttempt) error {
+	rawURL := offer.AssetURL
 	if AllowedDownload(rawURL) == "" {
 		return errNoAsset
 	}
@@ -245,18 +280,29 @@ func (s *Service) download(ctx context.Context, rawURL, dest string) error {
 	if res.ContentLength > 0 {
 		s.progress.TotalBytes = res.ContentLength
 	}
+	total := s.progress.TotalBytes
 	s.mu.Unlock()
+	if phone != nil {
+		phone.job.ReportDownload(0, total)
+	}
 	out, err := os.Create(dest)
 	if err != nil {
 		return err
 	}
-	defer out.Close()
-	n, err := io.Copy(out, io.LimitReader(downloadReader{Reader: res.Body, service: s}, maxZipBytes+1))
-	if err != nil {
+	sum := sha256.New()
+	body := downloadReader{Reader: res.Body, service: s, phone: phone}
+	n, err := io.Copy(io.MultiWriter(out, sum), io.LimitReader(body, maxZipBytes+1))
+	if err := errors.Join(err, out.Close()); err != nil {
 		return err
 	}
 	if n > maxZipBytes {
 		return errors.New("the update is larger than this installer accepts")
+	}
+	if total > 0 && n != total {
+		return errors.New("the update size differs from its advertised length")
+	}
+	if offer.digest != "" && !strings.EqualFold(offer.digest, "sha256:"+hex.EncodeToString(sum.Sum(nil))) {
+		return errors.New("the macOS archive does not match its release digest")
 	}
 	return nil
 }

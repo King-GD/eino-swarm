@@ -141,6 +141,7 @@ func New(opts Options) (*App, error) {
 		// Capabilities follow the inherited socket that Listen will serve.
 		addr = opts.HostListener.Addr().String()
 	}
+	updater := desktopUpdater(cfg, opts)
 	srv, err := server.New(server.Options{
 		Engine:  eng,
 		Logger:  logger,
@@ -149,7 +150,7 @@ func New(opts Options) (*App, error) {
 		Assets:  assets,
 		Reveal:  revealFor(opts.Mode, addr),
 		OpenURL: openURLFor(opts.Mode, addr),
-		Updater: desktopUpdater(cfg, opts),
+		Updater: updater,
 	})
 	if err != nil {
 		idx.Stop()
@@ -164,10 +165,6 @@ func New(opts Options) (*App, error) {
 	srv.SetRemote(host)
 	peers := desktoppair.New(cfg, desktopPeerSource(peerresource.New(eng), peerfiles.New(eng)))
 	installPeerTools(eng, peers)
-	if !opts.HostUpdateTrial {
-		host.StartBackground()
-		peers.Start()
-	}
 	srv.SetSearch(idx)
 	logger.Info("engine startup", "phase", "local_handlers_ready", "duration_ms", time.Since(phaseStarted).Milliseconds())
 	startupCtx, startupStop := context.WithCancel(context.Background())
@@ -177,6 +174,16 @@ func New(opts Options) (*App, error) {
 		startupCtx: startupCtx, startupStop: startupStop, hostListener: opts.HostListener,
 	}
 	a.hostTrial.Store(opts.HostUpdateTrial)
+	if !opts.HostUpdateTrial {
+		if (opts.Mode == server.ModeEngine || opts.Mode == server.ModeDesktop) && loopbackBind(addr) {
+			ready := func() bool { return eng.RequireReady() == nil && eng.RejectIfBackup() == nil }
+			if install, ok := updater.MacHostOptions(ready, srv.DesktopPIDs); ok {
+				a.ConfigureHostUpdate(startupCtx, opts.Version, install)
+			}
+		}
+		host.StartBackground()
+		peers.Start()
+	}
 	if !opts.DeferRestore {
 		if err := a.Restore(context.Background()); err != nil {
 			a.Shutdown(context.Background())

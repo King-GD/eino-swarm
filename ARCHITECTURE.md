@@ -341,6 +341,16 @@ the installation result; while it is pending, the frontend polls the read-only
 An unavailable progress read leaves the installation running. A failed install
 retains its confirmed version for a direct retry.
 
+The installed Mac engine shares one `internal/update.Service` between the
+desktop HTTP handlers and the paired phone's `HostService`. The latter owns
+the confirmed job across phone disconnects and holds the engine against idle
+exit while installing. The Mac resolves the asset, verifies the ZIP and staged
+app, then records the installed executable's version, device and inode in the
+private job receipt before asking LaunchServices to open it. The new shell
+uses the existing engine handoff and startup recovery. A status read can
+commit completion only on the matching ready engine. Linux continues to use
+its independent supervisor and phone-verified trial.
+
 A headless `web` shell (`--no-open` or browser opening disabled in config)
 holds a counted `web` presence through the same acknowledged HTTP handshake and
 bounded reconnection code as the desktop shell. Readiness follows that hold;

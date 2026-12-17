@@ -36,7 +36,15 @@ type HostJob struct {
 	path string
 	mu   sync.Mutex
 	info HostUpdate
+	mac  *macRestart
 	peer string
+}
+
+// Only HostUpdate crosses Pairlink. The replacement identity stays on disk
+// alongside the operation in the same atomic write.
+type hostJobRecord struct {
+	HostUpdate
+	Mac *macRestart `json:"mac_restart,omitempty"`
 }
 
 // Peer identifies the encrypted phone that confirmed a protected update.
@@ -63,15 +71,16 @@ func OpenHostJob(dataDir, id string) (*HostJob, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read host update receipt: %w", err)
 	}
-	var info HostUpdate
-	if err := json.Unmarshal(raw, &info); err != nil {
+	var record hostJobRecord
+	if err := json.Unmarshal(raw, &record); err != nil {
 		return nil, fmt.Errorf("decode host update receipt: %w", err)
 	}
+	info := record.HostUpdate
 	if info.OperationID != strings.ToLower(id) || Canonical(info.Version) != info.Version ||
 		info.Version == "" || !hostUpdateStage(info.Stage) {
 		return nil, errors.New("invalid host update receipt")
 	}
-	return &HostJob{path: path, info: info}, nil
+	return &HostJob{path: path, info: info, mac: record.Mac}, nil
 }
 
 // Snapshot returns independent current progress.
@@ -102,15 +111,19 @@ func (j *HostJob) SetError(stage string, reason error) error {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	return j.saveLocked(stage, reason, j.mac)
+}
+
+func (j *HostJob) saveLocked(stage string, reason error, mac *macRestart) error {
 	next := j.info
 	next.Stage, next.Error = stage, ""
 	if reason != nil {
 		next.Error = reason.Error()
 	}
-	if err := writeHostJob(j.path, next); err != nil {
+	if err := writeHostJob(j.path, hostJobRecord{HostUpdate: next, Mac: mac}); err != nil {
 		return err
 	}
-	j.info = next
+	j.info, j.mac = next, mac
 	return nil
 }
 
@@ -124,7 +137,7 @@ func hostUpdateStage(stage string) bool {
 	}
 }
 
-func writeHostJob(path string, info HostUpdate) error {
+func writeHostJob(path string, info hostJobRecord) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

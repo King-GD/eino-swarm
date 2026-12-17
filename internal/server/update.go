@@ -12,6 +12,12 @@ type updateRequest struct {
 	Version string `json:"version"`
 }
 
+// DesktopPIDs returns only the old engine's currently attached desktop windows.
+// An update requester cannot supply process IDs.
+func (s *Server) DesktopPIDs() []int {
+	return s.presence.desktopPIDs()
+}
+
 func (s *Server) getUpdate(c *gin.Context) {
 	if s.updater == nil {
 		c.JSON(http.StatusOK, update.Result{
@@ -42,7 +48,7 @@ func (s *Server) postUpdate(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	pids := s.presence.desktopPIDs()
+	pids := s.DesktopPIDs()
 	if err := s.updater.Apply(c.Request.Context(), req.Version, pids); err != nil {
 		if errors.Is(err, update.ErrBusy) {
 			s.fail(c, err)
