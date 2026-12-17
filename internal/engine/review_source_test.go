@@ -120,6 +120,8 @@ func TestReviewEventLineReadsTheLogNotTheNoise(t *testing.T) {
 		{store.Event{Kind: swarm.NotifyFinished.String()}, "worker", "finished", true},
 		{store.Event{Kind: swarm.NotifyFinished.String(), AgentID: "w1", Text: "done"}, "w1", "done", true},
 		{store.Event{Kind: KindProgress, Text: "tick"}, "", "", false},
+		{store.Event{Kind: KindBuiltinTool, Seq: 1, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"hosted-count=42"}`}, "tool", "hosted-count=42", true},
+		{store.Event{Kind: KindBuiltinTool, Seq: 2, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"status","tool_name":"inventory_lookup","status":"completed"}`}, "", "", false},
 	}
 	for _, tc := range cases {
 		role, text, ok := reviewEventLine(tc.ev)

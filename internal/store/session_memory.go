@@ -40,7 +40,7 @@ func (s *Store) ReadSessionMemorySnapshot(ctx context.Context, threadID string, 
 // Old checkpoint bodies and tracing payloads are excluded in SQL.
 func (s *Store) ScanSessionMemoryEvents(threadID string, after, through int64, visit func(Event)) error {
 	const pageSize = 128
-	kinds := []string{"user_message", "steer", "goal_continued", "agent_message", "tool_call", "tool_result", "reasoning", "spawned", "finished", "cleanup", "done"}
+	kinds := []string{"user_message", "steer", "goal_continued", "agent_message", "tool_call", "tool_result", "builtin_tool", "reasoning", "spawned", "finished", "cleanup", "done"}
 	for through > after {
 		rows, err := s.db.Model(&Event{}).
 			Select(`seq, kind, COALESCE(turn_id, ''), COALESCE(agent_id, ''), COALESCE(role, ''), COALESCE(text, ''), COALESCE(err, ''), COALESCE(work_record_payload, 0)`).
@@ -76,10 +76,10 @@ func (s *Store) ScanSessionMemoryEvents(threadID string, after, through int64, v
 func (s *Store) SessionMemoryEndsWithTool(threadID string, through int64) (bool, error) {
 	var row Event
 	if err := s.db.Model(&Event{}).Select("kind").Where("thread_id = ? AND seq <= ? AND kind IN ?",
-		threadID, through, []string{"tool_call", "agent_message", "done"}).Order("seq DESC").Limit(1).Find(&row).Error; err != nil {
+		threadID, through, []string{"tool_call", "builtin_tool", "agent_message", "done"}).Order("seq DESC").Limit(1).Find(&row).Error; err != nil {
 		return false, fmt.Errorf("store: read briefing tool boundary: %w", err)
 	}
-	return row.Kind == "tool_call", nil
+	return row.Kind == "tool_call" || row.Kind == "builtin_tool", nil
 }
 
 // SessionMemoryToolCalls counts older unbriefed calls without reading their bodies.
