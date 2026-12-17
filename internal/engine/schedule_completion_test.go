@@ -53,7 +53,7 @@ func TestRunNowWithoutWorkOrReportFailsAfterOneContinuation(t *testing.T) {
 
 // A free-form final answer cannot be classified as an acknowledgement by its
 // wording. The model's terminal text must remain a valid completion channel.
-func TestScheduledTextReplyCompletesWithoutSemanticClassification(t *testing.T) {
+func TestScheduledTextResultCompletesInOneManagerRequest(t *testing.T) {
 	for _, mode := range []string{"once", "always"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("ZWAI_MOCK_SCHEDULE_ACK", mode)

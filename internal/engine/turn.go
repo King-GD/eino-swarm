@@ -558,6 +558,9 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 		return
 	}
 
+	if status == store.TurnError && turn.ScheduleContinue {
+		errText = e.noteScheduledPreamble(turn, runErr, errText)
+	}
 	if status == store.TurnError && isContextOverflow(runErr) {
 		errText = e.noteContextOverflow(turn, errText)
 	}

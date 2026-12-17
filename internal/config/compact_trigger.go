@@ -31,6 +31,12 @@ func (s SwarmConfig) CompactTrigger(window int) int {
 	return trigger
 }
 
+// ScheduledCompactTrigger bounds unattended replay even when the advertised
+// model window is large. A smaller window or larger output reserve still wins.
+func (s SwarmConfig) ScheduledCompactTrigger(window int) int {
+	return min(s.CompactTrigger(window), s.AutoCompactLimit())
+}
+
 // CompletionTokenLimit is how many tokens one chat completion may emit.
 // Zero or negative falls back to the default so a hand-edit cannot
 // omit the field and inherit whatever small cap the endpoint assumes.

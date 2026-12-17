@@ -32,6 +32,18 @@ func (s *Store) CommitScheduleTick(observed *Schedule, fields map[string]any, ru
 		if current.Status != ScheduleActive || !sameScheduleFire(current, *observed) {
 			return nil
 		}
+		// Chain actual recurring attempts in claim order. A busy skip neither
+		// counts nor breaks a streak, and a title edit keeps the same work.
+		if run != nil && run.Status == ScheduleRunRunning && (current.EveryS > 0 || current.Cron != "") {
+			if run.ID == "" {
+				run.ID = NewID("srun_")
+			}
+			if fields == nil {
+				fields = make(map[string]any)
+			}
+			run.PreviousCheckID = current.LastCheckID
+			fields["last_check_id"] = run.ID
+		}
 		if len(fields) != 0 {
 			if err := advanceScheduleTick(tx, current.ID, fields); err != nil {
 				return err

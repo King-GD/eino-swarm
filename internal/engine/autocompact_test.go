@@ -251,7 +251,7 @@ func TestOverflowRetryFoldsOnceThenLeavesTheNextToolRound(t *testing.T) {
 		schema.AssistantMessage("latest turn", nil),
 	)}
 	tokens := promptTokenCount(grown.Messages)
-	line := e.compactThreshold(th.ID)
+	line := e.compactThreshold(th.ID, false)
 	if tokens <= m.lastAfter || tokens > line {
 		t.Fatalf("fixture must sit above the post-fold count and under the line: tokens=%d lastAfter=%d line=%d", tokens, m.lastAfter, line)
 	}
@@ -423,7 +423,7 @@ func TestAutoCompactReservesFramesInLongUnbilledReplay(t *testing.T) {
 	if next == state || next.Messages[2].Content != microcompactPlaceholder {
 		t.Fatal("message framing must trigger compression before a long replay reaches the model")
 	}
-	if got, limit := promptTokenCount(next.Messages), e.compactThreshold(th.ID); got > limit {
+	if got, limit := promptTokenCount(next.Messages), e.compactThreshold(th.ID, false); got > limit {
 		t.Fatalf("compacted replay still exceeds the safe input boundary: %d > %d", got, limit)
 	}
 }

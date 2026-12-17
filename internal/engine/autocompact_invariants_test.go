@@ -209,7 +209,6 @@ func mustAutoCompact(t *testing.T, e *Engine, threadID, turnID string, msgs []*s
 	t.Helper()
 	mw := e.newAutoCompact(threadID, turnID, nil)
 	mw.keep = 2
-	mw.threshold = 10
 	mw.model = stub
 	_, next, err := mw.BeforeModelRewriteState(context.Background(), &adk.ChatModelAgentState{Messages: cloneMsgs(msgs)}, nil)
 	if err != nil {

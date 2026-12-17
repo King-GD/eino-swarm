@@ -164,7 +164,7 @@ func TestResponsesReplayBudgetCompactsBeforeTheActualModelRequest(t *testing.T) 
 			if err := json.Unmarshal([]byte(event.Text), &payload); err != nil {
 				t.Fatal(err)
 			}
-			if payload.Summary != "" && payload.TokensBefore > e.compactThreshold(thread.ID) && payload.TokensAfter < payload.TokensBefore {
+			if payload.Summary != "" && payload.TokensBefore > e.compactThreshold(thread.ID, false) && payload.TokensAfter < payload.TokensBefore {
 				compacted = true
 			}
 		}

@@ -1,3 +1,4 @@
+import { scheduledResultEn } from "../../../frontend/src/lib/scheduled-result-notice"
 import { accountEn } from "./messages-account"
 import { pcWaitEn } from "./messages-pc-wait"
 import { generationEn } from "./messages-generation"
@@ -8,6 +9,7 @@ export const en = {
   "workRecords.correctionUnavailable": "The paired PC cannot save this correction right now.",
   "workRecords.updatePC": "Update the paired PC to replay or enrich the graph.",
   ...pcWaitEn,
+  ...scheduledResultEn,
   ...speechEn,
   "account.capabilitiesUnknown": "Gateway capabilities could not be verified. Your saved settings are retained; retry below.",
   "selection.actions": "Selected text actions",
@@ -394,6 +396,7 @@ export const en = {
   "backoff.classification_invalid.quote_not_in_candidate": "A claim quote is not exact text from the candidate answer.",
   "backoff.classification_invalid.next_run_at": "A claimed next run time is not in RFC3339 format.",
   "backoff.classification_invalid.decision_response": "The Gateway decision model returned an invalid or missing probability.",
+  "backoff.classification_invalid.scheduled_result": "The answer check did not return a valid scheduled result classification.",
   "backoff.classification_deferred.unavailable": "Consecutive verification request failures reached the limit. Verification was deferred.",
   "backoff.classification_deferred.invalid": "Consecutive invalid verification responses reached the limit. Verification was deferred.",
   "backoff.classification_deferred.attempts": "This candidate reached the total verification attempt limit. Verification was deferred.",

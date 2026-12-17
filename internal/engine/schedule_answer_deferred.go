@@ -22,7 +22,7 @@ func scheduleAnswerBackoffFailure(code, detail string) *scheduleAnswerFailureRea
 	case "classification_invalid":
 		switch detail {
 		case "missing_message", "json", "trailing", "claim_list", "claim_meaning", "claim_shape",
-			"unspecified_scope_quote", "scope_quote", "schedule_id", "quote_not_in_candidate", "next_run_at", "decision_response":
+			"unspecified_scope_quote", "scope_quote", "schedule_id", "quote_not_in_candidate", "next_run_at", "decision_response", "scheduled_result":
 			return &scheduleAnswerFailureReason{Code: code, Detail: detail}
 		default:
 			return &scheduleAnswerFailureReason{Code: code}
@@ -129,7 +129,20 @@ func (rt *runtime) continueAfterDeferredAnswer(ctx context.Context, turn *store.
 	if ctx.Err() != nil {
 		return nil, budget, ctx.Err()
 	}
-	if _, owner := rt.workerOwner(); owner == "" {
+	_, owner := rt.workerOwner()
+	// An active wake cannot renew an exhausted answer review indefinitely
+	// when this scheduled turn has produced no execution evidence. Check
+	// persisted receipts on both the live and restored paths.
+	if turn.ScheduleContinue && owner != "" {
+		executed, err := rt.engine.store.HasScheduledExecution(turn.ThreadID, turn.ID, modelRetryToolResult)
+		if err != nil {
+			return nil, budget, &scheduleAnswerError{Code: "scheduled_result_unavailable", Cause: err}
+		}
+		if !executed {
+			owner = ""
+		}
+	}
+	if owner == "" {
 		extend := rt.engine.cfg.SwarmSnapshot().ManagerIterations()
 		// used is rounds already spent. The configured cap is still extend;
 		// labeling this pause as that cap is what made 80 look like the limit.

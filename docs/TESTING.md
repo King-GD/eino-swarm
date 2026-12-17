@@ -8316,8 +8316,36 @@ results in one request, blank recovery can end with text in the same run,
 requests keep automatic tool selection, explicit quiet reports keep precedence,
 and wholly empty output and Stop retain their bounded failure/cancellation.
 No external model is called.
-The XML regression in that fixture checks that two unexecuted calls never
-reach answer admission. `internal/engine/scheduled_tool_prose_test.go` also
+
+`internal/engine/scheduled_result_http_test.go` and
+`scheduled_result_boundaries_test.go` exercise automatic and manual fires
+through loopback Chat and Responses. Inspect the isolated policy request,
+tool choice, status, error, unread run, replay and subsequent model input.
+The tests supply explicit verdicts, including opposite decisions for
+identical candidate text. They cover restart, resume, a one-shot, a failed
+count write, superseding input, Stop and exhausted invalid checks.
+One account advertises both protocols and a large context window. The
+test inspects negotiated Responses requests and the first manager call's
+own transport fields, then checks a second run for withheld input or a
+reused response cursor.
+`internal/store/scheduled_preamble_test.go` verifies claim links, rollback
+and migration from a database without outcome fields.
+`models/scheduling/ScheduledCheckOutcome.tla` checks publication, consecutive
+counts, stale ownership, pause and resume with four fault switches and three
+reachability witnesses. It assumes the policy verdict as an input. Neither
+a mock verdict nor a model check measures a remote model's accuracy.
+
+`internal/engine/schedule_context_budget_test.go` inspects the actual first
+HTTP input with an account window above the configured trigger, repeated
+scheduled pairs and unbilled history. The ordinary-turn control keeps the
+account window. The repeated-row test checks the stored watermark, retained
+tail and next persistence. `internal/provider/call_outcome_test.go` checks
+the wire fields and adapter output independently, including ignored or
+malformed calls, incomplete streams, concurrent close and bounded inspection.
+`internal/engine/schedule_trace_http_test.go` checks the resulting Trace.
+
+The XML regression in `schedule_completion_http_test.go` checks that two
+unexecuted calls never reach answer admission. `internal/engine/scheduled_tool_prose_test.go` also
 splits tags across stream chunks, checks on-disk effects and actual tool
 results before and after correction, and covers quotes, storage refusal and
 independent empty-reply recovery. A human steer during the original HTTP

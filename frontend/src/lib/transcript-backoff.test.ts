@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { localizeNotice } from "./i18n"
+import { scheduleAnswerBackoff } from "./transcript-backoff"
 import { KINDS } from "./stream"
 import { MANAGER_ID, emptyTranscript, reduceEvent, reduceEvents, rewindTranscript } from "./transcript"
 import type { SwarmEvent } from "./types"
@@ -13,6 +14,15 @@ function backoff(text: string, agentId = "manager", seq = 2): SwarmEvent {
 }
 
 describe("model request backoff", () => {
+  it("keeps the scheduled result failure category without any policy payload", () => {
+    const receipt = scheduleAnswerBackoff(JSON.stringify({
+      scope: "schedule_answer", candidate_id: "hidden", code: "classification_deferred",
+      detail: "invalid", last_failure: { code: "classification_invalid", detail: "scheduled_result", text: "hidden" },
+    }))
+    expect(receipt?.lastFailure).toEqual({ code: "classification_invalid", detail: "scheduled_result" })
+    expect(JSON.stringify(receipt)).not.toContain("hidden")
+  })
+
   it("subscribes to the stored backoff event while the turn is running", () => {
     expect(KINDS).toContain("model_backoff")
   })

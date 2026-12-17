@@ -1,3 +1,4 @@
+import { scheduledResultZh } from "../../../frontend/src/lib/scheduled-result-notice"
 import { accountZh } from "./messages-account"
 import { pcWaitZh } from "./messages-pc-wait"
 import { generationZh } from "./messages-generation"
@@ -10,6 +11,7 @@ export const zh: Record<MessageKey, string> = {
   "workRecords.correctionUnavailable": "配对电脑暂时无法保存这次纠正。",
   "workRecords.updatePC": "更新配对电脑后即可按回合写入图谱或使用语义补全。",
   ...pcWaitZh,
+  ...scheduledResultZh,
   ...speechZh,
   "account.capabilitiesUnknown": "暂时无法确认网关可用功能，已保留设置，请点击下方重试。",
   "selection.actions": "选中文字操作",
@@ -392,6 +394,7 @@ export const zh: Record<MessageKey, string> = {
   "backoff.classification_invalid.quote_not_in_candidate": "声明引文不是候选答复中的原文。",
   "backoff.classification_invalid.next_run_at": "声明的下次运行时间不是 RFC3339 格式。",
   "backoff.classification_invalid.decision_response": "网关决策模型返回的概率缺失或无效。",
+  "backoff.classification_invalid.scheduled_result": "未能判断定时答复是否给出了检查结果。",
   "backoff.classification_deferred.unavailable": "连续核对请求失败达到上限，已暂缓。",
   "backoff.classification_deferred.invalid": "连续核对响应格式无效达到上限，已暂缓。",
   "backoff.classification_deferred.attempts": "这份候选答复的核对总尝试次数达到上限，已暂缓。",

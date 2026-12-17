@@ -58,12 +58,16 @@ func contextLimitFromError(err error) int {
 // compactThreshold is the prompt-token line for this conversation's model.
 // The lookup is live: a context-length rejection may have just lowered the
 // window, and the retry must compact against that ceiling.
-func (e *Engine) compactThreshold(threadID string) int {
+func (e *Engine) compactThreshold(threadID string, scheduled bool) int {
 	window := 0
 	if th, err := e.store.GetThread(threadID); err == nil {
 		window = e.pool.WindowFor(th.ProviderID, th.Model)
 	}
-	return e.cfg.SwarmSnapshot().CompactTrigger(window)
+	swarm := e.cfg.SwarmSnapshot()
+	if scheduled {
+		return swarm.ScheduledCompactTrigger(window)
+	}
+	return swarm.CompactTrigger(window)
 }
 
 // learnContextCeiling records a smaller window for this model after a

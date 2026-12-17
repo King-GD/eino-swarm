@@ -30,13 +30,13 @@ func TestScheduledEligibilityReadFailureCannotPublishUnadmittedAnswer(t *testing
 			t.Error(err)
 			return
 		}
-		if len(input.Messages) > 0 && input.Messages[0].Role == schema.System && input.Messages[0].Content == scheduleAnswerPrompt {
+		if len(input.Messages) > 0 && input.Messages[0].Role == schema.System && input.Messages[0].Content == scheduledResultPrompt {
 			if input.Stream || len(input.Tools) != 0 || input.ToolChoice != "none" || len(input.Messages) != 2 {
 				t.Error("policy request was not separate and tool-free")
 			}
 			policies.Add(1)
 			armed.Store(true)
-			writeContextFlowReply(w, false, map[string]any{"content": `{"claims":[]}`}, "stop")
+			writeContextFlowReply(w, false, map[string]any{"content": noScheduleClaimsFixture(scheduledResultPrompt)}, "stop")
 			return
 		}
 		managers.Add(1)
@@ -53,7 +53,7 @@ func TestScheduledEligibilityReadFailureCannotPublishUnadmittedAnswer(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	schedule, err := e.CreateSchedule(ScheduleInput{Kind: store.ScheduleThread, ThreadID: th.ID, Prompt: "Inspect the assigned state.", EveryS: 3600, CreatedBy: store.ScheduleCreatedHuman})
+	schedule, err := e.CreateSchedule(ScheduleInput{Kind: store.ScheduleThread, ThreadID: th.ID, Title: "Scheduled inspection", Prompt: "Inspect the assigned state.", EveryS: 3600, CreatedBy: store.ScheduleCreatedHuman})
 	if err != nil {
 		t.Fatal(err)
 	}

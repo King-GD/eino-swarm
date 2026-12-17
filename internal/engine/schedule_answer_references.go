@@ -15,6 +15,7 @@ const (
 )
 
 type scheduleAnswerInput struct {
+	ScheduledTask *string                `json:"scheduled_task,omitempty"`
 	Messages      []string               `json:"messages"`
 	Now           string                 `json:"now"`
 	Sources       []scheduleAnswerSource `json:"sources,omitempty"`

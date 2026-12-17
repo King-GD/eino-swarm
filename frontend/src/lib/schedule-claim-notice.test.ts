@@ -33,3 +33,20 @@ it("explains collecting existing workers without calling it a model failure", ()
   expect(notice).toBe("Collecting delegated work before completing this turn.")
   expect(localizeNotice(notice, "zh")).toBe("正在收取子任务结果，收取后才能完成本回合。")
 })
+
+it("explains confirmed scheduled preambles without treating storage refusal as a pause", () => {
+  const unavailable = "scheduled_result_unavailable: The check could not read its execution records. The reply was withheld."
+  expect(localizeNotice(unavailable, "zh")).toBe("无法读取本次检查的执行记录，答复未发布。")
+  expect(localizeNotice(unavailable, "en")).not.toContain("paused")
+  const prefix = "scheduled_preamble_only: The scheduled response only announced work and gave no result."
+  const count = prefix + " Consecutive incomplete replies: 2 of 3 before automatic pause."
+  const pause = prefix + " This recurring check is paused after 3 consecutive incomplete replies. Review the task or model and resume the schedule."
+  const refused = prefix + " The failure count could not be saved. Check the schedule before it runs again."
+  expect(localizeNotice(prefix, "zh")).toContain("未给出检查结果")
+  expect(localizeNotice(count, "zh")).toContain("已连续发生 2 次，达到 3 次会自动暂停")
+  expect(localizeNotice(pause, "zh")).toContain("已暂停这项计划")
+  expect(localizeNotice(pause, "en")).toContain("paused after 3 consecutive replies")
+  expect(localizeNotice(refused, "zh")).toContain("保存失败")
+  expect(localizeNotice(refused, "en")).not.toContain("paused")
+  expect(localizeNotice(prefix + " External detail.", "zh")).toBe(prefix + " External detail.")
+})

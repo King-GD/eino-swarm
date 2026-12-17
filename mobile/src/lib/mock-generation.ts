@@ -15,7 +15,13 @@ export function generationHistory(): Step[] {
   ]
 }
 
-export function modelFailureHistory(history: "model-read-timeout" | "model-response-error" | "scheduled-tool-prose"): Step[] {
+export function modelFailureHistory(history: "model-read-timeout" | "model-response-error" | "scheduled-tool-prose" | "scheduled-preamble"): Step[] {
+  if (history === "scheduled-preamble") {
+    return [
+      { kind: "schedule_fired", agentID: "manager" },
+      { kind: "error", agentID: "manager", err: "scheduled_preamble_only: The scheduled response only announced work and gave no result. This recurring check is paused after 3 consecutive incomplete replies. Review the task or model and resume the schedule." },
+    ]
+  }
   if (history === "scheduled-tool-prose") {
     return [
       { kind: "schedule_fired", agentID: "manager" },

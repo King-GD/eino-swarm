@@ -15,6 +15,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   examples. Changing language clears the previous result. Wrapped phone
   toolbars move above the composer when space runs out.
 
+- With answer verification on, scheduled checks can reject a reply that
+  only announces work. The incomplete reply stays out of conversation
+  history. Three consecutive confirmed failures pause that recurring check
+  and show how to resume it. Text-only results still work.
+- Automatic checks and **Run now** respect the configured token trigger
+  even on models with large context windows. Compression tracks individual
+  messages so repeated text cannot hide a recent result or duplicate history.
 - Scheduled checks no longer publish an unexecuted tool call printed as
   answer text. The manager gets one chance to send a structured call or a
   text result. A repeat visibly fails the check. Trace keeps the original

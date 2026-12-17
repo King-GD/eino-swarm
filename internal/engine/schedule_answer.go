@@ -75,6 +75,12 @@ type scheduleAnswerError struct {
 }
 
 func (e *scheduleAnswerError) Error() string {
+	if e.Code == "scheduled_result_unavailable" {
+		return "scheduled_result_unavailable: The check could not read its execution records. The reply was withheld."
+	}
+	if e.Code == scheduledPreambleReason {
+		return scheduledPreambleReason + ": The scheduled response only announced work and gave no result."
+	}
 	if strings.HasPrefix(e.Code, "history_") {
 		return "history_report_unverified: the history report could not be validated; no unverified answer was published (" + e.Code + ")"
 	}
@@ -90,13 +96,23 @@ type scheduleAnswerClassification struct {
 	hash   string
 }
 
-func (e *Engine) classifyScheduleAnswer(ctx context.Context, turn *store.Turn, text []string, retryInvalid bool) (scheduleAnswerClassification, *scheduleAnswerError) {
+type scheduleAnswerReview struct {
+	retryInvalid bool
+	checkResult  bool
+}
+
+func (e *Engine) classifyScheduleAnswer(ctx context.Context, turn *store.Turn, text []string, review scheduleAnswerReview) (scheduleAnswerClassification, *scheduleAnswerError) {
 	settings := e.cfg.SwarmSnapshot()
 	if len(text) == 0 || !settings.ScheduleAnswerCheck {
 		return scheduleAnswerClassification{}, nil
 	}
 	ctx = provider.WithIsolatedRecovery(ctx)
 	input := scheduleAnswerInput{Messages: text, Now: e.clock().Format(time.RFC3339)}
+	prompt, question := scheduleAnswerPrompt, scheduleAnswerDecisionQuestion
+	if review.checkResult {
+		input.ScheduledTask = &turn.UserText
+		prompt, question = scheduledResultPrompt, scheduledResultDecisionQuestion
+	}
 	body, _ := json.Marshal(input)
 	hash := sha256.Sum256(body)
 	failure := &scheduleAnswerError{Code: "classification_unavailable", Hash: hex.EncodeToString(hash[:])}
@@ -111,7 +127,7 @@ func (e *Engine) classifyScheduleAnswer(ctx context.Context, turn *store.Turn, t
 	}
 	if mode := settings.ScheduleAnswerModel; mode == config.ScheduleAnswerAuto || mode == config.ScheduleAnswerDecision {
 		record := e.callRecorder(turn.ThreadID, turn.ID)
-		probability, err := e.pool.DecidePredicate(ctx, th.ProviderID, string(body), scheduleAnswerDecisionName, scheduleAnswerDecisionQuestion, func(call provider.CallRecord) {
+		probability, err := e.pool.DecidePredicate(ctx, th.ProviderID, string(body), scheduleAnswerDecisionName, question, func(call provider.CallRecord) {
 			call.AgentID = scheduleAnswerAgentID
 			record(call)
 		})
@@ -120,8 +136,8 @@ func (e *Engine) classifyScheduleAnswer(ctx context.Context, turn *store.Turn, t
 			if probability < config.ScheduleAnswerDecisionThreshold {
 				return scheduleAnswerClassification{hash: failure.Hash}, nil
 			}
-			// The predicate identifies possible claims. Exact fields still need
-			// extraction and deterministic verification against persisted facts.
+			// A positive predicate only requests extraction. It cannot
+			// establish either a claim or a preamble by itself.
 		case errors.Is(err, provider.ErrDecisionModelUnavailable) && mode == config.ScheduleAnswerAuto:
 			// This account did not advertise a decision route.
 		default:
@@ -140,7 +156,7 @@ func (e *Engine) classifyScheduleAnswer(ctx context.Context, turn *store.Turn, t
 		failure.Cause = err
 		return scheduleAnswerClassification{}, failure
 	}
-	if retryInvalid {
+	if review.retryInvalid {
 		input.Sources = indexScheduleAnswerSources(text)
 	}
 	input.QuoteProtocol = scheduleAnswerLiteralQuoteProtocol
@@ -148,17 +164,17 @@ func (e *Engine) classifyScheduleAnswer(ctx context.Context, turn *store.Turn, t
 		input.QuoteProtocol = scheduleAnswerIndexedQuoteProtocol
 	}
 	body, _ = json.Marshal(input)
-	out, err := build(scheduleAnswerAgentID, scheduleAnswerAgentID).Generate(ctx, []*schema.Message{schema.SystemMessage(scheduleAnswerPrompt), schema.UserMessage(string(body))}, model.WithTools(nil), model.WithToolChoice(schema.ToolChoiceForbidden))
+	out, err := build(scheduleAnswerAgentID, scheduleAnswerAgentID).Generate(ctx, []*schema.Message{schema.SystemMessage(prompt), schema.UserMessage(string(body))}, model.WithTools(nil), model.WithToolChoice(schema.ToolChoiceForbidden))
 	if err != nil {
 		failure.Cause = err
 		return scheduleAnswerClassification{}, failure
 	}
-	claims, invalid := decodeScheduleAnswer(out, text, input.Sources...)
+	claims, invalid := decodeScheduleClassification(out, text, review.checkResult, input.Sources...)
 	if invalid != nil {
 		failure.Code = "classification_invalid"
 		var diagnostic *scheduleAnswerError
 		if errors.As(invalid, &diagnostic) {
-			failure.Detail = diagnostic.Detail
+			failure.Code, failure.Detail = diagnostic.Code, diagnostic.Detail
 		}
 		failure.Cause = invalid
 		return scheduleAnswerClassification{}, failure
@@ -167,7 +183,11 @@ func (e *Engine) classifyScheduleAnswer(ctx context.Context, turn *store.Turn, t
 }
 
 func (e *Engine) verifyScheduleAnswer(ctx context.Context, turn *store.Turn, text []string, retryInvalid bool, committedRearm ...string) ([]store.Schedule, *scheduleAnswerError) {
-	classification, failure := e.classifyScheduleAnswer(ctx, turn, text, retryInvalid)
+	return e.reviewScheduleAnswer(ctx, turn, text, scheduleAnswerReview{retryInvalid: retryInvalid}, committedRearm...)
+}
+
+func (e *Engine) reviewScheduleAnswer(ctx context.Context, turn *store.Turn, text []string, review scheduleAnswerReview, committedRearm ...string) ([]store.Schedule, *scheduleAnswerError) {
+	classification, failure := e.classifyScheduleAnswer(ctx, turn, text, review)
 	claims := classification.claims
 	if failure != nil || len(claims) == 0 {
 		return nil, failure
@@ -231,7 +251,7 @@ func (e *Engine) verifyScheduleAnswer(ctx context.Context, turn *store.Turn, tex
 	return evidence, nil
 }
 
-func decodeScheduleAnswer(out *schema.Message, text []string, sources ...scheduleAnswerSource) ([]scheduleAnswerClaim, error) {
+func decodeScheduleClassification(out *schema.Message, text []string, checkResult bool, sources ...scheduleAnswerSource) ([]scheduleAnswerClaim, error) {
 	// Causes may include model fragments. Only this closed structural detail
 	// crosses the public diagnostic boundary, never Cause.Error().
 	invalid := func(detail string, cause error) ([]scheduleAnswerClaim, error) {
@@ -240,22 +260,48 @@ func decodeScheduleAnswer(out *schema.Message, text []string, sources ...schedul
 	if out == nil || len(out.ToolCalls) != 0 || strings.TrimSpace(out.Content) == "" {
 		return invalid("missing_message", nil)
 	}
-	var answer struct {
-		Claims []scheduleAnswerExtraction `json:"claims"`
-	}
+	// A duplicate key must not hide a claim or turn an accepted result
+	// into an instruction to pause the schedule. Decode each field once.
+	var entries []scheduleAnswerExtraction
+	var verdict json.RawMessage
 	dec := json.NewDecoder(strings.NewReader(out.Content))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&answer); err != nil {
+	if start, err := dec.Token(); err != nil || start != json.Delim('{') {
+		return invalid("json", err)
+	}
+	seenClaims := false
+	for dec.More() {
+		key, err := dec.Token()
+		switch {
+		case key == "claims" && !seenClaims:
+			seenClaims = true
+			err = dec.Decode(&entries)
+		case key == "scheduled_result" && checkResult && verdict == nil:
+			err = dec.Decode(&verdict)
+		default:
+			return invalid("json", err)
+		}
+		if err != nil {
+			return invalid("json", err)
+		}
+	}
+	if end, err := dec.Token(); err != nil || end != json.Delim('}') {
 		return invalid("json", err)
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
 		return invalid("trailing", nil)
 	}
-	if answer.Claims == nil || len(answer.Claims) > 32 {
+	if entries == nil || len(entries) > 32 {
 		return invalid("claim_list", nil)
 	}
-	claims := make([]scheduleAnswerClaim, 0, len(answer.Claims))
-	for _, entry := range answer.Claims {
+	var result string
+	if checkResult {
+		if err := json.Unmarshal(verdict, &result); err != nil || (result != "answer" && result != "preamble_only") {
+			return invalid("scheduled_result", err)
+		}
+	}
+	claims := make([]scheduleAnswerClaim, 0, len(entries))
+	for _, entry := range entries {
 		if detail := entry.resolveReferences(text, sources); detail != "" {
 			return invalid(detail, nil)
 		}
@@ -306,6 +352,12 @@ func decodeScheduleAnswer(out *schema.Message, text []string, sources ...schedul
 			}
 			claims = append(claims, claim)
 		}
+	}
+	if result == "preamble_only" {
+		if len(claims) != 0 {
+			return invalid("scheduled_result", nil)
+		}
+		return nil, &scheduleAnswerError{Code: scheduledPreambleReason}
 	}
 	return claims, nil
 }
