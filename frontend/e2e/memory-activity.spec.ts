@@ -3,6 +3,11 @@ import { expect, test } from "@playwright/test"
 import type { ProjectMemory } from "../src/lib/types"
 import { openSidePanel, send, waitForIdle } from "./session"
 
+// Each test starts with a fresh, empty browser profile.
+test.afterEach(async ({ page }) => {
+  if (page.url().startsWith("http")) await page.evaluate(() => localStorage.removeItem("zwai.locale"))
+})
+
 test("generated notes show real usage and can be sorted without editing them", async ({ page, request }) => {
   const { settings } = await (await request.get("/api/settings")).json()
   const name = `Note activity ${Date.now()}`
@@ -93,6 +98,7 @@ test("automatic note archiving is opt-in and saves both limits", async ({ page, 
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     const dialog = page.getByRole("dialog")
     await dialog.getByRole("tab", { name: "Memory", exact: true }).click()
+    await dialog.getByRole("button", { name: "Advanced settings", expanded: false }).click()
     const toggle = dialog.getByRole("switch", { name: "Automatically archive inactive notes" })
     const days = dialog.getByLabel("Minimum inactivity (days)")
     const uses = dialog.getByLabel("Maximum total uses")

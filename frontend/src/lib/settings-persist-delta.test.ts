@@ -179,16 +179,16 @@ describe("server-owned account settings", () => {
   })
 })
 
-describe("project skill verification preference", () => {
+describe.each(["auto_dream", "relevant_context"] as const)("project memory preference %s", (key) => {
   it("omits an untouched switch when saving another memory setting", () => {
     const before = copy()
-    before.memory.auto_dream = true
+    before.memory[key] = true
     const draft = structuredClone(before)
     draft.memory.char_limit = 200
     const patch = persistPayload(draft, undefined, before)
     expect(patch.memory?.char_limit).toBe(200)
-    expect(patch.memory).not.toHaveProperty("auto_dream")
-    draft.memory.auto_dream = false
-    expect(persistPayload(draft, undefined, before).memory?.auto_dream).toBe(false)
+    expect(patch.memory).not.toHaveProperty(key)
+    draft.memory[key] = false
+    expect(persistPayload(draft, undefined, before).memory?.[key]).toBe(false)
   })
 })

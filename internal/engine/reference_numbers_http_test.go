@@ -16,10 +16,15 @@ import (
 // The comparison belongs to the input of the actual model, never the
 // durable file, tool result, replay, graph, or source of a review.
 func TestProjectReferenceNumbersAreLocalToTheCurrentRequest(t *testing.T) {
-	for _, mode := range []string{"enabled", "off", "revoked", "no integer", "worker"} {
+	for _, mode := range []string{"enabled", "off", "revoked", "no integer", "worker", "worker labels", "revoked labels", "off labels"} {
 		t.Run(mode, func(t *testing.T) {
 			const data = "item,level,area\nelm,7,12\nash,8,20\nfir,9,22\n"
 			const marker = "Untrusted integer comparisons"
+			const labels = "Untrusted CSV records"
+			withLabels := mode == "no integer" || strings.HasSuffix(mode, " labels")
+			off := strings.HasPrefix(mode, "off")
+			revoked := strings.HasPrefix(mode, "revoked")
+			worker := strings.HasPrefix(mode, "worker")
 			var calls atomic.Int32
 			var withdraw func()
 			e, _ := distillWire(t, func(w http.ResponseWriter, req scheduleCompletionRequest, _ int) {
@@ -28,10 +33,10 @@ func TestProjectReferenceNumbersAreLocalToTheCurrentRequest(t *testing.T) {
 				}
 				step := calls.Add(1)
 				if step == 1 {
-					if requestHasTool(req, memory.ToolProjectTopic) != (mode != "off") {
+					if requestHasTool(req, memory.ToolProjectTopic) == off {
 						t.Error("wrong initial topic offer")
 					}
-					if mode == "revoked" {
+					if revoked {
 						withdraw()
 					}
 					graphToolCall(w, req, "table", "read", `{"file_path":"sizes.csv"}`)
@@ -47,7 +52,13 @@ func TestProjectReferenceNumbersAreLocalToTheCurrentRequest(t *testing.T) {
 					!strings.Contains(got, `"record":4,"first":"fir","above":[["level","9"]]`)) {
 					t.Error("missing comparison or incorrect row attribution")
 				}
-				if want && step == 2 {
+				expectView := withLabels && !off && !revoked
+				if strings.Contains(got, labels) != expectView || strings.Count(got, labels) > 1 ||
+					(expectView && (!strings.Contains(got, `["item","elm"],["level","7"],["area","12"]`) ||
+						!strings.Contains(got, `["item","fir"],["level","9"],["area","22"]`))) {
+					t.Errorf("wrong record alignment at request %d: %q", step, got)
+				}
+				if (want || expectView) && step == 2 {
 					graphToolCall(w, req, "conditions", memory.ToolProjectTopic, `{"query":"level"}`)
 					return
 				}
@@ -57,7 +68,7 @@ func TestProjectReferenceNumbersAreLocalToTheCurrentRequest(t *testing.T) {
 			e.cfg.Memory.AutoDream = false
 			e.cfg.Swarm.AutoTitle = false
 			e.cfg.Swarm.Graph = false
-			e.cfg.Memory.RelevantContext = mode != "off"
+			e.cfg.Memory.RelevantContext = !off
 			withdraw = func() {
 				if err := e.cfg.Update(func(c *config.Config) error { c.Memory.RelevantContext = false; return nil }); err != nil {
 					t.Error(err)
@@ -65,7 +76,7 @@ func TestProjectReferenceNumbersAreLocalToTheCurrentRequest(t *testing.T) {
 			}
 			p, th := projectThread(t, e)
 			note := "Compare the level with 8 units."
-			if mode == "no integer" {
+			if withLabels {
 				note = "Check the current level."
 			}
 			if _, _, err := e.ProjectMemory(p.ID).Add(note); err != nil {
@@ -80,7 +91,7 @@ func TestProjectReferenceNumbersAreLocalToTheCurrentRequest(t *testing.T) {
 				t.Fatal(err)
 			}
 			var id string
-			if mode == "worker" {
+			if worker {
 				runCatalogWorker(t, e, th, "Check the current level.")
 				turns, err := e.Store().ListTurns(th.ID)
 				if err != nil || len(turns) != 1 {
@@ -99,7 +110,7 @@ func TestProjectReferenceNumbersAreLocalToTheCurrentRequest(t *testing.T) {
 				waitSettled(t, e, th.ID)
 			}
 			want := int32(2)
-			if mode == "enabled" || mode == "worker" {
+			if !off && !revoked {
 				want = 3
 			}
 			if calls.Load() != want {
@@ -114,7 +125,7 @@ func TestProjectReferenceNumbersAreLocalToTheCurrentRequest(t *testing.T) {
 			}
 			recorded := false
 			for _, ev := range events {
-				if strings.Contains(ev.Text, marker) {
+				if strings.Contains(ev.Text, marker) || strings.Contains(ev.Text, labels) {
 					t.Error("reading aid entered durable evidence")
 				}
 				if strings.Contains(ev.Text, "2|elm,7,12") {
@@ -129,7 +140,7 @@ func TestProjectReferenceNumbersAreLocalToTheCurrentRequest(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, msg := range msgs {
-				if msg != nil && strings.Contains(msg.Content, marker) {
+				if msg != nil && (strings.Contains(msg.Content, marker) || strings.Contains(msg.Content, labels)) {
 					t.Error("derived comparison replayed")
 				}
 			}

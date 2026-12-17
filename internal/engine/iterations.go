@@ -230,6 +230,9 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		return res, err
 	}
 	graphRetry := e.newGraphWriteRetry(turn)
+	if graphRetry != nil {
+		ctx = context.WithValue(ctx, graphPassageAliasesKey{}, &graphPassageAliases{})
+	}
 	noteUsage := e.managerNoteActivation(pc)
 	for {
 		if delivery != scheduleDeliveryNormal && reg.HasPendingSteers() {

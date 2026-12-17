@@ -46,11 +46,13 @@ func TestProjectKnowledgeUsesTheOriginalQueryAndDoesNotChangeDuringARealTurn(t *
 		t.Fatal(err)
 	}
 	revision = document.Rev
+	defaultRecall := engine.cfg.Memory.RelevantContext
+	engine.cfg.Memory.RelevantContext = false
 	initial, err := engine.projectContextForQuery(thread, "Orbit")
 	if err != nil || strings.Contains(initial.sections, "change of subject") || strings.Contains(initial.sections, fact) || !strings.Contains(initial.sections, "alpha-first") {
-		t.Fatal("default settings changed")
+		t.Fatal("explicit opt-out still selected knowledge or reordered skills")
 	}
-	engine.cfg.Memory.RelevantContext = true
+	engine.cfg.Memory.RelevantContext = defaultRecall
 	enabled, err := engine.projectContextForQuery(thread, "Orbit")
 	if err != nil || !strings.Contains(enabled.workerText, "change of subject") || !strings.Contains(enabled.workerText, fact) || !strings.Contains(enabled.workerText, "zulu-orbit") {
 		t.Fatal("worker snapshot did not receive matching context")
@@ -151,7 +153,6 @@ func TestNamedKnowledgeIncludesConditionsInTheFirstRequest(t *testing.T) {
 		writeContextFlowReply(w, req.Stream, map[string]any{"content": "Checked."}, "stop")
 	})
 	e.cfg.Memory.AutoReview = false
-	e.cfg.Memory.RelevantContext = true
 	p, thread := projectThread(t, e)
 	k, err := e.ProjectMemory(p.ID).Knowledge()
 	if err != nil {

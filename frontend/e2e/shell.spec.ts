@@ -4,11 +4,25 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { readComposerPlate } from "./composer-plate"
-import { freshConversation, openSavedConversation, send, waitForIdle } from "./session"
+import { freshConversation, openSavedConversation, readEarlierTranscript, reloadOpenConversation, send, waitForIdle } from "./session"
 import { restoreServerThemeAfterEach } from "./theme"
 
 // "switches theme and remembers it" saves the toggled theme on the server.
 restoreServerThemeAfterEach()
+
+test("draft and saved titles stay clear of the direct chat badge", async ({ page }) => {
+  await freshConversation(page)
+  const bar = page.getByRole("banner")
+  await expect(bar.locator(".wb-scope")).toHaveCount(0)
+  await send(page, "Check the title area")
+  await waitForIdle(page)
+  await expect(bar.getByTestId("thread-title")).toBeVisible()
+  await expect(bar.locator(".wb-scope")).toHaveCount(0)
+  await reloadOpenConversation(page)
+  await readEarlierTranscript(page, page.getByTestId("user-message"))
+  await expect(page.getByTestId("user-message")).toContainText("Check the title area")
+  await expect(bar.locator(".wb-scope")).toHaveCount(0)
+})
 
 test("launch with an existing conversation stays on the home page", async ({
   page,
@@ -252,7 +266,6 @@ test("an external link opens a new window instead of replacing the app", async (
   page,
 }) => {
   await page.goto("/")
-  // New conversation is the first sidebar action on every rail page.
   await expect(
     page.getByTestId("conversation-list").getByRole("button", { name: "New conversation", exact: true }),
   ).toBeVisible()
@@ -278,7 +291,6 @@ test("Projects and Conversations are separate rail lists", async ({ page }) => {
   await expect(page.getByTestId("dest-projects")).toHaveAttribute("aria-current", "page")
   await expect(page.getByTestId("project-list")).toBeVisible()
   await expect(page.getByTestId("recents-list")).toHaveCount(0)
-  // New conversation is the first sidebar action on every rail page.
   await expect(
     page.getByTestId("conversation-list").getByRole("button", { name: "New conversation", exact: true }),
   ).toBeVisible()

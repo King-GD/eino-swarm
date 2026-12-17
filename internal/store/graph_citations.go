@@ -32,6 +32,30 @@ type verifiedGraphSource struct {
 	passages   []GraphCitationPassage
 }
 
+// GraphCitationError offers the same bounded choices as a scoped source read.
+// Only the calling model receives the excerpts. Error strings and logs must
+// not include evidence text.
+type GraphCitationError struct {
+	SourceRef int64
+	Passages  []GraphCitationPassage `json:"-"`
+	cause     error
+}
+
+func (e *GraphCitationError) Error() string { return e.cause.Error() }
+func (e *GraphCitationError) Unwrap() error { return e.cause }
+
+func (w *graphWriter) citationRefusal(index int, ref int64, source verifiedGraphSource, reason string) error {
+	if !w.caller.ToolEvidenceOnly {
+		return fmt.Errorf("%w: %s", graph.ErrInvalid, reason)
+	}
+	return &GraphCitationError{
+		SourceRef: ref,
+		Passages:  graphToolCitationPassages(source.window, ref),
+		cause: fmt.Errorf(`%w: citations[%d]: %s. Choose a supporting passage from this result or read_graph({"sources":true,"source_ref":%d}). Copy only its passage ID into the citation. Omit an unsupported item`,
+			graph.ErrInvalid, index, reason, ref),
+	}
+}
+
 func graphTextSHA(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
@@ -65,32 +89,32 @@ func (w *graphWriter) selectItemEvidence(citations []graph.Citation) ([]graph.Ci
 	// Directory witnesses consume these exact resolved citations as well as
 	// the stored spans. Keep the caller's batch unchanged for its receipt.
 	resolved := make([]graph.Citation, 0, len(citations))
-	for _, citation := range citations {
+	for i, citation := range citations {
 		ref, passage := citation.SourceRef, citation.Passage
 		if w.caller.ToolEvidenceOnly {
 			embedded, legacy, err := graph.ToolPassageReference(passage)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("citations[%d]: %w", i, err)
 			}
 			if embedded != 0 {
 				if ref != 0 && ref != embedded {
-					return nil, fmt.Errorf("%w: the passage and source_ref identify different results", graph.ErrInvalid)
+					return nil, fmt.Errorf("%w: citations[%d]: the passage and source_ref identify different results", graph.ErrInvalid, i)
 				}
 				ref, passage = embedded, legacy
 			}
-		}
-		useWholePassage := w.caller.ToolEvidenceOnly && citation.Quote == "" && citation.Passage != ""
-		if !useWholePassage && (len(citation.Quote) > graph.MaxCitationQuote || strings.TrimSpace(citation.Quote) == "" || !utf8.ValidString(citation.Quote)) {
-			return nil, fmt.Errorf("%w: supply an offered passage or a nonempty exact UTF-8 quote of at most %d bytes", graph.ErrInvalid, graph.MaxCitationQuote)
 		}
 		source, ok := w.citationCache[ref]
 		if !ok {
 			var err error
 			source, err = w.verifyCitationSource(ref)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("citations[%d]: %w", i, err)
 			}
 			w.citationCache[ref] = source
+		}
+		useWholePassage := w.caller.ToolEvidenceOnly && citation.Quote == "" && citation.Passage != ""
+		if !useWholePassage && (len(citation.Quote) > graph.MaxCitationQuote || strings.TrimSpace(citation.Quote) == "" || !utf8.ValidString(citation.Quote)) {
+			return nil, w.citationRefusal(i, ref, source, fmt.Sprintf("supply an offered passage or a nonempty exact UTF-8 quote of at most %d bytes", graph.MaxCitationQuote))
 		}
 		windowText, windowStart := source.window.Text, source.window.Start
 		if passage != "" {
@@ -100,7 +124,7 @@ func (w *graphWriter) selectItemEvidence(citations []graph.Citation) ([]graph.Ci
 			}
 			match := slices.IndexFunc(source.passages, func(p GraphCitationPassage) bool { return p.ID == passage })
 			if match < 0 {
-				return nil, fmt.Errorf("%w: the passage was not offered for this citation source", graph.ErrInvalid)
+				return nil, w.citationRefusal(i, ref, source, "the passage was not offered for this citation source")
 			}
 			selected := source.passages[match]
 			windowText, windowStart = selected.Text, selected.Start
@@ -114,10 +138,7 @@ func (w *graphWriter) selectItemEvidence(citations []graph.Citation) ([]graph.Ci
 				start, quote = graphEncodedQuoteSpan(windowText, quote)
 			}
 			if start < 0 || strings.Contains(windowText[start+1:], quote) {
-				if w.caller.ToolEvidenceOnly {
-					return nil, fmt.Errorf(`%w: a quote must occur exactly once in source ref %d's selected window. Call read_graph with {"sources":true,"source_ref":%d} and cite only the offered passage ID if it supports this item`, graph.ErrInvalid, ref, ref)
-				}
-				return nil, fmt.Errorf("%w: a quote must occur exactly once in source ref %d's selected window", graph.ErrInvalid, ref)
+				return nil, w.citationRefusal(i, ref, source, fmt.Sprintf("a quote must occur exactly once in source ref %d's selected window", ref))
 			}
 		}
 		start += windowStart
@@ -226,6 +247,9 @@ func (w *graphWriter) verifyCitationSource(ref int64) (verifiedGraphSource, erro
 	} else {
 		resolved, err := resolveGraphSourceRefs(w.tx, w.caller, []int64{ref})
 		if err != nil {
+			if w.caller.ToolEvidenceOnly && errors.Is(err, graph.ErrInvalid) {
+				return verified, fmt.Errorf(`%w: source ref %d is unavailable. Use read_graph({"sources":true}) to find an eligible result. Cite its offered passage or supply source_ref and an exact quote in the item's citations`, graph.ErrInvalid, ref)
+			}
 			return verified, err
 		}
 		source := resolved[0]

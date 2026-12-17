@@ -60,6 +60,7 @@ func (e *Engine) graphTools(turn *store.Turn, readOnly bool) []tool.BaseTool {
 	update.description = "Record a durable finding, correction, or action with its own citations. Give a new subject a ref when a link uses it. Kinds (identity fields, alternatives separated by |): " + catalog.DescribeIdentities()
 	update.params["links"].Required = true
 	update.params["links"].Desc = "New verified relationships. Send a JSON array, including [] for a standalone finding or a batch with only link_edits."
+	update.params["subjects"].ElemInfo.SubParams["kind"].Enum = catalog.IDs()
 	update.params["subjects"].ElemInfo.SubParams["kind"].Desc = "Catalog kind ID. Use ip with attrs.ip for IP literals and address for physical locations. Use company for named organizations. For other, attrs.name is a single identifier without whitespace or explanatory punctuation."
 	delete(update.params, "own_tool_call_ids")
 	delete(update.params, "evidence")
@@ -82,7 +83,7 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 	return map[string]*schema.ParameterInfo{
 		"subjects": {Type: schema.Array, Desc: "Omit id to create or merge by identity; id and current version overwrite a value or change status.",
 			ElemInfo: obj(map[string]*schema.ParameterInfo{
-				"ref":       str("Local name to use as a link endpoint for a new subject in this batch."),
+				"ref":       str("Unique local name. Use this same string in from, to or about for a new subject in this batch."),
 				"id":        str("Existing subject id from read_graph. Omit for a new subject."),
 				"version":   {Type: schema.Integer, Desc: "Current version."},
 				"kind":      str("Kind id."),
@@ -95,7 +96,7 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 				"from":      {Type: schema.String, Required: true, Desc: "Subject ID or ref of the actor who performs the action in the evidence. For a non-action relationship, use the source role of the predicate."},
 				"to":        {Type: schema.String, Required: true, Desc: "Subject ID or ref of the recipient, affected entity or object of the action in the evidence."},
 				"rel":       {Type: schema.String, Required: true, Desc: "Short active predicate that reads as actor → action → recipient when the evidence identifies an actor. Preserve the evidence's direction."},
-				"attrs":     {Type: schema.Object, Desc: "In detail, state the complete supported relationship with its conditions, time, attribution and uncertainty."},
+				"attrs":     obj(map[string]*schema.ParameterInfo{"detail": str("The complete supported relationship with its conditions, time, attribution and uncertainty.")}),
 				"citations": citations(),
 			})},
 		"link_edits": {Type: schema.Array, Desc: "Change or supersede existing relationships by ID and version. When endpoints or predicate change, supersede the old link here and add the replacement in links in the same batch.",
@@ -103,7 +104,7 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 				"id":        {Type: schema.String, Required: true, Desc: "Existing relationship ID from read_graph."},
 				"version":   {Type: schema.Integer, Required: true, Desc: "Current relationship version."},
 				"status":    {Type: schema.String, Enum: []string{graph.LinkCurrent, graph.LinkSuperseded}, Desc: "Supersede when newer evidence establishes replacement or withdrawal."},
-				"attrs":     {Type: schema.Object, Desc: "In detail, state the supported correction or the reason for supersession."},
+				"attrs":     obj(map[string]*schema.ParameterInfo{"detail": str("The supported correction or reason for supersession.")}),
 				"citations": citations(),
 			})},
 		"todos": {Type: schema.Array, Desc: "Ordered work. Use id and current version for an existing to-do. Cite each change, including open and doing.",
@@ -138,18 +139,28 @@ func (t *graphTool) Info(context.Context) (*schema.ToolInfo, error) {
 		if err != nil {
 			return nil, err
 		}
+		spec.AdditionalProperties = jsonschema.FalseSchema
 		for _, name := range graphWriteCollections {
 			items := spec.Properties.Value(name).Items
+			items.AdditionalProperties = jsonschema.FalseSchema
 			citations := items.Properties.Value("citations")
 			citations.MinItems = new(uint64(1))
 			citations.MaxItems = new(uint64(graph.MaxOwnToolCalls))
 			citations.Items.AdditionalProperties = jsonschema.FalseSchema
+			citations.Items.Properties.Value("source_ref").Minimum = "1"
+			citations.Items.Properties.Value("quote").MinLength = new(uint64(1))
+			citations.Items.Properties.Value("passage").MinLength = new(uint64(1))
 			citations.Items.AnyOf = []*jsonschema.Schema{
 				{Required: []string{"passage"}},
 				{Required: []string{"source_ref", "quote"}},
 			}
 		}
-		spec.Properties.Value("todos").Items.AdditionalProperties = jsonschema.FalseSchema
+		spec.Properties.Value("subjects").Items.AnyOf = []*jsonschema.Schema{
+			{Required: []string{"kind", "attrs"}}, {Required: []string{"id"}},
+		}
+		spec.Properties.Value("todos").Items.AnyOf = []*jsonschema.Schema{
+			{Required: []string{"title"}}, {Required: []string{"id"}},
+		}
 		params = schema.NewParamsOneOfByJSONSchema(spec)
 	}
 	return &schema.ToolInfo{Name: t.name, Desc: t.description, ParamsOneOf: params}, nil
@@ -158,6 +169,13 @@ func (t *graphTool) Info(context.Context) (*schema.ToolInfo, error) {
 func (t *graphTool) InvokableRun(ctx context.Context, args string, _ ...tool.Option) (string, error) {
 	out, err := t.run(ctx, args)
 	if err != nil {
+		var citation *store.GraphCitationError
+		if errors.As(err, &citation) && len(citation.Passages) > 0 {
+			passageAliases(ctx).offer(citation.Passages)
+			return encodeGraph(map[string]any{
+				"ok": false, "error": err.Error(), "source_ref": citation.SourceRef, "passages": citation.Passages,
+			})
+		}
 		if isGraphFeedback(err) {
 			return askToolFailure("%s", err), nil
 		}

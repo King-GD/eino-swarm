@@ -77,7 +77,7 @@ leaves the rail where you left it. The saved language and palette take effect
 when settings arrive. The Projects sidebar shows its empty hint once the
 project list has loaded and has no entries.
 
-**New conversation** opens a draft. Use the first sidebar action, the collapsed
+**New conversation** opens a draft. Use its row below the sidebar brand, the collapsed
 rail, the command palette or `⌘N` / `Ctrl+N`. Use the button on a project row
 for a draft in that project. Each project and the home screen keep separate
 drafts. Reopen the same draft after a refresh to resume with your text, files,
@@ -154,8 +154,8 @@ keystroke. A failed Settings save, Phone pairing, model discovery, or project
 save is a dismissible toast, not a red line under a heading you have scrolled
 past. A refused project directory stays under that field.
 
-Chrome language is **Settings → General**, the app menu at the bottom of the
-icon rail, or ⌘K → Switch language. Agents still answer in the language you
+Change the interface language in **Settings → General** or the app menu at the
+bottom of the icon rail. Agents still answer in the language you
 are using. Theme is System / Light / Dark, then **Color theme** ZWAI (default)
 or FOFA. That same menu flips light / dark, conversation width, and developer
 view, and it shows the build version plus which other shells are open. Font
@@ -598,8 +598,8 @@ it finishes it collapses to **Thought**. Chat Completions accepts both
 needed. **User view** (the default) shows a lone thought or tool call with its
 own disclosure. Multiple adjacent work rows fold into one live ticker. While
 the turn runs, prose can appear between work rows. Once it finishes, you can
-expand the elapsed-time row to read those intermediate replies. Settings →
-General, the app menu, or ⌘K switches to developer view.
+expand the elapsed-time row to read those intermediate replies. Switch to
+developer view in Settings → General or the app menu.
 
 A background worker can keep generating while the manager ends a scheduled
 check. Its growing thought or answer updates the same row, including after
@@ -1096,8 +1096,8 @@ PowerShell commands through `exec`. The interactive terminal is unavailable.
 ## Projects
 
 Work that comes back belongs in a project. The title bar shows the conversation
-name followed by the project name. A new draft shows its project or the
-**Direct chat** label. The project list
+name followed by the project name, when present. A draft outside a project
+leaves the title area clear. The project list
 follows last use. Drag a row to pin it. The sidebar's **New conversation**
 opens the home draft in **Conversations**. Hover a project and use the
 new-conversation control on its row for a project draft. Click a folder to collapse its
@@ -1353,16 +1353,28 @@ actual reads and writes. Each schedule uses the ordinary project tools.
 
 ## Memory and skills
 
+Use **Settings → Memory → Enable memory** to turn memory on or off.
+With the defaults, agents can save useful notes and skills after a conversation
+and use relevant project knowledge in later conversations. Turning memory off
+keeps your saved content and preferences. Installed skills remain available.
+Re-enabling memory respects each project's own switch.
+
+For individual controls, expand **Advanced settings** while memory is on.
+You can also search Settings for a specific option, such as **Per-note cap**.
+Opening or closing this section does not change the saved choices.
+
 Use a project's **Memory → Long-term knowledge** on desktop or Web to keep
 details that only matter on some tasks. Keep a rule, its conditions and its
 exceptions together. Separate independent facts with a blank line. Save the
 document to keep it outside the notes budget. If another editor saves first,
 copy your draft before reloading. Automatic review leaves this file alone.
 
-**Settings → Memory → Relevant project context (experimental)** starts off.
-Turning it on sends selected paragraphs and matching project findings to the
-conversation model, including workers. Matching uses words and adjacent pairs
-of Chinese characters. An oversized paragraph is skipped whole. The last
+**Settings → Memory → Advanced settings → Relevant project context (experimental)** is on by
+default. For projects with memory enabled, it sends selected paragraphs and
+matching project findings to the conversation model, including workers.
+Turn it off to stop these selections and topic lookups. If an older version
+saved your settings without the switch, check it again after upgrading.
+Matching uses words and adjacent pairs of Chinese characters. An oversized paragraph is skipped whole. The last
 few skill summaries may change with the request. Keep essential instructions
 in the always-included notes. To make a task finding eligible, confirm it
 with evidence and use **Merge into project**. Graph tools must also be on.
@@ -1402,7 +1414,11 @@ range. Each record keeps its own comparisons, including when several
 records share the same first field. The first row provides possible column
 names. The comparison skips numbers with a sign, a decimal point or
 leading zeros. The agent still has to check whether the units and rules
-match. The original file and its recorded read result stay unchanged.
+match. When there is no applicable number to compare, a table of three
+or more columns may instead show each value beside its column name.
+This helps distinguish adjacent fields with similar values. The first
+row still needs to be checked as a possible header. The original file
+and its recorded read result stay unchanged.
 
 When an agent looks up a project topic and tries to write or edit a file
 in the same response, the lookup runs first and the file stays unchanged.
@@ -1504,7 +1520,7 @@ editor checks the total character budget for the selected changes and refuses
 a save if the original revision has changed. Approved wording changes retain
 the existing note IDs and usage records. Use **Edit notes** for factual corrections.
 
-Under **Settings → Memory**, enable automatic archiving to clean up generated
+Under **Settings → Memory → Advanced settings**, enable automatic archiving to clean up generated
 notes periodically. The default policy archives generated notes inactive for
 at least 90 days with zero recorded uses. You can change both thresholds.
 Creation, edits, model activations and explicit views all count toward recency.
@@ -1529,7 +1545,7 @@ and Memory panel show its stopping reason, proposal count, and refusal
 categories. They distinguish notes that did not commit from skill changes
 already saved. The failure's **Trace** button opens the original turn's Full
 log. These checks verify source identity, exact quotes, and numeric spelling.
-They do not prove semantic truth. Set **Settings → Memory → Review thinking**
+They do not prove semantic truth. Set **Settings → Memory → Advanced settings → Review thinking**
 to choose a separate reasoning level. The default uses **Low**. Choose
 **Inherit conversation** to preserve the reviewed turn's choice. Only the
 default is optional: if the endpoint rejects it with HTTP 400, review retries
@@ -1566,7 +1582,7 @@ content. Post-turn review and workers cannot move memory.
 
 The Memory panel shows agent view counts, the last view time, what each skill
 costs, and how much of the index comes from skills no agent has opened.
-Settings → Memory controls the stale-candidate threshold
+**Settings → Memory → Advanced settings** controls the stale-candidate threshold
 (`memory.skill_stale_days`, default 90 days). Stale skills are candidates for
 review, never automatically deleted. Usage does not rewrite skill content.
 
@@ -1601,6 +1617,9 @@ learned skill. To replace one, remove that external package before installing
 its replacement. A downloaded package stays in the selected project.
 
 ## Keyboard
+
+Click the search icon beside the sidebar logo or press `⌘K` to search conversations.
+Use Settings → General for theme, language, conversation width and transcript mode.
 
 Enter sends (or queues a follow-up while a turn is running) · ⌘Enter steers
 the draft into the current turn · Shift+Enter a newline · `/` at the start of

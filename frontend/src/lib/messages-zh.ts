@@ -93,7 +93,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "header.linkFailed": "链接打开失败，请复制链接到浏览器打开。",
   "header.projectFolder": "项目目录：{path}",
   "header.managedProjectFolder": "应用托管的项目目录",
-  "header.directChat": "直接对话",
   "header.shared": "同时开着 {where}",
 
   "surface.desktop": "桌面",
@@ -159,10 +158,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "palette.find": "在会话中查找",
   "palette.toggleSidebar": "显示或隐藏会话列表",
   "palette.settings": "设置",
-  "palette.theme": "切换浅色 / 深色",
-  "palette.language": "切换语言",
-  "palette.width": "切换标准 / 宽屏",
-  "palette.transcriptMode": "切换用户 / 开发模式",
   "palette.terminal": "打开终端",
   "palette.conversations": "会话",
   "palette.untitled": "未命名",

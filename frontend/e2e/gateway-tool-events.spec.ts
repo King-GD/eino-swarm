@@ -30,11 +30,12 @@ test("desktop localizes Gateway aliases and omits parameters for account/audit t
   const timeout = "The tool request timed out after 30 seconds."
   const company = notices.filter({ hasText: "mcp_company_search" })
   const review = notices.filter({ hasText: "Record review" })
+  const progress = notices.filter({ hasText: "hosted_tool" })
   const completedCompany = "mcp_company_search · Look up Sample Industries · Completed"
   const completedReview = "Record review · Checking the authorized record · Completed"
   const failedICP = `Check ICP filing information · ${query} · Failed`
   const expectAuditWithoutParameters = async () => {
-    await expect(notices).toHaveCount(7)
+    await expect(notices).toHaveCount(8)
     await expect(transcript).not.toContainText(/behavior_00[1257]|Audit (display|parameter) fixture/)
   }
 
@@ -47,6 +48,7 @@ test("desktop localizes Gateway aliases and omits parameters for account/audit t
   await expect(publishedParameters.locator("pre")).toContainText("9007199254740993")
   await expect(review.locator("p")).toHaveText([completedReview])
   await expect(review.locator("details")).toHaveCount(0)
+  await expect(progress.locator("p")).toHaveText("hosted_tool · Checking public records · In progress")
   await expectAuditWithoutParameters()
   await page.screenshot({ path: info.outputPath("before-icp-timeout.png"), animations: "disabled" })
   expect((await request.post("/__fixture/release")).status()).toBe(204)
@@ -70,6 +72,7 @@ test("desktop localizes Gateway aliases and omits parameters for account/audit t
   await expect(icp.locator("p")).toHaveText([failedICP, timeout])
   await expect(company.locator("p").first()).toHaveText(completedCompany)
   await expect(review.locator("p")).toHaveText([completedReview])
+  await expect(progress.locator("p")).toHaveText("hosted_tool · Checking public records · Completed")
   await expectAuditWithoutParameters()
 
   const settingsResponse = await request.get("/api/settings")

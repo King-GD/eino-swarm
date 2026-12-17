@@ -531,12 +531,11 @@ describe("Settings dialog", () => {
     await waitSettingsLoaded()
     await user.click(screen.getByRole("tab", { name: "Memory" }))
     const toggle = await screen.findByRole("switch", {
-      name: "Remember anything at all",
+      name: "Enable memory",
     })
     expect(toggle).toBeChecked()
-    expect(
-      screen.getByLabelText("Per-note cap (characters)"),
-    ).toBeInTheDocument()
+    expect(screen.getAllByRole("switch")).toEqual([toggle])
+    expect(screen.queryByLabelText("Per-note cap (characters)")).toBeNull()
     await user.click(toggle)
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalled())
     expect(vi.mocked(api.saveSettings).mock.calls[0][0].memory?.enabled).toBe(
@@ -550,6 +549,8 @@ describe("Settings dialog", () => {
     renderDialog()
     await waitSettingsLoaded()
     await user.click(screen.getByRole("tab", { name: "Memory" }))
+    await user.click(screen.getByRole("button", { name: "Advanced settings" }))
+    expect(api.saveSettings).not.toHaveBeenCalled()
     const toggle = screen.getByRole("switch", { name: "Verify and correct project skills" })
     expect(toggle).not.toBeChecked()
     await user.click(toggle)
@@ -661,7 +662,7 @@ describe("Settings dialog", () => {
     await waitSettingsLoaded()
     await user.click(screen.getByRole("tab", { name: "Memory" }))
     await user.click(
-      await screen.findByRole("switch", { name: "Remember anything at all" }),
+      await screen.findByRole("switch", { name: "Enable memory" }),
     )
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalled())
     const patch = vi.mocked(api.saveSettings).mock.calls.at(-1)?.[0]
@@ -700,7 +701,7 @@ describe("Settings dialog", () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole("tab", { name: "Memory" }))
     await user.click(
-      await screen.findByRole("switch", { name: "Remember anything at all" }),
+      await screen.findByRole("switch", { name: "Enable memory" }),
     )
     fireEvent.click(screen.getByRole("button", { name: "Back to app" }))
     const alert = await screen.findByRole("alert")

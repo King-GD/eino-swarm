@@ -838,7 +838,22 @@ For topic guidance, the [development comparison](../evals/memory/acceptance/FOLL
 rechecks the failures and successful controls with both executable versions.
 Keep those results separate from confirmation on new tasks.
 
-Run `TestProjectReferenceNumbers` with the topic and planning suites.
+Run `TestRelevantContextDefaultsOnAndPreservesAnExplicitOptOut` and
+`TestMemorySettingsRoundTrip` for fresh and older configurations, including
+a reload after an unrelated save. Exercise the manager and worker topic
+HTTP tests without forcing the switch on. Check opt-out, reload and re-enable
+in `e2e/auto-dream-settings.spec.ts`. With `e2e/settings-memory.spec.ts`,
+check the single master switch, keyboard expansion, search and clearing the
+query. Save independent preferences, turn memory off and on across reloads,
+and compare the complete memory settings after each change. Test the default topic tool in
+`e2e/memory-review.spec.ts` with `ZWAI_E2E_MEMORY_REVIEW=1`.
+
+Run `TestProjectReferenceNumbers` and `TestProjectReferenceLabels` with
+the topic and planning suites. When the table has no applicable project
+number, check that adjacent values keep their own headings, including
+swapped and empty fields, quoted commas, leading zeros and repeated keys.
+Keep the entire view out if it cannot fit. Confirm that an applicable
+integer comparison keeps priority.
 Compare the actual manager and delegated worker HTTP requests against the
 original numbered file result. Exercise absent and withdrawn access, row and
 column identity, opposing comparisons in the same record, repeated first
@@ -948,6 +963,17 @@ to select evidence. The store also checks legacy selectors, wrong-scope
 selectors, changed original bytes and directory observations. The graph
 wire tests refuse conflicting explicit passage refs, duplicate collections,
 conflicting aliases, incomplete arrays and unknown fields.
+`TestGraphHistory` cases exercise the streaming manager, tool receipts
+and SQLite together. They check exact batch identities, independent inline
+subjects, misplaced to-do edits, rollback on stale versions, refusal choices,
+redacted transcripts and original evidence spans. `TestGraphPassageAlias`
+cases cover concurrent offers, clipped input, full tables and collisions.
+`TestGraphPassageReceiptReplaysWithoutTheShortIDTable` uses a fresh
+Registry for each HTTP request pair. It checks receipt reuse after loss
+of the table, changed arguments, new calls and replaced source bytes.
+`TestGraphCitationRepairReturnsOnlyTheVerifiedSourceAndRollsBack` compares
+the offered excerpts with an explicit scoped read and rejects foreign
+agents, generations, receipt scopes and the current call.
 `TestGraphTodoWriteUsesTheModelContractAndExactToolEvidence` inspects required
 citations in the actual Chat request and commits a to-do on the first write
 with a provider-supplied description and a decoded JSON quote. It checks the

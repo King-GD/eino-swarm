@@ -2,6 +2,11 @@ import { expect, test } from "@playwright/test"
 import fs from "node:fs/promises"
 import path from "node:path"
 
+// Each test starts with a fresh, empty browser profile.
+test.afterEach(async ({ page }) => {
+  if (page.url().startsWith("http")) await page.evaluate(() => localStorage.removeItem("zwai.locale"))
+})
+
 test("a rejected notes draft remains editable and saves after correction", async ({ page, request }) => {
   const { settings } = await (await request.get("/api/settings")).json()
   const name = `Note editing ${Date.now()}`
@@ -172,6 +177,7 @@ test("skill usage and the editable stale threshold are visible in the memory pan
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     const dialog = page.getByRole("dialog")
     await dialog.getByRole("tab", { name: "Memory", exact: true }).click()
+    await dialog.getByRole("button", { name: "Advanced settings", expanded: false }).click()
     const threshold = dialog.getByLabel("Unviewed skill threshold (days)")
     await expect(threshold).toHaveValue("30")
     await threshold.fill("45")
