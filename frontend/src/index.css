@@ -621,6 +621,13 @@
     height: 100%;
   }
 
+  html.mac-desktop,
+  html.mac-desktop body,
+  html.mac-desktop #root {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   html {
     /* Conversation / markdown. Chrome reads --chrome-font-size instead. */
     font-size: var(--ui-font-size, 13px);
@@ -634,8 +641,6 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    /* The desktop window has no browser chrome, so an accidental overscroll
-       would detach the whole UI from the title bar. */
     overscroll-behavior: none;
   }
 

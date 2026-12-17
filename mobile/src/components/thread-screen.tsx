@@ -181,11 +181,12 @@ export function ThreadScreen({
   const waiting = Boolean(detail.waiting && !running)
   const scroller = useRef<HTMLDivElement>(null)
   const quoteSource = useRef<HTMLDivElement>(null)
+  const quoteActions = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState<{ text: string; context?: SelectionContext }>()
   const selectedText = selected?.text ?? ""
   const [selectedGraphSource, setSelectedGraphSource] = useState<ReturnType<typeof readGraphTextSource>>()
-  const [quoteActionPosition, setQuoteActionPosition] = useState<{ top: number; left: number } | null>(null)
-  const [quoteActionDocked, setQuoteActionDocked] = useState(false)
+  const [quoteActionTop, setQuoteActionTop] = useState<number | null>(null)
+  const quoteActionDocked = quoteActionTop === null
   const [pendingQuote, setPendingQuote] = useState<{ text: string; returnToChat: boolean } | null>(null)
   const [quotes, setQuotes] = useState<QuoteInput[]>([])
   const [threadDraft] = useState(createPhoneDraft)
@@ -198,8 +199,7 @@ export function ThreadScreen({
   const resetSelectionAction = useCallback(() => {
     setSelected(undefined)
     setSelectedGraphSource(undefined)
-    setQuoteActionPosition(null)
-    setQuoteActionDocked(false)
+    setQuoteActionTop(null)
   }, [])
 
   const openLinkedFile = useCallback((path: string, trigger: HTMLElement) => {
@@ -271,19 +271,7 @@ export function ThreadScreen({
         // The system menu can sit below a middle selection. Near the bottom
         // it sits above; use that remaining space before reserving a new row.
         const gap = viewport.bottom - rect.bottom >= 126 ? 64 : 8
-        const below = rect.bottom - viewport.top + gap
-        if (below + 54 > viewport.height - 8) {
-          // A native menu can span the full width above a bottom selection.
-          // Give the quote action its own row instead of guessing its width.
-          setQuoteActionDocked(true)
-          setQuoteActionPosition(null)
-        } else {
-          setQuoteActionDocked(false)
-          setQuoteActionPosition({
-            top: below,
-            left: viewport.width / 2,
-          })
-        }
+        setQuoteActionTop(rect.bottom - viewport.top + gap)
       }
       stick.current = false
     }
@@ -308,15 +296,32 @@ export function ThreadScreen({
   }, [canSelectTranscript, resetSelectionAction])
 
   useLayoutEffect(() => {
-    if (!quoteActionDocked) return
-    const selection = window.getSelection()
+    const panel = quoteActions.current
     const viewport = scroller.current
-    if (!selection?.rangeCount || !viewport) return
-    const range = selection.getRangeAt(0)
-    if (typeof range.getBoundingClientRect !== "function") return
-    const overflow = range.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom + 8
-    if (overflow > 0) viewport.scrollTop += overflow
-  }, [quoteActionDocked, selectedText])
+    if (!panel || !viewport) return
+    const fit = () => {
+      const bounds = viewport.getBoundingClientRect()
+      if (!quoteActionDocked) {
+        // Labels can wrap or change as the paired PC reports capabilities.
+        // Reserve a row above the composer if the full toolbar won't fit.
+        const rect = panel.getBoundingClientRect()
+        if (rect.top < bounds.top || rect.bottom > bounds.bottom - 8) setQuoteActionTop(null)
+        return
+      }
+      const selection = window.getSelection()
+      if (!selection?.rangeCount || !quoteSource.current?.contains(selection.anchorNode)) return
+      const range = selection.getRangeAt(0)
+      if (!range.getBoundingClientRect) return
+      const overflow = range.getBoundingClientRect().bottom - bounds.bottom + 8
+      if (overflow > 0) viewport.scrollTop += overflow
+    }
+    fit()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(fit)
+    observer.observe(panel)
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [canSelectTranscript, quoteActionDocked, quoteActionTop, selectedText])
 
   const loadOlder = () => {
     if (!onOlder || loadingOlder || !hasMore || !caughtUp) return
@@ -611,11 +616,11 @@ export function ThreadScreen({
           <div
             className={cn(
               "z-20 w-[calc(100%-1.5rem)] max-w-sm rounded-xl border border-foreground/20 bg-card text-card-foreground shadow-xl",
-              quoteActionDocked ? "mx-3 mb-2 shrink-0 self-center" : "absolute -translate-x-1/2",
-              !quoteActionDocked && !quoteActionPosition && "bottom-3 left-1/2",
+              quoteActionDocked ? "mx-3 mb-2 shrink-0 self-center" : "absolute left-1/2 -translate-x-1/2",
             )}
+            ref={quoteActions}
             data-phone-quote-action=""
-            style={!quoteActionDocked ? quoteActionPosition ?? undefined : undefined}
+            style={quoteActionDocked ? undefined : { top: quoteActionTop }}
             onMouseDown={(event) => {
               if ((event.target as Element).closest("button")) event.preventDefault()
             }}
@@ -634,7 +639,7 @@ export function ThreadScreen({
                   resetSelectionAction()
                   window.getSelection()?.removeAllRanges()
                 } : undefined}
-              onExpand={() => { setQuoteActionDocked(true); setQuoteActionPosition(null) }}
+              onExpand={() => setQuoteActionTop(null)}
               onDismiss={() => { resetSelectionAction(); window.getSelection()?.removeAllRanges() }}
               onAdd={() => {
                 const text = selectedText

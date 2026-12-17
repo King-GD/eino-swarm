@@ -212,10 +212,9 @@ keeps its current draft visible and reports that persistence failed.
 
 ## Desktop recovery diagnostics
 
-The native on-screen probe cover does not supply a health acknowledgement or
-diagnostic phase. Only the WebView's underlying random challenge pixels satisfy
-the existing paint check; internal background-colour updates do not call this API
-or change its payload and recovery budgets.
+On macOS, `ready` requires the current double `requestAnimationFrame` response
+and a valid `WKWebView` snapshot. A blank body in an available window sample
+prevents readiness. The event cannot prove a nonblank frame was refreshed.
 Native focus coordination likewise adds no HTTP phase or field. Its local
 guard/activation logs cannot supply a `ready` or `recovered` acknowledgement.
 
@@ -245,7 +244,9 @@ This endpoint reports interface recovery; it never restarts or completes work.
 
 Before reload or replacement, `probe_failed` reports the last observed boundary:
 `callback_missing`, `location_pending`, `snapshot_pending`, `snapshot_error`,
-`snapshot_mismatch`, `presentation_blank`, or no pending probe. `presentation_blank`
+`snapshot_mismatch`, `presentation_blank`, or no pending probe.
+`snapshot_mismatch` means the WebKit image lacked the current challenge
+or enough opaque body content with contrast. `presentation_blank`
 means the visible window's own image is one flat colour below its top control
 band. A missed, hidden, or refused capture stays on the WebKit result and is
 not this reason. These are observations, not proof of a
@@ -306,7 +307,9 @@ macOS offers `zwai-<version>-darwin-<arch>.zip`. On Windows the offer has
 `download_only: true` and names `zwai-<version>-windows-<arch>.zip` for the
 running process (amd64 or arm64). The release tag, file name and GitHub
 download URL must agree. Only an explicit click opens that URL in the system
-browser. Windows does not request installation or poll installation progress.
+browser. The Windows desktop menu does not request installation or poll
+installation progress. [Paired host updates](#paired-host-updates) use the
+encrypted connection and their own confirmation and status operations.
 
 ### `POST /api/update`
 
@@ -365,8 +368,8 @@ returns `200` with `stage: "idle"` and zero byte counts; it does not start a che
 
 These are encrypted Pairlink operations for the current relay binding. Paired
 metadata advertises `host_version` and `host_update_supported`. A compatible
-installed Mac desktop engine or a verified Linux boot supervisor can offer
-updates. Versions on these links use numeric triples without a tag prefix.
+installed Mac or Windows desktop engine or a verified Linux boot supervisor
+can offer updates. Versions on these links use numeric triples without a tag prefix.
 
 | Operation | Request fields | Response |
 |---|---|---|
@@ -389,6 +392,14 @@ The phone cannot select an executable, download URL, path or window PID.
 and its recovery state before returning `completed`. The identity stays in
 the private receipt. If the old engine is still serving after one minute,
 `pending` advises opening the updated app. There is no trial challenge.
+
+**Windows** exposes only the version from a compatible release with a SHA-256
+digest. Starting the operation rechecks the confirmed offer. The host verifies
+the ZIP, GUI executable, architecture and version before replacing `zwai.exe`.
+The local `download_only` flag stays on the desktop HTTP API. As on Mac,
+`restarting` waits for the matching installed image to be ready. A delayed
+restart can return `pending` with instructions to reopen the updated app.
+There is no trial challenge.
 
 **Linux** requires the initiating phone to echo the challenge for its
 confirmed operation and target version. The supervisor uses that round trip
@@ -1931,9 +1942,13 @@ this operation a 30-second wait without disconnecting the link on timeout,
 retains its previous list on error, and ignores responses from an old link or
 refresh generation. An older host's `unknown_op` becomes an update-PC message
 inside the model picker. Refresh never silently replaces an explicit selection.
-`translate_selection` takes `thread_id`, `text` and optional `context` with
-`before` and `after` strings of up to 240 Unicode characters each. It returns
-`{translation}` using the PC's translation role or current conversation model,
+`translate_selection` takes `thread_id`, `text`, optional `context` with
+`before` and `after` strings of up to 240 Unicode characters each, and optional
+`translation_mode` with the same values as the HTTP translation endpoint.
+Unknown modes return `bad_request`. The response carries `translation` and
+echoes the requested nonempty `translation_mode`. A missing mode means legacy
+Chinese output. The phone prompts an update if the reply does not confirm
+the requested mode. The call uses the PC's translation role or current conversation model,
 with no tools or conversation writes (`C-049`). One translation runs per link
 outside the receive loop. Stop and ordinary reads stay responsive. The selection
 is limited to 8000 Unicode characters, the answer to 12000, and the escaped
@@ -3128,16 +3143,23 @@ and can also end sooner at the provider boundary.
 
 ### `POST /api/threads/:id/translation` → `200`
 
-Translate one English selection into Simplified Chinese. Send
-`{"text":"…","context":{"before":"…","after":"…"}}`. The optional `context`
-contains the immediate neighbours of this occurrence. Either side may be
+Send `{"text":"…","translation_mode":"bilingual","context":{"before":"…","after":"…"}}`.
+The optional `translation_mode` selects one of three fixed instructions.
+
+| Mode | Requested output |
+|---|---|
+| `zh`, empty or omitted | Translate English into Simplified Chinese. A word gets its contextual sense, other applicable meanings and bilingual examples. A longer selection gets a complete translation with optional notes. |
+| `en` | Translate the entire Chinese or mixed Chinese-English selection into natural English. |
+| `bilingual` | Explain English in context in plain English and Simplified Chinese. Interpret expressions as a unit. Give a full paraphrase and translation for sentences and passages, then other applicable meanings and bilingual examples. |
+
+Unknown modes return `400 selection_translation_invalid` before model dispatch.
+The optional `context` contains the immediate neighbours of this occurrence. Either side may be
 omitted. Each side is limited to 240 Unicode characters independently of
 `text`. Exceeding either limit returns `400 selection_translation_too_long`.
 
 The response is `{"text":"…"}` with `Cache-Control: no-store`. The value is
-plain text and may contain line breaks. A word gets its contextual meaning,
-other common senses when applicable and bilingual examples. A longer
-selection gets a full translation followed by optional notes.
+plain text and may contain line breaks. The model uses the neighbouring
+fragments only to resolve the meaning of the highlighted text.
 The request writes no event, queued follow-up or Trace row. The model
 receives no tools.
 

@@ -1,10 +1,11 @@
 ----------------------------- MODULE RendererRecovery -----------------------------
 EXTENDS Naturals
 
-(* Paint acknowledgement for one desktop window. A WebKit snapshot that
-   matches the current challenge is not enough when the visible body is one
-   flat colour. A missed, hidden, refused or timed-out capture is not flat:
-   the WebKit result stands. The first foreground failure reloads once; a
+(* Renderer liveness and presentation acknowledgement for one desktop window.
+   A current WebKit snapshot has challenge pixels and a nonflat body in one image.
+   Even that evidence is not enough when the visible body
+   is one flat colour. A missed, hidden, refused or timed-out capture is not
+   flat: the WebKit result stands. The first foreground failure reloads once; a
    later failure opens a successor on the same engine, at most MaxReplacements
    times. Leaving the foreground starts a new grace and does not spend that
    budget.
@@ -20,6 +21,7 @@ EXTENDS Naturals
    second engine. *)
 
 CONSTANTS
+    AcceptUnverifiedPaint,
     IgnorePresentedFrame,
     UnknownCountsAsFlat,
     BlankSkipsReload,
@@ -35,8 +37,8 @@ vars == <<foreground, presented, webkit, appliedPresented, appliedWebkit,
           decision, phase, grace, reloads, replacements, reloadsAway, probes, sampled>>
 
 Bodies == {"none", "content", "flat", "unknown"}
-Paints == {"none", "match", "miss"}
-Decisions == {"none", "healthy", "blank", "mismatch"}
+Paints == {"none", "current", "unverified", "failed"}
+Decisions == {"none", "healthy", "blank", "failed"}
 Phases == {"watching", "reloading", "exhausted"}
 
 Init ==
@@ -72,7 +74,7 @@ TypeOK ==
     /\ (~sampled => presented = "none" /\ webkit = "none")
 
 Classify(body, paint) ==
-    IF paint = "miss" THEN "mismatch"
+    IF paint = "failed" \/ (paint = "unverified" /\ ~AcceptUnverifiedPaint) THEN "failed"
     ELSE IF body = "flat" /\ ~IgnorePresentedFrame THEN "blank"
     ELSE IF body = "unknown" /\ UnknownCountsAsFlat THEN "blank"
     ELSE "healthy"
@@ -83,7 +85,7 @@ Sample ==
     /\ probes < MaxProbes
     /\ phase \in {"watching", "reloading"}
     /\ \E body \in {"content", "flat", "unknown"}:
-         \E paint \in {"match", "miss"}:
+         \E paint \in {"current", "unverified", "failed"}:
             /\ presented' = body
             /\ webkit' = paint
             /\ sampled' = TRUE
@@ -127,7 +129,7 @@ Successor ==
 
 Spend ==
     /\ phase = "watching"
-    /\ decision \in {"blank", "mismatch"}
+    /\ decision \in {"blank", "failed"}
     /\ (foreground \/ BackgroundSpendsRecovery)
     /\ (grace = 0 \/ (BackgroundSpendsRecovery /\ ~foreground))
 
@@ -136,7 +138,7 @@ Tick ==
     /\ \/ /\ foreground
           /\ phase = "watching"
           /\ grace > 0
-          /\ decision \in {"blank", "mismatch"}
+          /\ decision \in {"blank", "failed"}
           /\ grace' = grace - 1
           /\ UNCHANGED <<foreground, presented, webkit, appliedPresented, appliedWebkit,
                          decision, phase, reloads, replacements, reloadsAway, probes, sampled>>
@@ -194,13 +196,14 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* A matching challenge is not healthy paint when the visible body is flat.
 VisibleFlatIsNotHealthy ==
     decision = "healthy" => appliedPresented /= "flat"
 
-\* Losing the presented frame does not cancel a WebKit match.
-UnknownMatchStaysHealthy ==
-    (appliedPresented = "unknown" /\ appliedWebkit = "match") => decision = "healthy"
+UnknownPreservesSnapshot ==
+    (appliedPresented = "unknown" /\ appliedWebkit = "current") => decision = "healthy"
+
+HealthRequiresCurrentPaint ==
+    decision = "healthy" => appliedWebkit = "current"
 
 \* The one reload happens before any successor.
 ReplacementFollowsReload ==

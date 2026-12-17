@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+
+	"github.com/LubyRuffy/eino-swarm/internal/atomicfile"
 )
 
 // ClearRemoteAccountTokens refuses to delete a replacement receipt or candidate
@@ -53,7 +55,7 @@ func (c *Config) ClearRemoteAccountTokens(origin, publicKey string, tokens []str
 		changed = true
 	}
 	if changed {
-		if err := syncRemoteDirectory(c.RemoteDir()); err != nil {
+		if err := atomicfile.SyncDir(c.RemoteDir()); err != nil {
 			return fmt.Errorf("remote: persist account removal: %w", err)
 		}
 	}

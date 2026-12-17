@@ -1,19 +1,15 @@
 package desktop
 
 import (
-	"encoding/hex"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image/color"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const recoveryMessageLimit = 2048
-const recoverySnapshotSide = 64
-const recoveryProbeGridSide = 8
-const recoveryProbeCellSide = 2
 
 // recoveryPresentationBlank is the native snapshot status for a flat window.
 // The same number is what presentedFrameStatus returns to ScreenCaptureKit.
@@ -44,61 +40,6 @@ func validRecoveryMessage(expected, session string, generation int, challenge, m
 	}
 	return json.Unmarshal([]byte(message), &receipt) == nil && receipt.Type == "zwai:recovery" &&
 		receipt.Session == session && receipt.Generation == generation && receipt.Challenge == challenge && challenge != ""
-}
-
-func snapshotMatchesProbe(pixels []byte, first, second color.NRGBA, challenge string) bool {
-	if len(pixels) != recoverySnapshotSide*recoverySnapshotSide*4 {
-		return false
-	}
-	nonce, err := hex.DecodeString(challenge)
-	if err != nil || len(nonce) != 8 {
-		return false
-	}
-	if absChannel(first.R, second.R) <= 24 && absChannel(first.G, second.G) <= 24 && absChannel(first.B, second.B) <= 24 {
-		return false
-	}
-	const markerSide = recoveryProbeGridSide * recoveryProbeCellSide
-	for y := 0; y <= recoverySnapshotSide-markerSide; y++ {
-		for x := 0; x <= recoverySnapshotSide-markerSide; x++ {
-			if matchesProbePattern(pixels, nonce, first, second, x, y, false) || matchesProbePattern(pixels, nonce, first, second, x, y, true) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func matchesProbePattern(pixels, nonce []byte, first, second color.NRGBA, left, top int, flipped bool) bool {
-	for bit := 0; bit < 64; bit++ {
-		row := bit / recoveryProbeGridSide
-		if flipped {
-			row = recoveryProbeGridSide - 1 - row
-		}
-		ink := first
-		if nonce[bit/8]&(1<<uint(7-bit%8)) != 0 {
-			ink = second
-		}
-		matches := 0
-		for y := 0; y < recoveryProbeCellSide; y++ {
-			for x := 0; x < recoveryProbeCellSide; x++ {
-				i := ((top+row*recoveryProbeCellSide+y)*recoverySnapshotSide + left + (bit%recoveryProbeGridSide)*recoveryProbeCellSide + x) * 4
-				if pixels[i+3] >= 240 && absChannel(pixels[i], ink.R) <= 12 && absChannel(pixels[i+1], ink.G) <= 12 && absChannel(pixels[i+2], ink.B) <= 12 {
-					matches++
-				}
-			}
-		}
-		if matches < 3 {
-			return false
-		}
-	}
-	return true
-}
-
-func absChannel(a, b byte) int {
-	if a > b {
-		return int(a - b)
-	}
-	return int(b - a)
 }
 
 func presentationCellBounds(width, height, cx, cy int) (x0, y0, x1, y1 int) {
@@ -142,14 +83,19 @@ func histogramOutliers(hist *[256]int, median int) int {
 }
 
 // presentedFrameBlank reports a window whose body is one flat colour.
-// The top band is the probe cover and window controls, so it cannot prove
+// The top band holds the native window controls, so it cannot prove
 // that the rest of the window has anything to read. A cell counts when its
 // own pixels contain real contrast, or when its colour differs from another
 // body cell. Faint rules and a few specks stay under that floor. Too little
 // opaque sample is unknown, not a blank frame.
 func presentedFrameBlank(pixels []byte, width, height int) bool {
+	blank, _ := frameBody(pixels, width, height)
+	return blank
+}
+
+func frameBody(pixels []byte, width, height int) (blank, known bool) {
 	if width < presentationGridX*4 || height < presentationGridY*4 || len(pixels) != width*height*4 {
-		return false
+		return false, false
 	}
 	hist := make([][256]int, presentationGridY*presentationGridX)
 	counts := make([]int, presentationGridY*presentationGridX)
@@ -172,7 +118,7 @@ func presentedFrameBlank(pixels []byte, width, height int) bool {
 		}
 	}
 	if opaque < presentationMinOpaque {
-		return false
+		return false, false
 	}
 	minMedian, maxMedian, usable := 255, 0, 0
 	for cy := 1; cy < presentationGridY; cy++ {
@@ -183,7 +129,7 @@ func presentedFrameBlank(pixels []byte, width, height int) bool {
 			}
 			median := histogramMedian(&hist[slot], counts[slot])
 			if histogramOutliers(&hist[slot], median) >= presentationCellOpaque {
-				return false
+				return false, true
 			}
 			if usable == 0 || median < minMedian {
 				minMedian = median
@@ -194,7 +140,7 @@ func presentedFrameBlank(pixels []byte, width, height int) bool {
 			usable++
 		}
 	}
-	return usable > 0 && maxMedian-minMedian < presentationContrast
+	return usable > 0 && maxMedian-minMedian < presentationContrast, usable > 0
 }
 
 func presentedSampleStatus(pixels []byte, width, height int) int {
@@ -211,18 +157,70 @@ func presentedSampleStatus(pixels []byte, width, height int) int {
 	return 0
 }
 
-func recoveryProbeScript(expected, session string, generation int, challenge string, first, second color.NRGBA, document int) string {
-	// A native sibling covers this corner on screen without entering the
-	// WKWebView snapshot. The marker itself remains opaque and never handles input.
-	// Colour tolerance cannot distinguish nearby palettes: every ordered nonce bit
-	// must paint, so an old snapshot cannot acknowledge a new paint challenge.
+var errRecoveryPaintMismatch = errors.New("snapshot lacks current challenge pixels or readable content")
+
+func recoveryPaintCode(challenge string) string {
+	digest := sha256.Sum256([]byte(challenge))
+	var bits [128]byte
+	for index := range bits {
+		bits[index] = '0' + (digest[index/8] >> (7 - index%8) & 1)
+	}
+	return string(bits[:])
+}
+
+func matchesRecoveryPaint(challenge string, pixels []byte) bool {
+	code := recoveryPaintCode(challenge)
+	if challenge == "" || len(pixels) != len(code)*8 {
+		return false
+	}
+	matched := 0
+	for index, bit := range code {
+		pair := pixels[index*8 : index*8+8]
+		if pair[3] < 240 || pair[7] < 240 {
+			continue
+		}
+		difference := (int(pair[0]) - int(pair[2])) - (int(pair[4]) - int(pair[6]))
+		if bit == '1' && difference >= 2 || bit == '0' && difference <= -2 {
+			matched++
+		}
+	}
+	return matched >= 112
+}
+
+func recoveryProbeScript(expected, session string, generation int, challenge string, document int) string {
 	payload, _ := json.Marshal(map[string]any{"type": "zwai:recovery", "session": session, "generation": generation, "challenge": challenge, "document": document})
 	origin, _ := json.Marshal(expected)
 	return fmt.Sprintf(`(()=>{if(location.origin!==%s)return;const p=%s;const owner=window.__zwaiRecoveryDocument;if(owner&&owner.session===p.session&&owner.generation===p.generation&&owner.document!==p.document)return;window.__zwaiRecoveryDocument={session:p.session,generation:p.generation,document:p.document};if(!document.getElementById("root")?.firstElementChild)return;
 const send=window._wails?.invoke?.bind(window._wails)||window.webkit?.messageHandlers?.external?.postMessage?.bind(window.webkit.messageHandlers.external)||window.chrome?.webview?.postMessage?.bind(window.chrome.webview);if(!send)return;
 const previous=window.__zwaiRecoveryLocationBridge;if(!previous||previous.session!==p.session||previous.generation!==p.generation||previous.document!==p.document){if(previous)window.removeEventListener("zwai:recovery-location",previous.publish);const publish=()=>{const a=window.__zwaiRecoveryAttribution||{};send(JSON.stringify({type:"zwai:recovery-location",session:p.session,generation:p.generation,document:p.document,thread_id:typeof a.thread_id==="string"?a.thread_id:"",turn_id:typeof a.turn_id==="string"?a.turn_id:"",project_id:typeof a.project_id==="string"?a.project_id:"",draft_key:typeof a.draft_key==="string"?a.draft_key:""}));};window.__zwaiRecoveryLocationBridge={session:p.session,generation:p.generation,document:p.document,publish};window.addEventListener("zwai:recovery-location",publish);publish();}
-if(!window.__zwaiNativeRuntimeReady){send("wails:runtime:ready");window.__zwaiNativeRuntimeReady=true;}let e=document.getElementById("zwai-native-render-probe");if(!e){e=document.createElement("div");e.id="zwai-native-render-probe";e.setAttribute("aria-hidden","true");document.documentElement.appendChild(e);}
-e.style.cssText="position:fixed;left:0;top:0;width:16px;height:16px;pointer-events:none;z-index:2147483647;contain:strict;display:grid;grid-template-columns:repeat(8,2px);grid-template-rows:repeat(8,2px)";
-const colours=["rgb(%d,%d,%d)","rgb(%d,%d,%d)"],bytes=p.challenge.match(/../g).map(v=>parseInt(v,16));if(e.children.length!==64)e.replaceChildren();for(let i=0;i<64;i++){let c=e.children[i];if(!c){c=document.createElement("i");e.appendChild(c);}c.style.cssText="display:block;width:2px;height:2px;background:"+colours[(bytes[i>>3]>>(7-(i&7)))&1];}
-requestAnimationFrame(()=>requestAnimationFrame(()=>{const a=window.__zwaiRecoveryAttribution||{};send(JSON.stringify({...p,thread_id:typeof a.thread_id==="string"?a.thread_id:"",turn_id:typeof a.turn_id==="string"?a.turn_id:"",project_id:typeof a.project_id==="string"?a.project_id:"",draft_key:typeof a.draft_key==="string"?a.draft_key:""}));}));})();`, origin, string(payload), first.R, first.G, first.B, second.R, second.G, second.B)
+if(!window.__zwaiNativeRuntimeReady){send("wails:runtime:ready");window.__zwaiNativeRuntimeReady=true;}
+const code="%s";
+let edge=document.getElementById("zwai-paint");
+if(!edge){
+  edge=document.createElement("canvas");
+  edge.id="zwai-paint";
+  edge.inert=true;
+  edge.setAttribute("aria-hidden","true");
+  edge.width=code.length*2;
+  edge.height=1;
+  edge.style.cssText="all:initial;position:fixed;top:0;left:0;width:100%%;height:3px;transform-origin:top left;pointer-events:none;image-rendering:pixelated;z-index:2147483647;forced-color-adjust:none";
+  if(edge.showPopover)edge.popover="manual";
+  document.documentElement.appendChild(edge);
+}
+const viewport=window.visualViewport;
+if(viewport)edge.style.transform="translate("+viewport.offsetLeft+"px,"+viewport.offsetTop+"px) scale("+1/viewport.scale+")";
+const brush=edge.getContext("2d");
+brush.clearRect(0,0,edge.width,1);
+for(let index=0;index<code.length;index++){
+  const first=index*2+Number(code[index]);
+  brush.fillStyle="#0000ff02";
+  brush.fillRect(first,0,1,1);
+  brush.fillStyle="#ff000002";
+  brush.fillRect(first^1,0,1,1);
+}
+if(edge.showPopover){
+  if(edge.matches(":popover-open"))edge.hidePopover();
+  edge.showPopover();
+}
+requestAnimationFrame(()=>requestAnimationFrame(()=>{const a=window.__zwaiRecoveryAttribution||{};send(JSON.stringify({...p,thread_id:typeof a.thread_id==="string"?a.thread_id:"",turn_id:typeof a.turn_id==="string"?a.turn_id:"",project_id:typeof a.project_id==="string"?a.project_id:"",draft_key:typeof a.draft_key==="string"?a.draft_key:""}));}));})();`, origin, string(payload), recoveryPaintCode(challenge))
 }

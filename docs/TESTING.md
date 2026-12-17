@@ -787,7 +787,7 @@ hash, executable hash and complete App contents/modes. The case `before_launch`
 hook verifies the private copy and writes one fresh launch timestamp. Before any
 QA activation or AX request, `native_macos_mcp_startup.py` waits within the same
 scenario deadline for that case's product `ready` journal: the application's
-nonce-checked WKWebView paint result, not a test-created receipt. Read the writer's
+current challenge and WKWebView snapshot result. Read the writer's
 same-inode shared flock; reject incomplete/duplicate JSON, foreign sessions,
 nonzero generations/attempts, stale timestamps or changed live PID/birth, engine
 lease/meta/mock identity, source or bundle. Preserve each raw sample and rejoin
@@ -3437,7 +3437,7 @@ SDK seams. `cmd/zwai/desktop_recovery_focus_test.go` preserves spec-before-focus
 cancellation and the real ready/commit/committed protocol. Neither opens a host
 window. Bounded native diagnostics retain refusal/request results and sampled
 identities; unsampled facts remain unknown. A request result cannot accept
-recovery: native fault acceptance still requires fresh product nonce-ready and
+recovery: native fault acceptance still requires fresh product readiness and
 commit evidence before QA may activate the successor. No focus phase is added
 to the recovery journal/API or used to extend the deadline. Focus observation
 errors retain a safe warning and leave the original Ready/exit/context outcome
@@ -3445,26 +3445,18 @@ in control. The exit regression reaps a real child, delays publication of its
 actual Wait/EOF results, then exercises the real kernel identity refusal before
 releasing those results; observation failure cannot turn user close into retry.
 
-The render-probe cover has two independent assertions: a native screen capture
-must omit the nonce, and a WebView snapshot must still match a fresh challenge.
-`go test -race ./internal/desktop` exercises actual injected JavaScript, trusted
-RGB messages, complete/stale/missing nonce pixels and recovery transitions.
-`python3 -m unittest tools/test_native_macos_render_cover.py` compiles the actual
-Objective-C entry with view/JavaScript seams, without opening a host window;
-it checks cover-before-paint, opaque geometry, flipped/offset layout, resize,
-single-cover reuse, input/AX exclusion and failed colour preparation. This is
-also a pixel regression: an oversized native dirty rectangle must not paint
-outside the cover's own bounds or erase the rest of the window. It is
-also included in `make docs-check`. Native acceptance separately checks light
-and dark themes, both palettes, modal/settings changes and recovery in the
-isolated guest; a successful JS callback alone never accepts WebView painting.
-`frontend/e2e/render-probe-cover.spec.ts` runs the actual injected script
-against a real Radix modal and theme/settings changes. It checks background
-compositing while body pointer input is disabled and exact restoration after
-sampling. With animations disabled, it verifies next-frame notifications for
-both sidebar toggles and both theme directions inside FOFA Settings. The cover
-accepts numeric `rgb()`, `rgba()` and `color(srgb …)` computed colours, and
-reports a change only when the sampled opaque RGB value changes.
+`go test -race ./internal/desktop` runs the injected JavaScript in Node to
+check double-frame timing, location notifications and document epochs. Separate
+controller tests exercise repeated successful captures, `snapshot_error`,
+`snapshot_mismatch` and `presentation_blank` through the existing recovery budget.
+The Darwin tests pass synthetic images through the CoreGraphics adapter at
+five backing widths, replay a prior image and check a fresh edge above flat
+and transparent bodies with no window sample.
+`frontend/e2e/root-overscroll.spec.ts` runs fresh challenges with CSS zoom and
+dialogs, reads challenge pairs from page screenshots, checks focus and the
+absence of a corner block, and verifies root overscroll and
+Settings scrolling in a simulated Mac desktop shell. Browser tests cannot
+verify native trackpad elasticity, WebKit capture or successor activation.
 
 Native macOS acceptance runs in the UTM **ci-macOS** guest. The user's host
 desktop may already be running zwai; do not launch or focus another desktop
@@ -3863,7 +3855,7 @@ caller across success, long refusal output, malformed JSON, timeout and storage
 failure; legacy choose-file receipt paths remain compatible.
 
 Automatic replacement acceptance reads the successor's current session,
-generation, engine and fresh pixel-ready event before QA activation. Activating
+generation, engine and fresh renderer-ready event before QA activation. Activating
 an unready successor could unpause its health controller and manufacture the
 evidence being tested. `tools/test_native_macos_resilience_phases.py` regresses a
 helper that would create ready only when the test activates it; that helper must
@@ -6174,24 +6166,49 @@ in the packaged app; an offline Web screenshot is separate evidence.
 
 ## Desktop update lifecycle (F-190 / C-024)
 
-For the paired Mac path, run the installer and encrypted relay regressions
+For paired Mac and Windows hosts, run the installer and encrypted relay regressions
 with the race detector. The Darwin tests also exercise a signed app, an
 installed engine process and the actual command-line version probe.
 
 ```bash
-go test -race -count=1 -timeout 2m ./internal/update ./internal/remote ./internal/app -run 'Test(PairedMac|PairedHostUpdate|HostUpdate)'
+go test -race -count=1 -timeout 2m ./internal/update ./internal/remote ./internal/app -run 'Test(PairedMac|PairedWindows|Windows|PairedHostUpdate|HostUpdate)'
+go test -race -count=1 -timeout 2m ./internal/atomicfile ./internal/lease ./internal/config
 cd mobile
 npm test -- src/lib/use-host-update.test.tsx
 npm run e2e -- e2e/host-update.spec.ts
 ```
 
 Keep concurrent E2E runs isolated as above. The phone fixtures use
-`/?mock=1&tick=0&host-update=mac` for a manual refresh, confirmation,
-reconnect, restore and completion, or `host-update=1` for the Linux trial.
+`/?mock=1&tick=0&host-update=windows` or `host-update=mac` for a manual
+refresh, confirmation, reconnect, restore and completion. Use `host-update=1`
+for the Linux trial.
 Use the English locale in disposable packaged tests
-`HostUpdateTest.pairedMacHostUpdateFromMenu` and
-`BindFlowTests.testPairedMacHostUpdateFromMenu`. Never ship a fixture URL.
+`HostUpdateTest.pairedWindowsHostUpdateFromMenu` and
+`BindFlowTests.testPairedWindowsHostUpdateFromMenu` (replace `Windows`
+with `Mac` for the Mac fixture). Never ship a fixture URL.
 Those tests exercise the phone UI with offline replies.
+
+On Windows exercise real mapped-file replacement and rollback, private
+receipt ACLs, reader sharing and directory flushes on a writable NTFS volume.
+Run the engine admission test twice, once with the default console test
+binary and once with the same GUI subsystem as a release.
+
+```powershell
+go test -count=1 -run '^TestPairedWindowsUpdateIsAvailableOnlyOnTheInstalledEngine$' ./internal/app
+go test -count=1 -ldflags=-H=windowsgui -run '^TestPairedWindowsUpdateIsAvailableOnlyOnTheInstalledEngine$' ./internal/app
+```
+
+For each x64 and ARM64 packaged case, record the OS and process architectures,
+including emulation. Start an isolated older release and pair a fresh phone
+through a private relay. Confirm once, observe the old engine exit, then use
+the original pairing and operation ID to verify the new ready PID, version,
+installed executable digest and existing conversation. A replay must cause
+no second download. Repeat with an unanswered planning question. Verify the
+same turn and tool call after reconnect, then answer it from the phone and
+check that the original turn finishes and rejects duplicate input.
+Corrupt a separate download and verify failure with the
+original PID and file intact. Record interactive window observations separately.
+The local Windows desktop update menu must still offer a manual download.
 
 For full Mac acceptance, use an isolated `ci-macOS` case for each outcome.
 Pair through an isolated relay, request a fresh check and confirm once.
@@ -6365,11 +6382,15 @@ for the exact package and original-device acceptance requirements.
 - For documentation-only changes, run `python3 tools/docs_check.py` when
   checking links and contract references. `make docs-check` also runs the
   Python tools test suite.
-- Run the full checks when the affected behavior cannot be bounded to specific
-  suites, or when the integration or release workflow requires them. Keep the
-  full suite's 25-minute Go package timeout for that workflow. A timed-out run
-  remains incomplete. Base a retry on the failing test, timing evidence or
-  a confirmed environment change, and report which checks passed.
+- For a small change with a clear scope, run only the relevant checks above.
+  Once they pass, commit, integrate into local `main` and push `main`. Rerun
+  affected checks before pushing if integration changes what was tested.
+- Run the full suite if the impact cannot be bounded. Before every release,
+  run the [full release checks](../AGENTS.md#small-changes-and-release-checks)
+  on the final candidate. Keep the full suite's 25-minute Go package timeout.
+  A timed-out run remains incomplete. Base a retry on the failing test,
+  timing evidence or a confirmed environment change, and report which
+  checks passed.
 - On macOS ARM64, an old Go 1.26 patch release can crash or stall its race
   child before the requested shell starts. Preserve the first tool receipt,
   the child identity and its crash or sample stack. For the confirmed Go
@@ -6908,17 +6929,20 @@ python3 tools/model_check.py --fetch phone-roster-current phone-roster-ignore-ti
 ## Renderer recovery decision (C-034)
 
 `models/desktop/RendererRecovery.tla` checks the paint acknowledgement, not
-pixel thresholds, ScreenCaptureKit or the wall-clock grace. A WebKit match is
-healthy only when the visible body is not flat. A missed, hidden or refused
+pixel thresholds, ScreenCaptureKit or the wall-clock grace. A current WebKit
+snapshot requires challenge pixels and body contrast. A flat presented frame
+can still veto it. A missed, hidden or refused
 capture stays with the WebKit result. The first foreground failure reloads
 once; a later failure opens a successor on the same engine, and the second
 successor exhausts the budget. Leaving the foreground starts a new grace and
 does not spend it. The five-minute stable reset is outside this model.
 
-`renderer-recovery-ignore-presented` restores the decision shipped through
+`renderer-recovery-unverified-paint` accepts an unverified WebKit image
+and must break `HealthRequiresCurrentPaint`, including when window capture
+is unavailable. `renderer-recovery-ignore-presented` restores the decision shipped through
 v0.1.77 and must break `VisibleFlatIsNotHealthy`.
 `renderer-recovery-unknown-as-flat` counts an unknown capture as a blank body
-and must break `UnknownMatchStaysHealthy`. `renderer-recovery-skip-reload`
+and must break `UnknownPreservesSnapshot`. `renderer-recovery-skip-reload`
 opens a successor without the one reload and must break
 `ReplacementFollowsReload`. `renderer-recovery-background-spends` spends the
 budget while the window is away and must break `RecoveryStaysInForeground`.
@@ -6927,7 +6951,7 @@ successor and a healthy unknown capture reachable. `make model-check` includes
 these cases. The Go tests still own the sampled image and the real controller.
 
 ```bash
-python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends
+python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-unverified-paint renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends
 ```
 
 ## Diagram paint admission (`C-005`)
@@ -11747,11 +11771,13 @@ the next version take over the same directory on a new PID.
 
 `internal/lease/record_file_windows_test.go` runs on Windows and holds the actual
 discovery handle while `Publish` replaces `engine.json`. It verifies complete old
-and new records, retains the legacy `os.Rename` counterexample, and checks file
-errors, failed replacement preserving the old bytes, handle release and long/UNC
-path identities. The publisher uses `FileRenameInfoEx` with POSIX replacement;
-deletion sharing alone does not make legacy `MoveFileEx` accept an open target. `record_file_test.go` verifies exact bytes and handle release on every
-platform. Cross-compilation does not replace these Windows kernel checks or the
+and new records and retains the legacy `os.Rename` counterexample.
+`internal/atomicfile/file_windows_test.go` checks file errors, preservation of
+the old bytes on failure, handle release and long/UNC path identities.
+The publisher uses `FileRenameInfoEx` with POSIX replacement.
+Deletion sharing alone does not make legacy `MoveFileEx` accept an open target.
+`internal/atomicfile/read_test.go` verifies complete bytes, replacement and
+directory sync. Cross-compilation does not replace these Windows kernel checks or the
 packaged desktop window acceptance.
 
 ## Execution source and model policy regression
@@ -11995,13 +12021,25 @@ or shared-state write occurred.
 Selection-translation regressions exercise the dedicated offline translator and
 legacy role-off fallback. `internal/provider/translation_policy_test.go` keeps
 negotiated denial separate. `internal/engine/selection_context_test.go` checks
-the two prompts, bounded context and tool-free loopback model requests.
-HTTP and Pairlink tests check the exact selection at the model boundary.
+the contextual reading order, guidance on distinct senses and idiom usage,
+bounded context and tool-free loopback model requests.
+HTTP and Pairlink tests check the exact selection and mode-specific prompt
+at the model boundary, including legacy requests and rejection of unknown
+modes. Both menu suites check language changes during a pending request.
+The phone also checks a PC response missing the requested mode.
 `frontend/e2e/selection-translation.spec.ts` checks the offline echo before
-substituting multiline output to check layout. The paired phone tests in
+substituting multiline output to check layout. It covers Chinese UI and
+English UI with Chinese, English word, phrase and sentence selections.
+The English test turns Translation on in Settings and double-clicks an
+answer heading with Read aloud enabled, without reloading the page. It
+also checks that a multiline bilingual note uses the full toolbar width and
+shows both examples at the desktop test size.
+The paired phone tests in
 `mobile/src/components/thread-screen-translation.test.tsx` and
 `mobile/e2e/selection-actions.spec.ts` change occurrences of the same word
-and verify that previous results disappear. These fixtures verify transport
+and verify that previous results disappear. At 320 px the phone also checks
+that a wrapped English toolbar stays above the composer for a visible
+selection near the bottom. These fixtures verify transport
 and presentation. They do not measure a live model's translation quality.
 The `selection-translation` TLC cases check matching cancellation, link closure
 and panel rebind. `TestPhoneCancelBeforePublicationSuppressesAnAlreadyComputedTranslation`

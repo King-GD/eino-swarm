@@ -24,7 +24,7 @@ type HostUpdateOptions struct {
 	Eligible  func() bool
 	Install   func(context.Context, *HostJob) error
 	Protected bool // a protected install requires a phone that can verify the trial
-	// On macOS the new engine can attest its own installed image and
+	// On macOS and Windows the new engine can attest its own installed image and
 	// recovery status. Linux receipts belong exclusively to the supervisor.
 	reconcile func(*HostJob) (HostUpdate, error)
 }
@@ -146,6 +146,8 @@ func hostInstallFailure(stage string, err error) error {
 		return ErrBusy
 	case errors.Is(err, context.Canceled):
 		return errors.New("The host stopped before its update finished.")
+	case errors.Is(err, errWindowsInstallDir):
+		return errWindowsInstallDir
 	}
 	switch stage {
 	case "checking":
@@ -181,7 +183,7 @@ func (s *HostService) statusLocked(id string) (HostUpdate, error) {
 	info := job.Snapshot()
 	switch info.Stage {
 	case "pending", "restarting":
-		if s.opts.reconcile != nil && job.mac != nil {
+		if s.opts.reconcile != nil && (job.mac != nil || job.windows != nil) {
 			return s.opts.reconcile(job)
 		}
 	case "checking", "downloading", "installing", "saving":

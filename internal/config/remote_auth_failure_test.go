@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/LubyRuffy/eino-swarm/internal/atomicfile"
 )
 
 func TestRemoteCredentialFailuresRemainClosed(t *testing.T) {
@@ -57,7 +59,7 @@ func TestRemoteCredentialFailuresRemainClosed(t *testing.T) {
 		t.Fatal("unreadable private credential accepted")
 	}
 	_ = os.Chmod(cfg.remoteTokenPath(), 0600)
-	if err := syncRemoteDirectory(filepath.Join(cfg.RemoteDir(), "missing")); err == nil {
+	if err := atomicfile.SyncDir(filepath.Join(cfg.RemoteDir(), "missing")); err == nil {
 		t.Fatal("missing directory sync succeeded")
 	}
 	_ = os.Remove(cfg.remoteTokenPath())

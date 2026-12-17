@@ -2,8 +2,6 @@ package update
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -103,15 +101,7 @@ func (m *macHost) check(ctx context.Context, fresh bool) Result {
 }
 
 func verifiedMacOffer(offer *Offer) bool {
-	if offer == nil || offer.DownloadOnly {
-		return false
-	}
-	digest, ok := strings.CutPrefix(offer.digest, "sha256:")
-	if !ok || len(digest) != sha256.Size*2 {
-		return false
-	}
-	_, err := hex.DecodeString(digest)
-	return err == nil
+	return offer != nil && !offer.DownloadOnly && verifiedHostDigest(offer.digest)
 }
 
 func (m *macHost) install(ctx context.Context, job *HostJob) error {
@@ -153,13 +143,16 @@ func (a *macAttempt) recordTarget(app, version string) error {
 	}
 	a.job.mu.Lock()
 	defer a.job.mu.Unlock()
-	return a.job.saveLocked("pending", nil, &macRestart{Target: build, At: a.service.now()})
+	return a.job.saveLocked("pending", nil, &macRestart{Target: build, At: a.service.now()}, nil)
 }
 
 // The host service serializes this readback with starts and replays. Only a
 // ready engine running the exact installed file can finish the operation.
 func (m *macHost) reconcile(job *HostJob) (HostUpdate, error) {
 	info := job.Snapshot()
+	if job.mac == nil {
+		return HostUpdate{}, errors.New("missing Mac restart identity")
+	}
 	target := job.mac.Target
 	if target.Ino == 0 || target.Version != info.Version || job.mac.At.IsZero() {
 		return HostUpdate{}, errors.New("invalid Mac restart identity")

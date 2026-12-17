@@ -517,7 +517,7 @@ export const zh: Record<MessageKey, string> = {
   "hostUpdate.check": "检查这台主机的更新",
   "hostUpdate.checking": "正在检查 {host} 的更新…",
   "hostUpdate.current": "{host} 已是最新版本。",
-  "hostUpdate.unsupported": "{host} 暂不支持远程升级。Mac 需运行支持此功能的正式版 zwai.app，Linux 需启用受保护的开机服务。",
+  "hostUpdate.unsupported": "{host} 暂不支持远程升级。Mac 需运行支持此功能的正式版 zwai.app，Windows 需在可写目录中运行已解压的新版 zwai.exe，Linux 需启用受保护的开机服务。",
   "hostUpdate.checkFailed": "无法检查 {host} 的更新。",
   "hostUpdate.available": "{host} 有新版本 · {current} → {version}",
   "hostUpdate.upgrade": "升级这台主机",

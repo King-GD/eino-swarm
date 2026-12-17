@@ -4,21 +4,14 @@
 #include <os/lock.h>
 #include <stdlib.h>
 
-extern void desktopSnapshotResult(uint64_t request, int status, unsigned char *pixels, int length);
+#include "recovery_snapshot_darwin.h"
 extern int presentedFrameStatus(unsigned char *pixels, int length, int width, int height);
-extern void (*zwaiAfterProbeSnapshot)(void *window, uint64_t request, unsigned char *pixels, int length);
-
-// Nearest samples of our own window. Averaging would erase text and make a
-// healthy window look flat. The Go decision ignores the top band.
-enum { zwaiPresentedSampleWidth = 480, zwaiPresentedSampleHeight = 270 };
 
 typedef struct {
     os_unfair_lock lock;
     int done;
     int releases;
     uint64_t request;
-    unsigned char *probe;
-    int probeLength;
 } zwaiPresentDelivery;
 
 typedef void (^zwaiShareableHandler)(id content, NSError *error);
@@ -28,32 +21,23 @@ typedef void (^zwaiImageHandler)(CGImageRef image, NSError *error);
 // publishes one result. A missing or slow capture publishes the WebKit snapshot.
 static void zwaiFinishPresented(zwaiPresentDelivery *delivery, int status) {
     int publish = 0;
-    int chosen = 0;
     uint64_t request = 0;
-    unsigned char *probe = NULL;
-    int length = 0;
     os_unfair_lock_lock(&delivery->lock);
     if (!delivery->done) {
         delivery->done = 1;
         publish = 1;
-        chosen = status;
         request = delivery->request;
-        probe = delivery->probe;
-        length = delivery->probeLength;
-        delivery->probe = NULL;
     }
     delivery->releases++;
     int freeDelivery = delivery->releases == 2;
     os_unfair_lock_unlock(&delivery->lock);
-    if (publish) {
-        if (chosen != 0) desktopSnapshotResult(request, chosen, NULL, 0);
-        else desktopSnapshotResult(request, 0, probe, length);
-        free(probe);
-    }
+    if (publish) desktopSnapshotResult(request, status);
     if (freeDelivery) free(delivery);
 }
 
-static int zwaiCopyPresentedSamples(CGImageRef image, unsigned char **out, int *width, int *height) {
+// Nearest samples of our own window. Averaging would erase text and make a
+// healthy window look flat. The Go decision ignores the top band.
+int zwaiCopyPresentedSamples(CGImageRef image, unsigned char **out, int *width, int *height) {
     if (image == NULL || CGImageGetWidth(image) == 0 || CGImageGetHeight(image) == 0) return 0;
     size_t bytes = (size_t)zwaiPresentedSampleWidth * (size_t)zwaiPresentedSampleHeight * 4;
     unsigned char *grid = calloc(1, bytes);
@@ -74,11 +58,6 @@ static int zwaiCopyPresentedSamples(CGImageRef image, unsigned char **out, int *
     *width = zwaiPresentedSampleWidth;
     *height = zwaiPresentedSampleHeight;
     return 1;
-}
-
-static void zwaiDeliverWebKitProbe(uint64_t request, unsigned char *probe, int length) {
-    desktopSnapshotResult(request, 0, probe, length);
-    free(probe);
 }
 
 // ScreenCaptureKit is loaded on demand. cgo cannot weak-link it, and a
@@ -186,27 +165,20 @@ static void zwaiCaptureOwnWindow(CGWindowID windowID, zwaiPresentDelivery *deliv
         });
 }
 
-static void zwaiPresentedFrameAfterProbe(void *native, uint64_t request, unsigned char *probe, int length) {
-    if (probe == NULL || length != 64 * 64 * 4) {
-        free(probe);
-        desktopSnapshotResult(request, 0, NULL, 0);
-        return;
-    }
+void zwaiPresentedFrameAfterProbe(void *native, uint64_t request) {
     CGWindowID windowID = 0;
     BOOL visible = NO;
     zwaiReadPresentedWindow((NSWindow *)native, &windowID, &visible);
     if (!visible || windowID == 0 || !zwaiCanCapturePresentedFrame()) {
-        zwaiDeliverWebKitProbe(request, probe, length);
+        desktopSnapshotResult(request, 0);
         return;
     }
     zwaiPresentDelivery *delivery = calloc(1, sizeof(*delivery));
     if (delivery == NULL) {
-        zwaiDeliverWebKitProbe(request, probe, length);
+        desktopSnapshotResult(request, 0);
         return;
     }
     delivery->request = request;
-    delivery->probe = probe;
-    delivery->probeLength = length;
     // Shorter than the probe interval, so a stuck capture cannot spend the
     // health deadline. The late result is ignored.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)2 * NSEC_PER_SEC),
@@ -214,8 +186,4 @@ static void zwaiPresentedFrameAfterProbe(void *native, uint64_t request, unsigne
             zwaiFinishPresented(delivery, 0);
         });
     zwaiCaptureOwnWindow(windowID, delivery);
-}
-
-__attribute__((constructor)) static void zwaiInstallPresentedFrameCheck(void) {
-    zwaiAfterProbeSnapshot = zwaiPresentedFrameAfterProbe;
 }

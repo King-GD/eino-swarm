@@ -145,11 +145,13 @@ The executable-hash cache is immutable: preparation verifies a complete bundle
 under a per-hash lock, then reuses it without overwriting or signing a running
 binary. Different source executables get different bundles.
 
-On macOS the native shell checks actual painted probe pixels every five seconds.
-The marker is covered by an input-transparent native sibling and remains in
-WebView snapshots for validation. Its cover follows theme and modal backgrounds;
-temporary colour sampling failure behind an existing cover does not stop health
-checks. This adds no CLI option and does not change recovery deadlines.
+On macOS the native shell checks renderer liveness every five seconds using a
+double `requestAnimationFrame` challenge and a native `WKWebView` snapshot.
+The same image must carry the current challenge in a low-contrast top edge
+and show contrast in the body before the shell can renew health or accept
+a successor. When available, a separate
+window sample checks for a blank body. A single frozen content layer can
+escape detection if the edge continues to update.
 After its 30-second startup grace, a 20-second health failure triggers one page
 reload and a 15-second wait, then an owned shell replacement with a 30-second
 deadline. At most two replacements are allowed until five continuous healthy,
@@ -163,7 +165,7 @@ native error. The original engine and its task identities remain in place.
 Conversation/project selection is reported independently of that five-second
 paint check. Reload preserves its recovery scope in the native URL; initial
 Home state cannot overwrite a still-pending target. The matching selection needs
-fresh painted challenge pixels and does not extend the deadlines above. This
+a fresh liveness and snapshot check and does not extend the deadlines above. This
 internal bridge adds no CLI command or option (`C-034`, Issue #110).
 
 Recovery uses the internal `desktop-attach` entry through inherited private
@@ -185,7 +187,7 @@ these alongside the journal; a successful request does not prove window focus.
 Native QA retains each helper's complete byte streams, process identity and timing
 in its private `native-actions/<id>/receipt.json`; a shortened terminal exception
 is not the full diagnostic record. QA activation follows the successor's own new
-pixel-ready event and cannot establish automatic recovery (`C-031`).
+renderer-ready event and cannot establish automatic recovery (`C-031`).
 
 For an unattended white screen, retain the diagnostic journal and the original
 turn's Trace. Probe failures distinguish missing callbacks from pending or failed
@@ -254,7 +256,9 @@ cross-compiles from macOS or Linux with CGO disabled; it does not need a
 Windows SDK. Upload is still `tools/release.py --platform windows` through
 `make release` when the batch lists windows. The running Windows desktop
 needs the WebView2 runtime. The in-app checker offers the matching ZIP for
-manual download. Quit the desktop before replacing its executable.
+manual download. Quit the desktop before replacing its executable by hand.
+A [paired phone](../mobile/README.md#paired-host-updates) can also check and
+install updates on a compatible Windows host.
 Only the unified release entry uploads. AAB stays on the local Android builder;
 the GitHub channel uses APK. The macOS updater installs the package for the
 running app’s architecture. `make mobile-ios` continues to open Xcode for development.

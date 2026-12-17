@@ -1,10 +1,15 @@
 package update
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ReleaseRepo is the GitHub project whose Releases feed the desktop and
@@ -26,7 +31,7 @@ func DarwinAssetName(version, arch string) string {
 }
 
 // WindowsAssetName is the zip attached to a release for one Windows arch.
-// The zip's only file is zwai.exe. The desktop updater does not install it.
+// The zip's only file is zwai.exe. Local desktop checks expose a manual download.
 func WindowsAssetName(version, arch string) string {
 	return "zwai-" + Canonical(version) + "-windows-" + arch + ".zip"
 }
@@ -101,4 +106,24 @@ func archFor(goos, goarch string) string {
 	default:
 		return ""
 	}
+}
+
+// Probe only a digest-verified, platform-validated staged executable.
+func verifyExecutableVersion(parent context.Context, path, version string) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd.Dir = filepath.Dir(path)
+	cmd.Env = []string{}
+	out, err := cmd.Output()
+	if err != nil {
+		if cause := ctx.Err(); cause != nil {
+			err = cause
+		}
+		return fmt.Errorf("check staged executable version: %w", err)
+	}
+	if strings.TrimSpace(string(out)) != "zwai "+version {
+		return errors.New("the staged executable reported a different version")
+	}
+	return nil
 }

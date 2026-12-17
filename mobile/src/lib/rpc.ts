@@ -3,6 +3,7 @@ import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../fro
 import type { GraphEnrichmentMode, GraphReplayMode } from "../../../frontend/src/lib/graph/types"
 import type { GoalVerificationProgress } from "../../../frontend/src/lib/goal-verification-progress"
 import type { SelectionContext } from "../../../frontend/src/lib/selection-context"
+import type { SelectionTranslationMode } from "../../../frontend/src/lib/selection-language"
 import type { SelectedMessageRef } from "../../../frontend/src/lib/selection"
 
 export const PROTOCOL_V = 1
@@ -97,6 +98,7 @@ export type RemoteRequest = {
   project_id?: string
   text?: string
   context?: SelectionContext
+  translation_mode?: SelectionTranslationMode
   from_event_seq?: number
   replacement?: string
   mode?: import("../../../frontend/src/lib/delivery-mode").DeliveryMode
@@ -467,6 +469,7 @@ export type RemoteResponse = EngineStartup & {
   graph_correction?: GraphCorrectionResult
   panel_transfer?: TaskPanelTransfer
   translation?: string
+  translation_mode?: SelectionTranslationMode
   side_chat_delta?: string
   side_chat_replace?: boolean
   side_chat_answer?: string

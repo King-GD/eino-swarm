@@ -18,10 +18,10 @@ func TestRecoveryReportsThePendingProbeBeforeReload(t *testing.T) {
 					h.responsive.Store(false)
 					return
 				}
-				h.c.capture = func(ctx context.Context) ([]byte, error) {
+				h.c.capture = func(ctx context.Context, _ string) error {
 					started <- struct{}{}
 					<-ctx.Done()
-					return nil, ctx.Err()
+					return ctx.Err()
 				}
 			})
 			h.advance(1)
@@ -47,18 +47,21 @@ func TestRecoveryReportsThePendingProbeBeforeReload(t *testing.T) {
 }
 
 func TestSnapshotFailureKeepsItsCategoryWithoutLoggingNativeErrorContent(t *testing.T) {
-	for _, category := range []string{"snapshot_error", "snapshot_mismatch"} {
-		t.Run(category, func(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"native error", errors.New("private native error content")},
+		{"empty image", errors.New("native renderer snapshot failed (code 4)")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
-				h.c.capture = func(context.Context) ([]byte, error) {
-					if category == "snapshot_error" {
-						return nil, errors.New("private native error content")
-					}
-					return nil, nil
+				h.c.capture = func(context.Context, string) error {
+					return tc.err
 				}
 			})
 			h.advance(1)
-			if event := h.phase(t, "probe_failed"); event.Reason != category {
+			if event := h.phase(t, "probe_failed"); event.Reason != "snapshot_error" {
 				t.Fatalf("snapshot failure was conflated or leaked content: %+v", event)
 			}
 		})
@@ -67,8 +70,8 @@ func TestSnapshotFailureKeepsItsCategoryWithoutLoggingNativeErrorContent(t *test
 
 func TestFlatPresentedWindowReloadsThroughTheExistingRecoveryPath(t *testing.T) {
 	h := newRecoveryHarness(t, 0, func(h *recoveryHarness) {
-		h.c.capture = func(context.Context) ([]byte, error) {
-			return nil, errPresentedFrameBlank
+		h.c.capture = func(context.Context, string) error {
+			return errPresentedFrameBlank
 		}
 	})
 	h.advance(1)
@@ -97,10 +100,10 @@ func TestRecoveryPendingSuccessorReportsItsProbeBeforeTheParentDeadline(t *testi
 				case "location_pending":
 					h.c.windowURL = recoveryLocation{ThreadID: "th_missing"}.windowURL(h.c.origin)
 				case "snapshot_pending":
-					h.c.capture = func(ctx context.Context) ([]byte, error) {
+					h.c.capture = func(ctx context.Context, _ string) error {
 						started <- struct{}{}
 						<-ctx.Done()
-						return nil, ctx.Err()
+						return ctx.Err()
 					}
 				}
 			})

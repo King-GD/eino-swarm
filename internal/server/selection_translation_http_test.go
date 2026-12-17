@@ -35,33 +35,53 @@ func TestSelectionTranslationReturnsTextWithoutChangingTheConversation(t *testin
 
 // The selected occurrence matters when the same word has different senses nearby.
 func TestSelectionTranslationKeepsTheSelectedOccurrenceAtTheModel(t *testing.T) {
-	const answer = "此处义\n例句"
-	want := map[string]string{"text": "book", "before": "Use the book to ", "after": " a room."}
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Messages []struct{ Role, Content string }
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 || req.Messages[1].Role != "user" {
-			t.Errorf("unexpected translation request: %+v, %v", req, err)
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		var got map[string]string
-		if err := json.Unmarshal([]byte(req.Messages[1].Content), &got); err != nil || !maps.Equal(got, want) {
-			t.Errorf("model input = %q, want %v", req.Messages[1].Content, want)
-		}
-		slashReply(w, false, map[string]any{"role": "assistant", "content": answer}, "stop")
-	}))
-	t.Cleanup(upstream.Close)
-	for _, key := range []string{"OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"} {
-		t.Setenv(key, "")
-	}
-	h, _ := newRestartAskHTTPHarness(t, t.TempDir(), upstream.URL)
-	h.json(http.MethodPut, "/api/settings", map[string]any{"swarm": map[string]bool{"selection_translation": true}}, http.StatusOK)
-	input := map[string]any{"text": want["text"], "context": map[string]string{"before": want["before"], "after": want["after"]}}
-	got := h.json(http.MethodPost, "/api/threads/"+h.newThread()+"/translation", input, http.StatusOK)
-	if got["text"] != answer {
-		t.Fatalf("translation = %#v", got)
+	for _, tc := range []struct {
+		name, mode, text, before, after string
+		phrases                         []string
+	}{
+		{"legacy", "", "book", "Use the book to ", " a room.", []string{"Simplified Chinese", "其他常见义"}},
+		{"English", "en", "保存 PDF 后再关闭。", "提示：", "请勿断电。", []string{"natural English", "complete translation"}},
+		{"bilingual", "bilingual", "turn down", "Can we ", " the volume?", []string{"English", "Simplified Chinese", "Other meanings", "Usage examples"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := map[string]string{"text": tc.text, "before": tc.before, "after": tc.after}
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Messages []struct{ Role, Content string }
+					Tools    []any
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 ||
+					len(req.Tools) != 0 || req.Messages[0].Role != "system" || req.Messages[1].Role != "user" {
+					t.Errorf("unexpected translation request: %+v, %v", req, err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				for _, phrase := range tc.phrases {
+					if !strings.Contains(req.Messages[0].Content, phrase) {
+						t.Errorf("missing %q in %s prompt: %q", phrase, tc.mode, req.Messages[0].Content)
+					}
+				}
+				var got map[string]string
+				if err := json.Unmarshal([]byte(req.Messages[1].Content), &got); err != nil || !maps.Equal(got, want) {
+					t.Errorf("model input = %q, want %v", req.Messages[1].Content, want)
+				}
+				slashReply(w, false, map[string]any{"role": "assistant", "content": "model response\n第二行"}, "stop")
+			}))
+			t.Cleanup(upstream.Close)
+			for _, key := range []string{"OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"} {
+				t.Setenv(key, "")
+			}
+			h, _ := newRestartAskHTTPHarness(t, t.TempDir(), upstream.URL)
+			h.json(http.MethodPut, "/api/settings", map[string]any{"swarm": map[string]bool{"selection_translation": true}}, http.StatusOK)
+			input := map[string]any{"text": tc.text, "context": map[string]string{"before": tc.before, "after": tc.after}}
+			if tc.mode != "" {
+				input["translation_mode"] = tc.mode
+			}
+			got := h.json(http.MethodPost, "/api/threads/"+h.newThread()+"/translation", input, http.StatusOK)
+			if got["text"] != "model response\n第二行" {
+				t.Fatalf("translation = %#v", got)
+			}
+		})
 	}
 }
 
@@ -81,6 +101,7 @@ func TestSelectionTranslationRejectsInvalidRequests(t *testing.T) {
 		{"trailing", `{"text":"Hello"} null`, "", http.StatusBadRequest, "selection_translation_invalid"},
 		{"empty", `{"text":"  "}`, "", http.StatusBadRequest, "selection_translation_invalid"},
 		{"overlong", overlong, "", http.StatusBadRequest, "selection_translation_too_long"},
+		{"unknown mode", `{"text":"word","translation_mode":"custom instruction"}`, "", http.StatusBadRequest, "selection_translation_invalid"},
 		{"invalid context", `{"text":"word","context":{"before":false}}`, "", http.StatusBadRequest, "selection_translation_invalid"},
 		{"overlong context", `{"text":"word","context":{"before":"` + strings.Repeat("字", 241) + `"}}`, "", http.StatusBadRequest, "selection_translation_too_long"},
 		{"oversized", `{"text":"` + strings.Repeat("a", 96<<10) + `"}`, "", http.StatusRequestEntityTooLarge, "selection_translation_too_long"},

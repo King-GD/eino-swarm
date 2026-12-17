@@ -8,6 +8,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- With translation enabled, the English selection menu on desktop, Web and
+  paired phones now offers **Translate**. Chinese text translates into English.
+  English words, phrases and sentences get an English explanation and a Chinese
+  reading in context, followed by other applicable meanings and bilingual
+  examples. Changing language clears the previous result. Wrapped phone
+  toolbars move above the composer when space runs out.
+
 - Scheduled checks no longer publish an unexecuted tool call printed as
   answer text. The manager gets one chance to send a structured call or a
   text result. A repeat visibly fails the check. Trace keeps the original
@@ -39,6 +46,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - 桌面端和 Web 端可选择对话消息，在本机导出 PDF 或 Markdown。登录支持分享的网关后，可核对内容并明确确认，生成有期限的只读链接，之后可在账号菜单撤销。
 
+- 已配对的手机现在可以检查并确认 Windows 版 zwai 更新。电脑会校验适用的 x64 或 ARM64 安装包并重启，手机重连后可查看升级结果。
 - 已配对的手机可在菜单里检查 Mac 上的 zwai 更新，核对主机和版本后确认升级。Mac 校验安装包并重启应用，手机重连后可查看恢复进度和结果。
 
 - 项目记忆评测新增两项离线复核，使用历史代码重算冻结版本号和请求超时。复核区分文件正确、任务按时完成和错误覆盖。
@@ -59,6 +67,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   so operators can correlate the two observations without task content.
 
 ### Changed
+
+- 小改动只做针对性测试，通过后提交并推送到 `main`。发版前对最终候选版本执行完整测试流程。
 
 - 桌面端与 Web 端工作区源码文件预览改为复用 `CodeBlock` 与 Shiki 语法高亮（补充 `jsonc`、`jsonl`、`ndjson` 等后缀映射，超长单行或超大文件保持完整纯文本），默认保留缩进并横向滚动，消除窄栏下折行导致的空行与缩进错位；共享 Shiki 高亮配色切换为 `one-light` / `one-dark-pro`，提升 JSON 键值与各类 token 的明暗区分度。
 
@@ -82,6 +92,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Desktop and Web move search beside the sidebar logo, widen the search dialog for longer titles and keep appearance and language switches in Settings.
 
 ### Fixed
+
+- macOS 桌面端移除左上角的检测色块和遮罩，改用顶部低对比度信号验证本轮绘制，减少缩放或弹窗导致的误重载。窗口采样不可用时，空白或旧的 WebKit 截图也不能确认健康或触发接管。(`F-115`, `C-034`)
 
 - 修复自动压缩后丢失 Gateway 托管工具分析结果的问题。摘要模型可读取带有效正文的已完成工具回执。已完成的云端 Agent 回答按调用拼接后单独保留，数字和口径可通过 Trace 序号核对。过长或缺少开头的回答仅保留原文位置，推理和空状态不进入摘要。#249
 

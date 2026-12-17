@@ -15,18 +15,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"time"
 )
 
 const (
-	maxLinuxArchive        = 512 << 20
-	maxLinuxExecutable     = 512 << 20
-	maxLinuxTarOverhead    = 2 << 20
-	maxLinuxTarPadding     = 10 << 10
-	linuxVersionCheckLimit = 10 * time.Second
+	maxLinuxArchive     = 512 << 20
+	maxLinuxExecutable  = 512 << 20
+	maxLinuxTarOverhead = 2 << 20
+	maxLinuxTarPadding  = 10 << 10
 )
 
 // Stage resolves the confirmed version, verifies its official archive and
@@ -77,7 +73,7 @@ func (f *LinuxFeed) stageExecutable(ctx context.Context, archive io.Reader, vers
 	}
 	verify := f.verifyVersion
 	if verify == nil {
-		verify = verifyLinuxVersion
+		verify = verifyExecutableVersion
 	}
 	if err := verify(ctx, exe.Name(), version); err != nil {
 		return "", err
@@ -212,25 +208,6 @@ func verifyLinuxELF(exe io.ReaderAt, machine uint16) error {
 		header[5] != byte(elf.ELFDATA2LSB) || header[6] != byte(elf.EV_CURRENT) ||
 		(typ != elf.ET_EXEC && typ != elf.ET_DYN) || binary.LittleEndian.Uint16(header[18:20]) != machine {
 		return errors.New("the Linux archive does not contain a compatible ELF executable")
-	}
-	return nil
-}
-
-func verifyLinuxVersion(parent context.Context, path, version string) error {
-	ctx, cancel := context.WithTimeout(parent, linuxVersionCheckLimit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--version")
-	cmd.Dir = filepath.Dir(path)
-	cmd.Env = []string{}
-	out, err := cmd.Output()
-	if err != nil {
-		if cause := ctx.Err(); cause != nil {
-			err = cause
-		}
-		return fmt.Errorf("check staged Linux executable version: %w", err)
-	}
-	if strings.TrimSpace(string(out)) != "zwai "+version {
-		return errors.New("the staged Linux executable reported a different version")
 	}
 	return nil
 }

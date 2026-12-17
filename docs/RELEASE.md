@@ -150,7 +150,9 @@ The 25–35 minute healthy-environment target remains unmeasured for this entry.
 required platforms in macOS → Android → Windows → Linux → iOS order. Windows is required only when the workset lists
 it; older ledger rows without a windows field do not gain one. The Windows
 build cross-compiles both architectures with CGO disabled and does not run a
-Windows desktop session. Windows releases are installed manually.
+Windows desktop session. First installs use the Windows ZIP. Compatible
+installed builds can also update from a paired phone. Keep the exact tag,
+archive name, architecture and GitHub SHA-256 digest available to that client.
 The machine that runs `zwai.exe` needs the WebView2 runtime for the desktop
 window.
 

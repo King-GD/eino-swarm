@@ -17,7 +17,9 @@ func handleSelectionTranslation(ctx context.Context, eng *engine.Engine, req Req
 	if err := requireStartupReady(eng, OpTranslateSelection); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	text, err := eng.TranslateSelectionWithContext(ctx, req.ThreadID, req.Text, req.SelectionContext)
+	text, err := eng.TranslateSelectionRequest(ctx, req.ThreadID, engine.SelectionTranslationInput{
+		Text: req.Text, Context: req.SelectionContext, Mode: req.TranslationMode,
+	})
 	if err != nil {
 		code := "selection_translation_unavailable"
 		switch {
@@ -38,6 +40,7 @@ func handleSelectionTranslation(ctx context.Context, eng *engine.Engine, req Req
 	}
 	resp := okBase(req.ID, path, sessionID)
 	resp.Translation = text
+	resp.TranslationMode = req.TranslationMode
 	// JSON escaping can expand an otherwise bounded result beyond a sealed frame.
 	raw, _ := json.Marshal(resp)
 	if len(raw) > plaintextBudget() {

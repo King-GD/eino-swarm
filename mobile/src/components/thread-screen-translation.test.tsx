@@ -51,3 +51,43 @@ it("translates the highlighted occurrence, drops the old meaning and quotes only
   fireEvent.click(screen.getByTestId("quote-chip"))
   expect(screen.getByTestId("quote-details")).toHaveTextContent("seal")
 })
+
+it("docks a floating toolbar when its labels wrap and keeps the selection above it", () => {
+  setLocale("en")
+  const link = { rpc: vi.fn(), alive: () => true } as unknown as RemoteLink
+  publishPairedCapabilities(link, { mode: "local", configurable: true, ready: true, scope: "fixture" })
+  const view = render(<ThreadScreen detail={{ id: "thread", title: "Reading" }} fileLink={link}
+    blocks={[{ id: "a", kind: "answer", text: "A short note" }]}
+    onBack={vi.fn()} onSend={vi.fn()} onStop={vi.fn()} onAnswer={vi.fn()} onAnswerStructured={vi.fn()} />)
+  const viewport = screen.getByTestId("transcript")
+  const range = document.createRange()
+  range.selectNodeContents(screen.getByText("A short note"))
+  range.getBoundingClientRect = () => new DOMRect(16, 290, 100, 20)
+  let resize!: () => void
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(readonly onResize: () => void) {}
+    observe(el: Element) { if (el.hasAttribute("data-phone-quote-action")) resize = this.onResize }
+    disconnect() {}
+  })
+  const bounds = vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 400))
+  try {
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    fireEvent(document, new Event("selectionchange"))
+    const panel = screen.getByRole("toolbar", { name: "Selected text actions" }).parentElement!
+    const box = vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(12, 318, 296, 54))
+    act(() => resize())
+    expect(panel.style.top).toBe("318px")
+    expect(screen.getByRole("button", { name: "Translate" })).toBeVisible()
+    box.mockReturnValue(new DOMRect(12, 318, 296, 100))
+    act(() => resize())
+    expect(panel.style.top).toBe("")
+    bounds.mockReturnValue(new DOMRect(0, 0, 320, 300))
+    act(() => resize())
+    expect(viewport.scrollTop).toBe(18)
+  } finally {
+    view.unmount()
+    bounds.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})

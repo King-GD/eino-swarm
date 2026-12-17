@@ -122,6 +122,32 @@ func TestBusyFollowsTheOtherProcess(t *testing.T) {
 	}
 }
 
+func TestUnlockPreservesAnUnrelatedRecord(t *testing.T) {
+	dir := t.TempDir()
+	record := filepath.Join(dir, fileName)
+	if err := os.WriteFile(record, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := Acquire(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Unlock()
+	if body, err := os.ReadFile(record); err != nil || string(body) != "existing" {
+		t.Fatalf("lock release changed the record: %q, %v", body, err)
+	}
+	next, err := Acquire(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.Release()
+	if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("engine release left its record: %v", err)
+	}
+	var absent *Hold
+	absent.Unlock()
+}
+
 func TestReleaseLetsTheNextProcessTakeTheLock(t *testing.T) {
 	dir := t.TempDir()
 	h, err := Acquire(dir)
