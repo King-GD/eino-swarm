@@ -6,6 +6,17 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Fixed
+
+- `make test-go` Pairlink LAN direct tests no longer need a real LAN peer or
+  macOS Local Network permission: they use a hermetic loopback listener, and
+  the host admits a peer from any advertised candidate subnet so multi-homed
+  same-host hairpin does not reset the socket (Issue #248).
+- FOFA World hermetic tests cover dump argv, two-batch overlap and
+  completeness without an installed host CLI. macOS `dyld` stderr no longer
+  demotes a proven complete collection to `unknown`; exercising a real CLI
+  stays opt-in via `FOFA_WORLD_REAL_CLI=1` (Issue #248).
+
 ### Added
 
 - 项目记忆评测新增两项离线复核，使用历史代码重算冻结版本号和请求超时。复核区分文件正确、任务按时完成和错误覆盖。
