@@ -123,9 +123,13 @@ func (m *autoCompact) BeforeModelRewriteState(ctx context.Context,
 
 	m.emitStart(tokens)
 	_ = m.engine.syncSessionMemory(ctx, m.threadID, m.turnID, true)
-	folded := m.foldWithBriefing(state, m.engine.sessionMemoryOf(m.threadID))
+	briefing := m.engine.sessionMemoryOf(m.threadID)
 	var err error
-	if folded == nil {
+	if briefing != "" {
+		briefing, err = m.engine.compactWithHostedAnswers(ctx, m.threadID, briefing)
+	}
+	folded := m.foldWithBriefing(state, briefing)
+	if folded == nil && err == nil {
 		folded, err = m.foldWithEino(ctx, state)
 	}
 	summary := ""
@@ -220,7 +224,7 @@ func (m *autoCompact) persist(summary string, through int64, tokensBefore, token
 		return
 	}
 	body, _ := json.Marshal(compactPayload{
-		Summary:      withoutWorkerEvidence(summary),
+		Summary:      compactDisclosure(summary),
 		ThroughSeq:   th.CompactThroughSeq,
 		CharsAfter:   m.engine.contextChars(th),
 		Auto:         true,

@@ -15,6 +15,7 @@ type sessionMemoryRefresh struct {
 	turnID   string
 	input    string
 	facts    string
+	answers  hostedAnswers
 	tokens   int
 }
 
@@ -69,8 +70,19 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 			}
 		}
 		err := reader.ScanSessionMemoryEvents(threadID, attemptSeq, snapshot.ThroughSeq, visit)
-		if err != nil || skipSessionMemoryRefresh(force, tokens, lastTokens, sessionMemoryMinToolCalls, true) {
+		if err != nil || (!force && !shouldRefreshSessionMemory(tokens, lastTokens, sessionMemoryMinToolCalls, true)) {
 			return err
+		}
+		rows, err := reader.ListSessionGatewayEvents(ctx, threadID, snapshot.ThroughSeq)
+		if err != nil {
+			return err
+		}
+		answers := sessionHostedAnswers(rows)
+		// A new completed answer must reach an imminent fold even below the
+		// update floor. A failed attempt still consumes this one opportunity.
+		freshAnswer := force && answers.through() > attemptSeq
+		if !freshAnswer && skipSessionMemoryRefresh(force, tokens, lastTokens, sessionMemoryMinToolCalls, true) {
+			return nil
 		}
 		endedWithTool := lastActivity == swarm.NotifyToolCall.String()
 		if lastActivity == "" {
@@ -86,13 +98,21 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 			}
 			tools += int(priorTools)
 		}
-		if skipSessionMemoryRefresh(force, tokens, lastTokens, tools, !endedWithTool) {
+		if !freshAnswer && skipSessionMemoryRefresh(force, tokens, lastTokens, tools, !endedWithTool) {
 			return nil
 		}
 		// A failed attempt did not summarize its events. Re-read those bodies
 		// only after later work has qualified for a new model call.
-		if err := reader.ScanSessionMemoryEvents(threadID, th.SessionMemoryThroughSeq, attemptSeq, visit); err != nil || len(firstSeq) == 0 {
+		if err := reader.ScanSessionMemoryEvents(threadID, th.SessionMemoryThroughSeq, attemptSeq, visit); err != nil {
 			return err
+		}
+		for _, answer := range answers {
+			if prev, ok := firstSeq[answer.turn]; answer.completed > th.SessionMemoryThroughSeq && (!ok || answer.completed < prev) {
+				firstSeq[answer.turn] = answer.completed
+			}
+		}
+		if len(firstSeq) == 0 {
+			return nil
 		}
 		facts, err := e.workerLifecycleFactsAt(ctx, reader, threadID, snapshot.ThroughSeq, sessionMemoryFactTurns(firstSeq))
 		if err != nil {
@@ -104,8 +124,8 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 				return err
 			}
 		}
-		input, _ := lines.input(th.SessionMemory, facts)
-		refresh = sessionMemoryRefresh{thread: th, snapshot: snapshot, turnID: turnID, input: input, facts: facts, tokens: tokens}
+		input, _ := lines.input(th.SessionMemory, facts, answers)
+		refresh = sessionMemoryRefresh{thread: th, snapshot: snapshot, turnID: turnID, input: input, facts: facts, answers: answers, tokens: tokens}
 		return nil
 	})
 	return refresh, err

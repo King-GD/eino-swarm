@@ -65,6 +65,81 @@ func TestSessionMemorySnapshotWalksPagesWithoutRecoveryBodies(t *testing.T) {
 	}
 }
 
+func TestSessionGatewayEventsRespectTheSnapshotAndExcludePrivateBodies(t *testing.T) {
+	s := open(t)
+	th, other := &Thread{}, &Thread{}
+	for _, thread := range []*Thread{th, other} {
+		if err := s.CreateThread(thread); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const output = `{"type":"aigateway.tool","agent":true,"schema":"agent_output.v2","status":"running","text":"public"}`
+	const started = `{"type":"aigateway.tool","status":"started","arguments":"secret"}`
+	const completed = `{"type":"aigateway.tool","agent":true,"status":"completed","message":"secret"}`
+	add := func(ev Event) int64 {
+		t.Helper()
+		if ev.Kind == "" {
+			ev.Kind = "builtin_tool"
+		}
+		if ev.ThreadID == "" {
+			ev.ThreadID = th.ID
+		}
+		ev.TurnID, ev.AgentID = "turn", "owner"
+		if err := s.AppendEvent(&ev); err != nil {
+			t.Fatal(err)
+		}
+		return ev.Seq
+	}
+	add(Event{ThreadID: other.ID, Text: output})
+	first := add(Event{Text: started})
+	add(Event{Kind: "engine_restart_checkpoint", Text: output})
+	add(Event{Text: `{"type":"aigateway.tool","status":"completed","result":"secret"}`})
+	add(Event{Text: strings.Replace(output, "agent_output", "agent_reasoning", 1)})
+	add(Event{Text: output, Err: "failed"})
+	add(Event{Text: output, WorkRecordPayload: true})
+	add(Event{Text: strings.Repeat(" ", 120000) + output})
+	add(Event{Text: "{"})
+	answer := add(Event{Text: output})
+	end := add(Event{Text: completed})
+	add(Event{Text: output})
+	rows, err := s.ListSessionGatewayEvents(t.Context(), th.ID, end)
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("projected %d events: %v", len(rows), err)
+	}
+	for i, seq := range []int64{first, answer, end} {
+		row := rows[i]
+		if row.Seq != seq || row.Kind != "builtin_tool" || row.TurnID != "turn" || row.AgentID != "owner" || strings.Contains(row.Text, "secret") || strings.Contains(row.Text, "public") != (seq == answer) {
+			t.Fatalf("unexpected projection at %d: %+v", seq, row)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListSessionGatewayEvents(t.Context(), th.ID, end); err == nil {
+		t.Error("closed database was accepted")
+	}
+}
+
+func TestSessionGatewayWindowBoundsStatusOnlyHistory(t *testing.T) {
+	s := open(t)
+	th := &Thread{}
+	if err := s.CreateThread(th); err != nil {
+		t.Fatal(err)
+	}
+	const count = 1050
+	events := make([]Event, count)
+	for i := range events {
+		events[i] = Event{ThreadID: th.ID, TurnID: "same", Seq: int64(i + 1), Kind: "builtin_tool", Text: `{"type":"aigateway.tool","status":"started"}`}
+	}
+	if err := s.db.CreateInBatches(&events, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.ListSessionGatewayEvents(t.Context(), th.ID, count)
+	if err != nil || len(rows) != 1024 || rows[0].Seq != count-1024+1 || rows[len(rows)-1].Seq != count {
+		t.Fatalf("unexpected bounded window: %d rows, err=%v", len(rows), err)
+	}
+}
+
 func TestSessionMemoryQueriesExposeStorageFailures(t *testing.T) {
 	s := open(t)
 	thread := &Thread{}

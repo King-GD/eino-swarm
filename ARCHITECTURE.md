@@ -2538,11 +2538,25 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    goal-session wrap-up merges use the same evidence. Earlier briefings and
    model-written prose remain labelled claims; no user-specific word filter
    rewrites the historical transcript or memory files.
-   Manual and automatic `compacted` events expose only the briefing prose in
-   their `summary` field. The complete generated evidence block remains in
-   `session_memory`, `compact_summary`, model input and the session-memory Trace;
-   presentation strips only that complete internal prefix, leaving the facts
-   available for future turns and diagnostics.
+   Manual and automatic `compacted` events show the prose and any public
+   Gateway quotations. The generated worker evidence stays in `session_memory`,
+   `compact_summary`, model input and the session-memory Trace.
+
+   For hosted agents the same read snapshot also looks back across refresh
+   cursors at the latest 1,024 `builtin_tool` rows in the conversation. A
+   separate indexed query keeps their envelopes out of transcript token
+   estimates. The engine joins public `agent_output.v2` fragments in event
+   order by turn, owner, Gateway request, call, parent and tool. Only an
+   observed successful completion can supply an answer. A new completion
+   qualifies for one forced refresh before a fold, even below the normal
+   growth threshold. Failed attempts still advance the attempt cursor.
+
+   The briefing writer receives bounded, quoted data. The engine attaches
+   whole answers independently of its prose, reserving space for worker
+   evidence and prose. A partial or oversized body gets a Trace reference.
+   Manual, cached and fallback folds recheck the receipts before storage.
+   A later refresh rebuilds these quotes from events. Project memory review
+   receives the prose without this block.
 7. **Startup resume.** A turn is `running` until it finishes, errors, or the
    user stops it. A crash, a kill, or quitting the app leaves that row running.
    The next serving engine listens before owned `App.Restore` invokes

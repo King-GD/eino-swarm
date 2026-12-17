@@ -53,7 +53,7 @@ func (m *autoCompact) einoSummarizeConfig(cm model.BaseChatModel, prev string) *
 	}
 }
 
-func (m *autoCompact) finalizeFold(_ context.Context, original []*schema.Message, summary *schema.Message) ([]*schema.Message, error) {
+func (m *autoCompact) finalizeFold(ctx context.Context, original []*schema.Message, summary *schema.Message) ([]*schema.Message, error) {
 	original = withoutLegacyWorkerPairs(original, m.rosterPin(original))
 	prev := ""
 	if th, err := m.engine.store.GetThread(m.threadID); err == nil {
@@ -63,6 +63,10 @@ func (m *autoCompact) finalizeFold(_ context.Context, original []*schema.Message
 	text := acceptBriefing(compactAssistantText(summary), compactInputFromADK(prev, older))
 	if text == "" {
 		return nil, errors.New(briefingRejectReason(compactAssistantText(summary), compactInputFromADK(prev, older)))
+	}
+	text, err := m.engine.compactWithHostedAnswers(ctx, m.threadID, text)
+	if err != nil {
+		return nil, err
 	}
 	system, older, tail := splitCompactable(original, m.keep)
 	roster := m.rosterPin(original)

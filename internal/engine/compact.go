@@ -194,6 +194,11 @@ func (e *Engine) CompactThread(threadID string) (*store.Thread, error) {
 		}
 	}
 
+	summary, err = e.compactWithHostedAnswers(ctx, threadID, summary)
+	if err != nil {
+		e.recordCompact(threadID, turnID, "", err.Error())
+		return nil, err
+	}
 	if err := e.store.UpdateThread(threadID, map[string]any{
 		"compact_summary":     summary,
 		"compact_through_seq": through,
@@ -206,7 +211,7 @@ func (e *Engine) CompactThread(threadID string) (*store.Thread, error) {
 		return nil, err
 	}
 	payload, _ := json.Marshal(compactPayload{
-		Summary:     withoutWorkerEvidence(summary),
+		Summary:     compactDisclosure(summary),
 		ThroughSeq:  through,
 		CharsBefore: before,
 		CharsAfter:  e.contextChars(th),
