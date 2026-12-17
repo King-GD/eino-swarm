@@ -208,8 +208,8 @@ export class MockHost {
         this.seed(done, mockFailedTurnHistory, false)
       } else if (history === "input-images") {
         this.seed(done, mockTranscriptImageHistory(), false)
-      } else if (history === "model-response-error" || history === "model-read-timeout") {
-        this.seed(done, modelFailureHistory(history === "model-read-timeout"), false)
+      } else if (history === "model-response-error" || history === "model-read-timeout" || history === "scheduled-tool-prose") {
+        this.seed(done, modelFailureHistory(history), false)
       } else if (history === "recovered-answer-complete") {
         this.seed(done, recoveredAnswerHistory(), false)
       } else if (history === "invalid-answer-complete") {

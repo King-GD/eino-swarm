@@ -390,6 +390,10 @@ separate timeline receipts, and are not additional model calls.
 Copy the turn ID from the **Trace** tab in the side panel, or use a conversation
 ID to look up multiple turns.
 
+Use `zwai trace <turn-id> --full` to inspect the full original text of a
+`scheduled_tool_prose_rejected` event. The manager printed that call in its
+reply. Only a structured tool call can trigger execution.
+
 ```bash
 zwai trace tn_3c6d0df94ee9e287
 ```

@@ -85,6 +85,8 @@ const NOTICE_EXACT: Record<string, MessageKey> = {
   "the prompt plus the requested output exceeds this model's context window; automatic compact could not free enough space. Lower Max completion tokens in Settings → Swarm, or shorten the request, then retry. The scheduled check is paused":
     "notice.contextOverflowPaused",
   "Continuing the scheduled check.": "notice.scheduleContinue",
+  "The model printed a tool call as text. The call did not run. Requesting a correction.": "notice.scheduledToolProseRetry",
+  "the model printed a tool call as text again, so that call did not run": "notice.scheduledToolProseFailed",
   "Standing objective updated.": "notice.goalEdited",
   "Resuming the standing objective.": "notice.goalResumed",
   "Work session ended after the time cap.": "notice.goalSessionTime",

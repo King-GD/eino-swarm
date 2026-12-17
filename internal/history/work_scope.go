@@ -32,7 +32,7 @@ func applyWorkPayloadScope(ctx context.Context, tx *sql.Tx, tables []Table, proj
 		}
 		predicate := visible
 		if table.Name == "events" {
-			predicate += " AND kind IS NOT 'engine_restart_checkpoint'"
+			predicate += " AND " + publishedEvent
 		} else {
 			predicate = "(" + predicate + " OR role IS NOT 'tool')"
 		}

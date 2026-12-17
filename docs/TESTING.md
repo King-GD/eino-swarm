@@ -8270,6 +8270,23 @@ results in one request, blank recovery can end with text in the same run,
 requests keep automatic tool selection, explicit quiet reports keep precedence,
 and wholly empty output and Stop retain their bounded failure/cancellation.
 No external model is called.
+The XML regression in that fixture checks that two unexecuted calls never
+reach answer admission. `internal/engine/scheduled_tool_prose_test.go` also
+splits tags across stream chunks, checks on-disk effects and actual tool
+results before and after correction, and covers quotes, storage refusal and
+independent empty-reply recovery. A human steer during the original HTTP
+request must reach the next request once and preserve the diagnostic.
+`schedule_completion_restart_test.go` replaces the engine while the correction
+is in flight and checks recovery of pre-upgrade private candidates. The
+replacement must retain the original turn, run and spent allowance.
+If storage refuses both rejection and terminal cleanup, the failed run and
+terminal error must survive. After storage recovers, a fresh engine must clear
+the private candidate without another model request or any tool execution.
+`schedule_answer_responses_test.go` inspects the actual Responses input for
+replayed text, a stale continuation ID and retained reasoning.
+`ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT=1` selects the offline Web suite
+which checks Chat and full Trace before and after reload.
+`mobile/e2e/api-error.spec.ts` covers paired-phone retry and failure replay.
 The desktop notice reducer and localization tests distinguish this continuation
 from a genuine model error while preserving older retry envelopes.
 `frontend/src/lib/schedule-view.test.ts` and

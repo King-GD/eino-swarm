@@ -34,3 +34,33 @@ func TestTraceUsesBothTheTurnAndConversationIdentity(t *testing.T) {
 		t.Errorf("trace included unrelated events or miscounted the graph: %v", err)
 	}
 }
+
+func TestScheduledToolProseTextIsAvailableOnlyInTrace(t *testing.T) {
+	h := newHarness(t)
+	thread := h.newThread()
+	turn := &store.Turn{ThreadID: thread, Status: store.TurnError, ScheduleContinue: true}
+	if err := h.app.Store.CreateTurn(turn); err != nil {
+		t.Fatal(err)
+	}
+	raw := "Checking.\n<function=inspect>\n<parameter=items>" + strings.Repeat("value\n", 4000) + "</parameter>\n</function>"
+	ev := store.Event{ThreadID: thread, TurnID: turn.ID, AgentID: "manager", Kind: "scheduled_tool_prose_rejected", MessageID: "rejected-output", Text: raw}
+	if err := h.app.Store.AppendEvent(&ev); err != nil {
+		t.Fatal(err)
+	}
+	trace := "/api/trace/" + turn.ID
+	base := "/api/threads/" + thread
+	for _, path := range []string{trace, base + "/log", base + "/log?view=messages", base + "/agents/manager/log"} {
+		page := historyResponse(t, h, path)
+		if len(page.Events) != 1 {
+			t.Fatalf("%s returned %d events", path, len(page.Events))
+		}
+		got := page.Events[0]
+		want := ""
+		if path == trace {
+			want = raw
+		}
+		if got.TurnID != turn.ID || got.Kind != ev.Kind || got.MessageID != ev.MessageID || got.Seq != ev.Seq || got.Text != want {
+			t.Errorf("%s changed the diagnostic identity or body (bytes=%d, want %d)", path, len(got.Text), len(want))
+		}
+	}
+}

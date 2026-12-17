@@ -15,7 +15,15 @@ export function generationHistory(): Step[] {
   ]
 }
 
-export function modelFailureHistory(readTimeout: boolean): Step[] {
+export function modelFailureHistory(history: "model-read-timeout" | "model-response-error" | "scheduled-tool-prose"): Step[] {
+  if (history === "scheduled-tool-prose") {
+    return [
+      { kind: "schedule_fired", agentID: "manager" },
+      { kind: "model_retry", agentID: "manager", text: JSON.stringify({ attempt: 1, cap: 1, reason: "scheduled_tool_prose" }) },
+      { kind: "error", agentID: "manager", err: "the model printed a tool call as text again, so that call did not run" },
+    ]
+  }
+  const readTimeout = history === "model-read-timeout"
   const reason = readTimeout ? "model_read_timeout" : "model_response_invalid"
   const error = readTimeout ? "model response read timed out" : "the model service returned a response that could not be decoded"
   const interrupted: Step[] = readTimeout ? [

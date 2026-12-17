@@ -7,6 +7,10 @@ import (
 	"strings"
 )
 
+// All three history views must exclude private recovery and refused outputs,
+// even when the query belongs to the same conversation.
+const publishedEvent = `kind IS NOT 'engine_restart_checkpoint' AND kind IS NOT 'scheduled_tool_prose_rejected'`
+
 var publicTables = map[string]bool{
 	"projects": true, "threads": true, "messages": true, "turns": true, "events": true,
 	"attachments": true, "schedules": true, "schedule_runs": true, "llm_calls": true,
@@ -58,8 +62,7 @@ func prepareSnapshot(ctx context.Context, tx *sql.Tx) (policy, []Table, error) {
 			if o.name != "events" {
 				continue
 			}
-			// Checkpoints are private recovery state, not published history.
-			_, err = tx.ExecContext(ctx, `CREATE TEMP VIEW events AS SELECT * FROM main.events WHERE kind IS NOT 'engine_restart_checkpoint'`)
+			_, err = tx.ExecContext(ctx, `CREATE TEMP VIEW events AS SELECT * FROM main.events WHERE `+publishedEvent)
 			if err != nil {
 				return p, nil, err
 			}

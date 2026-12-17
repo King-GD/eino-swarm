@@ -689,6 +689,8 @@ function modelRetryNotice(text: string): string {
   try {
     const body = JSON.parse(text) as { reason?: string }
     switch (body?.reason) {
+      case "scheduled_tool_prose":
+        return "The model printed a tool call as text. The call did not run. Requesting a correction."
       case "schedule_claim_unverified":
         return "Checking the schedule before reporting it as arranged."
       case "workers_uncollected":

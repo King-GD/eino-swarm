@@ -228,6 +228,86 @@ func TestScheduledEmptyReplyRecoveryAcceptsTextOrRemainsBounded(t *testing.T) {
 	}
 }
 
+// Each stop contains prose only, even though the very same request offers
+// the tool. Neither the prose nor its arguments authorize an execution.
+func TestScheduledCheckRejectsXMLToolCallProseWithoutExecuting(t *testing.T) {
+	const leaked = "Checking again.\n\n<function=exec>\n<parameter=command>echo fixture</parameter>\n</function>"
+	e, fixture := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, _ int, request scheduleCompletionRequest) {
+		writeContextFlowReply(w, request.Stream, map[string]any{"content": leaked}, "stop")
+	})
+	schedule, turn := startScheduleCompletionTurn(t, e, "automatic")
+	got := waitForTurn(t, e, turn.ID)
+	run := waitForScheduleRun(t, e, turn.ScheduleRunID)
+	if got.Status != store.TurnError || got.Final != "" || got.Error == "" ||
+		run.Status != store.ScheduleRunError || !run.Unread || run.Summary != got.Error || strings.Contains(run.Summary, "<function") {
+		t.Fatalf("unexecuted tool prose passed as an answer: turn=%s final=%q error=%q run=%s summary=%q", got.Status, got.Final, got.Error, run.Status, run.Summary)
+	}
+	requests := fixture.snapshot()
+	assertScheduleRequestsKeepToolsOptional(t, requests)
+	if len(requests) != 2 || len(scheduleRuns(t, e, schedule.ID)) != 1 || onlyContextFlowTurn(t, e, turn.ThreadID).ID != turn.ID {
+		t.Fatalf("expected one same-check correction, got %d manager calls", len(requests))
+	}
+	for i, request := range requests {
+		execOffered := false
+		for _, tool := range request.Tools {
+			execOffered = execOffered || tool.Function.Name == "exec"
+		}
+		if !execOffered || !request.Stream {
+			t.Fatalf("request %d must stream with exec available", i+1)
+		}
+		for _, message := range request.Messages {
+			if strings.Contains(message.Content, leaked) {
+				t.Fatal("the correction replayed rejected arguments")
+			}
+		}
+	}
+	trace, err := e.Store().ReadTurnTrace(t.Context(), turn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range trace.Calls {
+		if call.AgentID == scheduleAnswerAgentID {
+			t.Fatal("tool prose reached schedule-claim classification")
+		}
+	}
+	var retries, rejected int
+	for _, event := range trace.Events {
+		switch event.Kind {
+		case swarm.NotifyToolCall.String(), swarm.NotifyToolResult.String(), swarm.NotifyAgentMessage.String(), KindScheduleReport:
+			t.Fatalf("unexecuted tool prose became a public event: %+v", event)
+		case "scheduled_tool_prose_rejected":
+			if event.Text != leaked || event.MessageID == "" {
+				t.Fatalf("incomplete Trace diagnostic: %+v", event)
+			}
+			rejected++
+			continue
+		case KindModelRetry:
+			if !strings.Contains(event.Text, "scheduled_tool_prose") {
+				t.Fatalf("unrelated correction: %+v", event)
+			}
+			retries++
+		}
+		if strings.Contains(event.Text, "<function") || strings.Contains(event.Err, "<parameter") {
+			t.Fatalf("tool markup escaped diagnostics: %+v", event)
+		}
+	}
+	if retries != 1 || rejected != 2 || strings.Contains(replayDump(t, e, turn.ThreadID), "<function") {
+		t.Fatalf("expected one correction, two Trace-only outputs and clean replay, got retries=%d rejected=%d", retries, rejected)
+	}
+	if rows, err := e.Store().ListPendingScheduleAnswers(turn.ID); err != nil || len(rows) != 0 {
+		t.Fatalf("malformed output reached answer admission: rows=%d err=%v", len(rows), err)
+	}
+	replay, err := e.Replay(turn.ThreadID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range replay {
+		if strings.Contains(ev.Text, "<function") || ev.Kind == scheduledToolProseRejected && ev.Text != "" {
+			t.Fatalf("client replay exposed unexecuted arguments: %+v", ev)
+		}
+	}
+}
+
 func TestScheduledExplicitQuietReportRemainsSuccessfulWithAutoTools(t *testing.T) {
 	for _, trigger := range []string{"run now", "automatic"} {
 		t.Run(trigger, func(t *testing.T) {
@@ -272,10 +352,19 @@ func TestScheduledExplicitQuietReportRemainsSuccessfulWithAutoTools(t *testing.T
 }
 
 func TestStopCancelsTheScheduledEmptyReplyRecoveryHTTPRequest(t *testing.T) {
+	testStopScheduledRecovery(t, "")
+}
+
+func TestStopCancelsTheScheduledToolProseCorrectionHTTPRequest(t *testing.T) {
+	testStopScheduledRecovery(t, "<function=probe></function>")
+}
+
+func testStopScheduledRecovery(t *testing.T, initial string) {
+	t.Helper()
 	entered, cancelled := make(chan struct{}), make(chan struct{})
 	e, fixture := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, r *http.Request, step int, request scheduleCompletionRequest) {
 		if step == 1 {
-			writeContextFlowReply(w, request.Stream, map[string]any{"content": ""}, "stop")
+			writeContextFlowReply(w, request.Stream, map[string]any{"content": initial}, "stop")
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")

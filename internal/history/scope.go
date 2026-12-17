@@ -68,7 +68,7 @@ func projectScopePredicates(projectID string) map[string]string {
 	out := map[string]string{
 		"projects":  `id=` + literal,
 		"threads":   `project_id=` + literal,
-		"events":    `kind IS NOT 'engine_restart_checkpoint' AND ` + member,
+		"events":    publishedEvent + " AND " + member,
 		"schedules": schedules,
 		// A result with its own thread follows that thread even if the job
 		// was later retargeted. Only an unattached run inherits its job scope.

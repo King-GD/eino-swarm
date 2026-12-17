@@ -390,10 +390,22 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		}
 		var failure *scheduleAnswerError
 		var evidence []store.Schedule
+		var rejectedCall *store.Event
 		admitted := row != nil && row.State == "accepted"
 		if !admitted && (runErr == nil || isMaxIterations(runErr)) {
 			failure = answer.reportError()
-			if failure == nil {
+			if failure == nil && runErr == nil && turn.ScheduleContinue && !finalAnswerOnly {
+				rejectedCall = answer.unexecutedToolProse(res.Final, candidate)
+			}
+			if rejectedCall != nil {
+				// Steering may supersede this attempt without spending a
+				// correction. Keep the original output in Trace either way.
+				res = answer.reject(res)
+				reg.SetHistory(res.Transcript)
+				if err := rt.writeScheduledCompletionEvent(ctx, *rejectedCall); err != nil {
+					return res, err
+				}
+			} else if failure == nil {
 				if row == nil {
 					res, failure = answer.prepareHistoryAnswer(ctx, turn, toolset, res, runErr)
 					if failure == nil {
@@ -433,7 +445,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		preempted := reg.TakePreempt()
 		invalidExhausted := row != nil && row.State == "deferred" && scheduleAnswerDeferralDetail(row) == "invalid"
 		superseded := failure != nil && failure.Code == "answer_superseded"
-		if (invalidExhausted || delivery != scheduleDeliveryNormal) && reg.HasPendingSteers() {
+		if (rejectedCall != nil || invalidExhausted || delivery != scheduleDeliveryNormal) && reg.HasPendingSteers() {
 			superseded = true
 		}
 		if !admitted && (preempted || superseded) && (runErr == nil || isPreemptRunError(runErr)) {
@@ -458,6 +470,15 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		if delivery == scheduleDeliveryRewrite && runErr != nil {
 			messages = rt.rewriteScheduleInput(turn, answer.reject(res), messages)
 			delivery = scheduleDeliveryFallback
+			continue
+		}
+		if rejectedCall != nil {
+			if err := rt.recordToolProseCorrection(ctx, turn, row, completionReceipts.scheduledToolProse); err != nil {
+				return res, err
+			}
+			completionReceipts.scheduledToolProse = true
+			messages = append(nextManagerMessages(res, messages, nil), runtimeUserMessage(scheduledToolProseCue))
+			messages = append(messages, reg.TakePendingSteerMessages()...)
 			continue
 		}
 		if finalAnswerOnly {
@@ -536,7 +557,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				if scheduleContinued {
 					return res, errors.New("scheduled check ended without returning text, executing a tool or reporting its result")
 				}
-				if err := rt.recordScheduledEmptyCorrection(ctx, turn); err != nil {
+				if err := rt.recordScheduledCorrection(ctx, turn, scheduledNoActivityReason); err != nil {
 					return res, err
 				}
 				scheduleContinued = true

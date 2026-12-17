@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 
+import { api } from "@/lib/api"
 import { emptyTranscript, reduceEvents } from "@/lib/transcript"
-import type { SwarmEvent } from "@/lib/types"
+import type { SwarmEvent, Turn } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { TraceTab } from "./trace-tab"
 import { Transcript } from "./transcript"
@@ -30,7 +31,8 @@ const events: SwarmEvent[] = [
   event(7, "agent_message", { text: "the answer" }),
   event(8, "mcp_catalog", { text: '{"mode":"direct","percent":5}' }),
   event(9, "model_attempt_rejected", { text: MODEL_REJECTION }),
-  event(10, "done", { text: "the answer" }),
+  event(10, "scheduled_tool_prose_rejected", { message_id: "output-1" }),
+  event(11, "done", { text: "the answer" }),
 ]
 
 describe("engine history receipts", () => {
@@ -45,6 +47,8 @@ describe("engine history receipts", () => {
     expect(container.textContent).not.toContain("mcp_catalog")
     expect(container.textContent).not.toContain('"mode":"direct"')
     expect(container.textContent).not.toContain("response_state_unavailable")
+    expect(container.textContent).not.toContain("scheduled_tool_prose_rejected")
+    expect(screen.queryByTestId("rejected-tool-output")).not.toBeInTheDocument()
     expect(screen.queryAllByTestId("memory-notice")).toHaveLength(0)
     expect(state.agentOrder).toEqual(["manager"])
   })
@@ -62,5 +66,35 @@ describe("engine history receipts", () => {
     expect(log).toHaveTextContent("%needle%")
     expect(log).toHaveTextContent("model_attempt_rejected")
     expect(log).toHaveTextContent(MODEL_REJECTION)
+  })
+
+  it("loads the original text only for the expanded rejection in Trace", async () => {
+    const raw = "<function=probe>\n<parameter=target>" + "a".repeat(5000) + "</parameter>\n</function>"
+    const record = event(10, "scheduled_tool_prose_rejected", { message_id: "output-1", text: raw })
+    const unrelated = [
+      { ...record, seq: 9, text: "earlier output" }, { ...record, turn_id: "other", text: "other turn" },
+      { ...record, kind: "agent_message", text: "ordinary output" }, { ...record, message_id: "other", text: "wrong output" },
+    ]
+    const trace = { turn: { id: "turn" } as Turn, llm_calls: [], events: unrelated }
+    const read = vi.spyOn(api, "trace").mockResolvedValueOnce(trace).mockResolvedValueOnce({ ...trace, events: [...unrelated, record] })
+    try {
+      const state = reduceEvents(emptyTranscript(), events)
+      render(<TraceTab turns={[]} transcript={state} />)
+      fireEvent.click(screen.getByTestId("trace-log-toggle"))
+      const details = screen.getByTestId("rejected-tool-output")
+      const summary = details.querySelector("summary")!
+      expect(read).not.toHaveBeenCalled()
+      fireEvent.click(summary)
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("unavailable"))
+      expect(details.querySelector("pre")).toBeNull()
+      fireEvent.click(summary)
+      await waitFor(() => expect(details).not.toHaveAttribute("open"))
+      fireEvent.click(summary)
+      await waitFor(() => expect(details.querySelector("pre")?.textContent).toBe(raw))
+      expect(read).toHaveBeenCalledTimes(2)
+      expect(read).toHaveBeenCalledWith("turn")
+    } finally {
+      read.mockRestore()
+    }
   })
 })

@@ -775,7 +775,7 @@ func (s *Store) ListAgentEvents(threadID, agentID string) ([]Event, error) {
 		return nil, nil
 	}
 	var out []Event
-	err := s.db.Where("thread_id = ? AND agent_id = ?", threadID, agentID).
+	err := s.db.Select(ClientEventColumns).Where("thread_id = ? AND agent_id = ?", threadID, agentID).
 		Order("seq asc").Find(&out).Error
 	if err != nil {
 		return nil, fmt.Errorf("store: list agent events: %w", err)

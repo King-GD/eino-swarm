@@ -707,6 +707,11 @@ queued while that turn runs. A later completion or failure continues the FIFO, w
 a second Stop leaves the remaining rows waiting. This queue runs on the paired PC;
 completion/error recovery requires the updated PC engine, not a new phone app.
 A failed scheduled check keeps its failed result and future wake.
+If the manager writes a tool call as text during a scheduled check, the
+phone shows that the call did not run and the PC requested a correction.
+A repeat shows a failed check. The original text is available in the PC's
+Trace view.
+
 If a phone message or free-text answer submitted in planning is refused,
 its text, quotes and attachments still require planning. You can edit the
 draft and open the conversation's Agents or Files page. Return to planning

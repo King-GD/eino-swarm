@@ -384,7 +384,10 @@ func TestHistoryExpressionsAreEvaluatedOnceBeforeTypeTransport(t *testing.T) {
 }
 
 func TestPrivateRecoveryAndUnsentTextNeverBecomeHistory(t *testing.T) {
-	path, _ := historyFixture(t)
+	path, db := historyFixture(t)
+	if _, err := db.Exec(`INSERT INTO events VALUES (3, 'first', 3, 'scheduled_tool_prose_rejected', 'unexecuted markup')`); err != nil {
+		t.Fatal(err)
+	}
 	r := New(path)
 	got, err := r.Query(context.Background(), `SELECT kind,text FROM events ORDER BY seq`, nil, 10000)
 	if err != nil || len(got.Rows) != 1 || got.Rows[0][1] != "original worker evidence" {

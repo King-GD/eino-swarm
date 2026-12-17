@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Scheduled checks no longer publish an unexecuted tool call printed as
+  answer text. The manager gets one chance to send a structured call or a
+  text result. A repeat visibly fails the check. Trace keeps the original
+  output for diagnosis.
 - `make test-go` Pairlink LAN direct tests no longer need a real LAN peer or
   macOS Local Network permission: they use a hermetic loopback listener, and
   the host admits a peer from any advertised candidate subnet so multi-homed

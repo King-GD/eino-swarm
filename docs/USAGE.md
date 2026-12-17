@@ -1031,9 +1031,15 @@ A scheduled check can return its result directly as text. Tools remain
 optional. `report_schedule` can also report the result. Run now and checks
 you watch keep their thinking and answer in the conversation, including
 after reopening it. An unattended automatic check with no findings stays
-quiet once it finishes successfully. Only a blank response with no tool result or report
-continues once in the same turn. A second empty response visibly fails. This
+quiet once it finishes successfully. A blank response with no tool result or
+report continues once in the same turn. A second empty response visibly fails. This
 also applies to **Run now**.
+
+If the manager writes a tool call in its answer, the check tells you the
+call did not run. It asks the manager once to use a structured tool call or
+return a text result. A second printed call leaves the check failed and
+unread. To inspect the original output, open **Trace**, expand the full log
+and open the rejected output. Chat and the check summary omit its arguments.
 
 If the manager keeps submitting the same finding, the check moves on to
 verification. Trace keeps the calls and shows which original report the

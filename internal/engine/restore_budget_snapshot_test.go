@@ -39,6 +39,7 @@ func TestRestoreSnapshotPreservesBothCorrectionAllowances(t *testing.T) {
 				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"workers_uncollected"}`},
 				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"reasoning_only_final"}`},
 				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"scheduled_no_activity"}`},
+				{TurnID: turn.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"scheduled_tool_prose"}`},
 				{TurnID: turn.ID, Kind: KindRestartCheckpoint, Text: string(cp)},
 				{TurnID: other.ID, Kind: KindMaxIterationsContinued, AgentID: "manager"},
 				{TurnID: turn.ID, Kind: KindMaxIterationsContinued, AgentID: "worker"},
@@ -73,8 +74,8 @@ func TestRestoreSnapshotPreservesBothCorrectionAllowances(t *testing.T) {
 			}
 			wantCollection := !tc.extend || tc.spendAgain
 			if receipts, err := e.managerCompletionReceipts(turn, snapshot); err != nil ||
-				receipts.workerCollection != wantCollection || !receipts.visibleFinal || !receipts.scheduledEmpty {
-				t.Fatalf("completion receipts changed: %+v, want workerCollection=%v, visibleFinal=true and scheduledEmpty=true, err=%v", receipts, wantCollection, err)
+				receipts.workerCollection != wantCollection || !receipts.visibleFinal || !receipts.scheduledEmpty || !receipts.scheduledToolProse {
+				t.Fatalf("completion receipts changed: %+v, want workerCollection=%v and all other allowances spent, err=%v", receipts, wantCollection, err)
 			}
 		})
 	}
@@ -91,6 +92,8 @@ func TestScheduledEmptyCorrectionReceiptBelongsToItsTurnAndManager(t *testing.T)
 	for _, ev := range []store.Event{
 		{ThreadID: th.ID, TurnID: turn.ID, Kind: KindModelRetry, AgentID: "worker", Text: `{"reason":"scheduled_no_activity"}`},
 		{ThreadID: th.ID, TurnID: other.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"scheduled_no_activity"}`},
+		{ThreadID: th.ID, TurnID: turn.ID, Kind: KindModelRetry, AgentID: "worker", Text: `{"reason":"scheduled_tool_prose"}`},
+		{ThreadID: th.ID, TurnID: other.ID, Kind: KindModelRetry, AgentID: "manager", Text: `{"reason":"scheduled_tool_prose"}`},
 	} {
 		if err := e.store.AppendEvent(&ev); err != nil {
 			t.Fatal(err)
@@ -102,7 +105,7 @@ func TestScheduledEmptyCorrectionReceiptBelongsToItsTurnAndManager(t *testing.T)
 	}
 	for _, source := range [][]*restoreSnapshot{nil, {snapshot}} {
 		got, err := e.managerCompletionReceipts(turn, source...)
-		if err != nil || got.scheduledEmpty {
+		if err != nil || got.scheduledEmpty || got.scheduledToolProse {
 			t.Fatalf("a foreign receipt spent the scheduled check's allowance: %+v, err=%v", got, err)
 		}
 	}

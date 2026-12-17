@@ -105,7 +105,12 @@ func TestCanonicalHistorySourcesRejectInvalidUnavailablePrivateAndForeignReferen
 	if err := f.s.AppendEvent(&private); err != nil {
 		t.Fatal(err)
 	}
+	rejected := Event{ThreadID: f.source.ID, Kind: "scheduled_tool_prose_rejected", Text: "unexecuted markup"}
+	if err := f.s.AppendEvent(&rejected); err != nil {
+		t.Fatal(err)
+	}
 	for _, refs := range [][]HistoryReference{
+		{{Kind: "event", ThreadID: f.source.ID, Seq: rejected.Seq}},
 		{{Kind: "message", ThreadID: f.source.ID, Seq: 999}}, {{Kind: "message", ThreadID: f.other.ID, Seq: 1}}, {{Kind: "event", ThreadID: f.source.ID, Seq: private.Seq}}, {{Kind: "event", ThreadID: "missing-thread", Seq: 1}},
 	} {
 		if got, err := f.s.ReadHistorySources(context.Background(), f.project.ID, refs, 20000); !errors.Is(err, ErrHistorySourceUnavailable) || got != nil {

@@ -118,6 +118,7 @@ func TestConversationReadsLeaveRestartCheckpointBodiesUnread(t *testing.T) {
 	rows := []Event{
 		{ThreadID: th.ID, Kind: "engine_restart_checkpoint", AgentID: "manager", Text: body},
 		{ThreadID: th.ID, Kind: "tool_result", AgentID: "manager", Text: visible},
+		{ThreadID: th.ID, Kind: "scheduled_tool_prose_rejected", AgentID: "manager", MessageID: "rejected", Text: "unexecuted markup"},
 	}
 	for i := range rows {
 		if err := s.AppendEvent(&rows[i]); err != nil {
@@ -133,23 +134,30 @@ func TestConversationReadsLeaveRestartCheckpointBodiesUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 	tail, more, err := s.ListTailEvents(th.ID, 0, 10)
-	if err != nil || more || len(tail) != 2 {
+	if err != nil || more || len(tail) != len(rows) {
 		t.Fatalf("tail=%+v more=%v err=%v", tail, more, err)
 	}
 	client, err := s.ListClientEvents(th.ID, 0, 0)
-	if err != nil || len(client) != 2 {
+	if err != nil || len(client) != len(rows) {
 		t.Fatalf("client=%+v err=%v", client, err)
 	}
 	if len(queries) != 2 || !strings.Contains(queries[0], "CASE WHEN kind = 'engine_restart_checkpoint'") || !strings.Contains(queries[1], "CASE WHEN kind = 'engine_restart_checkpoint'") {
 		t.Fatalf("client queries=%v", queries)
 	}
-	for _, page := range [][]Event{tail, client} {
+	agent, err := s.ListAgentEvents(th.ID, "manager")
+	if err != nil || len(agent) != len(rows) {
+		t.Fatalf("agent=%+v err=%v", agent, err)
+	}
+	for _, page := range [][]Event{tail, client, agent} {
 		if page[0].Kind != "engine_restart_checkpoint" || page[0].Text != "" || page[0].AgentID != "manager" || page[1].Text != visible {
 			t.Fatalf("projection=%+v", page)
 		}
+		if page[2].Text != "" || page[2].Seq != rows[2].Seq || page[2].MessageID != rows[2].MessageID || page[2].Kind != rows[2].Kind {
+			t.Fatalf("rejected output escaped Trace or lost its identity: %+v", page[2])
+		}
 	}
 	stored, err := s.ListEvents(th.ID, 0, 0)
-	if err != nil || len(stored) != 2 || stored[0].Text != body || stored[1].Text != visible {
+	if err != nil || len(stored) != len(rows) || stored[0].Text != body || stored[1].Text != visible || stored[2].Text != rows[2].Text {
 		t.Fatalf("stored checkpoint changed: %+v err=%v", stored, err)
 	}
 }
