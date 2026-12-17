@@ -36,8 +36,16 @@ type lanCandidate struct {
 	offer     lanControl
 }
 
+// lanDiscoverSubnets and lanAllowAddr are production defaults. Hermetic tests
+// replace them with a loopback fixture so macOS Local Network permission and
+// multi-homed hairpin routing cannot strand make test-go.
+var (
+	lanDiscoverSubnets = localLANSubnets
+	lanAllowAddr       = lanLocalAddress
+)
+
 func openLANCandidate(ctx context.Context) (*lanCandidate, error) {
-	subnets, err := localLANSubnets()
+	subnets, err := lanDiscoverSubnets()
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +134,21 @@ func lanLocalAddress(address netip.Addr) bool {
 	return address.IsPrivate() || address.Is4() && address.IsLinkLocalUnicast()
 }
 
+// admitsPeer accepts a dialer that is on any of this candidate's advertised
+// subnets. Same-host hairpin on a multi-homed machine may egress via another
+// local interface than the listener that accepted the TCP socket.
+func (c *lanCandidate) admitsPeer(peer netip.Addr) bool {
+	if !lanAllowAddr(peer) {
+		return false
+	}
+	for _, listener := range c.listeners {
+		if listener.subnet.Contains(peer) {
+			return true
+		}
+	}
+	return false
+}
+
 func newLANTLS() (*tls.Config, string, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -179,7 +202,7 @@ func (c *lanCandidate) accept(listener lanListener, attached func(*tls.Conn, lan
 		}
 		peer := raw.RemoteAddr().(*net.TCPAddr).AddrPort().Addr().Unmap()
 		c.observe(1)
-		if lanLocalAddress(peer) && listener.subnet.Contains(peer) {
+		if c.admitsPeer(peer) {
 			conn := tls.Server(raw, c.tls)
 			if c.readAttach(conn, deadline, attached) {
 				return

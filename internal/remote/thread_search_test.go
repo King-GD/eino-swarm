@@ -80,7 +80,7 @@ func TestPairedThreadSearchFindsOldBodyOutsideTheInbox(t *testing.T) {
 }
 
 func TestPairedThreadSearchReturnsHitsOverTheDirectLink(t *testing.T) {
-	requireLANInterface(t)
+	useHermeticLAN(t)
 	e := testEngine(t)
 	st := e.Store()
 	thread := &store.Thread{Title: "Existing direct conversation"}

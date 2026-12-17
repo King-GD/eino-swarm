@@ -135,8 +135,14 @@ func TestFirstCollectedAssetIsProbedBeforeTheNextBatchArrives(t *testing.T) {
 	defer server.Close()
 	a := serverAsset(t, server.URL)
 	gate := filepath.Join(t.TempDir(), "next-batch")
+	argsPath := filepath.Join(t.TempDir(), "args.json")
 	f := fixture{Rows: []json.RawMessage{row(a.IP, a.Port, "http", server.URL), row(a.IP, 22, "ssh", "")}, Gate: gate, WaitAfter: 1,
-		Stderr: []string{"2026/11/17 10:00:00 dump data of query: fixture", "2026/11/17 10:00:00 size: 2/2, 100.00%"}}
+		Args: argsPath,
+		Stderr: []string{
+			"dyld[1]: symbol not found placeholder",
+			"2026/11/17 10:00:00 dump data of query: fixture",
+			"2026/11/17 10:00:00 size: 2/2, 100.00%",
+		}}
 	input := fixtureInput(t, f)
 	sink, latest := snapshotSink(t)
 	done := make(chan error, 1)
@@ -163,6 +169,18 @@ func TestFirstCollectedAssetIsProbedBeforeTheNextBatchArrives(t *testing.T) {
 	if state.Collection.Completeness != "complete" || state.Collection.Discovered != 2 || state.Probe.Responded != 1 || state.Probe.Skipped != 1 {
 		t.Fatalf("final state=%+v", state)
 	}
+	rawArgs, err := os.ReadFile(argsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var args []string
+	if err := json.Unmarshal(rawArgs, &args); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "dump") || !strings.Contains(joined, "--format=json") || !strings.Contains(joined, "--batchSize") {
+		t.Fatalf("fixture did not receive the dump argv contract: %v", args)
+	}
 }
 
 func TestCollectorRetainsRowsAndDoesNotTrustSuccessfulExit(t *testing.T) {
@@ -175,6 +193,7 @@ func TestCollectorRetainsRowsAndDoesNotTrustSuccessfulExit(t *testing.T) {
 		{"source_error", "partial", "collection_failed", fixture{Stderr: []string{"fetch error: private-key-and-url"}}, 10, true},
 		{"successful_unknown", "unknown", "", fixture{}, 10, false},
 		{"warning", "unknown", "", fixture{Stderr: []string{"arbitrary private diagnostic", "size: 1/1, 100.00%"}}, 10, false},
+		{"loader_noise", "complete", "", fixture{Stderr: []string{"dyld[12]: missing symbol", "2026/11/17 10:00:00 size: 1/1, 100.00%"}}, 10, false},
 		{"mismatched_count", "unknown", "", fixture{Stderr: []string{"size: 3/3, 100.00%"}}, 10, false},
 		{"limit", "partial", "limit_reached", fixture{}, 1, false},
 		{"bad_json", "partial", "invalid_output", fixture{Raw: "not-json\n"}, 10, true},
@@ -298,6 +317,12 @@ func TestQueryCannotBecomeAClientFlag(t *testing.T) {
 }
 
 func TestRealCLIFlushesTheFirstBatchBeforeTheSecondAPIReply(t *testing.T) {
+	// Hermetic make test-go coverage lives in
+	// TestFirstCollectedAssetIsProbedBeforeTheNextBatchArrives. An installed
+	// host CLI is opt-in: version skew or loader stderr must not fail the suite.
+	if os.Getenv("FOFA_WORLD_REAL_CLI") == "" {
+		t.Skip("set FOFA_WORLD_REAL_CLI=1 to exercise an installed compatible FOFA CLI")
+	}
 	binary, err := exec.LookPath("fofa")
 	if err != nil {
 		t.Skip("optional installed FOFA CLI is unavailable")

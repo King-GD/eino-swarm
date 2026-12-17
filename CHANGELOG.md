@@ -6,6 +6,17 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Fixed
+
+- `make test-go` Pairlink LAN direct tests no longer need a real LAN peer or
+  macOS Local Network permission: they use a hermetic loopback listener, and
+  the host admits a peer from any advertised candidate subnet so multi-homed
+  same-host hairpin does not reset the socket (Issue #248).
+- FOFA World hermetic tests cover dump argv, two-batch overlap and
+  completeness without an installed host CLI. macOS `dyld` stderr no longer
+  demotes a proven complete collection to `unknown`; exercising a real CLI
+  stays opt-in via `FOFA_WORLD_REAL_CLI=1` (Issue #248).
+
 ### Added
 
 - 项目记忆评测新增两项离线复核，使用历史代码重算冻结版本号和请求超时。复核区分文件正确、任务按时完成和错误覆盖。
@@ -48,8 +59,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
-- macOS 本地运行 `go run ./cmd/zwai desktop` 时使用 `FOFA One.app` 作为缓存包名，让 Dock 显示名与窗口标题一致。
+- 会话摘要与自动压缩会保留 Gateway 托管工具的有效分析结果：已完成且带正文的云端回执沿用工作图谱引用规则，云端 Agent 的 `agent_output.v2` 增量片段按调用拼接后再进入摘要输入；仅有完成状态、没有结果正文的回执以及推理片段不写入。压缩后可沿用关键统计值与口径，避免把缺少工具依据的数字当成已查到的结果。#249
+
 - 工作图谱可以识别放错位置的待办更新、带独立证据的内嵌主体和部分被转成字符串的数组。证据编号更短，引用错误时会指出具体位置，并在来源已核实的情况下返回可选原文片段。
+- macOS 本地运行 `go run ./cmd/zwai desktop` 时使用 `FOFA One.app` 作为缓存包名，让 Dock 显示名与窗口标题一致。
 
 - 在任务中途关闭记忆后，主管和子任务不能再打开已挂载的技能或项目主题，拒绝的读取不增加技能查看次数。只关闭相关上下文时仍可查阅技能。
 - 主管等待模型回复时，如果你关闭记忆或移走会话，迟到的笔记和技能操作也会被拒绝。原项目和新项目都不会收到这次写入。
