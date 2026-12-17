@@ -154,6 +154,23 @@ switching PCs; a reused valid ticket intentionally avoids another connect reques
 
 ## Desktop task continuation (F-136 / C-065)
 
+Use `internal/pairing.OpenInitiator` for a fresh Go client connection with
+one outgoing session, including the phone fixtures. Pairlink can return its
+link before the initial discovery write finishes. The first request could
+then be dropped despite a successful send. The helper waits for the matching
+setup callback within the caller's context. A shared receiving socket keeps
+its existing callback.
+
+Run `go test -race -count=1 ./internal/pairing ./internal/desktoppair`.
+The ordering tests hold setup open, release it on either side of the opener
+return, reject a different link, peer or session and check cancellation.
+`TestDesktopFirstCallAfterEncryptedOpen` runs two desktop services against a
+loopback relay and scripted account replies. It requires one dispatch and
+the matching response. Keep the first version refusal in
+`TestHostUpdateRequiresReadyEngineAndCurrentPairedLink` as the first RPC.
+Offline host tests register Stop before Start so even a failed registration
+cannot continue dialing during later tests.
+
 Run the affected race suites in `internal/engine`, `internal/desktoppair`,
 `internal/peerfiles`, `internal/peerresource`, `internal/server`,
 `internal/remote` and `internal/app`.

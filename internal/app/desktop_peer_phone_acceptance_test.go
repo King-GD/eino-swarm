@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/pairing"
 	"github.com/LubyRuffy/eino-swarm/internal/peerfiles"
 	"github.com/LubyRuffy/eino-swarm/internal/remote"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -657,7 +658,7 @@ func dialFixturePhone(t *testing.T, fixture peerGatewayFixture, target string) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := conn.OpenInitiator(ctx, hostPub, session)
+	link, err := pairing.OpenInitiator(ctx, conn, hostPub, session)
 	if err != nil {
 		conn.Close()
 		t.Fatal(err)

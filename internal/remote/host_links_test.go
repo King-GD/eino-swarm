@@ -14,6 +14,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/pairing"
 	"github.com/LubyRuffy/pairlink/client"
 	"github.com/LubyRuffy/pairlink/crypto"
 	"github.com/LubyRuffy/pairlink/protocol"
@@ -126,7 +127,7 @@ func (r *hostLinkRelay) reconnect(t *testing.T, p *hostLinkPhone) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	link, err := conn.OpenInitiator(ctx, p.public, p.session)
+	link, err := pairing.OpenInitiator(ctx, conn, p.public, p.session)
 	if err != nil {
 		t.Fatal(err)
 	}

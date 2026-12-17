@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/pairing"
 	"github.com/LubyRuffy/pairlink/client"
 	"github.com/LubyRuffy/pairlink/crypto"
 	"github.com/LubyRuffy/pairlink/protocol"
@@ -45,6 +46,7 @@ func TestHostOfferAndServeLinkOverRelay(t *testing.T) {
 	}
 
 	h := New(e, cfg, nil)
+	t.Cleanup(h.Stop)
 	h.SetVersion("0.1.21")
 	h.Start()
 	h.Start() // already has a conn; second start must be a no-op
@@ -84,7 +86,7 @@ func TestHostOfferAndServeLinkOverRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = devC.Close() })
-	link, err := devC.OpenInitiator(ctx, hostPub, sid)
+	link, err := pairing.OpenInitiator(ctx, devC, hostPub, sid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +191,7 @@ func TestHostStartTokenPathError(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := New(e, cfg, nil)
+	t.Cleanup(h.Stop)
 	h.Start()
 	if h.Status().Online || h.Status().Error == "" {
 		t.Fatalf("expected token path error %+v", h.Status())
@@ -201,6 +204,7 @@ func TestHostStartWithoutTokenStaysOffline(t *testing.T) {
 	cfg.Remote.Enabled = true
 	cfg.Remote.HubURL = "http://127.0.0.1:9"
 	h := New(e, cfg, nil)
+	t.Cleanup(h.Stop)
 	h.Start()
 	st := h.Status()
 	if st.Online || st.Error == "" {
