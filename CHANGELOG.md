@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop quote comments keep keyboard focus styling and survive input method
+  cancellation and provider changes. Selecting text in an opened annotation
+  restores message actions on desktop and paired phones.
+
 - With translation enabled, the English selection menu on desktop, Web and
   paired phones now offers **Translate**. Chinese text translates into English.
   English words, phrases and sentences get an English explanation and a Chinese

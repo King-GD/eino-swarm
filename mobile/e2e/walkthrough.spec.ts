@@ -242,7 +242,7 @@ test("selected answer text becomes a removable quote in the next phone message",
   await expect(page.getByTestId("quote-comment-sheet")).toContainText("Here is what changed:")
   const noteInput = page.getByTestId("selection-note-input")
   expect(await noteInput.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
-  await noteInput.fill("请展开说明原因")
+  await noteInput.fill(Array(8).fill("请展开说明原因").join("\n"))
   await page.getByTestId("selection-note-confirm").click()
   await expect(page.getByTestId("quote-chip")).toContainText("1 条引用")
   await page.getByRole("textbox", { name: "消息", exact: true }).fill("解释这一句")
@@ -253,6 +253,12 @@ test("selected answer text becomes a removable quote in the next phone message",
   await expect(page.getByTestId("quoted-message-popover")).toContainText("请展开说明原因")
   await expect(page.getByTestId("transcript")).toContainText("解释这一句")
   await expect(page.getByTestId("quote-drafts")).toHaveCount(0)
+  await page.getByTestId("quoted-message-popover").getByText("Here is what changed:", { exact: true }).evaluate(element => {
+    window.getSelection()?.selectAllChildren(element)
+    document.dispatchEvent(new Event("selectionchange"))
+  })
+  await page.getByRole("button", { name: "加入对话" }).click({ timeout: 5000 })
+  await expect(page.getByTestId("quote-comment-sheet")).toContainText("Here is what changed:")
 })
 
 test("Add to chat stays beside a phone selection below the native text menu", async ({ page }) => {

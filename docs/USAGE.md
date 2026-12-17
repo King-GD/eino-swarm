@@ -386,7 +386,9 @@ Select text in the transcript, a sub-agent's log, or the terminal and **Add
 to chat**. It works while a turn is streaming. On desktop, the selection bar
 turns into a compact floating pill above the highlight so you can add an
 optional per-quote comment (`Enter` commits, `Shift+Enter` adds a line, `Esc`
-cancels). Resizing the desktop window keeps the unfinished comment. Find in
+cancels). While composing with an input method, `Esc` dismisses candidates
+without discarding the comment. Resizing the desktop window or switching
+providers in the same conversation keeps the unfinished comment. Find in
 conversation expands matching quotations and comments while you search.
 On the phone, a bottom sheet opens above the software keyboard to
 write that comment. Added snippets stay collapsed into a count chip on the

@@ -4,8 +4,9 @@ import { ArrowUp, GitBranch, Languages, Loader2, MessageSquare, MessageSquarePlu
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
 import { ApiError, api } from "@/lib/api"
-import { afterImeSettles } from "@/lib/ime"
+import { afterImeSettles, imeOwnsKey } from "@/lib/ime"
 import {
   QUOTE_SELECTION_EVENT,
   menuPosition,
@@ -81,6 +82,7 @@ export function SelectionMenu({
   const noteInputRef = useRef<HTMLTextAreaElement>(null)
   const [multiline, setMultiline] = useState(false)
   const composingRef = useRef(false)
+  const imeEscape = useRef(false)
   const cancelIme = useRef<(() => void) | null>(null)
   const translateAbort = useRef<AbortController | null>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -167,6 +169,9 @@ export function SelectionMenu({
     }
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        const owned = imeEscape.current || imeOwnsKey(event, composingRef.current)
+        imeEscape.current = false
+        if (owned) return
         hide()
         return
       }
@@ -260,13 +265,15 @@ export function SelectionMenu({
     setMultiline(false)
     paintActiveHighlight(null)
     savedRangeRef.current = null
-  }, [translationText, active?.context?.before, active?.context?.after, threadId, providerId])
+  }, [selectionText, active?.context?.before, active?.context?.after, threadId])
 
   useEffect(() => {
     if (annotating) {
       paintActiveHighlight(savedRangeRef.current)
       noteInputRef.current?.focus()
     } else {
+      composingRef.current = false
+      imeEscape.current = false
       setMultiline(false)
       paintActiveHighlight(null)
     }
@@ -276,7 +283,7 @@ export function SelectionMenu({
     const el = noteInputRef.current
     if (!annotating || !el) return
     el.style.height = "auto"
-    const nextH = Math.min(el.scrollHeight, 96)
+    const nextH = Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, 96)
     el.style.height = `${nextH}px`
     setMultiline(nextH > 30 || noteDraft.includes("\n"))
   }, [annotating, noteDraft])
@@ -392,14 +399,14 @@ export function SelectionMenu({
     >
       {annotating ? (
         <>
-          <textarea
+          <Textarea
             ref={noteInputRef}
             rows={1}
             data-testid="selection-note-input"
             aria-label={t("selection.annotatePlaceholder")}
             placeholder={t("selection.annotatePlaceholder")}
             value={noteDraft}
-            className="max-h-24 min-h-6 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-0.5 text-sm leading-6 text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden"
+            className="max-h-24 min-h-6 min-w-0 flex-1 overflow-y-auto border-transparent bg-transparent px-0 py-px text-sm leading-6 text-foreground shadow-none placeholder:text-muted-foreground/70"
             onChange={(e) => setNoteDraft(e.target.value)}
             onCompositionStart={() => {
               cancelIme.current?.()
@@ -413,6 +420,9 @@ export function SelectionMenu({
               })
             }}
             onKeyDown={(e) => {
+              const owned = imeOwnsKey(e.nativeEvent, composingRef.current)
+              if (e.key === "Escape" || e.code === "Escape") imeEscape.current = owned
+              if (owned) return
               if (e.key === "Escape") {
                 e.preventDefault()
                 e.stopPropagation()
@@ -423,22 +433,22 @@ export function SelectionMenu({
                 setActive(null)
                 return
               }
-              if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
                 e.preventDefault()
                 commitAnnotation()
               }
             }}
           />
-          <button
+          <Button
             type="button"
+            size="icon"
             data-testid="selection-note-confirm"
             aria-label={t("selection.annotateConfirm")}
-            className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            className="size-8 cursor-pointer rounded-full bg-foreground text-background hover:bg-foreground/90"
             onClick={commitAnnotation}
           >
             <ArrowUp className="size-4" />
-          </button>
+          </Button>
         </>
       ) : (
         <>

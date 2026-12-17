@@ -6,7 +6,7 @@ import { defaultSpeechSettings, type SpeechSnapshot } from "@/lib/speech-types"
 import * as speechAPI from "@/lib/speech-api"
 import { speechPlayback } from "@/lib/speech-media"
 import { TERMINAL_SELECTION_EVENT, type TerminalSelection } from "@/lib/terminal"
-import type { Meta } from "@/lib/types"
+import type { Meta, Thread } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { SelectionMenu, selectionSpeechKey } from "./selection-menu"
 
@@ -524,6 +524,44 @@ describe("SelectionMenu", () => {
     expect(screen.getByTestId("selection-menu").className).toMatch(/\brounded-2xl\b/)
     fireEvent.keyDown(input, { key: "Enter" })
     expect(onAdd).toHaveBeenCalledWith("multi line target", "line one\nline two")
+  })
+
+  it.each(["Escape", "Process"])("keeps the draft after IME %s and a late Escape keyup", async key => {
+    render(<><div data-quote-source="">passage</div><SelectionMenu onAdd={vi.fn()} /></>)
+    selectAll(screen.getByText("passage"))
+    fireEvent.mouseUp(document)
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
+    const input = screen.getByTestId("selection-note-input")
+    fireEvent.change(input, { target: { value: "draft" } })
+    fireEvent.compositionStart(input)
+    fireEvent.keyDown(input, { key, code: "Escape", keyCode: 229 })
+    fireEvent.compositionEnd(input)
+    await new Promise(requestAnimationFrame)
+    fireEvent.keyUp(document, { key: "Escape" })
+    expect(screen.getByTestId("selection-note-input")).toHaveValue("draft")
+    fireEvent.keyDown(input, { key: "Escape" })
+    expect(screen.queryByTestId("selection-note-input")).toBeNull()
+  })
+
+  it("preserves a pending comment when switching providers in the same conversation", () => {
+    const { threads } = useApp.getState()
+    const switchTo = (provider_id: string) => act(() => {
+      useApp.setState({ threads: [{ id: "thread", provider_id } as Thread] })
+    })
+    const onAdd = vi.fn()
+    try {
+      switchTo("first")
+      render(<><div data-quote-source="">passage</div><SelectionMenu threadId="thread" onAdd={onAdd} /></>)
+      selectAll(screen.getByText("passage"))
+      fireEvent.mouseUp(document)
+      fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
+      fireEvent.change(screen.getByTestId("selection-note-input"), { target: { value: "draft" } })
+      switchTo("second")
+      fireEvent.click(screen.getByTestId("selection-note-confirm"))
+      expect(onAdd).toHaveBeenCalledExactlyOnceWith("passage", "draft")
+    } finally {
+      act(() => useApp.setState({ threads }))
+    }
   })
 
   it("keeps an unfinished annotation through resize and commits it once", () => {

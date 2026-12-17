@@ -72,10 +72,10 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
       const hasBody = Boolean(parsed.body)
       const hasImages = Boolean((imageOwner && images?.length) || b.hasImages)
       return (
-        <div className="ml-auto flex w-fit min-w-0 max-w-[85%] flex-col items-end gap-1.5">
+        <div data-quote-text="" ref={(node) => bindGraphTextSource(node, graphSource)} className="ml-auto flex w-fit min-w-0 max-w-[85%] flex-col items-end gap-1.5">
           <QuotedPhoneChip quotes={parsed.quotes} />
           {hasBody || hasImages || (steer && b.pending !== undefined) ? (
-            <div data-quote-text="" ref={(node) => bindGraphTextSource(node, graphSource)} className={cn("w-fit min-w-0 max-w-full wrap-break-word rounded-2xl px-3 py-2 text-sm",
+            <div className={cn("w-fit min-w-0 max-w-full wrap-break-word rounded-2xl px-3 py-2 text-sm",
               steer ? "bg-accent" : "bg-secondary text-secondary-foreground")}>
               {imageOwner && images?.length ? (
                 <div className={cn("flex flex-col gap-2", hasBody && "mb-2")}>
@@ -209,7 +209,7 @@ function QuotedPhoneChip({ quotes }: { quotes: { text: string; note?: string }[]
           data-testid="quoted-message-popover"
           data-placement={place}
           className={cn(
-            "absolute right-0 z-30 w-[min(20rem,calc(100vw-2rem))]",
+            "absolute right-0 z-10 w-[min(20rem,calc(100vw-2rem))]",
             place === "above" ? "bottom-full pb-2" : "top-full pt-2",
           )}
         >
