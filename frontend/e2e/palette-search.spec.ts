@@ -26,6 +26,35 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await writeFile(info.outputPath(name), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
 }
 
+test("search gives long titles room on desktop and keeps side margins on narrow screens", async ({ page }) => {
+  await page.goto("/")
+  await page.getByRole("button", { name: "Search conversations" }).click()
+  const dialog = page.getByRole("dialog").filter({ has: page.getByPlaceholder(placeholder) })
+  await expect.poll(async () => (await dialog.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(680)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(async () => {
+    const box = await dialog.boundingBox()
+    return box && box.x >= 12 && box.x + box.width <= 378 && box.width >= 340
+  }).toBe(true)
+  await expect(page.getByPlaceholder(placeholder)).toBeFocused()
+})
+
+test("the sidebar icon finds a saved title and opens its history", async ({ page, request }) => {
+  const title = "Atlas field journal"
+  const id = await namedThread(request, title)
+  await page.goto("/")
+  await page.getByTestId("dest-chats").click()
+  await page.locator(`[data-testid="thread-row"][data-id="${id}"]`).getByTestId("row-label").click()
+  await send(page, "Record the coastal observations")
+  await waitForIdle(page)
+  await page.reload()
+  await page.getByRole("button", { name: "Search conversations" }).click()
+  await page.getByPlaceholder(placeholder).fill(title)
+  await page.getByRole("option").filter({ hasText: title }).click()
+  await expect(page.getByTestId("thread-title")).toHaveText(title)
+  await expect(page.getByTestId("transcript")).toContainText("coastal observations")
+})
+
 test("a real body search hides unrelated commands and Enter opens its conversation", async ({ page, request }, info) => {
   const id = await namedThread(request, "Field journal")
   const active = await namedThread(request, "Harbor log")
@@ -157,12 +186,20 @@ test("visible Chinese command labels filter and Enter opens conversation find", 
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN")
     await page.getByTestId("dest-chats").click()
     await page.locator(`[data-testid="thread-row"][data-id="${id}"]`).getByTestId("row-label").click()
-    await page.keyboard.press("ControlOrMeta+k")
+    const search = page.getByTestId("conversation-list").getByRole("button", { name: "搜索对话" })
+    await expect(search).toHaveCount(1)
+    await search.click()
     const input = page.getByPlaceholder("搜索会话，或输入命令…")
     const dialog = page.getByRole("dialog")
-    await input.fill("浅色")
-    await expect(dialog.getByRole("option")).toHaveCount(1)
-    await expect(dialog.getByRole("option")).toContainText("切换浅色 / 深色")
+    for (const label of ["切换浅色 / 深色", "切换语言", "切换标准 / 宽屏", "切换用户 / 开发模式"]) {
+      const command = dialog.getByRole("option", { name: label, exact: true })
+      await expect(command).toHaveCount(0)
+      const result = page.waitForResponse(response => new URL(response.url()).pathname === "/api/search")
+      await input.fill(label)
+      expect((await result).ok()).toBe(true)
+      await expect(command).toHaveCount(0)
+      await input.clear()
+    }
     await input.fill("在会话中查找")
     await expect(dialog.getByRole("option")).toHaveCount(1)
     await expect(dialog.getByRole("option")).toContainText("在会话中查找")

@@ -34,7 +34,6 @@ const actionClass = "size-(--titlebar-control) shrink-0 [&_svg]:size-(--titlebar
 export function Header({
   thread,
   project,
-  scopePending,
   status,
   waiting,
   connected,
@@ -52,9 +51,6 @@ export function Header({
   /** The active conversation's project, or the selected project of a draft.
    *  It trails the title: the conversation name is what the reader looks for. */
   project?: Project
-  /** A conversation id is selected but its row has not loaded yet. Saying
-   *  "Direct chat" here would mislabel a project conversation. */
-  scopePending?: boolean
   status: ThreadStatus
   /** True while an active thread wake is parked. Still not `running`. */
   waiting?: boolean
@@ -144,11 +140,6 @@ export function Header({
                 {project.workdir ? t("header.projectFolder", { path: project.workdir }) : t("header.managedProjectFolder")}
               </TooltipContent>
             </Tooltip>
-          ) : !scheduled && !scopePending && !thread?.project_id ? (
-            <span className={cn(chromeTypeClass, "wb-scope")} data-testid="thread-scope-direct">
-              <MessageSquare aria-hidden="true" />
-              <span className="truncate">{t("header.directChat")}</span>
-            </span>
           ) : null}
         </div>
 

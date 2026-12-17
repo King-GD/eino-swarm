@@ -73,7 +73,6 @@ export function AppHeader({
     <Header
       thread={thread}
       project={project}
-      scopePending={Boolean(activeId && !thread) || Boolean(scopeId && !project)}
       status={status}
       waiting={Boolean(status.waiting) || Boolean(activeWake(schedules, activeId))}
       connected={connected || !activeId}
@@ -140,10 +139,6 @@ export function AppPalette({
   onOpenChange,
   onNew,
   onSettings,
-  onToggleTheme,
-  onToggleLocale,
-  onToggleContentWidth,
-  onToggleTranscriptMode,
   onToggleSidebar,
   onFind,
   onOpenTerminal,
@@ -152,10 +147,6 @@ export function AppPalette({
   onOpenChange: (open: boolean) => void
   onNew: () => void
   onSettings: () => void
-  onToggleTheme: () => void
-  onToggleLocale: () => void
-  onToggleContentWidth: () => void
-  onToggleTranscriptMode: () => void
   onToggleSidebar: () => void
   onFind: () => void
   onOpenTerminal: () => void
@@ -170,10 +161,6 @@ export function AppPalette({
       onOpen={(id) => void openThread(id)}
       onNew={onNew}
       onSettings={onSettings}
-      onToggleTheme={onToggleTheme}
-      onToggleLocale={onToggleLocale}
-      onToggleContentWidth={onToggleContentWidth}
-      onToggleTranscriptMode={onToggleTranscriptMode}
       onToggleSidebar={onToggleSidebar}
       onFind={onFind}
       onOpenTerminal={onOpenTerminal}

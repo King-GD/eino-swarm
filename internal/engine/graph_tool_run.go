@@ -116,6 +116,13 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	if err != nil {
 		return "", err
 	}
+	var inferred map[string]bool
+	if !turn.GraphReplay {
+		passageAliases(ctx).expand(&batch)
+		var bound bool
+		inferred, bound = bindGraphBatchIdentities(&batch)
+		normalized = normalized || bound
+	}
 	// Keep the original request hash so an already committed call can
 	// replay its receipt across the classification change.
 	normalizeGraphAddressLiterals(batch.Subjects)
@@ -171,7 +178,7 @@ func (e *Engine) updateGraphTool(ctx context.Context, turn *store.Turn, args str
 	if err != nil {
 		return "", err
 	}
-	e.rememberGraphRefs(caller.ThreadID, result)
+	e.rememberGraphRefs(caller.ThreadID, result, inferred)
 	// The stored result still has every link. The model already sent them, and
 	// the next request would bill that list again. The receipt keeps the
 	// subject ids the model needs for a later change.
@@ -226,6 +233,9 @@ func (e *Engine) relaxGraphBatch(owner string, batch *graph.Batch) []string {
 	}
 	known := e.graphRefs[owner]
 	resolve := func(value string) string {
+		if strings.HasPrefix(value, "sj_") {
+			return value
+		}
 		if rest, ok := strings.CutPrefix(value, "ref:"); ok && (refs[rest] || known[rest] != "") {
 			value = rest
 		}
@@ -273,6 +283,7 @@ func (e *Engine) relaxGraphBatch(owner string, batch *graph.Batch) []string {
 	dropped = slices.Compact(dropped)
 	for i := range batch.Todos {
 		todo := &batch.Todos[i]
+		todo.About = resolve(todo.About)
 		if todo.ID != "" && !strings.HasPrefix(todo.ID, "td_") {
 			todo.ID = ""
 		}
@@ -287,9 +298,9 @@ func (e *Engine) relaxGraphBatch(owner string, batch *graph.Batch) []string {
 	return dropped
 }
 
-func (e *Engine) rememberGraphRefs(owner string, result graph.Result) {
+func (e *Engine) rememberGraphRefs(owner string, result graph.Result, inferred map[string]bool) {
 	for _, subject := range result.Subjects {
-		if subject.Ref == "" || subject.ID == "" {
+		if subject.Ref == "" || subject.ID == "" || inferred[subject.Ref] {
 			continue
 		}
 		if e.graphRefs == nil {
@@ -400,6 +411,7 @@ func (e *Engine) readGraphTool(ctx context.Context, turn *store.Turn, args strin
 		if err != nil {
 			return "", err
 		}
+		passageAliases(ctx).offer(passages)
 		return encodeGraph(map[string]any{"source_ref": *in.SourceRef, "passages": passages})
 	}
 	if in.Sources {

@@ -47,6 +47,7 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 [data-workspace-sidebar] > .wb-brand { min-height: 38px; padding-inline: 10px; flex-shrink: 0; }
 [data-workspace-sidebar][data-expanded=false] > .wb-brand { justify-content: center; width: var(--dest-rail-width); padding: 4px 0 0; }
 .wb-nav-tools > :last-child { margin-left: auto; }
+.wb-brand > [role=img] { display: flex; flex-direction: inherit; align-items: center; gap: inherit; }
 .wb-brand img { display: block; flex-shrink: 0; }
 .wb-brand :is(.wb-logo-dark, .wb-mark-dark), .dark .wb-brand :is(.wb-logo-light, .wb-mark-light) { display: none; }
 .dark .wb-brand :is(.wb-logo-dark, .wb-mark-dark) { display: block; }
@@ -279,12 +280,6 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 .wb-new-row > button { width: 100%; justify-content: flex-start; height: var(--wb-row); padding: 0 10px; gap: 10px; border-radius: var(--wb-control-radius); font-size: var(--chrome-font-size); font-weight: 500; }
 .wb-new-row > button:hover { background: var(--wb-active); }
 [data-workspace-sidebar][data-expanded=false] .wb-new-chat { width: var(--dest-rail-width); padding: 0; justify-content: center; }
-[data-workspace-sidebar][data-expanded=false] .wb-search {
-  height: 0; min-height: 0; visibility: hidden; opacity: 0; padding-block: 0;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .wb-new-row .wb-search { transition: height var(--duration-base) var(--ease-out), opacity var(--duration-fast) var(--ease-out); }
-}
 .composer-toolbar .composer-picker { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: var(--wb-control); border-radius: var(--wb-control-radius); padding: 0 8px; font-size: var(--chrome-font-size); font-weight: 500; white-space: nowrap; }
 @font-face {
   font-family: "FOFA Search";

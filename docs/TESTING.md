@@ -963,6 +963,17 @@ to select evidence. The store also checks legacy selectors, wrong-scope
 selectors, changed original bytes and directory observations. The graph
 wire tests refuse conflicting explicit passage refs, duplicate collections,
 conflicting aliases, incomplete arrays and unknown fields.
+`TestGraphHistory` cases exercise the streaming manager, tool receipts
+and SQLite together. They check exact batch identities, independent inline
+subjects, misplaced to-do edits, rollback on stale versions, refusal choices,
+redacted transcripts and original evidence spans. `TestGraphPassageAlias`
+cases cover concurrent offers, clipped input, full tables and collisions.
+`TestGraphPassageReceiptReplaysWithoutTheShortIDTable` uses a fresh
+Registry for each HTTP request pair. It checks receipt reuse after loss
+of the table, changed arguments, new calls and replaced source bytes.
+`TestGraphCitationRepairReturnsOnlyTheVerifiedSourceAndRollsBack` compares
+the offered excerpts with an explicit scoped read and rejects foreign
+agents, generations, receipt scopes and the current call.
 `TestGraphTodoWriteUsesTheModelContractAndExactToolEvidence` inspects required
 citations in the actual Chat request and commits a to-do on the first write
 with a provider-supplied description and a decoded JSON quote. It checks the

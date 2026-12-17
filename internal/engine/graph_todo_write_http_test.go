@@ -39,6 +39,9 @@ func TestGraphTodoWriteUsesTheModelContractAndExactToolEvidence(t *testing.T) {
 					if !slices.Contains(item.Required, "citations") || err != nil || citations.MinItems == nil ||
 						*citations.MinItems != 1 || citations.MaxItems == nil || *citations.MaxItems != graph.MaxOwnToolCalls ||
 						citations.Items == nil || len(citations.Items.AnyOf) != 2 ||
+						citations.Items.Properties.Value("source_ref").Minimum != "1" ||
+						citations.Items.Properties.Value("passage").MinLength == nil ||
+						citations.Items.Properties.Value("quote").MinLength == nil ||
 						!slices.Equal(citations.Items.AnyOf[0].Required, []string{"passage"}) ||
 						!slices.Equal(citations.Items.AnyOf[1].Required, []string{"source_ref", "quote"}) {
 						t.Errorf("%s does not advertise the verified citation forms: %s", name, item.Properties["citations"])

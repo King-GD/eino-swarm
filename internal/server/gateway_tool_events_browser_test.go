@@ -128,6 +128,11 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 		send("icp", "data_005", "started", "")
 		send("company", "mcp_company_search", "started", "")
 		send("review", "Record review", "started", "Checking the authorized record")
+		send("progress", "hosted_tool", "started", "")
+		fmt.Fprintf(w, `event: aigateway.tool
+data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"progress","tool_name":"hosted_tool","kind":"data","status":"running","schema":"tool_arguments.v2","default_display":true,"data":{"progress_message":"Checking public records"}}
+
+`, requestID)
 		fmt.Fprintf(w, `event: aigateway.tool
 data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"icp","tool_name":"data_005","kind":"data","status":"running","schema":"tool_arguments.v2","default_display":true,"data":{"value":"Sample Industries"}}
 
@@ -153,6 +158,7 @@ data: {"type":"aigateway.tool","version":"2","request_id":%q,"call_id":"behavior
 		case <-r.Context().Done():
 			return
 		}
+		send("progress", "hosted_tool", "completed", "")
 		for _, alias := range []string{"behavior_002", "behavior_005", "behavior_007"} {
 			send(alias, alias, "completed", "")
 		}

@@ -35,7 +35,6 @@ import { Transcript } from "@/components/app/transcript"
 import { WorkspaceFilePreview } from "@/components/app/workspace-file-preview"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { api } from "@/lib/api"
-import { toggleContentWidth, toggleTranscriptMode } from "@/lib/appearance"
 import { attachExternalLinkHandler } from "@/lib/external-links"
 import { findShortcut } from "@/lib/find"
 import type { GraphCorrectionSourceDraft } from "@/lib/graph/corrections"
@@ -214,7 +213,6 @@ function AppShell() {
   const theme = useApp((s) => s.theme)
   useEffect(() => observeSystemTheme(theme, applyTheme), [theme])
   const setLocale = useApp((s) => s.setLocale)
-  const setAppearance = useApp((s) => s.setAppearance)
   const selectAgent = useApp((s) => s.selectAgent)
   const activeId = useApp((s) => s.activeId)
   const canCorrectGraph = useApp((s) => canCorrectWorkRecords(s.meta))
@@ -338,18 +336,6 @@ function AppShell() {
   const toggleLocale = useCallback(() => {
     setLocale(toggleLocalePref(useApp.getState().locale))
   }, [setLocale])
-
-  const toggleWidth = useCallback(() => {
-    setAppearance({
-      contentWidth: toggleContentWidth(useApp.getState().contentWidth),
-    })
-  }, [setAppearance])
-
-  const toggleMode = useCallback(() => {
-    setAppearance({
-      transcriptMode: toggleTranscriptMode(useApp.getState().transcriptMode),
-    })
-  }, [setAppearance])
 
   const openAgent = useCallback(
     (id: string) => {
@@ -591,10 +577,6 @@ function AppShell() {
         onOpenChange={setPaletteOpen}
         onNew={() => void startThread()}
         onSettings={openSettings}
-        onToggleTheme={toggleTheme}
-        onToggleLocale={toggleLocale}
-        onToggleContentWidth={toggleWidth}
-        onToggleTranscriptMode={toggleMode}
         onToggleSidebar={toggleSidebar}
         onFind={openFind}
         onOpenTerminal={spawnTerminal}

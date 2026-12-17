@@ -16,6 +16,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/schema"
+	jsonschema "github.com/eino-contrib/jsonschema"
 )
 
 func TestGraphResponsesSchemaRequiresLinksInTheWriteBatch(t *testing.T) {
@@ -24,16 +25,8 @@ func TestGraphResponsesSchemaRequiresLinksInTheWriteBatch(t *testing.T) {
 			Stream bool                  `json:"stream"`
 			Input  []answerResponsesItem `json:"input"`
 			Tools  []struct {
-				Name       string `json:"name"`
-				Parameters struct {
-					Required   []string `json:"required"`
-					Properties map[string]struct {
-						Items *struct {
-							Required   []string                   `json:"required"`
-							Properties map[string]json.RawMessage `json:"properties"`
-						} `json:"items"`
-					} `json:"properties"`
-				} `json:"parameters"`
+				Name       string          `json:"name"`
+				Parameters json.RawMessage `json:"parameters"`
 			} `json:"tools"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -55,17 +48,23 @@ func TestGraphResponsesSchemaRequiresLinksInTheWriteBatch(t *testing.T) {
 				continue
 			}
 			found = true
-			if !slices.Contains(f.Parameters.Required, "links") {
-				t.Errorf("model can omit the whole link list: required=%v", f.Parameters.Required)
+			var params jsonschema.Schema
+			if err := json.Unmarshal(f.Parameters, &params); err != nil {
+				t.Error(err)
+				continue
 			}
-			items := f.Parameters.Properties["links"].Items
+			checkGraphWriteSchema(t, &params)
+			if !slices.Contains(params.Required, "links") {
+				t.Errorf("model can omit the whole link list: required=%v", params.Required)
+			}
+			items := params.Properties.Value("links").Items
 			if items == nil || !slices.Contains(items.Required, "from") ||
 				!slices.Contains(items.Required, "to") || !slices.Contains(items.Required, "rel") {
 				t.Errorf("model has no complete link contract: %+v", items)
 			}
-			edits := f.Parameters.Properties["link_edits"].Items
+			edits := params.Properties.Value("link_edits").Items
 			if edits == nil || !slices.Contains(edits.Required, "id") || !slices.Contains(edits.Required, "version") ||
-				edits.Properties["from"] != nil || edits.Properties["to"] != nil || edits.Properties["rel"] != nil {
+				edits.Properties.Value("from") != nil || edits.Properties.Value("to") != nil || edits.Properties.Value("rel") != nil {
 				t.Errorf("model needs a versioned edit without endpoints: %+v", edits)
 			}
 		}
