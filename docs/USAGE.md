@@ -77,7 +77,7 @@ leaves the rail where you left it. The saved language and palette take effect
 when settings arrive. The Projects sidebar shows its empty hint once the
 project list has loaded and has no entries.
 
-**New conversation** opens a draft. Use the first sidebar action, the collapsed
+**New conversation** opens a draft. Use its row below the sidebar brand, the collapsed
 rail, the command palette or `⌘N` / `Ctrl+N`. Use the button on a project row
 for a draft in that project. Each project and the home screen keep separate
 drafts. Reopen the same draft after a refresh to resume with your text, files,
@@ -154,8 +154,8 @@ keystroke. A failed Settings save, Phone pairing, model discovery, or project
 save is a dismissible toast, not a red line under a heading you have scrolled
 past. A refused project directory stays under that field.
 
-Chrome language is **Settings → General**, the app menu at the bottom of the
-icon rail, or ⌘K → Switch language. Agents still answer in the language you
+Change the interface language in **Settings → General** or the app menu at the
+bottom of the icon rail. Agents still answer in the language you
 are using. Theme is System / Light / Dark, then **Color theme** ZWAI (default)
 or FOFA. That same menu flips light / dark, conversation width, and developer
 view, and it shows the build version plus which other shells are open. Font
@@ -596,8 +596,8 @@ it finishes it collapses to **Thought**. Chat Completions accepts both
 needed. **User view** (the default) shows a lone thought or tool call with its
 own disclosure. Multiple adjacent work rows fold into one live ticker. While
 the turn runs, prose can appear between work rows. Once it finishes, you can
-expand the elapsed-time row to read those intermediate replies. Settings →
-General, the app menu, or ⌘K switches to developer view.
+expand the elapsed-time row to read those intermediate replies. Switch to
+developer view in Settings → General or the app menu.
 
 A background worker can keep generating while the manager ends a scheduled
 check. Its growing thought or answer updates the same row, including after
@@ -1615,6 +1615,9 @@ learned skill. To replace one, remove that external package before installing
 its replacement. A downloaded package stays in the selected project.
 
 ## Keyboard
+
+Click the search icon beside the sidebar logo or press `⌘K` to search conversations.
+Use Settings → General for theme, language, conversation width and transcript mode.
 
 Enter sends (or queues a follow-up while a turn is running) · ⌘Enter steers
 the draft into the current turn · Shift+Enter a newline · `/` at the start of

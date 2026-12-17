@@ -266,7 +266,6 @@ test("an external link opens a new window instead of replacing the app", async (
   page,
 }) => {
   await page.goto("/")
-  // New conversation is the first sidebar action on every rail page.
   await expect(
     page.getByTestId("conversation-list").getByRole("button", { name: "New conversation", exact: true }),
   ).toBeVisible()
@@ -292,7 +291,6 @@ test("Projects and Conversations are separate rail lists", async ({ page }) => {
   await expect(page.getByTestId("dest-projects")).toHaveAttribute("aria-current", "page")
   await expect(page.getByTestId("project-list")).toBeVisible()
   await expect(page.getByTestId("recents-list")).toHaveCount(0)
-  // New conversation is the first sidebar action on every rail page.
   await expect(
     page.getByTestId("conversation-list").getByRole("button", { name: "New conversation", exact: true }),
   ).toBeVisible()

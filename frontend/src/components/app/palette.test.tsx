@@ -39,10 +39,6 @@ function props(overrides: Partial<ComponentProps<typeof Palette>> = {}): Compone
     onOpen: vi.fn(),
     onNew: vi.fn(),
     onSettings: vi.fn(),
-    onToggleTheme: vi.fn(),
-    onToggleLocale: vi.fn(),
-    onToggleContentWidth: vi.fn(),
-    onToggleTranscriptMode: vi.fn(),
     onToggleSidebar: vi.fn(),
     onFind: vi.fn(),
     onOpenTerminal: vi.fn(),
@@ -108,11 +104,19 @@ describe("Palette search", () => {
     expect(callbacks.onNew).not.toHaveBeenCalled()
   })
 
-  it.each([
-    { query: "在会话中查找", label: "在会话中查找", callback: "onFind" as const },
-    { query: "浅色", label: "切换浅色 / 深色", callback: "onToggleTheme" as const },
-    { query: "深色", label: "切换浅色 / 深色", callback: "onToggleTheme" as const },
-  ])("finds a localized visible command label using $query and runs it with Enter", async ({ query, label, callback }) => {
+  it.each(["Switch between light and dark", "Switch language", "Switch between standard and wide", "Switch between user and developer view"])("omits %s from commands but keeps matching titles", async (query) => {
+    const user = userEvent.setup()
+    const callbacks = props({ threads: [thread({ title: query })] })
+    render(<Palette {...callbacks} />)
+    expect(screen.getAllByText(query)).toHaveLength(1)
+    await user.type(screen.getByRole("combobox"), query)
+    await waitFor(() => expect(api.search).toHaveBeenCalledWith(query))
+    await waitFor(() => expect(screen.queryByText(loading)).toBeNull())
+    expect(screen.queryByText(query)).toBeNull()
+  })
+
+  it("finds a localized visible command and runs it with Enter", async () => {
+    const query = "在会话中查找"
     act(() => {
       applyLocale("zh")
       useApp.setState({ locale: "zh" })
@@ -123,9 +127,9 @@ describe("Palette search", () => {
     await user.type(screen.getByRole("combobox"), query)
     await waitFor(() => expect(api.search).toHaveBeenCalledWith(query))
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1))
-    expect(screen.getByRole("option")).toHaveTextContent(label)
+    expect(screen.getByRole("option")).toHaveTextContent(query)
     await user.keyboard("{Enter}")
-    expect(callbacks[callback]).toHaveBeenCalledOnce()
+    expect(callbacks.onFind).toHaveBeenCalledOnce()
     expect(callbacks.onNew).not.toHaveBeenCalled()
     expect(callbacks.onOpenChange).toHaveBeenCalledWith(false)
   })
