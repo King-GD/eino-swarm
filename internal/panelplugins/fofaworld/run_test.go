@@ -86,8 +86,16 @@ func runFixture(path string) {
 	os.Exit(f.Exit)
 }
 
+// Both CLI tests read progress from stderr. Keep host Go diagnostics out of
+// that protocol, while preserving every warning the CLI itself emits.
+func isolateCollectorCLI(t *testing.T) {
+	t.Helper()
+	t.Setenv("GODEBUG", "")
+}
+
 func fixtureInput(t *testing.T, f fixture) Input {
 	t.Helper()
+	isolateCollectorCLI(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "fixture.json")
 	body, err := json.Marshal(f)
@@ -219,6 +227,21 @@ func TestCollectorRetainsRowsAndDoesNotTrustSuccessfulExit(t *testing.T) {
 	}
 }
 
+// The fixture is the test executable itself. An inherited runtime trace would
+// write to the same stderr stream as its only valid progress receipt.
+func TestCollectorFixtureKeepsGoStartupTraceOutOfProgress(t *testing.T) {
+	t.Setenv("GODEBUG", "inittrace=1")
+	input := fixtureInput(t, fixture{
+		Rows:   []json.RawMessage{row("127.0.0.1", 22, "ssh", "")},
+		Stderr: []string{"size: 1/1, 100.00%"},
+	})
+	sink, _ := snapshotSink(t)
+	summary, err := Run(t.Context(), input, sink)
+	if err != nil || summary.Collection.Received != 1 || summary.Collection.Completeness != "complete" {
+		t.Fatalf("isolated CLI progress = %+v, err = %v", summary.Collection, err)
+	}
+}
+
 func TestDuplicateAndCoordinateFreeAssetsHaveStableCounts(t *testing.T) {
 	a := row("127.0.0.1", 22, "ssh", "")
 	var withoutCoords map[string]string
@@ -327,6 +350,7 @@ func TestRealCLIFlushesTheFirstBatchBeforeTheSecondAPIReply(t *testing.T) {
 	if err != nil {
 		t.Skip("optional installed FOFA CLI is unavailable")
 	}
+	isolateCollectorCLI(t)
 	probeSeen := make(chan struct{}, 4)
 	probeServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		probeSeen <- struct{}{}

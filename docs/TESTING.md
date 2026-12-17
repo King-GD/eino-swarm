@@ -11960,7 +11960,15 @@ automatic-open signals. `frontend/src/store/graph.test.ts` drops a read that
 finishes after the panel moved to another conversation, so one owner's graph
 never renders under the next. See the [panel model bounds](../models/panels/README.md).
 
-Protocol and source tests use versioned state plus actual Registry/model HTTP, CLI and local HTTP boundaries. `internal/panelplugins/fofaworld` hermetic fixtures cover dump argv, two-batch overlap, loader-noise stderr and completeness receipts without a host FOFA CLI. Set `FOFA_WORLD_REAL_CLI=1` to optionally exercise an installed compatible CLI against a loopback fake API with fictional credentials and no public targets. Counters and accepted receipts distinguish errors/unknown/cancellation from completion. `frontend/e2e/task-panels.spec.ts` verifies the actual bundled iframe and map without reloading on data updates. See [Task panels](TASK_PANELS.md) for the protocol and remaining native acceptance gate.
+Protocol and source tests use versioned state plus actual Registry/model HTTP, CLI and local HTTP boundaries. `internal/panelplugins/fofaworld` hermetic fixtures cover dump argv, two-batch overlap, loader-noise stderr and completeness receipts without a host FOFA CLI. Set `FOFA_WORLD_REAL_CLI=1` to optionally exercise an installed compatible CLI against a loopback fake API with fictional credentials and no public targets.
+Both test paths clear `GODEBUG` for the CLI with `t.Setenv`. A Go child can
+otherwise write its startup trace to stderr alongside the progress receipt.
+`TestCollectorFixtureKeepsGoStartupTraceOutOfProgress` enables
+`inittrace=1` in the parent before launching the fixture. The warning case
+still requires `unknown` when the CLI emits an unexplained diagnostic with a
+full count. The application keeps its usual environment and warning policy.
+
+Counters and accepted receipts distinguish errors/unknown/cancellation from completion. `frontend/e2e/task-panels.spec.ts` verifies the actual bundled iframe and map without reloading on data updates. See [Task panels](TASK_PANELS.md) for the protocol and remaining native acceptance gate.
 
 EASM retirement checks cover the model's available-plugin list, refusal to open
 or collect a portrait, refusal to publish a new update, and identical replay of
