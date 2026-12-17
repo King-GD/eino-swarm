@@ -37,6 +37,23 @@ describe("gatewayToolQuery", () => {
 })
 
 describe("gatewayToolPublicInput", () => {
+  it("shows progress without its key and folds lines longer than 120 characters", () => {
+    const message = "进".repeat(120)
+    expect(gatewayToolPublicInput('{"progress_message":"Checking"}')).toEqual({ inline: "Checking" })
+    expect(gatewayToolPublicInput(JSON.stringify({ progress_message: message }))).toEqual({ inline: message })
+    const query = "a".repeat(113)
+    expect(gatewayToolPublicInput(JSON.stringify({ query }))).toEqual({ inline: `query: ${query}` })
+    for (const args of [
+      { progress_message: `${message}!` },
+      { query: `${query}!` },
+      { progress_message: "first\nsecond" },
+      { progress_message: "Checking", limit: 3 },
+    ]) {
+      const raw = JSON.stringify(args)
+      expect(gatewayToolPublicInput(raw)).toEqual({ expanded: raw })
+    }
+  })
+
   it("inlines a single short scalar and expands multiline or multi-key payloads", () => {
     expect(gatewayToolPublicInput('{"company":"Sample Co"}')).toEqual({ inline: "company: Sample Co" })
     expect(gatewayToolPublicInput('{"company":"Sample Co","limit":10}')).toEqual({

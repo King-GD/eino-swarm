@@ -27,8 +27,10 @@ export function gatewayToolPublicInput(raw: string): { inline?: string; expanded
   if (entries.length === 1) {
     const [key, value] = entries[0]!
     const text = scalarText(value)
-    const inline = text === undefined ? "" : `${key}: ${text}`
-    if (inline && inline.length <= 96 && !inline.includes("\n")) return { inline }
+    if (text !== undefined) {
+      const inline = key === "progress_message" ? text : `${key}: ${text}`
+      if (inline.length <= 120 && !inline.includes("\n")) return { inline }
+    }
   }
   // Keep the original JSON so large public identifiers keep their exact digits.
   return { expanded: raw }
