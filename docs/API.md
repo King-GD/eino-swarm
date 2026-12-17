@@ -212,10 +212,9 @@ keeps its current draft visible and reports that persistence failed.
 
 ## Desktop recovery diagnostics
 
-The native on-screen probe cover does not supply a health acknowledgement or
-diagnostic phase. Only the WebView's underlying random challenge pixels satisfy
-the existing paint check; internal background-colour updates do not call this API
-or change its payload and recovery budgets.
+On macOS, `ready` requires the current double `requestAnimationFrame` response
+and a valid `WKWebView` snapshot. A blank body in an available window sample
+prevents readiness. The event cannot prove a nonblank frame was refreshed.
 Native focus coordination likewise adds no HTTP phase or field. Its local
 guard/activation logs cannot supply a `ready` or `recovered` acknowledgement.
 
@@ -245,7 +244,9 @@ This endpoint reports interface recovery; it never restarts or completes work.
 
 Before reload or replacement, `probe_failed` reports the last observed boundary:
 `callback_missing`, `location_pending`, `snapshot_pending`, `snapshot_error`,
-`snapshot_mismatch`, `presentation_blank`, or no pending probe. `presentation_blank`
+`snapshot_mismatch`, `presentation_blank`, or no pending probe.
+`snapshot_mismatch` means the WebKit image lacked the current challenge
+or enough opaque body content with contrast. `presentation_blank`
 means the visible window's own image is one flat colour below its top control
 band. A missed, hidden, or refused capture stays on the WebKit result and is
 not this reason. These are observations, not proof of a

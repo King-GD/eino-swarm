@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"image/color"
 	"strings"
 	"testing"
 	"time"
@@ -146,29 +145,5 @@ func TestOnlyCurrentMainFrameChallengeCanReportRendererHealth(t *testing.T) {
 				t.Fatalf("health receipt accepted=%v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestSnapshotMustContainBothCurrentChallengeColours(t *testing.T) {
-	first := color.NRGBA{R: 40, G: 100, B: 190, A: 255}
-	second := color.NRGBA{R: 215, G: 155, B: 65, A: 255}
-	const challenge = "a53c9e1172d4b608"
-	pixels := make([]byte, recoverySnapshotSide*recoverySnapshotSide*4)
-	if snapshotMatchesProbe(pixels, first, second, challenge) {
-		t.Fatal("a blank callback passed rendering acceptance")
-	}
-	pixels = probePixels(challenge, first, first, 0, 0, false)
-	if snapshotMatchesProbe(pixels, first, second, challenge) {
-		t.Fatal("a partial/stale probe passed rendering acceptance")
-	}
-	pixels = probePixels(challenge, first, second, 0, 0, false)
-	if !snapshotMatchesProbe(pixels, first, second, challenge) {
-		t.Fatal("verified challenge pixels were rejected")
-	}
-	if snapshotMatchesProbe(pixels, color.NRGBA{R: 99, G: 88, B: 77, A: 255}, second, challenge) || snapshotMatchesProbe(nil, first, second, challenge) {
-		t.Fatal("wrong challenge or missing pixels passed rendering acceptance")
-	}
-	if script := recoveryProbeScript("http://127.0.0.1:1234", "session", 2, challenge, first, second, 0); !strings.Contains(script, "requestAnimationFrame") || !strings.Contains(script, "location.origin") {
-		t.Fatal("probe lost its asynchronous paint or receiving-origin guard")
 	}
 }

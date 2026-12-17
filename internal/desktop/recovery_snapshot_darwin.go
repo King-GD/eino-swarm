@@ -21,13 +21,14 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-type snapshotReply struct {
-	pixels []byte
-	err    error
-}
-
 var snapshotRequests sync.Map
 var snapshotSequence atomic.Uint64
+
+type recoverySnapshotRequest struct {
+	challenge string
+	verified  atomic.Bool
+	reply     chan error
+}
 
 var requestRecoverySnapshot = func(ctx context.Context, window application.Window, id uint64) {
 	application.InvokeAsync(func() {
@@ -39,45 +40,71 @@ var requestRecoverySnapshot = func(ctx context.Context, window application.Windo
 
 func rendererRecoveryAvailable() bool { return true }
 
-func updateRecoveryCover(window application.Window, colour [3]byte) {
-	application.InvokeAsync(func() {
-		C.zwaiRecoveryCover(window.NativeWindow(), C.uchar(colour[0]), C.uchar(colour[1]), C.uchar(colour[2]))
-	})
-}
-
 func executeRecoveryProbe(window application.Window, script string) {
 	application.InvokeAsync(func() {
 		text := C.CString(script)
 		defer C.free(unsafe.Pointer(text))
-		cover := C.CString(recoveryCoverScript)
-		defer C.free(unsafe.Pointer(cover))
-		C.zwaiRecoveryEvaluate(window.NativeWindow(), text, cover)
+		C.zwaiRecoveryEvaluate(window.NativeWindow(), text)
 	})
 }
 
-func captureRecoveryPixels(ctx context.Context, window application.Window) ([]byte, error) {
+func checkRecoverySnapshot(ctx context.Context, window application.Window, challenge string) error {
 	id := snapshotSequence.Add(1)
-	reply := make(chan snapshotReply, 1)
-	snapshotRequests.Store(id, reply)
+	reply := make(chan error, 1)
+	snapshotRequests.Store(id, &recoverySnapshotRequest{challenge: challenge, reply: reply})
 	defer snapshotRequests.Delete(id)
 	if ctx.Err() == nil {
 		requestRecoverySnapshot(ctx, window, id)
 	}
 	select {
 	case result := <-reply:
-		return result.pixels, result.err
+		return result
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 }
 
-//export desktopSnapshotResult
-func desktopSnapshotResult(request C.uint64_t, status C.int, pixels *C.uchar, length C.int) {
-	var copied []byte
-	if status == 0 && length == recoverySnapshotSide*recoverySnapshotSide*4 && pixels != nil {
-		copied = C.GoBytes(unsafe.Pointer(pixels), length)
+//export desktopSnapshotPaint
+func desktopSnapshotPaint(request C.uint64_t, edge, body *C.uchar) C.int {
+	value, ok := snapshotRequests.Load(uint64(request))
+	if !ok {
+		return 0
 	}
-	deliverRecoverySnapshot(uint64(request), int(status), copied)
+	pending := value.(*recoverySnapshotRequest)
+	row := unsafe.Slice((*byte)(unsafe.Pointer(edge)), 256*4)
+	if !matchesRecoveryPaint(pending.challenge, row) {
+		return 0
+	}
+	const width, height = C.zwaiPresentedSampleWidth, C.zwaiPresentedSampleHeight
+	samples := unsafe.Slice((*byte)(unsafe.Pointer(body)), width*height*4)
+	if blank, known := frameBody(samples, width, height); blank || !known {
+		return 0
+	}
+	pending.verified.Store(true)
+	return 1
+}
+
+func verifyRecoveryPaint(request uint64, pixels []byte, width int) bool {
+	if width < 1 || len(pixels) < width*4 || len(pixels)%(width*4) != 0 {
+		return false
+	}
+	data := C.CBytes(pixels)
+	defer C.free(data)
+	space := C.CGColorSpaceCreateWithName(C.kCGColorSpaceSRGB)
+	defer C.CGColorSpaceRelease(space)
+	bitmap := C.CGBitmapContextCreate(data, C.size_t(width), C.size_t(len(pixels)/(width*4)), 8, C.size_t(width*4), space, C.kCGImageAlphaPremultipliedLast|C.kCGBitmapByteOrder32Big)
+	if bitmap == 0 {
+		return false
+	}
+	defer C.CGContextRelease(bitmap)
+	image := C.CGBitmapContextCreateImage(bitmap)
+	defer C.CGImageRelease(image)
+	return C.zwaiVerifyRecoveryImage(C.uint64_t(request), image) != 0
+}
+
+//export desktopSnapshotResult
+func desktopSnapshotResult(request C.uint64_t, status C.int) {
+	deliverRecoverySnapshot(uint64(request), int(status))
 }
 
 //export presentedFrameStatus
@@ -102,24 +129,20 @@ func presentedFrameStatusFromSample(pixels []byte, width, height int) int {
 	return int(presentedFrameStatus((*C.uchar)(buf), C.int(len(pixels)), C.int(width), C.int(height)))
 }
 
-func deliverRecoverySnapshot(request uint64, status int, pixels []byte) {
-	value, ok := snapshotRequests.Load(request)
+func deliverRecoverySnapshot(request uint64, status int) {
+	value, ok := snapshotRequests.LoadAndDelete(request)
 	if !ok {
 		return
 	} // A timed-out snapshot can complete after replacement began.
-	result := snapshotReply{}
+	pending := value.(*recoverySnapshotRequest)
+	var result error
 	switch {
 	case status == recoveryPresentationBlank:
-		result.err = errPresentedFrameBlank
+		result = errPresentedFrameBlank
 	case status != 0:
-		result.err = fmt.Errorf("native renderer snapshot failed (code %d)", status)
-	case len(pixels) != recoverySnapshotSide*recoverySnapshotSide*4:
-		result.err = fmt.Errorf("native renderer snapshot has invalid pixels")
-	default:
-		result.pixels = pixels
+		result = fmt.Errorf("native renderer snapshot failed (code %d)", status)
+	case !pending.verified.Load():
+		result = errRecoveryPaintMismatch
 	}
-	select {
-	case value.(chan snapshotReply) <- result:
-	default:
-	}
+	pending.reply <- result
 }

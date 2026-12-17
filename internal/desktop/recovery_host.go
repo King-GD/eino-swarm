@@ -15,7 +15,7 @@ type recoveryHost interface {
 	OnWindowEvent(events.WindowEventType, func())
 	OnApplicationEvent(events.ApplicationEventType, func())
 	Probe(string)
-	Snapshot(context.Context) ([]byte, error)
+	Snapshot(context.Context, string) error
 	Reload(string)
 	Quit()
 	ShowError()
@@ -44,8 +44,8 @@ func (h wailsRecoveryHost) OnApplicationEvent(event events.ApplicationEventType,
 	h.app.Event.OnApplicationEvent(event, func(*application.ApplicationEvent) { fn() })
 }
 func (h wailsRecoveryHost) Probe(script string) { executeRecoveryProbe(h.window, script) }
-func (h wailsRecoveryHost) Snapshot(ctx context.Context) ([]byte, error) {
-	return captureRecoveryPixels(ctx, h.window)
+func (h wailsRecoveryHost) Snapshot(ctx context.Context, challenge string) error {
+	return checkRecoverySnapshot(ctx, h.window, challenge)
 }
 func (h wailsRecoveryHost) Reload(url string) { h.window.SetURL(url) }
 func (h wailsRecoveryHost) Quit()             { application.InvokeAsync(h.app.Quit) }

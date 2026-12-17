@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"image/color"
 	"log/slog"
 	"net/url"
 	"os"
@@ -75,7 +74,6 @@ type recoveryInput struct {
 	activity recoveryActivity
 	active   *bool
 	probe    string
-	pixels   []byte
 	err      error
 }
 
@@ -99,7 +97,7 @@ type recoveryController struct {
 	navigation      atomic.Uint32
 	initialActivity recoveryWindowActivity
 	probe           func(string)
-	capture         func(context.Context) ([]byte, error)
+	capture         func(context.Context, string) error
 	reload          func(string)
 	quit            func()
 	showError       func()
@@ -211,7 +209,6 @@ func (c *recoveryController) run(ctx context.Context) {
 	var challenge string
 	probeStage := "probe_not_started"
 	var probeStarted time.Time
-	var first, second color.NRGBA
 	location := recoveryLocationFromURL(c.windowURL)
 	expected := location
 	awaitingLocation := expected != (recoveryLocation{})
@@ -311,16 +308,16 @@ func (c *recoveryController) run(ctx context.Context) {
 					continue
 				}
 				clearProbe()
-				// WebKit can acknowledge the covered probe while the window
-				// the user sees is one flat colour. That is a failed paint.
+				// WebKit can complete a snapshot while the window the user sees is
+				// one flat colour. That is a failed presentation.
 				probeStage = ""
 				switch {
 				case errors.Is(input.err, errPresentedFrameBlank):
 					probeStage = "presentation_blank"
+				case errors.Is(input.err, errRecoveryPaintMismatch):
+					probeStage = "snapshot_mismatch"
 				case input.err != nil:
 					probeStage = "snapshot_error"
-				case !snapshotMatchesProbe(input.pixels, first, second, input.probe):
-					probeStage = "snapshot_mismatch"
 				}
 				if probeStage != "" {
 					state.failed(now)
@@ -355,9 +352,9 @@ func (c *recoveryController) run(ctx context.Context) {
 			snapshotCancel = cancelSnapshot
 			go func(token string, probeCtx context.Context, cancelCapture context.CancelFunc) {
 				defer cancelCapture()
-				pixels, err := c.capture(probeCtx)
+				err := c.capture(probeCtx, token)
 				select {
-				case c.in <- recoveryInput{probe: token, pixels: pixels, err: err}:
+				case c.in <- recoveryInput{probe: token, err: err}:
 				case <-ctx.Done():
 				}
 			}(challenge, snapshotCtx, cancelSnapshot)
@@ -409,9 +406,7 @@ func (c *recoveryController) run(ctx context.Context) {
 				if awaitingLocation {
 					probeStage = "location_pending"
 				}
-				first = color.NRGBA{R: 40 + random[0]%64, G: 40 + random[1]%64, B: 40 + random[2]%64, A: 255}
-				second = color.NRGBA{R: 255 - first.R, G: 255 - first.G, B: 255 - first.B, A: 255}
-				c.probe(recoveryProbeScript(c.origin, c.opts.SessionID, c.opts.Generation, challenge, first, second, document))
+				c.probe(recoveryProbeScript(c.origin, c.opts.SessionID, c.opts.Generation, challenge, document))
 			case recoveryReload:
 				// Report the last probe's missing boundary before reload removes
 				// that document. This adds no per-probe journal traffic or retries.

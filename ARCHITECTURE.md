@@ -368,21 +368,16 @@ to `internal/desktop` at startup and on theme or forced-colour changes.
 The shell checks both origin URLs and applies only newer revisions on the UI
 thread. DWM uses the system default caption colour in high-contrast mode.
 
-The renderer health nonce remains painted inside the macOS WebView. A small
-opaque native sibling covers that corner on screen and stays outside
-`WKWebView.takeSnapshot`; only those underlying pixels can acknowledge a paint
-challenge. When that window is visible, the same check also samples the
-process's own presented frame. A flat body below the top control band fails
-the probe even though the covered nonce matched; a missed, hidden, or refused
-sample does not. Recovery then uses the existing one reload and successor
+The macOS desktop shell limits overscroll on `html`, `body` and `#root`.
+Content panes retain their own scroll areas. The health check reuses one inert
+canvas along the top edge and needs no native cover view. When the window is
+visible, the same check also samples the process's own presented frame via
+ScreenCaptureKit. A flat body below the top control band fails the probe even
+when WebKit's snapshot succeeded; a missed, hidden, or refused sample does not.
+Recovery then uses the existing one reload and successor
 window. That decision is `models/desktop/RendererRecovery.tla`: a flat body
 is not healthy paint, an unknown capture is not blank, and the one reload
-precedes a bounded successor only while the window is in front. Background
-sampling precedes the first probe and follows theme, dialog and sidebar changes.
-The sidebar schedules sampling on the next frame after its title bar commits.
-Only changed RGB values cross the same-origin bridge, independently of health
-and recovery budgets. A later decoration failure preserves the existing cover
-and continues real pixel checks.
+precedes a bounded successor only while the window is in front.
 
 ```mermaid
 flowchart LR
@@ -823,8 +818,17 @@ subscriber, operation or pending write owns it; returning reloads the original
 bytes from SQLite. Dirty, conflicted and sending sessions retain their ownership.
 
 `internal/desktop/recovery*.go` runs outside WebContent. A same-origin main-frame
-challenge must produce its complete ordered 64-bit pixel pattern in a public WKWebView
-snapshot. JavaScript progress alone does not prove that the GPU painted. A
+challenge must return after two animation frames. The controller then requests a
+WKWebView snapshot of the view. A three-CSS-pixel edge encodes the
+first 128 bits of the challenge's SHA-256 digest in adjacent red/blue pairs
+at alpha 2/255. The adapter samples 256 positions across the actual view.
+At least 112 pairs must have the expected sign and a red-minus-blue difference
+of at least two levels. This tolerates local interference while binding the
+sample to the full challenge. A 480×270 nearest-neighbour sample of the same
+image must also show opaque content with contrast below the control band.
+Only a verified request can renew health or
+acknowledge a successor, even if window capture times out. The edge proves
+its own paint, not a refresh of every content layer. A
 deadline first requests one reload, then invokes the launcher's attach-only
 successor path. `cmd/zwai/desktop_recovery_darwin.go` holds engine presence,
 checks the original lease identity and launches a private immutable app copy.
@@ -837,7 +841,7 @@ activation request. On macOS 14 and later the parent yields activation to that
 child before requesting cooperative activation; older systems use the parent's
 targeted activation request. User app switches, hidden/minimized windows and
 cancellation prevent the request. Focus observation is cancelled and joined
-on genuine pixel readiness, child exit or caller cancellation; it does not
+on renderer readiness, child exit or caller cancellation. It does not
 acknowledge health or extend
 the deadline. Bounded native guard and activation diagnostics neither add
 journal phases nor establish that the OS actually activated the window. An
@@ -864,7 +868,7 @@ boundary and age using the same diagnostic path. A successor waiting for its
 first paint reports unresolved probe boundaries during the existing wait, so
 the shared journal can record them before the parent's deadline. Recovery
 ownership still requires commit. Callback absence is distinct from a pending
-snapshot, capture error and mismatched pixels. Lease failures keep
+snapshot, capture error, unverified WebKit image and a blank presented body. Lease failures keep
 `ErrUnreachable` while exposing only safe HTTP categories, status and elapsed
 time. Parent prelaunch, successor attach and post-ready precommit validation
 have separate error prefixes.
@@ -903,7 +907,7 @@ the origin, PID/presence and other query fields and fragment. An explicit
 initial/reload recovery scope remains expected until the page publishes its
 matching selection; bootstrap Home or another scope cannot replace it. Once
 matched, deliberate user navigation to Home is valid again. Matching invalidates
-any previous challenge/capture and requires fresh challenge pixels. Location
+any previous challenge/capture and requires a new response and snapshot. Location
 notifications neither acknowledge health nor renew startup, reload or replacement
 deadlines. Browser URL-routing and injected-script tests exercise these boundaries;
 they do not accept the formal installer's native fault recovery (Issue #110).
