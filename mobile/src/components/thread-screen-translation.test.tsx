@@ -49,7 +49,10 @@ it("translates the highlighted occurrence, drops the old meaning and quotes only
   expect(screen.getByTestId("quote-draft")).toHaveValue("seal")
 })
 
-it("docks a floating toolbar when its labels wrap and keeps the selection above it", () => {
+it.each([
+  { reason: "labels wrap", height: 100, padding: 0 },
+  { reason: "only the bottom padding would provide clearance", height: 67, padding: 8 },
+])("docks the toolbar when $reason and keeps the selection above it", ({ height, padding }) => {
   setLocale("en")
   const link = { rpc: vi.fn(), alive: () => true } as unknown as RemoteLink
   publishPairedCapabilities(link, { mode: "local", configurable: true, ready: true, scope: "fixture" })
@@ -57,6 +60,7 @@ it("docks a floating toolbar when its labels wrap and keeps the selection above 
     blocks={[{ id: "a", kind: "answer", text: "A short note" }]}
     onBack={vi.fn()} onSend={vi.fn()} onStop={vi.fn()} onAnswer={vi.fn()} onAnswerStructured={vi.fn()} />)
   const viewport = screen.getByTestId("transcript")
+  viewport.style.paddingBottom = `${padding}px`
   const range = document.createRange()
   range.selectNodeContents(screen.getByText("A short note"))
   range.getBoundingClientRect = () => new DOMRect(16, 290, 100, 20)
@@ -76,7 +80,7 @@ it("docks a floating toolbar when its labels wrap and keeps the selection above 
     act(() => resize())
     expect(panel.style.top).toBe("318px")
     expect(screen.getByRole("button", { name: "Translate" })).toBeVisible()
-    box.mockReturnValue(new DOMRect(12, 318, 296, 100))
+    box.mockReturnValue(new DOMRect(12, 318, 296, height))
     act(() => resize())
     expect(panel.style.top).toBe("")
     bounds.mockReturnValue(new DOMRect(0, 0, 320, 300))

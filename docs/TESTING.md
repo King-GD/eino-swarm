@@ -6677,7 +6677,11 @@ the highlight: below the native menu's reserved space when there is room, or
 in its own row below a selection at the transcript bottom. The docked-row
 check measures the action against the transcript viewport's bottom, including
 its copy controls and durable completion timestamp, and still requires it to
-follow the selection without overlapping the transcript. A fixed text-to-button
+follow the selection without overlapping the transcript. The floating panel
+must leave eight pixels inside the content area. The transcript's bottom
+padding cannot supply that clearance. The component regression covers a
+single-line toolbar that would otherwise cover the copy control and timestamp,
+as well as wrapped labels. A fixed text-to-button
 maximum would incorrectly count that metadata as blank space. On the old fixed-corner layout
 the gap was 300.5 CSS px on a 375px phone; the position regression failed
 before the fix. Android's isolated debug package was long-pressed in the real

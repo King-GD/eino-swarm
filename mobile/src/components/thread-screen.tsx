@@ -303,7 +303,11 @@ export function ThreadScreen({
         // Labels can wrap or change as the paired PC reports capabilities.
         // Reserve a row above the composer if the full toolbar won't fit.
         const rect = panel.getBoundingClientRect()
-        if (rect.top < bounds.top || rect.bottom > bounds.bottom - 8) setQuoteActionTop(null)
+        // Keep the same clearance as the docked row inside the transcript's
+        // vertical padding. A panel flush with that padding hides the final
+        // reply controls and completion timestamp.
+        const contentBottom = bounds.bottom - (parseFloat(getComputedStyle(viewport).paddingBottom) || 0)
+        if (rect.top < bounds.top || rect.bottom > contentBottom - 8) setQuoteActionTop(null)
         return
       }
       const selection = window.getSelection()
