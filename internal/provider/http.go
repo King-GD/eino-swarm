@@ -182,6 +182,8 @@ func (t *idleTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	}
 	if resp != nil && resp.Body != nil {
 		resp.Body = newIdleBody(resp.Body, t.idle)
+		outcome := outcomeFor(req.Context())
+		outcome.observeHTTP(req, resp)
 		if completion, _ := req.Context().Value(streamCompletionKey{}).(*streamCompletion); completion != nil {
 			completion.requestID = streamRequestID(resp.Header)
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -190,7 +192,7 @@ func (t *idleTransport) roundTrip(req *http.Request) (*http.Response, error) {
 			}
 		}
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 && req.Context().Value(chatStreamKey{}) == true {
-			resp.Body = &chatHeartbeatBody{ReadCloser: resp.Body, reader: bufio.NewReader(resp.Body)}
+			resp.Body = &chatHeartbeatBody{ReadCloser: resp.Body, reader: bufio.NewReader(resp.Body), observation: chatObservation{outcome: outcome}}
 		}
 	}
 	if resp != nil {

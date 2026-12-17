@@ -40,7 +40,9 @@ func (e *Engine) callRecorder(threadID, turnID string) provider.Recorder {
 			PromptTokens: r.PromptTokens, CompletionTokens: r.CompletionTokens,
 			TotalTokens: r.TotalTokens, CachedTokens: r.CachedTokens,
 			ReasoningTokens: r.ReasoningTokens,
-			DurationMS:      r.Duration.Milliseconds(),
+			FinishReason:    r.FinishReason, ResponseStatus: r.ResponseStatus,
+			ToolCallSignal: r.ToolCallSignal, RequestID: r.RequestID,
+			DurationMS: r.Duration.Milliseconds(),
 		}
 		if r.Err != nil {
 			rec.Err = r.Err.Error()

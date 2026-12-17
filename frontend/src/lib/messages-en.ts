@@ -356,6 +356,8 @@ export const en = {
   "panel.copied": "Copied",
   "panel.thinking": "{level} thinking",
   "panel.rejectedToolOutput": "Show the unexecuted model output",
+  "panel.modelOutcomes": "Model calls and finish reasons",
+  "panel.noModelOutcomes": "No finish details recorded.",
   "panel.traceUnavailable": "This record is unavailable. Close and reopen it to retry.",
   "panel.traceLoading": "Loading record…",
   "panel.traceLog": "Full log ({n})",

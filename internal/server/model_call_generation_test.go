@@ -96,3 +96,44 @@ func TestTracePreservesRecordedWorkerGenerationsWithoutGuessingLegacyCalls(t *te
 		})
 	}
 }
+
+func TestTraceExposesOnlyRecordedModelOutcomes(t *testing.T) {
+	h := newHarness(t)
+	thread, err := h.app.Engine.CreateThread("Terminal evidence", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := &store.Turn{ThreadID: thread.ID, Status: store.TurnDone}
+	if err := h.app.Store.CreateTurn(turn); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []store.LLMCall{
+		{AgentID: "manager", FinishReason: "length", ToolCallSignal: "unparsed", RequestID: "0123456789abcdef0123456789abcdef"},
+		{AgentID: "manager", FinishReason: "stop", ResponseStatus: "completed", ToolCallSignal: "none"},
+		{AgentID: "manager"},
+	} {
+		row.ThreadID, row.TurnID = thread.ID, turn.ID
+		if err := h.app.Store.AppendLLMCall(&row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trace := h.json(http.MethodGet, "/api/trace/"+turn.ID, nil, http.StatusOK)
+	calls := trace["llm_calls"].([]any)
+	if len(calls) != 3 {
+		t.Fatalf("calls=%v", calls)
+	}
+	for i, want := range []map[string]string{
+		{"finish_reason": "length", "tool_call_signal": "unparsed", "request_id": "0123456789abcdef0123456789abcdef"},
+		{"finish_reason": "stop", "response_status": "completed", "tool_call_signal": "none"},
+		{},
+	} {
+		c := calls[i].(map[string]any)
+		for _, k := range []string{"finish_reason", "tool_call_signal", "response_status", "request_id"} {
+			value, present := c[k]
+			expected, known := want[k]
+			if present != known || known && value != expected {
+				t.Errorf("call %d, field %s: %v", i, k, c)
+			}
+		}
+	}
+}

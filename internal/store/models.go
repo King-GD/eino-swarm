@@ -347,6 +347,10 @@ type LLMCall struct {
 	TotalTokens      int       `json:"total_tokens"`
 	CachedTokens     int       `json:"cached_tokens"`
 	ReasoningTokens  int       `json:"reasoning_tokens"`
+	FinishReason     string    `gorm:"size:32" json:"finish_reason,omitempty"`
+	ResponseStatus   string    `gorm:"size:16" json:"response_status,omitempty"`
+	ToolCallSignal   string    `gorm:"size:16" json:"tool_call_signal,omitempty"`
+	RequestID        string    `gorm:"size:32" json:"request_id,omitempty"`
 	DurationMS       int64     `json:"duration_ms"`
 	Err              string    `json:"err,omitempty"`
 	CreatedAt        time.Time `json:"created_at"`

@@ -40,6 +40,10 @@ type CallRecord struct {
 	TotalTokens           int
 	CachedTokens          int
 	ReasoningTokens       int
+	FinishReason          string
+	ResponseStatus        string
+	ToolCallSignal        string
+	RequestID             string
 	Duration              time.Duration
 	Err                   error
 	BuiltinTools          []BuiltinToolEvent
@@ -629,12 +633,14 @@ func (r *recordingModel) generateOnce(ctx context.Context, in []*schema.Message,
 		return nil, modelCallError(err)
 	}
 	recorder := r.requestRecorder(ctx)
+	ctx, outcome := observeCallOutcome(ctx, recorder != nil)
 	ctx = r.observeResponsesRejections(ctx, recorder)
 	ctx, builtin := observeBuiltinTools(ctx, recorder != nil)
 	ctx, route := observeRouteRejection(ctx, r.roleSource != nil)
 	start := time.Now()
 	opts, thinkingOff := r.firstRequestOptions(opts)
 	out, err := r.inner.Generate(ctx, in, opts...)
+	outcome.message(out)
 	err = r.recordGatewayLoggingRefusal(ctx, route, recorder, err)
 	err = route.wrap(err)
 	if err == nil && thinkingOff && reportedThinking(out) {
@@ -674,6 +680,7 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 		return nil, modelCallError(err)
 	}
 	recorder := r.requestRecorder(ctx)
+	ctx, outcome := observeCallOutcome(ctx, recorder != nil)
 	ctx = r.observeResponsesRejections(ctx, recorder)
 	ctx, route := observeRouteRejection(ctx, r.roleSource != nil)
 	progress, _ := ctx.Value(backoffProgressKey{}).(func())
@@ -717,6 +724,7 @@ func (r *recordingModel) streamOnce(ctx context.Context, in []*schema.Message, o
 		finished := false
 		for {
 			msg, recvErr := stream.Recv()
+			outcome.message(msg)
 			if recvErr == nil && thinkingOff && reportedThinking(msg) {
 				usage = mergeUsage(usage, msg)
 				recvErr = errThinkingOffIgnored
@@ -792,7 +800,7 @@ func (r *recordingModel) base(ctx context.Context, in []*schema.Message, start t
 		}
 	}
 
-	return CallRecord{
+	rec := CallRecord{
 		AgentID:          r.agentID,
 		WorkerGeneration: r.workerGeneration(ctx),
 		ProviderID:       r.providerID,
@@ -801,6 +809,8 @@ func (r *recordingModel) base(ctx context.Context, in []*schema.Message, start t
 		InputChars:       chars,
 		Duration:         time.Since(start),
 	}
+	outcomeFor(ctx).apply(&rec)
+	return rec
 }
 
 func (r *recordingModel) workerGeneration(ctx context.Context) int {

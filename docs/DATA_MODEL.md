@@ -905,8 +905,16 @@ the shared service failure. See `C-029`.
 | `input_chars`, `output_chars` | request and response size |
 | `prompt_tokens`, `completion_tokens`, `total_tokens` | billed usage from the endpoint. Zero means it did not say; the UI must not invent a tokenizer |
 | `cached_tokens`, `reasoning_tokens` | prompt-cache hits and thinking tokens, when the endpoint reports them |
+| `finish_reason` | bounded protocol reason for the model output. Unknown free-form reasons become `other` |
+| `response_status` | native Responses terminal status, separate from the normalized reason |
+| `tool_call_signal` | local function signal at the adapter boundary, one of `none`, `decoded`, `unparsed`, `unknown` when observed |
+| `request_id` | a single 32-hex-digit Gateway request identifier, when supplied |
 | `duration_ms` | wall clock |
 | `err` | the endpoint's error, when there was one |
+
+The four model outcome columns are optional. Existing rows retain no value.
+No response body or tool arguments are stored in them. A decoded fragment
+can precede a stream error. See [Trace](API.md) for the evidence limits.
 
 The worker generation comes from the fixed invocation identity in model-call
 context, only when its agent ID matches the model's actual caller. The request

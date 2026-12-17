@@ -5032,7 +5032,8 @@ cancellation retain their separate behavior.
  "llm_calls": [{"agent_id": "manager", "model": "some-model", "input_msgs": 6,
                 "input_chars": 4210, "output_chars": 880, "duration_ms": 2210,
                 "prompt_tokens": 90, "completion_tokens": 12, "total_tokens": 102,
-                "cached_tokens": 20, "reasoning_tokens": 0}]}
+                "cached_tokens": 20, "reasoning_tokens": 0,
+                "finish_reason": "stop", "tool_call_signal": "none"}]}
 ```
 
 When the turn had the work graph on (`turn.graph_tools`), the response adds
@@ -5045,6 +5046,25 @@ The CLI omits this count.
 Model calls record sizes, billed tokens and durations, not prompts: enough to
 explain why a turn was slow, expensive or failed, without turning the database
 into a transcript archive. Token fields are `0` when the endpoint did not say.
+
+For a recorded Chat request, `finish_reason` retains the observed reason
+such as `stop`, `length` or `tool_calls`, even across a trailing usage frame.
+Responses records the native `response_status` and uses the adapter's
+`stop` or `tool_calls` on a successful completion. An incomplete response
+uses its reported reason, such as `max_output_tokens`. Unrecognized reason
+text becomes `other`. A missing reason stays absent. `request_id` accepts
+one 32-hex-digit `X-Request-ID` for correlation with the Gateway.
+
+`tool_call_signal` describes local function calls seen by this client.
+`decoded` means at least one structured call or fragment reached the adapter
+output. `unparsed` means a wire field or terminal signalled a call but no
+fragment came through. `none` means no such signal was observed in inspected
+frames. `unknown` indicates incomplete inspection, including a malformed
+envelope or a Chat JSON body or SSE line above the 1 MiB inspection limit.
+An absent field carries no observation, including on older calls. Quoted
+tool syntax in prose and hosted tool events are separate. This summary
+cannot establish whether a gateway omitted data, whether all fragments were
+complete or whether any command ran. Check `tool_result` for execution.
 
 `llm_calls[].generation` optionally identifies the worker execution that made
 the request. It is a positive worker generation, separate from the model-output

@@ -355,6 +355,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "panel.copied": "已复制",
   "panel.thinking": "{level} 思考",
   "panel.rejectedToolOutput": "查看未执行的原始调用",
+  "panel.modelOutcomes": "模型请求与结束原因",
+  "panel.noModelOutcomes": "没有记录模型结束信息。",
   "panel.traceUnavailable": "无法读取这条记录。请折叠后重新展开以重试。",
   "panel.traceLoading": "正在读取记录…",
   "panel.traceLog": "完整记录 ({n})",

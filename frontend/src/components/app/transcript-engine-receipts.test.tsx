@@ -98,3 +98,41 @@ describe("engine history receipts", () => {
     }
   })
 })
+
+it("loads only recorded call metadata for the selected turn when requested", async () => {
+  const call = { thread_id: "thread", turn_id: "turn", agent_id: "manager", model: "fixture", finish_reason: "stop", tool_call_signal: "none", err: "unrequested" }
+  const trace = {
+    turn: { id: "turn", thread_id: "thread" } as Turn, events: [],
+    llm_calls: [call, { ...call, turn_id: "elsewhere", finish_reason: "wrong-turn" },
+      { ...call, thread_id: "foreign", finish_reason: "wrong-owner" },
+      { ...call, finish_reason: "max_output_tokens", response_status: "incomplete", request_id: "identity", tool_call_signal: "unparsed" }],
+  }
+  const read = vi.spyOn(api, "trace").mockResolvedValueOnce({ ...trace, turn: { ...trace.turn, id: "other" } })
+    .mockResolvedValueOnce(trace).mockResolvedValueOnce({ ...trace, llm_calls: [{ thread_id: "thread", turn_id: "turn" }] })
+  try {
+    render(<TraceTab turns={[]} transcript={reduceEvents(emptyTranscript(), events)} />)
+    fireEvent.click(screen.getByTestId("trace-log-toggle"))
+    const details = screen.getByTestId("trace-model-calls")
+    const summary = details.querySelector("summary")!
+    expect(read).not.toHaveBeenCalled()
+    fireEvent.click(summary)
+    await waitFor(() => expect(details).toHaveTextContent("unavailable"))
+    async function reopen() {
+      fireEvent.click(summary)
+      await waitFor(() => expect(details).not.toHaveAttribute("open"))
+      fireEvent.click(summary)
+    }
+    await reopen()
+    await waitFor(() => expect(details).toHaveTextContent("finish_reason=stop"))
+    expect(details).toHaveTextContent("response_status=incomplete")
+    expect(details).toHaveTextContent("request_id=identity")
+    expect(details).toHaveTextContent("tool_call_signal=unparsed")
+    expect(details).not.toHaveTextContent(/wrong-|unrequested/)
+    await reopen()
+    await waitFor(() => expect(details).toHaveTextContent("No finish details recorded"))
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(read).toHaveBeenCalledWith("turn")
+  } finally {
+    read.mockRestore()
+  }
+})

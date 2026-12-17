@@ -3962,6 +3962,13 @@ stream completion does not move the bill. Parked gaps retain the last owner,
 backoff observations sample their occurrence owner, and auxiliary post-turn
 models retain their original fixed turn. Trace queries use those recorded IDs.
 
+Each recorded model request observes terminal status and local function
+signals before and after SDK decoding. A request-local collector joins the
+HTTP headers and Chat or Responses envelope with the decoded output, including
+stream failures. Only bounded reason codes, signal state and a validated
+request ID accompany existing usage in `llm_calls`. The SDK receives the same
+body bytes. The observer has no execution or retry authority.
+
 The Injector also binds the worker invocation's fixed identity to each model
 request. Provider call records persist its positive worker generation only for
 the matching actual agent ID. Generate/Stream completion and later resumes do
