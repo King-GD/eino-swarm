@@ -15,7 +15,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - FOFA World hermetic tests cover dump argv, two-batch overlap and
   completeness without an installed host CLI. macOS `dyld` stderr no longer
   demotes a proven complete collection to `unknown`; exercising a real CLI
-  stays opt-in via `FOFA_WORLD_REAL_CLI=1` (Issue #248).
+  stays opt-in via `FOFA_WORLD_REAL_CLI=1`. Both test paths now isolate
+  Go startup diagnostics from the CLI's progress reports (Issue #248).
+- The paired-phone side chat test waits for the main turn's question and
+  matching tool call before comparing history. A late main-turn event could
+  otherwise make `make test-go` report an unrelated side chat change.
 
 ### Added
 
