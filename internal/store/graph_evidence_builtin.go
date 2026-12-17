@@ -108,21 +108,30 @@ func graphBuiltinCitationBody(event Event) (tool, body string, ok bool) {
 	return info.Tool, info.Body, true
 }
 
-// SessionMemoryBuiltinBody projects a cloud builtin_tool receipt into
-// session briefing and memory-review evidence. Completed hosted results reuse
-// the graph citation body rule. Gateway agent answers keep the durable
-// agent_output.v2 text so auto-compact can retain measured figures. Status-only
-// completions and agent reasoning stay out. The optional dedupe key collapses
-// accumulated agent_output frames for one call when scanning newest-first.
-func SessionMemoryBuiltinBody(event Event) (tool, body, dedupeKey string, ok bool) {
+// SessionMemoryBuiltin is one citable hosted body or one Gateway agent_output
+// fragment. Fragments that share Key must be concatenated in Index order
+// before briefing clip limits apply — Gateway sends increments, not snapshots.
+type SessionMemoryBuiltin struct {
+	Tool  string
+	Body  string
+	Key   string // non-empty for agent_output.v2 fragments that need assembly
+	Index int
+}
+
+// SessionMemoryBuiltinProjection projects a cloud builtin_tool receipt into
+// session briefing evidence. Completed hosted results reuse the graph citation
+// body rule. Gateway agent answers yield agent_output.v2 fragments (raw text,
+// including leading spaces) so callers can assemble one answer per call.
+// Status-only completions and agent reasoning stay out.
+func SessionMemoryBuiltinProjection(event Event) (SessionMemoryBuiltin, bool) {
 	if event.Kind != "builtin_tool" || event.WorkRecordPayload || event.Err != "" {
-		return "", "", "", false
+		return SessionMemoryBuiltin{}, false
 	}
 	if tool, body, ok := graphBuiltinCitationBody(event); ok {
-		return tool, body, "", true
+		return SessionMemoryBuiltin{Tool: tool, Body: body}, true
 	}
 	if len(event.Text) == 0 || len(event.Text) > 64<<10 {
-		return "", "", "", false
+		return SessionMemoryBuiltin{}, false
 	}
 	var receipt struct {
 		Type       string `json:"type"`
@@ -138,17 +147,33 @@ func SessionMemoryBuiltinBody(event Event) (tool, body, dedupeKey string, ok boo
 	if json.Unmarshal([]byte(event.Text), &receipt) != nil || receipt.Type != "aigateway.tool" ||
 		receipt.Request == "" || receipt.ID == "" || !receipt.Agent || receipt.Schema != "agent_output.v2" ||
 		receipt.EventIndex == nil || *receipt.EventIndex < 0 || *receipt.EventIndex > 256 {
-		return "", "", "", false
+		return SessionMemoryBuiltin{}, false
 	}
-	text := strings.TrimSpace(receipt.Text)
-	if text == "" || !substantiveGraphText(text) || ToolResultCannotSettle(text) {
-		return "", "", "", false
+	// Keep Gateway's exact fragment text, including leading spaces used to join
+	// increments. Emptiness and settlement checks run on the assembled body.
+	if receipt.Text == "" {
+		return SessionMemoryBuiltin{}, false
 	}
-	tool = strings.TrimSpace(receipt.ToolName)
+	tool := strings.TrimSpace(receipt.ToolName)
 	if tool == "" {
 		tool = "agent"
 	}
-	return tool, text, "aigateway\x00" + receipt.Request + "\x00" + receipt.ID + "\x00output", true
+	return SessionMemoryBuiltin{
+		Tool:  tool,
+		Body:  receipt.Text,
+		Key:   "aigateway\x00" + receipt.Request + "\x00" + receipt.ID + "\x00output",
+		Index: *receipt.EventIndex,
+	}, true
+}
+
+// SessionMemoryBuiltinBody is the single-event projection used by review lines.
+// Agent output fragments are returned individually; session memory assembles them.
+func SessionMemoryBuiltinBody(event Event) (tool, body, dedupeKey string, ok bool) {
+	part, ok := SessionMemoryBuiltinProjection(event)
+	if !ok {
+		return "", "", "", false
+	}
+	return part.Tool, part.Body, part.Key, true
 }
 
 func hostedCallToolName(details json.RawMessage) string {

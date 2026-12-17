@@ -67,12 +67,15 @@ func reviewEventLine(ev store.Event) (role, text string, ok bool) {
 		}
 		return "tool", text, true
 	case KindBuiltinTool:
-		tool, body, _, ok := store.SessionMemoryBuiltinBody(ev)
+		part, ok := store.SessionMemoryBuiltinProjection(ev)
 		if !ok {
 			return "", "", false
 		}
-		if tool != "" {
-			body = "[" + tool + "] " + body
+		// Single-event projection keeps fragments as-is; session memory
+		// assembles agent_output increments before clipping.
+		body := part.Body
+		if part.Tool != "" {
+			body = "[" + part.Tool + "] " + body
 		}
 		return "tool", body, true
 	case swarm.NotifySpawned.String():

@@ -59,21 +59,32 @@ func TestReviewEventLineProjectsCitableBuiltinTools(t *testing.T) {
 	}
 }
 
-func TestSessionMemoryInputKeepsNewestAgentOutputOnly(t *testing.T) {
+func TestSessionMemoryInputAssemblesAgentOutputFragments(t *testing.T) {
 	events := []store.Event{
-		{Seq: 1, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":1,"text":"partial totals still forming"}`},
-		{Seq: 2, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"total_records=5564 unique_ips=2677"}`},
-		{Seq: 3, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"status","tool_name":"inventory_lookup","status":"completed"}`},
+		{Seq: 1, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":1,"text":"total_records="}`},
+		{Seq: 2, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"5564 unique_ips="}`},
+		{Seq: 3, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":3,"text":"2677"}`},
+		{Seq: 4, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"status","tool_name":"inventory_lookup","status":"completed"}`},
 	}
 	body := sessionMemoryInput("", events)
-	if !strings.Contains(body, "5564") || !strings.Contains(body, "2677") {
-		t.Fatalf("briefing input lost gateway agent stats:\n%s", body)
+	if !strings.Contains(body, "total_records=5564 unique_ips=2677") {
+		t.Fatalf("briefing input must assemble incremental agent_output fragments:\n%s", body)
 	}
-	if strings.Contains(body, "partial totals") {
-		t.Fatalf("older accumulated agent_output frames must not crowd the briefing:\n%s", body)
+	if strings.Count(body, "total_records=") != 1 {
+		t.Fatalf("assembled agent output must appear once:\n%s", body)
 	}
-	if strings.Count(body, "inventory_lookup") > 0 && strings.Contains(body, `"status":"completed"`) {
+	if strings.Contains(body, `"status":"completed"`) {
 		t.Fatalf("status-only completion must stay out of the briefing:\n%s", body)
+	}
+}
+
+func TestSessionMemoryInputRejectsUnsettledAssembledAgentOutput(t *testing.T) {
+	body := sessionMemoryInput("", []store.Event{{
+		Seq: 1, Kind: KindBuiltinTool, TurnID: "t",
+		Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":1,"text":"{\"status\":\"incomplete\"}"}`,
+	}})
+	if strings.Contains(body, "incomplete") {
+		t.Fatalf("an unsettled assembled agent answer must stay out:\n%s", body)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -144,35 +145,96 @@ func boundSessionMemoryInput(previous string, events []store.Event) (string, int
 }
 
 func sessionMemorySource(previous string, events, history []store.Event) (string, int64) {
-	var lines sessionMemoryLines
-	seenBuiltin := map[string]struct{}{}
-	for i := len(events) - 1; i >= 0 && !lines.full; i-- {
-		ev := events[i]
-		if role, text, ok := reviewEventLine(ev); ok && ev.Kind != KindGoalContinued {
-			if !admitSessionMemoryBuiltin(ev, seenBuiltin) {
-				continue
-			}
-			lines.add(ev.Seq, role, text)
-		}
-	}
+	lines := sessionMemoryLinesFromEvents(events)
 	return lines.input(previous, workerLifecycleFacts(history, workerFactTurns(events)))
 }
 
-// admitSessionMemoryBuiltin keeps only the newest accumulated agent_output
-// frame per Gateway call. Completed hosted bodies have no dedupe key.
-func admitSessionMemoryBuiltin(ev store.Event, seen map[string]struct{}) bool {
-	if ev.Kind != KindBuiltinTool || seen == nil {
-		return true
+// sessionMemoryLinesFromEvents projects newest-first briefing lines. Gateway
+// agent_output.v2 fragments are concatenated in event_index order per call
+// before the tool clip, matching chat projection of incremental frames.
+func sessionMemoryLinesFromEvents(events []store.Event) sessionMemoryLines {
+	assembled := assembleSessionMemoryBuiltinBodies(events)
+	var lines sessionMemoryLines
+	seenKey := map[string]struct{}{}
+	for i := len(events) - 1; i >= 0 && !lines.full; i-- {
+		ev := events[i]
+		if ev.Kind == KindBuiltinTool {
+			part, ok := store.SessionMemoryBuiltinProjection(ev)
+			if !ok {
+				continue
+			}
+			body := part.Body
+			if part.Key != "" {
+				if _, seen := seenKey[part.Key]; seen {
+					continue
+				}
+				seenKey[part.Key] = struct{}{}
+				body = assembled[part.Key]
+				if body == "" {
+					continue
+				}
+			}
+			lines.add(ev.Seq, "tool", sessionMemoryBuiltinText(part.Tool, body))
+			continue
+		}
+		if role, text, ok := reviewEventLine(ev); ok && ev.Kind != KindGoalContinued {
+			lines.add(ev.Seq, role, text)
+		}
 	}
-	_, _, key, ok := store.SessionMemoryBuiltinBody(ev)
-	if !ok || key == "" {
-		return true
+	return lines
+}
+
+func sessionMemoryBuiltinText(tool, body string) string {
+	if tool != "" {
+		return "[" + tool + "] " + body
 	}
-	if _, exists := seen[key]; exists {
-		return false
+	return body
+}
+
+type sessionMemoryBuiltinFrag struct {
+	index int
+	seq   int64
+	text  string
+}
+
+func assembleSessionMemoryBuiltinBodies(events []store.Event) map[string]string {
+	grouped := map[string][]sessionMemoryBuiltinFrag{}
+	for _, ev := range events {
+		part, ok := store.SessionMemoryBuiltinProjection(ev)
+		if !ok || part.Key == "" {
+			continue
+		}
+		grouped[part.Key] = append(grouped[part.Key], sessionMemoryBuiltinFrag{
+			index: part.Index, seq: ev.Seq, text: part.Body,
+		})
 	}
-	seen[key] = struct{}{}
-	return true
+	out := make(map[string]string, len(grouped))
+	for key, frags := range grouped {
+		sort.SliceStable(frags, func(i, j int) bool {
+			if frags[i].index != frags[j].index {
+				return frags[i].index < frags[j].index
+			}
+			return frags[i].seq < frags[j].seq
+		})
+		byIndex := make(map[int]sessionMemoryBuiltinFrag, len(frags))
+		order := make([]int, 0, len(frags))
+		for _, frag := range frags {
+			if _, seen := byIndex[frag.index]; !seen {
+				order = append(order, frag.index)
+			}
+			byIndex[frag.index] = frag // same index: later seq wins
+		}
+		var b strings.Builder
+		for _, index := range order {
+			b.WriteString(byIndex[index].text)
+		}
+		body := b.String()
+		if strings.TrimSpace(body) == "" || !store.SubstantiveSessionMemoryText(body) || store.ToolResultCannotSettle(body) {
+			continue
+		}
+		out[key] = body
+	}
+	return out
 }
 
 type sessionMemoryLine struct {

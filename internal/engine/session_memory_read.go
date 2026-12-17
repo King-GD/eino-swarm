@@ -40,9 +40,9 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 		if snapshot.ThroughSeq <= attemptSeq {
 			return nil
 		}
-		var lines sessionMemoryLines
 		firstSeq := make(map[string]int64)
-		seenBuiltin := map[string]struct{}{}
+		countedBuiltin := map[string]struct{}{}
+		var pending []store.Event
 		tokens, tools := lastTokens, 0
 		var lastActivity string
 		visit := func(event store.Event) {
@@ -58,19 +58,25 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 			if event.Seq <= th.SessionMemoryThroughSeq {
 				return
 			}
-			role, body, relevant := reviewEventLine(event)
-			admitted := relevant
-			if relevant && event.Kind == KindBuiltinTool {
-				admitted = admitSessionMemoryBuiltin(event, seenBuiltin)
-			}
-			if event.Kind == swarm.NotifyToolCall.String() || (event.Kind == KindBuiltinTool && admitted) {
+			role, _, relevant := reviewEventLine(event)
+			if event.Kind == swarm.NotifyToolCall.String() {
 				tools++
+			} else if event.Kind == KindBuiltinTool {
+				if part, ok := store.SessionMemoryBuiltinProjection(event); ok {
+					if part.Key == "" {
+						tools++
+					} else if _, seen := countedBuiltin[part.Key]; !seen {
+						countedBuiltin[part.Key] = struct{}{}
+						tools++
+					}
+				}
 			}
 			if relevant || event.Kind == KindCleanup {
 				firstSeq[event.TurnID] = event.Seq
 			}
-			if admitted && event.Kind != KindGoalContinued && !lines.full {
-				lines.add(event.Seq, role, body)
+			if relevant && event.Kind != KindGoalContinued {
+				pending = append(pending, event)
+				_ = role
 			}
 		}
 		err := reader.ScanSessionMemoryEvents(threadID, attemptSeq, snapshot.ThroughSeq, visit)
@@ -109,6 +115,10 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 				return err
 			}
 		}
+		// Pending was collected newest-first; restore chronological order so
+		// assembly and newest-first projection match an in-memory event log.
+		sort.SliceStable(pending, func(i, j int) bool { return pending[i].Seq < pending[j].Seq })
+		lines := sessionMemoryLinesFromEvents(pending)
 		input, _ := lines.input(th.SessionMemory, facts)
 		refresh = sessionMemoryRefresh{thread: th, snapshot: snapshot, turnID: turnID, input: input, facts: facts, tokens: tokens}
 		return nil

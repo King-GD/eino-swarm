@@ -59,13 +59,15 @@ func TestSessionMemoryBuiltinBodyRetainsHostedResults(t *testing.T) {
 			wantKey: "aigateway\x00req\x00agent\x00output",
 		},
 		{
-			name:   "agent output that cannot settle",
-			body:   `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":1,"text":"{\"status\":\"incomplete\"}"}`,
-			wantOK: false,
+			name:    "agent output fragment keeps join spaces",
+			body:    `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":3,"text":" result"}`,
+			wantOK:  true,
+			wantSub: " result",
+			wantKey: "aigateway\x00req\x00agent\x00output",
 		},
 		{
 			name:   "empty agent output text",
-			body:   `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":1,"text":"   "}`,
+			body:   `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":1,"text":""}`,
 			wantOK: false,
 		},
 	}
