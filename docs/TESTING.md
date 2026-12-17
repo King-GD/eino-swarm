@@ -4973,8 +4973,12 @@ after Stop, final-wake cancellation/pause, consumed one-shot without an owner,
 or an inactive goal. Receipt assertions bind exact owner/worker IDs to a
 persisted event before the manager's terminal error.
 
-Lifecycle fixtures must return valid `{"claims":[]}` for the exact tool-free
-schedule-answer classifier protocol and disable unrelated memory review.
+Lifecycle fixtures must recognize the exact tool-free classifier protocol
+and disable unrelated memory review. For a known answer with no scheduling
+claims, the ordinary request uses `{"claims":[]}`. The scheduled-result
+request also requires `"scheduled_result":"answer"`. A confirmed preamble
+uses `"scheduled_result":"preamble_only"`. Keep claims-only output examples
+out of the extended policy prompt so both instructions agree.
 Terminal-failure cases use the real scheduled no-activity limit or an explicit
 manager HTTP refusal. A plain-text fallback is invalid classification output;
 it exercises pending service recovery rather than terminal ownership. The first

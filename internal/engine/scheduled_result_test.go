@@ -13,6 +13,19 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestScheduledResultPromptUsesOneOutputShape(t *testing.T) {
+	// Following a claims-only example on a tool-free scheduled answer
+	// would exhaust the private retry budget even for a valid result.
+	for _, example := range []string{`{"claims":[]}`, `{"claims":[...]}`} {
+		if strings.Contains(scheduledResultPrompt, example) {
+			t.Errorf("scheduled policy requests incompatible output %s", example)
+		}
+	}
+	if strings.Contains(scheduleAnswerPrompt, `"scheduled_result"`) || !strings.Contains(scheduledResultPrompt, `"scheduled_result":"preamble_only"`) || !strings.Contains(scheduledResultPrompt, `"scheduled_result":"answer"`) {
+		t.Fatal("the extra verdict belongs only to the scheduled result protocol")
+	}
+}
+
 func TestScheduledResultRequiresOneUnambiguousVerdict(t *testing.T) {
 	const claim = `{"stance":"affirmed","temporal":"current","attribution":"assistant","quote":"future check","scope":"unspecified","new":true,"every_s":90}`
 	for _, tc := range []struct {

@@ -2333,8 +2333,9 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    the worker-watchdog failure limit retain their stop/cleanup boundaries.
    Before a scheduled turn returns from `runManager`, its current final text
    and durable tool-result/report events are checked (`schedule_completion.go`).
-   After the tool-markup check, automatic tool selection allows a nonempty
-   text result to finish through the existing findings fallback. A blank final with no
+   With automatic tool selection, a text result that passes the tool-markup
+   and answer checks can finish through the existing findings fallback.
+   A confirmed preamble without a result ends in an unread error. A blank final with no
    real tool result or report preserves the transcript and continues once
    in the same registry and turn. A second empty response remains an error.
    Model-error cleanup results are excluded. Explicit empty reports retain

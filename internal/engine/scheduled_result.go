@@ -20,7 +20,7 @@ const scheduledResultCriteria = `Consider all candidate messages together in lig
 const scheduledResultPrompt = scheduleAnswerPrompt + `
 
 This is also a final scheduled response without a recorded tool result or report. ` + scheduledResultCriteria + `
-The following format replaces the claims-only example above for this request. Always include a second top-level field "scheduled_result" in the same JSON object, even with no claims. Use "preamble_only" only for an unambiguous preamble with no other result or current scheduling assertion. For every other response use "answer". Keep all schedule claim extraction rules above. Return either {"claims":[],"scheduled_result":"preamble_only"} or {"claims":[...],"scheduled_result":"answer"}.`
+This request requires exactly two top-level fields, "claims" and "scheduled_result", even when the claims array is empty. Use "preamble_only" only for an unambiguous preamble with no other result or current scheduling assertion. For every other response use "answer". Return {"claims":[],"scheduled_result":"preamble_only"} or {"claims":[],"scheduled_result":"answer"}. Populate the latter claims array with any qualifying assertions using the rules above.`
 
 const scheduledResultDecisionQuestion = scheduleAnswerDecisionQuestion + `
 
