@@ -152,6 +152,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - 仅安装手机端依赖时，TypeScript 也能解析共享 Markdown 组件的依赖，手机端可独立构建。
 - 修复任务失败后点击「重试」、执行途中再重启引擎时，旧错误导致任务停止的问题。恢复时会保留原回合和已完成的工具进度。
 - 长回答末尾的「下一步」选项会优先出现在推荐中，按原顺序每项一条，剩余位置再补充其他建议。
+- Desktop and Web keep pending images and workspace files together inside the composer, in selection order, with bounded internal scrolling. Dragging files over the composer leaves the draft and existing attachments visible without resizing the box. On the home screen, the greeting and composer top edge stay anchored while drafts grow downward, and FOFA's static home earth keeps a stable size while softly dimming and hiding suggestions until the draft is cleared.
 - 定时检查和“立即运行”连续提交相同报告时，系统会核验已收到的结果，避免模型持续调用报告工具。同一轮重复指定相同周期会保留原定检查时间。升级时，仍待核验的连续相同报告只发布一次，原始回执保留。
 - 启用相关项目上下文后，主管和子智能体同批查阅专题并提交文件时，先返回原文，拒绝本次文件写入或编辑。提交计划和改动笔记、技能也要分开发出。
 - 实施计划时只采用会话中已保存的草稿。首次保存失败后残留的文件不能用来启动执行。

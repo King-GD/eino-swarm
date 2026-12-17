@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 import { readFileSync } from "node:fs"
+import { pinTheme } from "./theme"
 
 import { composer, filterFiles, freshConversation, readEarlierTranscript, reloadOpenConversation, send, waitForIdle } from "./session"
 
@@ -29,6 +30,47 @@ async function dropFilesOnComposer(
   if (phase === "drop") await zone.dispatchEvent("drop", { dataTransfer })
   await dataTransfer.dispose()
 }
+
+test("picked and dropped items wrap inside the composer and send only the remaining files", async ({ page }) => {
+  await pinTheme(page, "light", { palette: "fofa" })
+  await freshConversation(page)
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
+  const box = page.locator("[data-composer-box]")
+  const selection = box.getByTestId("composer-selection")
+  const sheet = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  const picked = "quarterly-operations-overview.xlsx"
+  const dropped = "quarterly-financial-forecast.xlsx"
+  await page.getByTestId("file-input").setInputFiles([
+    { name: "landscape.png", mimeType: "image/png", buffer: previewPngBytes },
+    { name: picked, mimeType: sheet, buffer: Buffer.from("first") },
+  ])
+  await dropFilesOnComposer(page, [
+    { name: "report.png", mime: "image/png", b64: previewPngBytes.toString("base64") },
+    { name: dropped, mime: sheet, b64: Buffer.from("second").toString("base64") },
+  ], "drop")
+  const buttons = selection.getByRole("button")
+  await expect(buttons).toHaveCount(4)
+  const thumbnail = selection.getByAltText("report.png")
+  expect(await thumbnail.evaluate(node => {
+    const image = node.getBoundingClientRect()
+    const badge = node.parentElement!.getBoundingClientRect()
+    return image.top >= badge.top && image.bottom <= badge.bottom
+  })).toBe(true)
+  await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(4)
+  expect(await buttons.evaluateAll(items => items.map(item => item.getAttribute("aria-label"))))
+    .toEqual(["landscape.png", picked, "report.png", dropped].map(name => `Remove ${name}`))
+  await expect.poll(() => selection.evaluate(row => row.scrollWidth <= row.clientWidth &&
+    row.lastElementChild!.getBoundingClientRect().top >= row.firstElementChild!.getBoundingClientRect().bottom)).toBe(true)
+  await selection.getByRole("button", { name: `Remove ${picked}` }).click()
+  await expect(buttons).toHaveCount(3)
+  const delivery = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/deliver"))
+  await send(page, "Review the remaining material")
+  const payload = (await delivery).postDataJSON()
+  expect(payload.files).toEqual(["uploads/landscape.png", `uploads/${dropped}`])
+  expect(payload.images).toEqual([{ name: "report.png", mime: "image/png", data: previewPngBytes.toString("base64") }])
+  await waitForIdle(page)
+  await expect(selection).toHaveCount(0)
+})
 
 test("pastes an image as vision input, not a workspace file", async ({ page }) => {
   await freshConversation(page)
@@ -76,13 +118,13 @@ test("drops files and generic binary photos without changing their vision bytes"
       b64: jpegB64,
     },
   ]
+  const box = page.locator("[data-composer-box]")
+  const before = await box.boundingBox()
   await dropFilesOnComposer(page, files, "dragenter")
-  await expect(page.getByTestId("composer-drop-overlay")).toBeVisible()
-  await expect(page.getByTestId("composer-drop-overlay")).toContainText(
-    "Drop files to attach",
-  )
+  expect(await box.boundingBox()).toEqual(before)
+  await expect(composer(page)).toBeInViewport()
+  await expect(box.getByRole("status").filter({ hasText: "Drop files to attach" })).toHaveCount(0)
   await dropFilesOnComposer(page, files, "drop")
-  await expect(page.getByTestId("composer-drop-overlay")).toBeHidden()
   await expect(page.getByTestId("composer-attachments")).toContainText("notes.txt")
   await expect(page.getByAltText("shot.png")).toBeVisible()
   await expect(page.getByAltText("photo.jpg")).toBeVisible()

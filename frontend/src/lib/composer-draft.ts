@@ -1,7 +1,7 @@
 import { api, ApiError } from "./api"
 import { emptyPredictionDraft } from "./composer-prediction-policy"
 import { readLocalePref, resolveLocale, t } from "./i18n"
-import { isPasteImage, visionMIME, type PasteImage } from "./paste-image"
+import { isPasteImage, visionMIME } from "./paste-image"
 import { composerDraftFromStored, type Quote } from "./quote"
 
 export type ComposerDraftState = "editing" | "sending" | "uncertain"
@@ -30,6 +30,15 @@ export interface ComposerDraftRecord {
   updated_at?: string
 }
 export interface LocalDraftFile extends ComposerDraftFile { file: File; previewUrl?: string }
+
+export function draftFile(file: File, kind: ComposerDraftFile["kind"]): LocalDraftFile {
+  return {
+    id: crypto.randomUUID(), name: file.name, mime: kind === "image" ? visionMIME(file) : file.type,
+    kind, size: file.size, last_modified: file.lastModified, file,
+    previewUrl: kind === "image" ? URL.createObjectURL?.(file) : undefined,
+  }
+}
+
 export interface LocalComposerDraft extends Omit<ComposerDraftRecord, "files"> { files: LocalDraftFile[] }
 export interface ComposerDraftSnapshot {
   draft: LocalComposerDraft
@@ -194,29 +203,11 @@ export class ComposerDraftSession {
     this.startReads()
   }
 
-  replaceFiles(files: File[], kind: ComposerDraftFile["kind"], images?: PasteImage[]) {
-    const current = this.snapshot.draft.files
-    const next = files.map((file, i) => {
-      const old = current.find((row) => row.file === file && row.kind === kind)
-      if (old) return old
-      return {
-        id: crypto.randomUUID(), name: file.name, mime: kind === "image" ? visionMIME(file) : file.type,
-        kind, size: file.size, last_modified: file.lastModified, file,
-        previewUrl: kind === "image" ? (images?.[i]?.previewUrl || URL.createObjectURL?.(file)) : undefined,
-      }
-    })
-    this.update({ files: [...current.filter((row) => row.kind !== kind), ...next] })
-  }
   addFiles(files: File[], kind: ComposerDraftFile["kind"]) {
-    this.replaceFiles([...this.snapshot.draft.files.filter((file) => file.kind === kind).map((file) => file.file), ...files], kind)
+    this.update({ files: [...this.snapshot.draft.files, ...files.map(file => draftFile(file, kind))] })
   }
   addSelection(files: File[]) {
-    const incoming: LocalDraftFile[] = files.map((file) => {
-      const kind = isPasteImage(file) ? "image" : "file"
-      return { id: crypto.randomUUID(), name: file.name, mime: kind === "image" ? visionMIME(file) : file.type,
-        kind, size: file.size, last_modified: file.lastModified, file,
-        previewUrl: kind === "image" ? URL.createObjectURL?.(file) : undefined }
-    })
+    const incoming = files.map(file => draftFile(file, isPasteImage(file) ? "image" : "file"))
     this.update({ files: [...this.snapshot.draft.files, ...incoming] })
   }
 
