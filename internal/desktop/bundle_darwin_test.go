@@ -153,7 +153,7 @@ func TestPrepareBundleWritesUnderCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(dir, "zwai", "bundles") + string(filepath.Separator)
-	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, filepath.Join("zwai.app", "Contents", "MacOS", macBundleName)) {
+	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, filepath.Join("FOFA One.app", "Contents", "MacOS", macBundleName)) {
 		t.Fatalf("dest %q is not an immutable cache bundle under %q", got, want)
 	}
 }

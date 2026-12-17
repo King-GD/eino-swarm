@@ -13,6 +13,8 @@ import (
 	"syscall"
 )
 
+const cachedAppName = DisplayName + ".app"
+
 type cachedBundleReceipt struct {
 	Source     string `json:"source_sha256"`
 	Executable string `json:"executable_sha256"`
@@ -49,7 +51,7 @@ func prepareImmutableBundle(exe, cacheDir string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(temporary)
-	app := filepath.Join(temporary, "zwai.app")
+	app := filepath.Join(temporary, cachedAppName)
 	if err := writeCacheBundle(exe, app, ""); err != nil {
 		return "", fmt.Errorf("desktop: local-network app bundle: %w", err)
 	}
@@ -96,7 +98,7 @@ func verifyCachedBundle(directory, source string) (string, error) {
 	if json.Unmarshal(body, &receipt) != nil || receipt.Source != source {
 		return "", fmt.Errorf("desktop immutable bundle receipt does not match its source")
 	}
-	app := filepath.Join(directory, "zwai.app", "Contents")
+	app := filepath.Join(directory, cachedAppName, "Contents")
 	executable := filepath.Join(app, "MacOS", macBundleName)
 	for _, file := range []struct{ path, hash string }{{executable, receipt.Executable}, {filepath.Join(app, "Info.plist"), receipt.Plist}, {filepath.Join(app, "Resources", "AppIcon.icns"), receipt.Icon}} {
 		actual, err := bundleFileHash(file.path)

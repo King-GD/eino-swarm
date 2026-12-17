@@ -217,8 +217,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "composer.send": "发送",
   "composer.sendHint": "发送 (Enter)",
   "composer.model": "模型",
-  "composer.drop": "放下文件以附加",
-  "composer.adding": "正在添加文件…",
   "composer.removeNamed": "移除 {name}",
 
   "model.search": "搜索模型",
