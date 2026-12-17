@@ -1,5 +1,5 @@
 import { Folder, MessageSquare, PanelLeft, PanelRight, Share2, SquareTerminal, WifiOff } from "lucide-react"
-import { useEffect, useLayoutEffect, useState, type RefObject } from "react"
+import { useEffect, useState, type RefObject } from "react"
 
 import { AskMark } from "@/components/app/ask-mark"
 import { WaitMark } from "@/components/app/wait-mark"
@@ -69,10 +69,6 @@ export function Header({
 }) {
   const t = useT()
   const scheduled = useApp((s) => s.scheduleInboxOpen)
-  useLayoutEffect(() => {
-    // Sample after the title bar has committed the new corner background.
-    if (trafficInset) document.dispatchEvent(new Event("zwai:render-cover-change"))
-  }, [sidebarOpen, trafficInset])
   // The elapsed clock ticks here, not in App: a once-a-second setState in
   // the shell used to re-parse every markdown block in the conversation.
   const [now, setNow] = useState(() => Date.now())

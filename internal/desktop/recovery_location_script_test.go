@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"image/color"
 	"os"
 	"os/exec"
 	"testing"
@@ -18,14 +17,12 @@ func TestNativeRecoveryLocationBridgeScript(t *testing.T) {
 	if err != nil {
 		t.Fatal("Node is required to exercise the actual native recovery script:", err)
 	}
-	first := color.NRGBA{R: 40, G: 60, B: 80}
-	second := color.NRGBA{R: 215, G: 195, B: 175}
 	scripts := map[string]string{
-		"current":        recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "a53c9e1172d4b608", first, second, 0),
-		"nextChallenge":  recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "b53c9e1172d4b609", first, second, 0),
-		"nextGeneration": recoveryProbeScript("http://127.0.0.1:1234", "session-a", 3, "b53c9e1172d4b609", first, second, 0),
-		"nextSession":    recoveryProbeScript("http://127.0.0.1:1234", "session-b", 2, "b53c9e1172d4b609", first, second, 0),
-		"nextDocument":   recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "b53c9e1172d4b609", first, second, 1),
+		"current":        recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "a53c9e1172d4b608", 0),
+		"nextChallenge":  recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "b53c9e1172d4b609", 0),
+		"nextGeneration": recoveryProbeScript("http://127.0.0.1:1234", "session-a", 3, "b53c9e1172d4b609", 0),
+		"nextSession":    recoveryProbeScript("http://127.0.0.1:1234", "session-b", 2, "b53c9e1172d4b609", 0),
+		"nextDocument":   recoveryProbeScript("http://127.0.0.1:1234", "session-a", 2, "b53c9e1172d4b609", 1),
 	}
 	// A private historical output lets the exact same receiver assertions prove
 	// RED against the frozen release without rewriting shared production files.
@@ -65,6 +62,7 @@ function receiver(options = {}) {
   const calls = { add: 0, remove: 0, replace: 0, bridge: [], created: 0 };
   const window = { __zwaiRecoveryAttribution: options.attribution };
   const makeElement = () => ({
+    getContext() { return { clearRect() {}, fillRect() {} }; },
     style: {}, children: [], setAttribute() {},
     appendChild(child) { this.children.push(child); },
     replaceChildren() { calls.replace++; this.children = []; }
@@ -134,7 +132,8 @@ check("repeated probes keep one listener and emit each independent nonce after t
   assert.equal(r.locations().length, 1, "a paint probe must not duplicate location bootstrap");
   r.notify(); assert.equal(r.locations().length, 2);
   assert.equal(r.messages.filter((message) => message === "wails:runtime:ready").length, 1);
-  assert.equal(r.nodes.get("zwai-native-render-probe").children.length, 64);
+  assert.equal(r.calls.created, 1);
+  assert.equal(r.nodes.size, 1);
   r.frame(); assert.equal(r.health().length, 0);
   r.window.__zwaiRecoveryAttribution = { thread_id: "th_after_frame", draft_key: "thread:th_after_frame" };
   r.frame();
@@ -187,11 +186,12 @@ for (const options of [{ origin: "https://unrelated.invalid" }, { root: "missing
   assert.deepEqual(r.messages, []); assert.equal(r.listeners.size, 0); assert.equal(r.calls.created, 0); assert.equal(r.frames.length, 0);
   if (options.origin) assert.equal(r.window.__zwaiRecoveryDocument, undefined);
 });
-check("paint repair remains independent of listener replacement", () => {
-  const r = receiver(); r.run();
-  r.nodes.get("zwai-native-render-probe").children.pop(); r.run();
-  assert.equal(r.nodes.get("zwai-native-render-probe").children.length, 64);
-  assert.equal(r.calls.replace, 2); assert.equal(r.calls.add, 1);
+check("repeated probes reuse one inert edge and one location listener", () => {
+  const r = receiver(); r.run(); r.run("nextChallenge");
+  assert.equal(r.calls.created, 1);
+  assert.equal(r.nodes.size, 1);
+  assert.equal(r.nodes.get("zwai-paint").inert, true);
+  assert.equal(r.calls.add, 1);
 });
 console.log(JSON.stringify({ tests: results.length, failed: results.filter((result) => !result.passed).length, results }));
 if (results.some((result) => !result.passed)) process.exitCode = 1;

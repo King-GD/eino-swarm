@@ -787,7 +787,7 @@ hash, executable hash and complete App contents/modes. The case `before_launch`
 hook verifies the private copy and writes one fresh launch timestamp. Before any
 QA activation or AX request, `native_macos_mcp_startup.py` waits within the same
 scenario deadline for that case's product `ready` journal: the application's
-nonce-checked WKWebView paint result, not a test-created receipt. Read the writer's
+current challenge and WKWebView snapshot result. Read the writer's
 same-inode shared flock; reject incomplete/duplicate JSON, foreign sessions,
 nonzero generations/attempts, stale timestamps or changed live PID/birth, engine
 lease/meta/mock identity, source or bundle. Preserve each raw sample and rejoin
@@ -3437,7 +3437,7 @@ SDK seams. `cmd/zwai/desktop_recovery_focus_test.go` preserves spec-before-focus
 cancellation and the real ready/commit/committed protocol. Neither opens a host
 window. Bounded native diagnostics retain refusal/request results and sampled
 identities; unsampled facts remain unknown. A request result cannot accept
-recovery: native fault acceptance still requires fresh product nonce-ready and
+recovery: native fault acceptance still requires fresh product readiness and
 commit evidence before QA may activate the successor. No focus phase is added
 to the recovery journal/API or used to extend the deadline. Focus observation
 errors retain a safe warning and leave the original Ready/exit/context outcome
@@ -3445,26 +3445,18 @@ in control. The exit regression reaps a real child, delays publication of its
 actual Wait/EOF results, then exercises the real kernel identity refusal before
 releasing those results; observation failure cannot turn user close into retry.
 
-The render-probe cover has two independent assertions: a native screen capture
-must omit the nonce, and a WebView snapshot must still match a fresh challenge.
-`go test -race ./internal/desktop` exercises actual injected JavaScript, trusted
-RGB messages, complete/stale/missing nonce pixels and recovery transitions.
-`python3 -m unittest tools/test_native_macos_render_cover.py` compiles the actual
-Objective-C entry with view/JavaScript seams, without opening a host window;
-it checks cover-before-paint, opaque geometry, flipped/offset layout, resize,
-single-cover reuse, input/AX exclusion and failed colour preparation. This is
-also a pixel regression: an oversized native dirty rectangle must not paint
-outside the cover's own bounds or erase the rest of the window. It is
-also included in `make docs-check`. Native acceptance separately checks light
-and dark themes, both palettes, modal/settings changes and recovery in the
-isolated guest; a successful JS callback alone never accepts WebView painting.
-`frontend/e2e/render-probe-cover.spec.ts` runs the actual injected script
-against a real Radix modal and theme/settings changes. It checks background
-compositing while body pointer input is disabled and exact restoration after
-sampling. With animations disabled, it verifies next-frame notifications for
-both sidebar toggles and both theme directions inside FOFA Settings. The cover
-accepts numeric `rgb()`, `rgba()` and `color(srgb …)` computed colours, and
-reports a change only when the sampled opaque RGB value changes.
+`go test -race ./internal/desktop` runs the injected JavaScript in Node to
+check double-frame timing, location notifications and document epochs. Separate
+controller tests exercise repeated successful captures, `snapshot_error`,
+`snapshot_mismatch` and `presentation_blank` through the existing recovery budget.
+The Darwin tests pass synthetic images through the CoreGraphics adapter at
+five backing widths, replay a prior image and check a fresh edge above flat
+and transparent bodies with no window sample.
+`frontend/e2e/root-overscroll.spec.ts` runs fresh challenges with CSS zoom and
+dialogs, reads challenge pairs from page screenshots, checks focus and the
+absence of a corner block, and verifies root overscroll and
+Settings scrolling in a simulated Mac desktop shell. Browser tests cannot
+verify native trackpad elasticity, WebKit capture or successor activation.
 
 Native macOS acceptance runs in the UTM **ci-macOS** guest. The user's host
 desktop may already be running zwai; do not launch or focus another desktop
@@ -3863,7 +3855,7 @@ caller across success, long refusal output, malformed JSON, timeout and storage
 failure; legacy choose-file receipt paths remain compatible.
 
 Automatic replacement acceptance reads the successor's current session,
-generation, engine and fresh pixel-ready event before QA activation. Activating
+generation, engine and fresh renderer-ready event before QA activation. Activating
 an unready successor could unpause its health controller and manufacture the
 evidence being tested. `tools/test_native_macos_resilience_phases.py` regresses a
 helper that would create ready only when the test activates it; that helper must
@@ -6908,17 +6900,20 @@ python3 tools/model_check.py --fetch phone-roster-current phone-roster-ignore-ti
 ## Renderer recovery decision (C-034)
 
 `models/desktop/RendererRecovery.tla` checks the paint acknowledgement, not
-pixel thresholds, ScreenCaptureKit or the wall-clock grace. A WebKit match is
-healthy only when the visible body is not flat. A missed, hidden or refused
+pixel thresholds, ScreenCaptureKit or the wall-clock grace. A current WebKit
+snapshot requires challenge pixels and body contrast. A flat presented frame
+can still veto it. A missed, hidden or refused
 capture stays with the WebKit result. The first foreground failure reloads
 once; a later failure opens a successor on the same engine, and the second
 successor exhausts the budget. Leaving the foreground starts a new grace and
 does not spend it. The five-minute stable reset is outside this model.
 
-`renderer-recovery-ignore-presented` restores the decision shipped through
+`renderer-recovery-unverified-paint` accepts an unverified WebKit image
+and must break `HealthRequiresCurrentPaint`, including when window capture
+is unavailable. `renderer-recovery-ignore-presented` restores the decision shipped through
 v0.1.77 and must break `VisibleFlatIsNotHealthy`.
 `renderer-recovery-unknown-as-flat` counts an unknown capture as a blank body
-and must break `UnknownMatchStaysHealthy`. `renderer-recovery-skip-reload`
+and must break `UnknownPreservesSnapshot`. `renderer-recovery-skip-reload`
 opens a successor without the one reload and must break
 `ReplacementFollowsReload`. `renderer-recovery-background-spends` spends the
 budget while the window is away and must break `RecoveryStaysInForeground`.
@@ -6927,7 +6922,7 @@ successor and a healthy unknown capture reachable. `make model-check` includes
 these cases. The Go tests still own the sampled image and the real controller.
 
 ```bash
-python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends
+python3 tools/model_check.py --fetch renderer-recovery-current renderer-recovery-unverified-paint renderer-recovery-ignore-presented renderer-recovery-unknown-as-flat renderer-recovery-skip-reload renderer-recovery-background-spends
 ```
 
 ## Diagram paint admission (`C-005`)

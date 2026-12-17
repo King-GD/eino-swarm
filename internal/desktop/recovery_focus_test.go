@@ -4,10 +4,8 @@ package desktop
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"image/color"
 	"os/exec"
 	"regexp"
 	"sync/atomic"
@@ -192,7 +190,7 @@ func TestOwnedRecoveryCaptureUsesRealKernelBirthAndExecutable(t *testing.T) {
 		t.Fatalf("status=%d", status)
 	}
 }
-func TestRecoverySuccessorStillRequiresFocusAndMatchingNoncePixels(t *testing.T) {
+func TestRecoverySuccessorRequiresFocusCurrentChallengeAndValidSnapshot(t *testing.T) {
 	scripts, phases, ready := make(chan string, 4), make(chan RecoveryDiagnostic, 8), make(chan struct{}, 1)
 	window := &directoryRecordingWindow{}
 	host := &recoveryTestHost{window: window, windowEvents: make(map[events.WindowEventType]func()), appEvents: make(map[events.ApplicationEventType]func()), probe: func(script string) { scripts <- script }}
@@ -203,15 +201,15 @@ func TestRecoverySuccessorStillRequiresFocusAndMatchingNoncePixels(t *testing.T)
 	defer controller.shutdown()
 	var clock atomic.Int64
 	clock.Store(time.Now().UnixNano())
-	ticks, pixels := make(chan time.Time), make(chan []byte, 2)
+	ticks, snapshots := make(chan time.Time), make(chan error, 2)
 	controller.now = func() time.Time { return time.Unix(0, clock.Load()) }
 	controller.ticks = ticks
-	controller.capture = func(ctx context.Context) ([]byte, error) {
+	controller.capture = func(ctx context.Context, _ string) error {
 		select {
-		case image := <-pixels:
-			return image, nil
+		case err := <-snapshots:
+			return err
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return ctx.Err()
 		}
 	}
 	advance := func(seconds int) {
@@ -243,7 +241,7 @@ func TestRecoverySuccessorStillRequiresFocusAndMatchingNoncePixels(t *testing.T)
 	}
 	host.windowEvents[events.Common.WindowFocus]()
 	phase("resumed")
-	acknowledge := func(valid bool) {
+	acknowledge := func(snapshotErr error) {
 		t.Helper()
 		var script string
 		select {
@@ -252,29 +250,22 @@ func TestRecoverySuccessorStillRequiresFocusAndMatchingNoncePixels(t *testing.T)
 			t.Fatal("focused successor did not issue a real paint challenge")
 		}
 		challenge := regexp.MustCompile(`"challenge":"([a-f0-9]+)"`).FindStringSubmatch(script)[1]
-		data, _ := hex.DecodeString(challenge)
-		first := color.NRGBA{R: 40 + data[0]%64, G: 40 + data[1]%64, B: 40 + data[2]%64, A: 255}
-		second := color.NRGBA{R: 255 - first.R, G: 255 - first.G, B: 255 - first.B, A: 255}
-		image := probePixels(challenge, first, second, 0, 0, false)
-		if !valid {
-			image = nil
-		}
-		pixels <- image
+		snapshots <- snapshotErr
 		body := fmt.Sprintf(`{"type":"zwai:recovery","session":"session","generation":0,"challenge":%q}`, challenge)
 		controller.raw(window, body, &application.OriginInfo{Origin: controller.origin, IsMainFrame: true})
 	}
 	advance(1)
-	acknowledge(false)
+	acknowledge(errors.New("empty image"))
 	phase("probe_failed")
 	if len(ready) != 0 {
 		t.Fatal("focus and a callback accepted an empty snapshot as ready")
 	}
 	advance(5)
-	acknowledge(true)
+	acknowledge(nil)
 	phase("ready")
 	select {
 	case <-ready:
 	case <-time.After(time.Second):
-		t.Fatal("matching nonce pixels did not reach the actual successor handshake")
+		t.Fatal("valid snapshot did not reach the actual successor handshake")
 	}
 }
