@@ -1,3 +1,4 @@
+import { conversationExportEn } from "./messages-conversation-export"
 import { toolNamesEn } from "./messages-tool-names"
 import { welcomeEn } from "./messages-welcome"
 import { imageGenerationEn } from "./messages-image-generation"
@@ -24,6 +25,7 @@ import { fileWorkbenchEn } from "./messages-file-workbench"
 import { speechEn } from "./messages-speech"
 
 export const en = {
+  ...conversationExportEn,
   ...modelPolicyEn,
   ...imageGenerationEn,
   ...modelSettingsEn,
@@ -215,8 +217,6 @@ export const en = {
   "composer.send": "Send",
   "composer.sendHint": "Send (Enter)",
   "composer.model": "Model",
-  "composer.drop": "Drop files to attach",
-  "composer.adding": "Adding files…",
   "composer.removeNamed": "Remove {name}",
 
   "model.search": "Search models",
@@ -355,6 +355,9 @@ export const en = {
   "panel.copy": "Copy",
   "panel.copied": "Copied",
   "panel.thinking": "{level} thinking",
+  "panel.rejectedToolOutput": "Show the unexecuted model output",
+  "panel.traceUnavailable": "This record is unavailable. Close and reopen it to retry.",
+  "panel.traceLoading": "Loading record…",
   "panel.traceLog": "Full log ({n})",
   "usage.contextPct": "{pct}% context used",
   "usage.tokensUsed": "{used} tokens used",
@@ -565,6 +568,8 @@ export const en = {
   "notice.modelRetryResponse": "The model service returned a response that could not be decoded. Retrying.",
   "notice.modelServiceResponse": "the model service returned a response that could not be decoded",
   "notice.modelRetryIdle": "The model service stopped sending data. Retrying.",
+  "notice.scheduledToolProseRetry": "The model printed a tool call as text. The call did not run. Requesting a correction.",
+  "notice.scheduledToolProseFailed": "the model printed a tool call as text again, so that call did not run",
   "notice.scheduleClaimCheck": "The previous answer contained an unverified schedule claim. One correction was requested.",
   "notice.scheduleClaimFailed": "This turn's schedule claim could not be verified. No final answer was published (schedule_claim_unverified / {code}).",
   "notice.workerCollection": "Collecting delegated work before completing this turn.",

@@ -152,7 +152,55 @@ an unavailable cache may still leave a disabled Gateway snapshot. Connection tes
 wait until a dial has started before unmount and account for retained sockets when
 switching PCs; a reused valid ticket intentionally avoids another connect request.
 
+## Conversation export and explicit sharing (F-423 / C-066)
+
+Run the projection, file, origin, account and gateway adapter checks with
+
+```sh
+go test -race -cover -timeout 2m ./internal/store ./internal/engine ./internal/conversationdoc ./internal/server ./internal/remote ./internal/desktop -run 'Test(Conversation|PDF|SelectionBinds|FailureClassification)'
+cd frontend
+npm run lint
+npm test -- conversation-export desktop-account-menu i18n
+npm run e2e -- conversation-export.spec.ts --workers=1 --retries=0
+```
+
+The Quality workflow selects these Go checks, the `conversation-share` TLC
+cases and the browser scenario for changes to the export and share modules.
+The model includes the previously observed JSON null to index-zero conversion.
+Use independent ports, data and output directories for concurrent browser
+runs. The browser test checks saved messages, downloaded bytes, hidden title,
+account refusal and stale selection. The component tests exercise explicit
+consent, ambiguous creation, disabled controls and owner revocation.
+
+For a cross-service check, use an isolated gateway with a temporary approved
+desktop account. Select part of a synthetic conversation, hide its title,
+create a link once, then open it in a fresh signed-out browser. Check the
+actual read response, rendered inert markup and absence of requests to
+message URLs. Delete the original thread, revoke in the account menu and
+verify a fresh read returns 404. Keep codes and credentials out of reports.
+
+Native save acceptance uses the isolated guest lifecycle in
+[NATIVE_TESTING_FAST_PATH.md](NATIVE_TESTING_FAST_PATH.md). Check the real
+save panel, chosen file bytes and cancellation independently of Web downloads.
+
 ## Desktop task continuation (F-136 / C-065)
+
+Use `internal/pairing.OpenInitiator` for a fresh Go client connection with
+one outgoing session, including the phone fixtures. Pairlink can return its
+link before the initial discovery write finishes. The first request could
+then be dropped despite a successful send. The helper waits for the matching
+setup callback within the caller's context. A shared receiving socket keeps
+its existing callback.
+
+Run `go test -race -count=1 ./internal/pairing ./internal/desktoppair`.
+The ordering tests hold setup open, release it on either side of the opener
+return, reject a different link, peer or session and check cancellation.
+`TestDesktopFirstCallAfterEncryptedOpen` runs two desktop services against a
+loopback relay and scripted account replies. It requires one dispatch and
+the matching response. Keep the first version refusal in
+`TestHostUpdateRequiresReadyEngineAndCurrentPairedLink` as the first RPC.
+Offline host tests register Stop before Start so even a failed registration
+cannot continue dialing during later tests.
 
 Run the affected race suites in `internal/engine`, `internal/desktoppair`,
 `internal/peerfiles`, `internal/peerresource`, `internal/server`,
@@ -182,8 +230,13 @@ Run them serially when sharing device identities. Both start two real engines.
 The phone test sends ordinary text over Pairlink and observes the manager
 and sub-agent HTTP model requests. It checks that the manager delegates
 through `continue_desktop_task` and receives the final result with an optional
-graph source reference. The `desktop_peer` definition and original source
-evidence reach only the child.
+graph source reference. The local delegation and phone model fixtures require
+exactly one unchanged child answer. An optional passage must name the same
+reference and repeat that answer exactly, with no extra fields. Run
+`TestPhoneContinuationAcceptsChildAnswerWithOptionalCitation` and
+`TestPeerCompletionRequiresOneUnchangedResultAndMatchingSource` without
+Gateway credentials to check the model handler and malformed annotations.
+The `desktop_peer` definition and original source evidence reach only the child.
 The child reads B's task and verified file and produces an output in A's
 current task. The test checks the output through ordinary phone file RPC
 and verifies that B's task stays intact.
@@ -8234,6 +8287,23 @@ results in one request, blank recovery can end with text in the same run,
 requests keep automatic tool selection, explicit quiet reports keep precedence,
 and wholly empty output and Stop retain their bounded failure/cancellation.
 No external model is called.
+The XML regression in that fixture checks that two unexecuted calls never
+reach answer admission. `internal/engine/scheduled_tool_prose_test.go` also
+splits tags across stream chunks, checks on-disk effects and actual tool
+results before and after correction, and covers quotes, storage refusal and
+independent empty-reply recovery. A human steer during the original HTTP
+request must reach the next request once and preserve the diagnostic.
+`schedule_completion_restart_test.go` replaces the engine while the correction
+is in flight and checks recovery of pre-upgrade private candidates. The
+replacement must retain the original turn, run and spent allowance.
+If storage refuses both rejection and terminal cleanup, the failed run and
+terminal error must survive. After storage recovers, a fresh engine must clear
+the private candidate without another model request or any tool execution.
+`schedule_answer_responses_test.go` inspects the actual Responses input for
+replayed text, a stale continuation ID and retained reasoning.
+`ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT=1` selects the offline Web suite
+which checks Chat and full Trace before and after reload.
+`mobile/e2e/api-error.spec.ts` covers paired-phone retry and failure replay.
 The desktop notice reducer and localization tests distinguish this continuation
 from a genuine model error while preserving older retry envelopes.
 `frontend/src/lib/schedule-view.test.ts` and
@@ -9129,7 +9199,7 @@ Several things are tested here, some as pure logic and some in jsdom:
   steers or drops a row after a confirm, and Clear queue asks first.
   A prefill also drops pasted images and pending files, so that Enter stays
   a follow-up.
-  File drop onto the box (`composer-drop.ts`) arms a dashed overlay, then
+  Dragging files over the box leaves it unchanged. Drop (`composer-drop.ts`)
   splits images into vision thumbs and other files into workspace chips
   (`composer-attachments.tsx`). A png/jpeg/gif/webp whose drop type is empty,
   a generic binary, or a UTI is still a thumb; the vision body claims
@@ -9663,7 +9733,7 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/agent-roster.spec.ts` | Agents opens on last update, newest first; Name flips between Z to A and A to Z and the rows follow the label; Created flips between oldest and newest |
 | `e2e/worker-roster-history.spec.ts` | opt-in loopback model adapter: a later turn queries an existing finished worker, emits no new spawn call/event, survives reload and exposes its Trace |
 | `e2e/work-fold.spec.ts` | live work starts expanded under its activity and elapsed time; click collapses the list. Completed process details open from the elapsed-time row |
-| `e2e/conversation.spec.ts` | a full swarm turn, user-mode work folded behind one live ticker (`work-fold` + `swap-line` + `MarqueeText` shimmer or left-to-right scroll), a live status line marked as sweeping while the turn runs, opening a sub-agent (back control beside the scroller, not sticky on it; system prompt from the chrome; log at the live edge; a collapsed `write` opens to the file body, not `Updated file`), a generated sidebar title from the opening message (not the raw request, not a transcript row), a chart in the scripted answer with Chart/Table tabs (reload returns to the home page with nothing selected; reopening the row replays the chart), scrolling up mid-stream leaving the viewport put and a jump-to-latest control returning to the live edge (developer view, so spawn rows exist to overflow), switching conversations landing at the latest turn rather than the top of the history (latest jump-rail tick current), context carried across turns, jumping to an earlier user message from the left rail (latest tick current while idle at the live edge), Enter while `wait_agents` is pending queuing a follow-up until the turn finishes, the corner button swapping from Stop to Send once that draft is typed and the click queueing without leaving Working, **Steer** on that queued row injecting and emptying the tray, **Steer** after Stop starting that leftover row as the next user turn, pulling a queued row into the composer and Enter queueing that edit at the back of the FIFO, a pencil on unread steering doing the same, **Steer** (⌘Enter while `wait_agents` is pending) pinning unread steering under the working line with Interrupt and Delete, retracting an unread steer so the turn stays Working, Interrupt aborting the current tool without cancelling the turn, **Stop** while a tool is in flight leaving no spinner next to the interrupted banner, hovering a user request or the last finished answer fading in the reserved event clock without a layout jump, copying or editing a sent message in place so Send restarts from that bubble and clears everything below, file upload appearing in the Files panel with the user bubble naming `uploads/brief.txt`, collapsing a workspace directory in Files and filtering to a nested file, dropping a file and an image onto the composer (overlay, then a workspace chip vs a vision thumb), the turn id on the Trace summary with the event log folded until Full log, an IME-confirming Enter leaving the draft in the box, the manager tool-round cap pausing for Continue/Stop instead of dumping eino's iteration error, and that pause opening Settings → Swarm focused on Manager tool rounds, and switching the catalog model from a grouped searchable picker (Refresh models / Edit providers) so a reload still sends that name, and the composer context ring plus Trace usage after a turn (reload keeps the ring; the snapshot never lands as a transcript row), `/` listing goal, plan and compact without a 0% hint on an empty chat, pinning a standing objective, starting it from the banner without a human message, editing it in place, compacting without rewriting user bubbles (a labelled disclosure expands the briefing inline), auto-compacting at a low token budget with a secondary compressed status and the same briefing control, a scripted run hiding its completed goal strip while preserving the completion notice, and a one-round ReAct slice leaving a standing objective running until completion instead of pausing it as two Worked-for sessions, `/plan` (`e2e/plan.spec.ts`) showing a Planning banner and an `ask_user` form above the composer, with retry and draft preservation, then an answered record inside the completed process disclosure (**Your answer needed**, still `border-ask`, no ring or ping on the card; **Your turn** on the title bar with a pinging `ask-mark`; a numbered choice then Submit continues the same turn), then Implement remounting work and leaving planning |
+| `e2e/conversation.spec.ts` | a full swarm turn, user-mode work folded behind one live ticker (`work-fold` + `swap-line` + `MarqueeText` shimmer or left-to-right scroll), a live status line marked as sweeping while the turn runs, opening a sub-agent (back control beside the scroller, not sticky on it; system prompt from the chrome; log at the live edge; a collapsed `write` opens to the file body, not `Updated file`), a generated sidebar title from the opening message (not the raw request, not a transcript row), a chart in the scripted answer with Chart/Table tabs (reload returns to the home page with nothing selected; reopening the row replays the chart), scrolling up mid-stream leaving the viewport put and a jump-to-latest control returning to the live edge (developer view, so spawn rows exist to overflow), switching conversations landing at the latest turn rather than the top of the history (latest jump-rail tick current), context carried across turns, jumping to an earlier user message from the left rail (latest tick current while idle at the live edge), Enter while `wait_agents` is pending queuing a follow-up until the turn finishes, the corner button swapping from Stop to Send once that draft is typed and the click queueing without leaving Working, **Steer** on that queued row injecting and emptying the tray, **Steer** after Stop starting that leftover row as the next user turn, pulling a queued row into the composer and Enter queueing that edit at the back of the FIFO, a pencil on unread steering doing the same, **Steer** (⌘Enter while `wait_agents` is pending) pinning unread steering under the working line with Interrupt and Delete, retracting an unread steer so the turn stays Working, Interrupt aborting the current tool without cancelling the turn, **Stop** while a tool is in flight leaving no spinner next to the interrupted banner, hovering a user request or the last finished answer fading in the reserved event clock without a layout jump, copying or editing a sent message in place so Send restarts from that bubble and clears everything below, file upload appearing in the Files panel with the user bubble naming `uploads/brief.txt`, collapsing a workspace directory in Files and filtering to a nested file, dropping a file and an image onto the composer (unchanged composer during drag, then a workspace chip vs a vision thumb), the turn id on the Trace summary with the event log folded until Full log, an IME-confirming Enter leaving the draft in the box, the manager tool-round cap pausing for Continue/Stop instead of dumping eino's iteration error, and that pause opening Settings → Swarm focused on Manager tool rounds, and switching the catalog model from a grouped searchable picker (Refresh models / Edit providers) so a reload still sends that name, and the composer context ring plus Trace usage after a turn (reload keeps the ring; the snapshot never lands as a transcript row), `/` listing goal, plan and compact without a 0% hint on an empty chat, pinning a standing objective, starting it from the banner without a human message, editing it in place, compacting without rewriting user bubbles (a labelled disclosure expands the briefing inline), auto-compacting at a low token budget with a secondary compressed status and the same briefing control, a scripted run hiding its completed goal strip while preserving the completion notice, and a one-round ReAct slice leaving a standing objective running until completion instead of pausing it as two Worked-for sessions, `/plan` (`e2e/plan.spec.ts`) showing a Planning banner and an `ask_user` form above the composer, with retry and draft preservation, then an answered record inside the completed process disclosure (**Your answer needed**, still `border-ask`, no ring or ping on the card; **Your turn** on the title bar with a pinging `ask-mark`; a numbered choice then Submit continues the same turn), then Implement remounting work and leaving planning |
 | `e2e/quotes.spec.ts` | Editable annotations, Add to chat during streaming, and literal tags in the quote and request after reload. The `quoted-payload` TLC cases cover cross-role nesting, partial framing and escape collisions. Both clients exercise the shared codec; `TestTitleKeepsLiteralTagsInTheirOwnBlock` and `TestSideChatPreviewStartsAtTheRequestWithoutAnOrphanedCloser` check Go extraction and bounded SQL projection. |
 | `e2e/terminal-quotes.spec.ts` | selecting real integrated-terminal text, using the shared Add to chat action, preserving its source context in the current composer draft across refresh, and submitting that reference separately from the user request |
 | `e2e/skill-copy.spec.ts` | a skill copied from one project into another stays on its own file: the copy names where it came from, **Update** brings a later source change across, **Cancel** keeps a local edit when both sides changed, **Replace with source** then takes the source text, and the source file does not gain the local edit |

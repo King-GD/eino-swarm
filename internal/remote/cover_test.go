@@ -124,6 +124,7 @@ func TestHostRegisterFailureStaysOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := New(e, cfg, nil)
+	t.Cleanup(h.Stop)
 	h.Start()
 	if h.Status().Online || h.Status().Error == "" {
 		t.Fatalf("%+v", h.Status())
@@ -134,6 +135,7 @@ func TestHostRegisterFailureStaysOffline(t *testing.T) {
 func TestDisabledHostDoesNotDial(t *testing.T) {
 	e := testEngine(t)
 	h := New(e, e.Config(), nil)
+	t.Cleanup(h.Stop)
 	h.Start()
 	h.Start()
 	if h.Status().Online {

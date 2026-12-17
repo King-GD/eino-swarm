@@ -107,6 +107,9 @@ func appOptions(opts Options) application.Options {
 		},
 		OnShutdown: opts.OnShutdown,
 		RawMessageHandler: func(window application.Window, message string, origin *application.OriginInfo) {
+			if handleConversationFile(opts.URL, window, message, origin) {
+				return
+			}
 			if caption != nil {
 				caption(window, message, origin)
 			}

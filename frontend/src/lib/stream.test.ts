@@ -142,6 +142,7 @@ describe("the event stream", () => {
     "graph_enrichment_call",
     "graph_enrichment_parse",
     "model_attempt_rejected",
+    "scheduled_tool_prose_rejected",
   ])("delivers the named desktop Trace diagnostic %s without adding a phone push kind", (kind) => {
     const onEvent = vi.fn()
     const onGraph = vi.fn()
@@ -223,7 +224,7 @@ describe("the event stream", () => {
   it("subscribes to every kind the server sends", () => {
     subscribeEvents("th_1", { onEvent: vi.fn() })
     expect([...FakeEventSource.last.listeners.keys()]).toEqual([
-      ...KINDS, ...GRAPH_ENRICHMENT_TRACE_KINDS, "model_attempt_rejected", "ready", "goal_verification", "panel_ready", "panel_update", "panel_error", "graph_updated",
+      ...KINDS, ...GRAPH_ENRICHMENT_TRACE_KINDS, "model_attempt_rejected", "scheduled_tool_prose_rejected", "ready", "goal_verification", "panel_ready", "panel_update", "panel_error", "graph_updated",
     ])
     for (const kind of wireKinds) {
       expect(KINDS).toContain(kind)

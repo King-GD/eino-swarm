@@ -8,6 +8,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Scheduled checks no longer publish an unexecuted tool call printed as
+  answer text. The manager gets one chance to send a structured call or a
+  text result. A repeat visibly fails the check. Trace keeps the original
+  output for diagnosis.
+- Cross-desktop phone tests now recognize the optional graph citation on an
+  unchanged child answer and reject mismatched or extra content (Issue #248).
+- A desktop opening a task on another computer now waits for Pairlink setup
+  before sending its first request. The paired-phone Go fixtures use the same
+  check, and offline test hosts stop reconnecting at teardown (Issue #248).
 - `make test-go` Pairlink LAN direct tests no longer need a real LAN peer or
   macOS Local Network permission: they use a hermetic loopback listener, and
   the host admits a peer from any advertised candidate subnet so multi-homed
@@ -22,6 +31,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   otherwise make `make test-go` report an unrelated side chat change.
 
 ### Added
+
+- 桌面端和 Web 端可选择对话消息，在本机导出 PDF 或 Markdown。登录支持分享的网关后，可核对内容并明确确认，生成有期限的只读链接，之后可在账号菜单撤销。
 
 - 已配对的手机可在菜单里检查 Mac 上的 zwai 更新，核对主机和版本后确认升级。Mac 校验安装包并重启应用，手机重连后可查看恢复进度和结果。
 
@@ -43,6 +54,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   so operators can correlate the two observations without task content.
 
 ### Changed
+
+- 桌面端与 Web 端工作区源码文件预览改为复用 `CodeBlock` 与 Shiki 语法高亮（补充 `jsonc`、`jsonl`、`ndjson` 等后缀映射，超长单行或超大文件保持完整纯文本），默认保留缩进并横向滚动，消除窄栏下折行导致的空行与缩进错位；共享 Shiki 高亮配色切换为 `one-light` / `one-dark-pro`，提升 JSON 键值与各类 token 的明暗区分度。
 
 - 桌面端和 Web 端的网关工具行直接显示单独的 `progress_message` 文案，省略字段名。单个参数的行内显示上限从 96 提高到 120 个字符，多行或多个参数仍可展开查看。
 - 「设置 → 记忆」只保留一个常用开关。启用后，可展开「高级设置」或直接搜索复盘、召回、归档及用量选项。关闭再开启会沿用原设置。
@@ -70,6 +83,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - 修复自动压缩后丢失 Gateway 托管工具分析结果的问题。摘要模型可读取带有效正文的已完成工具回执。已完成的云端 Agent 回答按调用拼接后单独保留，数字和口径可通过 Trace 序号核对。过长或缺少开头的回答仅保留原文位置，推理和空状态不进入摘要。#249
 
 - 工作图谱可以识别放错位置的待办更新、带独立证据的内嵌主体和部分被转成字符串的数组。证据编号更短，引用错误时会指出具体位置，并在来源已核实的情况下返回可选原文片段。
+- macOS 本地运行 `go run ./cmd/zwai desktop` 时使用 `FOFA One.app` 作为缓存包名，让 Dock 显示名与窗口标题一致。
 
 - 在任务中途关闭记忆后，主管和子任务不能再打开已挂载的技能或项目主题，拒绝的读取不增加技能查看次数。只关闭相关上下文时仍可查阅技能。
 - 主管等待模型回复时，如果你关闭记忆或移走会话，迟到的笔记和技能操作也会被拒绝。原项目和新项目都不会收到这次写入。
@@ -153,6 +167,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - 仅安装手机端依赖时，TypeScript 也能解析共享 Markdown 组件的依赖，手机端可独立构建。
 - 修复任务失败后点击「重试」、执行途中再重启引擎时，旧错误导致任务停止的问题。恢复时会保留原回合和已完成的工具进度。
 - 长回答末尾的「下一步」选项会优先出现在推荐中，按原顺序每项一条，剩余位置再补充其他建议。
+- Desktop and Web keep pending images and workspace files together inside the composer, in selection order, with bounded internal scrolling. Dragging files over the composer leaves the draft and existing attachments visible without resizing the box. On the home screen, the greeting and composer top edge stay anchored while drafts grow downward, and FOFA's static home earth keeps a stable size while softly dimming and hiding suggestions until the draft is cleared.
 - 定时检查和“立即运行”连续提交相同报告时，系统会核验已收到的结果，避免模型持续调用报告工具。同一轮重复指定相同周期会保留原定检查时间。升级时，仍待核验的连续相同报告只发布一次，原始回执保留。
 - 启用相关项目上下文后，主管和子智能体同批查阅专题并提交文件时，先返回原文，拒绝本次文件写入或编辑。提交计划和改动笔记、技能也要分开发出。
 - 实施计划时只采用会话中已保存的草稿。首次保存失败后残留的文件不能用来启动执行。

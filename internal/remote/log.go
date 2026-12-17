@@ -175,7 +175,7 @@ func phoneRetryNoticeVisible(text string) bool {
 		return false
 	}
 	switch payload.Reason {
-	case "workers_uncollected", "schedule_claim_unverified", "context_overflow", "invalid_tool_json", "rate_limited",
+	case "workers_uncollected", "schedule_claim_unverified", "scheduled_tool_prose", "context_overflow", "invalid_tool_json", "rate_limited",
 		"model_unavailable", "model_response_invalid", "model_transport", "model_idle":
 		return true
 	default:

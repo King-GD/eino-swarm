@@ -5,18 +5,19 @@ import { CopyButton } from "@/components/app/copy-button"
 import { FilePreviewMedia } from "@/components/app/file-preview-media"
 import { HtmlFilePreview, PackageFilePreview, TableFilePreview } from "@/components/app/document-preview"
 import { MemoMarkdown } from "@/components/app/markdown"
-import { SOURCE_KIND_CLASS } from "@/components/app/source-code"
 import { WidePreviewDialog } from "@/components/app/wide-preview-dialog"
 import { Button } from "@/components/ui/button"
+import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block"
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { api } from "@/lib/api"
 import type { FileLocation } from "@/lib/types"
 import { isHtmlPreviewPath, tableDelimiter } from "@/lib/documents/kind"
 import { MAX_RENDERED_PREVIEW_CHARS } from "@/lib/file-preview"
+import { HighlightedLines } from "@/lib/highlighted-lines"
+import { highlightLanguageFromPath } from "@/lib/highlighter"
 import { formatFileReference } from "@/lib/panel-width"
 import { isMarkdownPath } from "@/lib/read-result"
 import { desktopShell } from "@/lib/shell"
-import { languageFromPath, tokenizeSource } from "@/lib/source-highlight"
 import { useFilePreview } from "@/lib/use-file-preview"
 import { FilePreviewImage } from "@/components/app/file-preview-image"
 import { useT } from "@/lib/use-t"
@@ -64,6 +65,7 @@ export function FilePreviewPane({
   const markdown = file?.kind === "text" && isMarkdownPath(path) && file.text.length <= MAX_RENDERED_PREVIEW_CHARS
   const html = file?.kind === "text" && isHtmlPreviewPath(path) && file.text !== ""
   const delimiter = file?.kind === "text" && file.text !== "" ? tableDelimiter(path) : undefined
+  const source = file?.kind === "text" && file.text !== "" && !(html && mode === "preview") && !(delimiter && mode === "preview") && !(markdown && mode === "preview")
   const fill = file?.kind === "image" || (html && mode === "preview") || (file?.kind === "document" && file.format === "epub")
   const name = path.slice(path.lastIndexOf("/") + 1)
   const showDownload = !desktopShell()
@@ -146,9 +148,9 @@ export function FilePreviewPane({
           ) : null}
         </div>
       </div>
-      <section aria-label={t("files.content")} aria-busy={loading} className={`thin-scrollbar min-h-0 min-w-0 flex-1 ${file?.kind === "image" ? "overflow-hidden" : fill ? "flex flex-col overflow-hidden" : "overflow-auto p-5"}`}>
-        {loading ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{t("files.loading")}</p> : null}
-        {error ? <p role="alert" className="wrap-break-word text-sm text-destructive">{error}</p> : null}
+      <section aria-label={t("files.content")} aria-busy={loading} className={`thin-scrollbar min-h-0 min-w-0 flex-1 ${file?.kind === "image" ? "overflow-hidden" : fill ? "flex flex-col overflow-hidden" : source ? "flex flex-col gap-3 overflow-hidden p-5" : "overflow-auto p-5"}`}>
+        {loading ? <p role="status" className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{t("files.loading")}</p> : null}
+        {error ? <p role="alert" className="shrink-0 wrap-break-word text-sm text-destructive">{error}</p> : null}
         {file?.kind === "download" ? <p className="text-sm text-muted-foreground">{t(file.reason === "too-large" ? "files.tooLarge" : "files.unsupported")}</p> : null}
         {file?.kind === "image" && url ? <FilePreviewImage key={url} src={url} name={name} /> : null}
         {(media || file?.kind === "audio") && url ? <FilePreviewMedia key={key} kind={media?.kind ?? "audio"} src={url} name={name} playLabel={t("files.play")}
@@ -213,16 +215,30 @@ export function FilePreviewDialog({
   )
 }
 
+const MAX_HIGHLIGHT_LINE_CHARS = 4 * 1024
+
+function hasOverlongLine(text: string): boolean {
+  let start = 0
+  while (start < text.length) {
+    const nl = text.indexOf("\n", start)
+    const end = nl < 0 ? text.length : nl
+    if (end - start > MAX_HIGHLIGHT_LINE_CHARS) return true
+    if (nl < 0) break
+    start = nl + 1
+  }
+  return false
+}
+
 function FileSource({ path, text }: { path: string; text: string }) {
-  const tokens = useMemo(() => {
-    const lang = languageFromPath(path)
-    return lang && text.length <= MAX_RENDERED_PREVIEW_CHARS
-      ? tokenizeSource(text, lang)
-      : [{ kind: "text" as const, text }]
+  const lang = useMemo(() => {
+    if (text.length > MAX_RENDERED_PREVIEW_CHARS || hasOverlongLine(text)) return undefined
+    return highlightLanguageFromPath(path)
   }, [path, text])
   return (
-    <pre data-testid="file-source" className="min-w-0 whitespace-pre-wrap wrap-break-word font-mono text-sm wrap-anywhere">
-      <code>{tokens.map((token, i) => <span key={i} className={SOURCE_KIND_CLASS[token.kind] || undefined}>{token.text}</span>)}</code>
-    </pre>
+    <CodeBlock className="min-h-0 max-h-full text-(length:--code-font-size)">
+      <CodeBlockContent data-testid="file-source" className="min-h-0 flex-1">
+        {lang ? <HighlightedLines text={text} lang={lang} /> : text}
+      </CodeBlockContent>
+    </CodeBlock>
   )
 }

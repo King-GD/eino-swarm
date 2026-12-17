@@ -24,7 +24,9 @@ func TestTraceOnlyPrintsPublicRowsOfTheNamedTurn(t *testing.T) {
 	if err := st.CreateThread(other); err != nil {
 		t.Fatal(err)
 	}
+	rejected := "<function=inspect>\n<parameter=items>" + strings.Repeat("item ", 350) + "</parameter>\n</function>"
 	for _, row := range []store.Event{
+		{ThreadID: turn.ThreadID, Kind: "scheduled_tool_prose_rejected", MessageID: "output-id", Text: rejected},
 		{ThreadID: turn.ThreadID, Kind: "tool_call", WorkRecordPayload: true, Text: `update_graph({"kind":"repo","attrs":{"credential":"private-marker","path":"safe-path"}})`},
 		{ThreadID: turn.ThreadID, Kind: "engine_restart_checkpoint", Text: `{"kind":"repo","attrs":{"credential":"checkpoint-marker","path":"safe-checkpoint"}}`},
 		{ThreadID: other.ID, Kind: "tool_result", Text: "cross-thread-event"},
@@ -64,6 +66,9 @@ func TestTraceOnlyPrintsPublicRowsOfTheNamedTurn(t *testing.T) {
 		}
 		if strings.Count(out, "generation=") != 1 || !strings.Contains(out, "generation=3") {
 			t.Error("trace lost the recorded worker generation or invented a legacy one")
+		}
+		if !strings.Contains(out, "scheduled_tool_prose_rejected") || strings.Contains(out, rejected) != (len(args) == 2) {
+			t.Errorf("unexpected rejected output preview or full Trace for %v", args)
 		}
 	}
 }

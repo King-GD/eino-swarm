@@ -585,6 +585,45 @@ cause is retained. An early failure returns without opening the native window.
 Normal presence release does not report a terminal failure. No path replaces the
 engine or changes the frontend's presence ownership.
 
+## Conversation export and sharing (`F-423`, `C-066`)
+
+These local endpoints require a loopback peer and host, reject foreign origins
+and cross-site requests, and set `Cache-Control: no-store`. Submit a single
+`application/json` object, at most 512 KiB, with no extra, repeated, case-aliased
+or null fields. POST and DELETE follow the regular startup and backup gates.
+
+| Request | Input and response |
+| --- | --- |
+| `GET /api/threads/:id/export` | Returns `{title,messages:[{role,text}],revision}` from a consistent saved snapshot. Roles are `user` and `assistant`. The revision is opaque and specific to this thread and content. |
+| `POST /api/threads/:id/export` | Send `revision`, a nonempty strictly increasing array of zero-based `indices`, optional `hide_title` (defaults to false), `format` (`pdf` or `markdown`) and `locale` (`en` or `zh`). Returns an attachment of type `application/pdf` or `text/markdown; charset=utf-8`. No destination path is accepted. |
+| `GET /api/conversation-shares` | Returns `{origin,username,display_name?,account,shares}`. The opaque account binding protects an action against a change of origin, login or device. The list contains management `id`, `title`, `created_at` and `expires_at`. Times use RFC 3339. No link credentials are returned. |
+| `POST /api/threads/:id/shares` | Send the preview `revision` and `indices`, an explicit boolean `hide_title`, `account`, `expires_in_days` (1, 7 or 30) and `confirmed:true`. 201 returns the management fields plus `url`, only once. |
+| `DELETE /api/conversation-shares/:share` | Send `{"account":"<binding>"}` for the management ID. Acknowledged revocation returns 204. |
+
+An empty or invalid selection returns 400 `invalid_selection`. A stale preview
+returns 409 `export_changed`. Re-read the preview and ask the person to select
+again. The local source limits are 50,000 eligible events and 32 MiB of their
+text. An oversized source or a PDF exceeding 1,000 pages returns 413
+`export_too_large`. A missing thread returns 404.
+
+The engine reads the current desktop credential privately. It verifies the
+bootstrap owner and host and discovers `conversation_sharing` v1 from the
+same-origin `/client/models/v1/capabilities` response. Only the supported
+`/client/desktop/v1/shares` management path and `/share` viewer are accepted.
+No redirects are followed. Only a confirmed create forwards selected prose
+and the optional title, with the lifetime and confirmation. Gateway v1 allows
+20 active links per account, a 1,024-byte title, 10,000 messages and a 2 MiB
+request. Each read link ends in `/share#<32-character base64url code>`. The
+public page sends the code to `POST /share/read` on its own origin, separately
+from the authenticated management API.
+
+| Sharing refusal | Action |
+| --- | --- |
+| 400 `share_request` or 413 `share_size` | Correct the selection or choose a local file. |
+| 409 `share_login`, `share_changed` or `share_limit` | Sign in, review the account and its links, or revoke an old grant. |
+| 501 `share_unsupported` | Use local export with this gateway. |
+| 502 `share_unavailable` or `share_uncertain` | Refresh the active list. A lost creation response may have left an active grant. Never automatically retry publication. |
+
 ## Backup and restore (`F-422`, `C-044`)
 
 A backup is a zip named `*.zwai-backup` with `manifest.json`. The same package
@@ -3865,7 +3904,8 @@ shortening only the bounded detail text.
 | `workers_collection_declined` | internal durable refusal of this exact worker-collection wait before acknowledging a human decline; contains `wait_id`, `worker_ids` and `workers`. Refused and not stored once `workers_collection_resumed` for that wait exists. Cold recovery cannot turn the old automatic wait back on. Not a completion or model-call receipt |
 | `worker_progress` | Trace receipt committed with an ordinary turn's verified progress message. Text is a JSON array of the still-pending successor workers with `agent_id`, `role`, `generation` and `running`. The original turn remains running and still owns collection of those workers. Phone watch advances through the receipt, and compact phone history skips it. |
 | `model_backoff` | a wait observation or private-candidate deferral, not a sent request or new retry allowance. Origin JSON is `{scope:"origin",cooldown_id,attempt,wait_ms}` on the actual caller/turn: cooldown_id is an opaque process-local service-generation identity shared across roles, with no endpoint; positive wait_ms is observed remaining cooldown (sub-millisecond waits use 1), and 0 means an active probe has not yet yielded valid content and its remaining wait is unknown. Only one recovery probe is admitted after cooldown; its first decoded nonempty body, reasoning or tool-call delta admits other requests while the stream stays open. Headers, role-only/empty/usage-only deltas and error frames do not admit them. Only the probe's final result resets or advances failures; concurrent results during that probe cannot change the streak or a later generation. A failed probe renews cooldown without cancelling already admitted requests; non-streaming Generate waits for its complete result. PC/phone chat and history show one timed row per conversation/generation and omit zero-delay probe rows; Trace keeps each caller observation. Candidate JSON instead uses `{scope:"schedule_answer",attempt,wait_ms,code,candidate_id}` as described below. Legacy rows may omit the added fields. |
-| `model_retry` | the manager hit a recoverable ChatModel failure and re-entered this turn. `text` is JSON `{attempt,cap,reason?}`. `reason` selects the transcript notice: `invalid_tool_json` (the model returned a tool call that was not valid JSON), `model_response_invalid` (the SDK cannot decode the model HTTP response or stream, including a wrong field type; the turn did not reach a tool), `rate_limited`, `model_unavailable` (HTTP 500/502/503/504/529), `model_transport` (dropped stream or connection reset), `model_read_timeout` (transport timeout reading a started response), `model_idle` (silence after the first byte). Older rows omit `reason` and keep the generic retry line. `reason: "context_overflow"` is separate: the endpoint rejected the call because the prompt plus the requested output does not fit the window. That notice names the window, the turn compacts once, and a second rejection ends the turn with `the prompt plus the requested output exceeds this model's context window; automatic compact could not free enough space. Lower Max completion tokens in Settings → Swarm, or shorten the request, then retry`. A repeating schedule that ends that way is paused. When the in-turn retries are exhausted, the turn error is the same class: `the model returned a tool call that was not valid JSON`, `the model service is rate limiting requests`, `the model service is unavailable`, `the model service returned a response that could not be decoded`, `the connection to the model service dropped`, or `model response read timed out`. An exhausted idle timeout keeps the sentence that names how long the model sent no data. A trailing tool call whose arguments are not valid JSON is refused before the next model request and then dropped, so that payload is not sent and a `400 Unterminated string` cannot repeat. `reason: "scheduled_no_activity"` is the scheduled-check continuation, not a model failure |
+| `model_retry` | the manager hit a recoverable ChatModel failure and re-entered this turn. `text` is JSON `{attempt,cap,reason?}`. `reason` selects the transcript notice: `invalid_tool_json` (the model returned a tool call that was not valid JSON), `model_response_invalid` (the SDK cannot decode the model HTTP response or stream, including a wrong field type; the turn did not reach a tool), `rate_limited`, `model_unavailable` (HTTP 500/502/503/504/529), `model_transport` (dropped stream or connection reset), `model_read_timeout` (transport timeout reading a started response), `model_idle` (silence after the first byte). Older rows omit `reason` and keep the generic retry line. `reason: "context_overflow"` is separate: the endpoint rejected the call because the prompt plus the requested output does not fit the window. That notice names the window, the turn compacts once, and a second rejection ends the turn with `the prompt plus the requested output exceeds this model's context window; automatic compact could not free enough space. Lower Max completion tokens in Settings → Swarm, or shorten the request, then retry`. A repeating schedule that ends that way is paused. When the in-turn retries are exhausted, the turn error is the same class: `the model returned a tool call that was not valid JSON`, `the model service is rate limiting requests`, `the model service is unavailable`, `the model service returned a response that could not be decoded`, `the connection to the model service dropped`, or `model response read timed out`. An exhausted idle timeout keeps the sentence that names how long the model sent no data. A trailing tool call whose arguments are not valid JSON is refused before the next model request and then dropped, so that payload is not sent and a `400 Unterminated string` cannot repeat. Scheduled checks use `scheduled_no_activity` for an empty reply and `scheduled_tool_prose` for an unexecuted call printed as text. Each allows one correction in that turn |
+| `scheduled_tool_prose_rejected` | Manager diagnostic for one rejected output. The live stream and conversation log carry `turn_id`, `seq` and `message_id` with empty text. `GET /api/trace/:turn` includes the original text. No tool call or result is synthesized. |
 | `title` | the conversation was named; `text` is the new title, `agent_id` is `title-namer`. Not rendered in the transcript |
 | `decision` | the fixed decisions role answered; `text` is the short result. Not rendered in the conversation; the Trace tab's Full log lists it |
 | `session_memory` | the rolling session briefing was refreshed from the event log; `text` is JSON `{summary,through_seq}`. `agent_id` is `session-memory`. Not rendered in the transcript; compact and the reviewer read the thread fields. Post-turn refresh is background work: a queued follow-up starts as soon as the turn is `done` or `error`, and does not wait for this event |
@@ -4881,8 +4921,17 @@ during preparation, Run now returns `409` with `code: "schedule_changed"`.
 For a first independent one-shot, the result conversation appears with that
 same commit. A failed attempt before admission can leave an error receipt.
 
+When tools are available and the manager returns call markup in prose
+without structured tool calls, the engine withholds that output before
+schedule-claim verification. A `scheduled_tool_prose_rejected` event retains
+the original output in Trace. After recording `model_retry` with reason
+`scheduled_tool_prose`, the engine requests a structured call or text result
+in the same turn. Another such reply leaves the turn and run in `error`,
+the final empty and the run unread. This allowance survives replacement
+and is separate from empty-response recovery.
+
 A nonempty text result may finish the check without any tool call or explicit
-`report_schedule`; it becomes findings and stays unread. Tool selection remains
+`report_schedule`. It becomes findings and stays unread. Tool selection remains
 automatic, including recovery. A blank/whitespace final with neither a real
 tool result nor an explicit report continues once in the same turn
 (`model_retry`, reason `scheduled_no_activity`). A second empty response ends

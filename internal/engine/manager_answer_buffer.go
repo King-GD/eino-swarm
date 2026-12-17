@@ -29,6 +29,7 @@ type managerAnswerBuffer struct {
 	admitCommentary func(swarm.Notification, []string) bool
 	toolCommentary  []string
 	generated       []*schema.Message
+	textWithTools   bool
 	reportFailure   *scheduleAnswerError
 	reports         scheduleReportSequence
 	historyReport   *pendingHistoryReport
@@ -102,6 +103,8 @@ func (b *managerAnswerBuffer) AfterModelRewriteState(ctx context.Context, state 
 		if m != nil && m.Role == schema.Assistant {
 			b.mu.Lock()
 			b.reports.begin(m.ToolCalls)
+			// The last middleware may have narrowed the offer for this request.
+			b.textWithTools = len(state.ToolInfos) > 0 && len(m.ToolCalls) == 0
 			if m.Content != "" {
 				b.generated = append(b.generated, m)
 			}

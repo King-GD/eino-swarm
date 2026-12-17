@@ -1,4 +1,4 @@
-import { Clock, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react"
+import { Clock, MoreHorizontal, Pencil, Pin, PinOff, Share2, Trash2 } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -20,6 +20,7 @@ import type { ScheduleSource, Thread } from "@/lib/types"
 import { useT } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
 import { useApp } from "@/store/app"
+import { openConversationExport } from "@/store/conversation-export"
 
 type DragBind = ReturnType<ReturnType<typeof useSortableList>["bind"]>
 
@@ -158,6 +159,10 @@ export function SidebarThreadRow({
           >
             <Pencil />
             {t("sidebar.rename")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => openConversationExport(thread.id)}>
+            <Share2 />
+            {t("export.open")}
           </DropdownMenuItem>
           <DropdownMenuItem destructive onSelect={() => onDelete(thread.id)}>
             <Trash2 />

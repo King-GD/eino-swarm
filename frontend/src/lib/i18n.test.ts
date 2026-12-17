@@ -154,6 +154,8 @@ describe("localizeNotice", () => {
       "上下文超限：输入加上请求的输出超过了模型窗口。自动压缩腾不出足够空间。请到设置 → Swarm 降低最大补全 token，或缩短请求后再试。定时检查已暂停，恢复之前不会再自动跑。",
     )
     expect(localizeNotice("Continuing the scheduled check.", "zh")).toBe("正在继续执行定时检查。")
+    expect(localizeNotice("The model printed a tool call as text. The call did not run. Requesting a correction.", "zh")).toBe("模型把工具调用写进了正文，调用未执行。正在请求纠正。")
+    expect(localizeNotice("the model printed a tool call as text again, so that call did not run", "zh")).toBe("模型再次把工具调用写进了正文。这次调用未执行，定时检查失败。")
     expect(
       localizeNotice(
         "Stopped auto-continuing: the last continuation made no progress. Press Start on the goal to keep going.",

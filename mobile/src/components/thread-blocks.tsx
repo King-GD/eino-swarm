@@ -312,6 +312,10 @@ function localizeNotice(text: string): string {
       return t("notice.failureContinued")
     case "Checking the schedule before reporting it as arranged.":
       return t("notice.scheduleClaimCheck")
+    case "The model printed a tool call as text. The call did not run. Requesting a correction.":
+      return t("notice.scheduledToolProseRetry")
+    case "the model printed a tool call as text again, so that call did not run":
+      return t("notice.scheduledToolProseFailed")
     case "Collecting delegated work before completing this turn.":
       return t("notice.workerCollection")
     case "the model request failed because a tool call was not valid JSON":

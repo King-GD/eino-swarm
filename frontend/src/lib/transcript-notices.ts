@@ -80,6 +80,8 @@ export function modelRetryNotice(text?: string): string {
     switch (body?.reason) {
       case "scheduled_no_activity":
         return "Continuing the scheduled check."
+      case "scheduled_tool_prose":
+        return "The model printed a tool call as text. The call did not run. Requesting a correction."
       case "schedule_claim_unverified":
         return "The previous answer contained an unverified schedule claim. One correction was requested."
       case "workers_uncollected":

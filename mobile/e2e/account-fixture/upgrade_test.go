@@ -14,6 +14,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/pairing"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/remote"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -145,7 +146,7 @@ func TestFixtureAnonymousUpgradeUsesSameIdentityAndRetiresOnlyThatPhone(t *testi
 		t.Fatal(err)
 	}
 	defer old.Close()
-	if _, err := old.OpenInitiator(ctx, oldPub, oldSID); err != nil {
+	if _, err := pairing.OpenInitiator(ctx, old, oldPub, oldSID); err != nil {
 		t.Fatal(err)
 	}
 	other, err := linkcrypto.Generate()
@@ -184,7 +185,7 @@ func TestFixtureAnonymousUpgradeUsesSameIdentityAndRetiresOnlyThatPhone(t *testi
 		t.Fatal(err)
 	}
 	defer next.Close()
-	link, err := next.OpenInitiator(ctx, pub, sid)
+	link, err := pairing.OpenInitiator(ctx, next, pub, sid)
 	if err != nil {
 		t.Fatal(err)
 	}

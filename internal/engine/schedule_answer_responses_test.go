@@ -184,3 +184,68 @@ func writeAnswerResponses(w http.ResponseWriter, stream bool, items []map[string
 	w.Header().Set("Content-Type", "text/event-stream")
 	_, _ = fmt.Fprintf(w, "data: %s\n\n", raw)
 }
+
+// Responses can replay raw output items even after schema.Message.Content
+// is cleared. Inspect the actual correction request, including its cursor.
+func TestScheduledToolProseIsAbsentFromActualResponsesCorrection(t *testing.T) {
+	const raw = "<function=inspect><parameter=scope>withheld-argument</parameter></function>"
+	const final = "The stored value is unchanged."
+	var managers, checks atomic.Int32
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Stream bool            `json:"stream"`
+			Input  json.RawMessage `json:"input"`
+			Tools  []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+			Choice   string `json:"tool_choice"`
+			Previous string `json:"previous_response_id"`
+		}
+		if r.URL.Path != "/responses" || r.Header.Get("Authorization") != "" || json.NewDecoder(r.Body).Decode(&req) != nil {
+			t.Error("expected an offline Responses request")
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		input := string(req.Input)
+		if strings.Contains(input, "withheld-argument") || req.Previous != "" {
+			t.Error("rejected output reached another request through replay or a server-side cursor")
+		}
+		if replyNoScheduleClaimsResponsesFixture(t, w, req.Input, req.Stream, req.Choice) {
+			checks.Add(1)
+			return
+		}
+		offered := false
+		for _, tool := range req.Tools {
+			offered = offered || tool.Name == ToolReportSchedule
+		}
+		if !req.Stream || !offered || req.Choice != "" && req.Choice != "auto" {
+			t.Errorf("scheduled manager stream=%v offered=%v choice=%q", req.Stream, offered, req.Choice)
+		}
+		if managers.Add(1) == 1 {
+			writeAnswerResponses(w, true, []map[string]any{
+				{"type": "reasoning", "id": "kept-reasoning", "summary": []any{}, "encrypted_content": "kept-private-reasoning"},
+				{"type": "message", "id": "printed-call", "role": "assistant", "content": []map[string]any{{"type": "output_text", "text": raw}}},
+			})
+			return
+		}
+		if !strings.Contains(input, "kept-private-reasoning") || !strings.Contains(input, "structured tool_calls") {
+			t.Error("correction lost genuine reasoning or structured-call instructions")
+		}
+		writeAnswerResponses(w, true, []map[string]any{
+			{"type": "message", "id": "correction", "role": "assistant", "content": []map[string]any{{"type": "output_text", "text": final}}},
+		})
+	}))
+	t.Cleanup(endpoint.Close)
+	e := newTestEngine(t)
+	e.cfg.Swarm.AutoTitle, e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false, false
+	e.cfg.Models.Default = "offline-responses-answer"
+	e.cfg.Models.Providers = []config.Provider{{ID: e.cfg.Models.Default, BaseURL: endpoint.URL, Model: "offline-scheduled", APIMode: config.APIModeResponses, ContextWindow: 128000}}
+	e.pool = provider.New(e.cfg)
+	_, turn := startScheduleCompletionTurn(t, e, "automatic")
+	got := waitForTurn(t, e, turn.ID)
+	run := waitForScheduleRun(t, e, turn.ScheduleRunID)
+	if got.Status != store.TurnDone || got.Final != final || run.Summary != final || run.Status != store.ScheduleRunFindings ||
+		managers.Load() != 2 || checks.Load() != 1 {
+		t.Fatalf("turn=%+v run=%+v manager=%d checks=%d", got, run, managers.Load(), checks.Load())
+	}
+}

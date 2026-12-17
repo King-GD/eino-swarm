@@ -398,6 +398,8 @@ export const zh: Record<MessageKey, string> = {
   "notice.scheduleAnswerDeferred": "答复核对已暂缓，未发布候选已保留。",
   "notice.scheduleAnswerDeferredInvalid": "核对响应无效，未发布候选已保留。",
   "notice.scheduleAnswerDeferredUnavailable": "核对请求失败，未发布候选已保留。",
+  "notice.scheduledToolProseRetry": "模型把工具调用写进了正文，调用未执行。正在请求纠正。",
+  "notice.scheduledToolProseFailed": "模型再次把工具调用写进了正文。这次调用未执行，定时检查失败。",
   "notice.scheduleClaimCheck": "正在核对调度记录，确认后再报告已安排。",
   "notice.workerCollection": "正在收取子任务结果，收取后才能完成本回合。",
   "notice.invalidToolJSON": "模型返回的工具调用不是合法 JSON。",

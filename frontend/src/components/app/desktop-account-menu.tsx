@@ -1,4 +1,4 @@
-import { Loader2, LogIn, LogOut, RefreshCw, Settings2, UserRound } from "lucide-react"
+import { Link2, Loader2, LogIn, LogOut, RefreshCw, Settings2, UserRound } from "lucide-react"
 import { useEffect, useId, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,7 @@ import { defaultRemoteSettings, type RemoteLoginStatus, type RemoteStatus } from
 import { useDesktopAccount } from "@/lib/use-remote-status"
 import { useT, type Translate } from "@/lib/use-t"
 import { useApp } from "@/store/app"
+import { manageConversationShares } from "@/store/conversation-export"
 import { openSettings } from "@/store/settings-sheet"
 import { RemoteLoginSection } from "./settings-remote-login"
 
@@ -216,6 +217,15 @@ export function DesktopAccountMenu() {
           <DropdownMenuItem disabled={busy} onSelect={() => { void connection.refresh() }}>
             <RefreshCw aria-hidden="true" />{t("desktopAccount.refresh")}
           </DropdownMenuItem>
+          {authorized && (
+            <DropdownMenuItem onSelect={() => {
+              handoff.current = true
+              setOpen(false)
+              manageConversationShares()
+            }}>
+              <Link2 aria-hidden="true" />{t("export.manage")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={settings}>
             <Settings2 aria-hidden="true" />{t("desktopAccount.settings")}
           </DropdownMenuItem>

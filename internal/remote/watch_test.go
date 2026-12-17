@@ -362,6 +362,11 @@ func TestCatchUpSkipsUnknownKindsAndClipsNewlines(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := e.Store().AppendEvent(&store.Event{
+		ThreadID: th.ID, Kind: "scheduled_tool_prose_rejected", MessageID: "unexecuted", Text: "private trace body",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	pump, log := testPump(t, e)
 	raw, _ := json.Marshal(Request{V: ProtocolV, ID: "w", Op: OpWatch, ThreadID: th.ID})
 	pump.Dispatch(raw)
