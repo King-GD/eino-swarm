@@ -24,6 +24,9 @@ type HostUpdateOptions struct {
 	Eligible  func() bool
 	Install   func(context.Context, *HostJob) error
 	Protected bool // a protected install requires a phone that can verify the trial
+	// On macOS the new engine can attest its own installed image and
+	// recovery status. Linux receipts belong exclusively to the supervisor.
+	reconcile func(*HostJob) (HostUpdate, error)
 }
 
 // HostService owns confirmed paired updates after the requesting link leaves.
@@ -60,8 +63,8 @@ func (s *HostService) Check(ctx context.Context, fresh bool) Result {
 	}
 	result := s.opts.Check(ctx, fresh)
 	if result.Status == "error" {
-		s.log.Warn("could not check Linux releases", "reason", result.Message)
-		result.Message = "Could not check the official Linux releases."
+		s.log.Warn("could not check host releases", "reason", result.Message)
+		result.Message = "Could not check the official host releases."
 	}
 	return result
 }
@@ -130,7 +133,7 @@ func (s *HostService) install(job *HostJob, release func(), done chan struct{}) 
 	}()
 	if err := s.opts.Install(s.ctx, job); err != nil {
 		info := job.Snapshot()
-		s.log.Warn("Linux host update failed", "operation", info.OperationID, "stage", info.Stage, "err", err)
+		s.log.Warn("host update failed", "operation", info.OperationID, "stage", info.Stage, "err", err)
 		if writeErr := job.SetError("failed", hostInstallFailure(info.Stage, err)); writeErr != nil {
 			s.log.Warn("could not persist host update failure", "operation", info.OperationID, "err", writeErr)
 		}
@@ -146,19 +149,19 @@ func hostInstallFailure(stage string, err error) error {
 	}
 	switch stage {
 	case "checking":
-		return errors.New("The confirmed Linux update is no longer available or could not be checked.")
+		return errors.New("The confirmed update is no longer available or could not be checked.")
 	case "downloading":
-		return errors.New("Could not download or verify the official Linux update.")
+		return errors.New("Could not download or verify the official host update.")
 	case "saving":
 		return errors.New("Could not save the running tasks for a safe restart.")
 	default:
-		return errors.New("Could not install or restart the Linux update.")
+		return errors.New("Could not install the update or restart the host app.")
 	}
 }
 
 // Status reads one attempt, using live byte counts only while this engine
 // owns it. A lost pre-handoff job cannot still be installing: transferring
-// ownership to the coordinator requires a durable restarting receipt.
+// ownership requires a durable receipt bound to the replacement.
 func (s *HostService) Status(id string) (HostUpdate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -177,6 +180,10 @@ func (s *HostService) statusLocked(id string) (HostUpdate, error) {
 	}
 	info := job.Snapshot()
 	switch info.Stage {
+	case "pending", "restarting":
+		if s.opts.reconcile != nil && job.mac != nil {
+			return s.opts.reconcile(job)
+		}
 	case "checking", "downloading", "installing", "saving":
 		info.Stage = "failed"
 		info.Error = "The previous host update stopped before starting the replacement."

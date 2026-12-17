@@ -112,6 +112,16 @@ erDiagram
   SCHEDULE ||--o{ SCHEDULERUN : fires
 ```
 
+## Paired host update receipts
+
+The engine writes each operation ID, version, stage, byte counts and optional
+phone-safe error to a private JSON file under `host-updates/`. Intermediate
+download counts are in memory until the next durable stage. A Mac replacement
+adds `mac_restart` with the target executable's version, device, inode and the
+time of the swap. This optional field stays on disk. Linux supervisor receipts
+remain readable without it. A restart acknowledgement alone leaves the Mac
+operation unfinished until the matching ready engine commits completion.
+
 ## Read-only history SQL
 
 `query_history` reads retained originals without a maintained summary table.
@@ -1073,6 +1083,7 @@ $ZWAI_HOME (default ~/.zwai-swarm)/
 ├── config.yaml                ui.locale / ui.font / ui.ui_font_size / ui.content_font / ui.font_size / ui.code_font / ui.code_font_size / ui.content_width / ui.transcript_mode / ui.palette
 ├── engine.lock                exclusive lease; the kernel drops it when the process dies
 ├── engine.json                pid, url, mock, started_at, version, exe_dev, exe_ino of the live engine
+├── host-updates/              private paired-host update receipts, one <operation UUID>.json per attempt
 ├── engine.log                 stderr of an engine a shell spawned
 ├── data-generation            monotonic restore count; not part of a backup
 ├── zwai.db

@@ -6118,6 +6118,34 @@ in the packaged app; an offline Web screenshot is separate evidence.
 
 ## Desktop update lifecycle (F-190 / C-024)
 
+For the paired Mac path, run the installer and encrypted relay regressions
+with the race detector. The Darwin tests also exercise a signed app, an
+installed engine process and the actual command-line version probe.
+
+```bash
+go test -race -count=1 -timeout 2m ./internal/update ./internal/remote ./internal/app -run 'Test(PairedMac|PairedHostUpdate|HostUpdate)'
+cd mobile
+npm test -- src/lib/use-host-update.test.tsx
+npm run e2e -- e2e/host-update.spec.ts
+```
+
+Keep concurrent E2E runs isolated as above. The phone fixtures use
+`/?mock=1&tick=0&host-update=mac` for a manual refresh, confirmation,
+reconnect, restore and completion, or `host-update=1` for the Linux trial.
+Use the English locale in disposable packaged tests
+`HostUpdateTest.pairedMacHostUpdateFromMenu` and
+`BindFlowTests.testPairedMacHostUpdateFromMenu`. Never ship a fixture URL.
+Those tests exercise the phone UI with offline replies.
+
+For full Mac acceptance, use an isolated `ci-macOS` case for each outcome.
+Pair through an isolated relay, request a fresh check and confirm once.
+Verify the original desktop and engine exit, same data directory and task
+history, the exact installed file and matching ready version on reconnect.
+Observe the new native window and check the original operation again.
+In a separate launch-refusal case verify that the old app, engine and data
+remain usable. Retain the archive digest, case evidence and cleanup receipts.
+A launch acknowledgement or a phone fixture alone cannot prove replacement.
+
 The update controller tests use fake time and delayed responses. They prove that
 six hours is measured after a successful check, foreground/network events are
 throttled, background failures stay quiet, an older response cannot restore an

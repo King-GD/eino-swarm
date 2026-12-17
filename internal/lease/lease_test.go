@@ -434,6 +434,10 @@ func TestStopGivesUpWhenTheProcessIgnoresTheSignal(t *testing.T) {
 
 func TestThisBuildIsTheExecutableThatIsRunning(t *testing.T) {
 	b := ThisBuild("dev")
+	exe, err := os.Executable()
+	if err != nil || BuildAt(exe, "dev") != b {
+		t.Fatalf("installed executable and running build disagree: %+v, %v", b, err)
+	}
 	if b.Version != "dev" {
 		t.Fatalf("build %+v", b)
 	}

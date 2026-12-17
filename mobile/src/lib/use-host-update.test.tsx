@@ -29,6 +29,23 @@ afterEach(() => {
 })
 
 describe("paired host update", () => {
+  it("honors a manual refresh during background discovery without starting a second install", async () => {
+    let finish!: (reply: RemoteResponse) => void
+    const rpc = vi.fn<RemoteLink["rpc"]>(async req => {
+      if (req.op !== OpHostUpdateCheck) throw new Error("a check must not start an update")
+      return req.fresh ? offer() : new Promise(resolve => { finish = resolve })
+    })
+    const link = connected(rpc)
+    const { result } = renderHook(() => useHostUpdate(paired, link, ready, acceptsLink))
+    act(() => { result.current.checkNow(); result.current.checkNow() })
+    expect(rpc).toHaveBeenCalledTimes(1)
+    await act(async () => { finish(reply({ host_update_offer: { status: "current", current: "1.2.3" } })) })
+    expect(rpc.mock.calls.map(([req]) => req)).toEqual([
+      { op: OpHostUpdateCheck }, { op: OpHostUpdateCheck, fresh: true },
+    ])
+    expect(result.current.offer?.version).toBe("1.2.4")
+  })
+
   it("opens no mutation on discovery and fences offers from an earlier binding of the same PC", async () => {
     let finish!: (reply: RemoteResponse) => void
     const old = vi.fn<RemoteLink["rpc"]>(() => new Promise(resolve => { finish = resolve }))

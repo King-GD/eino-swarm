@@ -135,7 +135,13 @@ func (h *Host) serveLink(owner *hostLinkGroup, peer string, active *hostLink, l 
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		current := h.links == owner && owner.current[peer] == active && active.ctx.Err() == nil
-		return h.hostUpdater, h.version, current
+		// The phone compares metadata and status with the checker's
+		// canonical versions before offering or confirming an update.
+		version := h.version
+		if canonical := update.Canonical(version); h.hostUpdater != nil && canonical != "" {
+			version = canonical
+		}
+		return h.hostUpdater, version, current
 	}
 	pump.hostUpdateRelay = active.lan.isRelay
 	pump.pathFn = active.lan.path

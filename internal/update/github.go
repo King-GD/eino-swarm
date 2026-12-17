@@ -31,6 +31,7 @@ type Offer struct {
 	AssetURL     string `json:"asset_url"`
 	AssetName    string `json:"asset_name"`
 	DownloadOnly bool   `json:"download_only,omitempty"`
+	digest       string // Host-only GitHub asset digest, never supplied by a client.
 }
 
 // Result is what GET /api/update returns. Status is current, available,
@@ -63,6 +64,8 @@ type Service struct {
 	Signal  func(pid int)
 	Now     func() time.Time
 	Spawn   func(script string) error
+
+	verifyMac func(context.Context, string, string, string) error
 
 	mu       sync.Mutex
 	cache    *cached
@@ -306,34 +309,20 @@ func (s *Service) pickAsset(version string, row releaseDoc) *Offer {
 	if s.os() == "windows" {
 		return pickWindowsAsset(version, s.arch(), row)
 	}
-	want := DarwinAssetName(version, s.arch())
-	page := AllowedPage(row.HTMLURL)
-	var assetURL, assetName string
-	for _, item := range row.Assets {
-		if item.Name != want {
-			continue
-		}
-		assetURL = AllowedDownload(item.URL)
-		assetName = item.Name
-		break
-	}
-	if assetURL == "" && page == "" {
-		return nil
-	}
-	if assetURL == "" {
-		return nil
-	}
-	return &Offer{Version: version, PageURL: page, AssetURL: assetURL, AssetName: assetName}
+	return pickDesktopAsset(version, DarwinAssetName(version, s.arch()), row, false)
 }
 
-// The user's browser follows this link without the installer's redirect
-// checks. Return only an unambiguous, exact URL for this tag and CPU.
 func pickWindowsAsset(version, arch string, row releaseDoc) *Offer {
+	return pickDesktopAsset(version, WindowsAssetName(version, arch), row, true)
+}
+
+// Both the browser and the in-place installer require one unambiguous URL
+// for this exact release, platform and CPU.
+func pickDesktopAsset(version, name string, row releaseDoc, downloadOnly bool) *Offer {
 	tag := "v" + version
 	if row.TagName != tag {
 		return nil
 	}
-	name := WindowsAssetName(version, arch)
 	root := "https://github.com/" + ReleaseRepo + "/releases/"
 	link := root + "download/" + tag + "/" + name
 	var found *Offer
@@ -344,7 +333,8 @@ func pickWindowsAsset(version, arch string, row releaseDoc) *Offer {
 		if asset.URL != link || found != nil {
 			return nil
 		}
-		found = &Offer{Version: version, PageURL: root + "tag/" + tag, AssetName: name, AssetURL: link, DownloadOnly: true}
+		found = &Offer{Version: version, PageURL: root + "tag/" + tag, AssetName: name, AssetURL: link,
+			DownloadOnly: downloadOnly, digest: asset.Digest}
 	}
 	return found
 }

@@ -361,11 +361,12 @@ A POST failure leaves its confirmed version
 available for direct installation retry. A process without a progress reporter
 returns `200` with `stage: "idle"` and zero byte counts; it does not start a check.
 
-### Paired Linux host updates
+### Paired host updates
 
 These are encrypted Pairlink operations for the current relay binding. Paired
-metadata advertises `host_version` and `host_update_supported`. Installation
-requires a verified Linux boot supervisor.
+metadata advertises `host_version` and `host_update_supported`. A compatible
+installed Mac desktop engine or a verified Linux boot supervisor can offer
+updates. Versions on these links use numeric triples without a tag prefix.
 
 | Operation | Request fields | Response |
 |---|---|---|
@@ -378,12 +379,21 @@ bytes. Stages are `checking`, `downloading`, `installing`, `saving`,
 `restarting`, `restoring`, `completed`, `failed` and `pending`.
 The same operation ID and version replay the original attempt. A competing
 installation can return `update_busy`. `not_found` means no receipt exists
-for that ID. The initiating phone echoes the challenge only for its confirmed
-operation and target version. The supervisor uses that round trip to decide
-whether to promote the trial. Losing the phone or missing the deadline
-leaves the previous version active. Reconnecting never schedules another install.
+for that ID. Reconnecting never schedules another install.
 Success requires `completed`, the target `host_version` and `startup: "ready"`
 on the same binding. The host obtains the official URL and digest itself.
+The phone cannot select an executable, download URL, path or window PID.
+
+**macOS** shares the desktop installer. A successful launch request means
+`restarting`. The new engine checks the installed executable's identity
+and its recovery state before returning `completed`. The identity stays in
+the private receipt. If the old engine is still serving after one minute,
+`pending` advises opening the updated app. There is no trial challenge.
+
+**Linux** requires the initiating phone to echo the challenge for its
+confirmed operation and target version. The supervisor uses that round trip
+to decide whether to promote the trial. Losing the phone or missing the
+deadline leaves the previous version active.
 
 ## Meta
 

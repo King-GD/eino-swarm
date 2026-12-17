@@ -108,7 +108,7 @@ func TestDownloadReportsUnknownLengthAndOnlyReceivedBytes(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, ContentLength: -1, Body: io.NopCloser(bytes.NewReader([]byte("body")))}, nil
 	}}
 	asset := "https://github.com/" + ReleaseRepo + "/releases/download/v1.2.4/zwai-1.2.4-darwin-arm64.zip"
-	if err := svc.download(context.Background(), asset, t.TempDir()+"/body.zip"); err != nil {
+	if err := svc.download(context.Background(), &Offer{AssetURL: asset}, t.TempDir()+"/body.zip", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := svc.Progress(); got.DownloadedBytes != 4 || got.TotalBytes != 0 {

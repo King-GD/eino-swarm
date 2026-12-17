@@ -1777,6 +1777,11 @@ You can use the desktop app menu to check for updates before signing in,
 even when the conversation list is collapsed. Chat still requires sign-in in
 gateway mode.
 
+With a compatible release of `zwai.app`, you can also
+[start the Mac update from a paired phone](../mobile/README.md#paired-host-updates).
+The Mac uses the same installer and reopens the same data directory.
+Keep the installation writable and the Mac awake while it updates.
+
 On Windows, **Menu → Check for updates** looks for the ZIP that matches the
 running application. **Download ZIP** opens it in the system browser. Extract
 the download, quit the app, then replace the old `zwai.exe` with the extracted
