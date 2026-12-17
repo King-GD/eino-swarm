@@ -12,6 +12,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/pairing"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/pairlink/client"
 	"github.com/LubyRuffy/pairlink/crypto"
@@ -139,7 +140,7 @@ func newFollowupRelay(t *testing.T, e *engine.Engine) *followupRelay {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = device.Close() })
-	link, err := device.OpenInitiator(ctx, public, session)
+	link, err := pairing.OpenInitiator(ctx, device, public, session)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/pairing"
 	"github.com/LubyRuffy/eino-swarm/internal/remote"
 	"github.com/LubyRuffy/pairlink/client"
 	linkcrypto "github.com/LubyRuffy/pairlink/crypto"
@@ -171,7 +172,7 @@ func TestCLIIncludesRealEncryptedPCAndAnonymousOffer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	link, err := connection.OpenInitiator(ctx, hostPub, sid)
+	link, err := pairing.OpenInitiator(ctx, connection, hostPub, sid)
 	if err != nil {
 		t.Fatal(err)
 	}

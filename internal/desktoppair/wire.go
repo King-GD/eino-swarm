@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/pairing"
 	"github.com/LubyRuffy/pairlink/client"
 	"github.com/LubyRuffy/pairlink/crypto"
 	"github.com/LubyRuffy/pairlink/protocol"
@@ -219,7 +220,7 @@ func (s *Service) Open(ctx context.Context, device string) (*Session, error) {
 	if err != nil {
 		return nil, &Error{Kind: "offline", Message: "Could not connect to the target relay"}
 	}
-	link, err := conn.OpenInitiator(attempt, host, session)
+	link, err := pairing.OpenInitiator(attempt, conn, host, session)
 	if err != nil {
 		_ = conn.Close()
 		return nil, &Error{Kind: "offline", Message: "Could not establish the encrypted desktop session"}

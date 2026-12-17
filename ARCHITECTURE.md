@@ -1158,6 +1158,13 @@ file reads. Project and task names resolve uniquely, with archived tasks include
 one snapshot. Older history remains pageable through the sub-agent's
 `desktop_peer` operations. The sub-agent treats source content as evidence.
 
+Each outbound desktop session uses a freshly dialed connection.
+`internal/pairing` waits for Pairlink's `OnLink` callback on that connection
+and matches the link instance, peer and session before releasing it to the
+first caller. The pinned client can expose a link while discovery is still
+writing. Waiting for setup keeps the first RPC behind that write without
+reissuing the RPC. Incoming connections keep their own long-lived handlers.
+
 `internal/peerfiles` stages a rooted source file during transfer. The source
 service binds file identity and block hashes to the requesting device and a
 fresh transfer ID. Each read verifies its blocks and checks that the transfer
