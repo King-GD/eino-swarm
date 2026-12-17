@@ -119,8 +119,8 @@ this adapter still reports the two fork files.
 ## Reviewed upstream Quality
 
 ```
-Quality SHA-256: 224a6a5eb4d6ea698bfea4849bbdd3a5cda2f1b54eb4912ff76c896bb098dc5c
-Quality revision: f234dc7c9ac43dd94f97d59357140ecdc3f0aff6
+Quality SHA-256: 79177e3bb323f7e789966e74d4e405d4a0e8b4cee285b828ba8de7accf845e29
+Quality revision: b40085bccd012ac3c3e06ea7a3e78c83bbabc08b
 ```
 
 Every King main push compares `quality.yml` with this reviewed digest. On
