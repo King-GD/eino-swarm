@@ -345,6 +345,7 @@ export function Transcript({
           {liveAt < 0 && activity && <Heartbeat {...activity} />}
           <QueuedSteers
             blocks={queued}
+            revealIds={revealIds}
             threadId={threadId}
             onPreempt={() => void preempt()}
             onRetract={(seq) => void retractSteer(seq)}
@@ -417,12 +418,11 @@ const BlockView = memo(function TranscriptBlockView({
       return (
         <UserMessage
           block={block}
+          reveal={reveal}
           threadId={threadId}
           editing={editing}
           editDraft={editDraft}
-          onBeginEdit={
-            onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined
-          }
+          onBeginEdit={onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined}
           onCancelEdit={onCancelEdit}
           onResend={onResendUser}
         />
@@ -441,7 +441,7 @@ const BlockView = memo(function TranscriptBlockView({
                 images={block.images}
                 className={block.text ? "mb-1" : undefined}
               />
-              {block.text ? <QuotedMessageBody text={block.text} /> : null}
+              {block.text ? <QuotedMessageBody text={block.text} reveal={reveal} /> : null}
             </div>
           </div>
         </div>
@@ -822,6 +822,7 @@ export function StatusDot({ status }: { status: AgentState["status"] }) {
 
 function UserMessage({
   block,
+  reveal,
   threadId,
   editing,
   editDraft,
@@ -830,6 +831,7 @@ function UserMessage({
   onResend,
 }: {
   block: Block
+  reveal?: boolean
   threadId?: string
   editing?: boolean
   editDraft?: { text: string; removeImageIds?: string[] }
@@ -943,7 +945,7 @@ function UserMessage({
           <>
             {quoted.quotes.length > 0 ? (
               <div data-testid="user-message" className="flex min-w-0 max-w-full flex-col items-end gap-1.5">
-                <QuotedMessageChip quotes={quoted.quotes} align="right" />
+                <QuotedMessageChip quotes={quoted.quotes} align="right" reveal={reveal} />
                 {quoted.body || (block.images && block.images.length > 0) ? (
                   <div className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
                     <InputThumbs threadId={threadId} images={block.images} className={quoted.body ? "mb-2" : undefined} />

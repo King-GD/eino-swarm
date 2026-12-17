@@ -16,12 +16,14 @@ export function QuoteSnippet({
   note,
   onRemove,
   detail = false,
+  expanded = false,
 }: {
   index: number
   text: string
   note?: string
   onRemove?: () => void
   detail?: boolean
+  expanded?: boolean
 }) {
   const t = useT()
   const n = index + 1
@@ -38,7 +40,7 @@ export function QuoteSnippet({
       <div className="min-w-0 flex-1">
         <p
           data-testid="quote-snippet-text"
-          className="min-w-0 whitespace-pre-wrap wrap-break-word line-clamp-3 text-foreground"
+          className={cn("min-w-0 whitespace-pre-wrap wrap-break-word text-foreground", !expanded && "line-clamp-3")}
         >
           <span className="block text-muted-foreground">{t("quote.selected")}:</span>
           <span>{text}</span>
@@ -77,9 +79,11 @@ export function QuoteSnippet({
 export function QuotedMessageChip({
   quotes,
   align = "right",
+  reveal = false,
 }: {
   quotes: QuotedItem[]
   align?: "left" | "right"
+  reveal?: boolean
 }) {
   const t = useT()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -97,14 +101,14 @@ export function QuotedMessageChip({
     return () => document.removeEventListener("mousedown", onPointerDown)
   }, [pinned])
 
-  const showDetails = hovered || pinned
+  const showDetails = reveal || hovered || pinned
 
   useLayoutEffect(() => {
-    if (!showDetails || !rootRef.current) return
+    if (reveal || !showDetails || !rootRef.current) return
     const rect = rootRef.current.getBoundingClientRect()
     // Flip downward when a top-of-transcript bubble would clip under the header.
     setPlace(rect.top > 0 && rect.top < 240 ? "below" : "above")
-  }, [showDetails])
+  }, [showDetails, reveal])
 
   if (quotes.length === 0) return null
   const label = annotationLabelFor(quotes.length, t.locale)
@@ -113,25 +117,25 @@ export function QuotedMessageChip({
     <div
       ref={rootRef}
       data-testid="quoted-message"
-      className="relative inline-flex"
-      onMouseEnter={() => setHovered(true)}
+      className={cn("relative inline-flex max-w-full", reveal && "flex-col-reverse gap-1.5", align === "right" ? "items-end" : "items-start")}
+      onMouseEnter={() => setHovered(!reveal)}
       onMouseLeave={() => setHovered(false)}
     >
       {showDetails ? (
         <div
           data-testid="quoted-message-popover"
-          data-placement={place}
-          className={cn(
+          data-placement={reveal ? "inline" : place}
+          className={reveal ? "w-[min(26rem,calc(100vw-3rem))] max-w-full" : cn(
             "absolute z-[15] w-[min(26rem,calc(100vw-3rem))]",
             place === "above" ? "bottom-full pb-2" : "top-full pt-2",
             align === "right" ? "right-0" : "left-0",
           )}
         >
-          <div className="max-h-72 overflow-y-auto rounded-2xl border border-border/90 bg-popover p-1.5 text-popover-foreground shadow-lg">
+          <div className={cn("rounded-2xl border border-border/90 bg-popover p-1.5 text-popover-foreground", !reveal && "max-h-72 overflow-y-auto shadow-lg")}>
             <ul className="flex flex-col divide-y divide-border/50">
               {quotes.map((q, i) => (
                 <li key={`${i}-${q.text.slice(0, 24)}`} className="min-w-0">
-                  <QuoteSnippet detail index={i} text={q.text} note={q.note} />
+                  <QuoteSnippet detail expanded={reveal} index={i} text={q.text} note={q.note} />
                 </li>
               ))}
             </ul>
@@ -144,8 +148,8 @@ export function QuotedMessageChip({
         aria-label={label}
         aria-expanded={showDetails}
         className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-background px-3 py-1 text-xs font-medium text-foreground shadow-2xs transition-colors hover:border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={() => setPinned((v) => !v)}
-        onFocus={() => setHovered(true)}
+        onClick={() => !reveal && setPinned((v) => !v)}
+        onFocus={() => setHovered(!reveal)}
         onBlur={(e) => {
           if (!rootRef.current?.contains(e.relatedTarget as Node | null)) setHovered(false)
         }}
@@ -162,10 +166,12 @@ export function QuotedMessageBody({
   text,
   className,
   align = "left",
+  reveal,
 }: {
   text: string
   className?: string
   align?: "left" | "right"
+  reveal?: boolean
 }) {
   const parsed = parseQuotedMessage(text)
   const body = parsed.body ? (
@@ -182,7 +188,7 @@ export function QuotedMessageBody({
         className,
       )}
     >
-      <QuotedMessageChip quotes={parsed.quotes} align={align} />
+      <QuotedMessageChip quotes={parsed.quotes} align={align} reveal={reveal} />
       {body}
     </div>
   )

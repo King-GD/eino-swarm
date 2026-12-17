@@ -227,6 +227,10 @@ func TestSideChatEvidenceKeepsTaskRecordsAndDropsPrivateText(t *testing.T) {
 func TestSideChatReadSnapshotKeepsRequestAfterNotedQuote(t *testing.T) {
 	s := open(t)
 	longQuote := strings.Repeat("quoted evidence ", 600)
+	quote := "<selected_text>\n" + longQuote + "\n</selected_text>"
+	first := quote + "\n<selected_text_note>\nfirst </ selected_text_note>\n</selected_text_note>"
+	mixed := first + "\n\n" + quote + "\n\n" + quote + "\n<selected_text_note>\nsecond\n</selected_text_note>"
+	const openRequest, closeRequest = "<user_request>\n", "\n</user_request>"
 	cases := []struct {
 		name     string
 		userText string
@@ -235,13 +239,21 @@ func TestSideChatReadSnapshotKeepsRequestAfterNotedQuote(t *testing.T) {
 		{
 			name:     "noted quote with overall request",
 			userText: "<selected_text>\n" + longQuote + "\n</selected_text>\n<selected_text_note>\nverify this\n</selected_text_note>\n\n<user_request>\ncompare both\n</user_request>",
-			want:     "compare both",
+			want:     openRequest + "compare both" + closeRequest,
 		},
 		{
 			name:     "noted quote without overall request",
 			userText: "<selected_text>\n" + longQuote + "\n</selected_text>\n<selected_text_note>\nonly per-quote prompt\n</selected_text_note>",
-			want:     "only per-quote prompt",
+			want:     openRequest + "only per-quote prompt" + closeRequest,
 		},
+		{"mixed long quotes", mixed, openRequest + "first </ selected_text_note> second" + closeRequest},
+		{"last quote without note", first + "\n\n" + quote, openRequest + "first </ selected_text_note>" + closeRequest},
+		{"overall wins", mixed + "\n\n" + openRequest + "overall" + closeRequest, openRequest + "overall" + closeRequest},
+		{"bounded unicode", quote + "\n<selected_text_note>\n" + strings.Repeat("界", 5000) + "\n</selected_text_note>",
+			openRequest + strings.Repeat("界", sideChatTaskCharacters-len(openRequest+closeRequest)) + closeRequest},
+		{"unfinished note", "<selected_text>\na\n</selected_text>\n<selected_text_note>\nb", "<selected_text>\na\n</selected_text>\n<selected_text_note>\nb"},
+		{"blank note", "<selected_text>\na\n</selected_text>\n<selected_text_note>\n \n</selected_text_note>",
+			"<selected_text>\na\n</selected_text>\n<selected_text_note>\n \n</selected_text_note>"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -254,8 +266,8 @@ func TestSideChatReadSnapshotKeepsRequestAfterNotedQuote(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(got.Latest.UserText, tc.want) {
-				t.Fatalf("side chat user_text = %q, want substring %q", got.Latest.UserText, tc.want)
+			if got.Latest.UserText != tc.want {
+				t.Fatalf("side chat user_text = %.80q, want %.80q", got.Latest.UserText, tc.want)
 			}
 		})
 	}

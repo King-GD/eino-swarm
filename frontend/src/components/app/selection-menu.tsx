@@ -215,6 +215,16 @@ export function SelectionMenu({
       setActive(current => current && { ...current, rect })
     }
 
+    const onResize = () => {
+      if (!annotatingRef.current) return hide()
+      const range = savedRangeRef.current
+      const rect = range?.commonAncestorContainer.isConnected && range.getBoundingClientRect?.()
+      setActive(current => current && {
+        ...current,
+        rect: rect && (rect.width || rect.height) ? rect : current.rect,
+      })
+    }
+
     document.addEventListener("mousedown", onMouseDown)
     document.addEventListener("mouseup", onMouseUp)
     document.addEventListener("selectionchange", onSelectionChange)
@@ -222,7 +232,7 @@ export function SelectionMenu({
     document.addEventListener("scroll", onScroll, true)
     document.addEventListener("wheel", onUserPan, { capture: true, passive: true })
     document.addEventListener("touchmove", onUserPan, { capture: true, passive: true })
-    window.addEventListener("resize", hide)
+    window.addEventListener("resize", onResize)
     document.addEventListener(TERMINAL_SELECTION_EVENT, onTerminalSelection)
     return () => {
       paintActiveHighlight(null)
@@ -233,7 +243,7 @@ export function SelectionMenu({
       document.removeEventListener("scroll", onScroll, true)
       document.removeEventListener("wheel", onUserPan, true)
       document.removeEventListener("touchmove", onUserPan, true)
-      window.removeEventListener("resize", hide)
+      window.removeEventListener("resize", onResize)
       document.removeEventListener(TERMINAL_SELECTION_EVENT, onTerminalSelection)
     }
   }, [])

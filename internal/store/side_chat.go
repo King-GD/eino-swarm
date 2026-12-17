@@ -54,24 +54,22 @@ func (s *Store) ReadSideChatContext(ctx context.Context, threadID string, select
 		const (
 			quoteEnd            = "\n</selected_text>\n\n"
 			noteEnd             = "\n</selected_text_note>\n\n"
-			notePrefix          = "\n</selected_text>\n"
 			requestBoundary     = quoteEnd + "<user_request>\n"
 			noteRequestBoundary = noteEnd + "<user_request>\n"
-			noteBoundary        = notePrefix + "<selected_text_note>\n"
 		)
 		if err := tx.Model(&Turn{}).
 			Select(`status, provider_id, model, reasoning_effort, quiet, goal_continue, schedule_continue,
-				substr(user_text, CASE WHEN user_text GLOB '<selected_text>*'
-					THEN CASE
-						WHEN instr(user_text, ?) > 0 THEN instr(user_text, ?) + ?
-						WHEN instr(user_text, ?) > 0 THEN instr(user_text, ?) + ?
-						WHEN instr(user_text, ?) > 0 THEN instr(user_text, ?) + ?
-						ELSE 1
-					END
-					ELSE 1 END, ?) AS user_text`,
-				requestBoundary, requestBoundary, len(quoteEnd),
-				noteRequestBoundary, noteRequestBoundary, len(noteEnd),
-				noteBoundary, noteBoundary, len(notePrefix),
+				CASE
+					WHEN user_text NOT GLOB '<selected_text>*' THEN substr(user_text, 1, ?)
+					WHEN instr(user_text, ?) > 0 THEN substr(user_text, instr(user_text, ?) + ?, ?)
+					WHEN instr(user_text, ?) > 0 THEN substr(user_text, instr(user_text, ?) + ?, ?)
+					WHEN instr(user_text, '<selected_text_note>') > 0 THEN substr(user_text, 1, ?)
+					ELSE substr(user_text, 1, ?)
+				END AS user_text`,
+				sideChatTaskCharacters,
+				requestBoundary, requestBoundary, len(quoteEnd), sideChatTaskCharacters,
+				noteRequestBoundary, noteRequestBoundary, len(noteEnd), sideChatTaskCharacters,
+				2*MaxDraftTextBytes,
 				sideChatTaskCharacters).
 			Where("thread_id = ?", threadID).Order("seq DESC").Limit(1).Find(&out.Latest).Error; err != nil {
 			return err
@@ -112,8 +110,42 @@ func (s *Store) ReadSideChatContext(ctx context.Context, threadID string, select
 	if err != nil {
 		return SideChatContext{}, fmt.Errorf("store: read side chat context: %w", err)
 	}
+	out.Latest.UserText = sideChatTaskPreview(out.Latest.UserText)
 	slices.Reverse(out.Events)
 	return out, nil
+}
+
+func sideChatTaskPreview(text string) string {
+	const start, end = "<user_request>\n", "\n</user_request>"
+	const quote = "<selected_text>\n"
+	prefix, _ := runeSlice(text, 0, sideChatTaskCharacters)
+	rest, ok := strings.CutPrefix(text, quote)
+	if !ok {
+		return prefix
+	}
+	var notes []string
+	for block := range strings.SplitSeq(rest, "\n\n"+quote) {
+		_, tail, closed := strings.Cut(block, "\n</selected_text>")
+		if !closed {
+			return prefix
+		}
+		if tail == "" {
+			continue
+		}
+		note, opened := strings.CutPrefix(tail, "\n<selected_text_note>\n")
+		note, closed = strings.CutSuffix(note, "\n</selected_text_note>")
+		if !opened || !closed {
+			return prefix
+		}
+		if note = strings.TrimSpace(note); note != "" {
+			notes = append(notes, note)
+		}
+	}
+	if len(notes) == 0 {
+		return prefix
+	}
+	body, _ := runeSlice(strings.Join(notes, " "), 0, sideChatTaskCharacters-len(start+end))
+	return start + body + end
 }
 
 // SideChatEvidence is one visible task record a side question can read.

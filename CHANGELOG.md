@@ -29,6 +29,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The paired-phone side chat test waits for the main turn's question and
   matching tool call before comparing history. A late main-turn event could
   otherwise make `make test-go` report an unrelated side chat change.
+- Resizing the desktop window keeps unfinished quote comments. Conversation
+  Find reveals matching quotations and comments. Long quotations no longer
+  crowd later comments out of the latest task preview in side chat.
 
 ### Added
 
