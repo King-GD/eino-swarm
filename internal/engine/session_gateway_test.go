@@ -249,6 +249,10 @@ func TestHostedEvidenceReadFailureKeepsTheLastBriefingAndCursor(t *testing.T) {
 	if err := e.syncSessionMemory(t.Context(), th.ID, turn.ID, true); !errors.Is(err, denied) {
 		t.Fatalf("refresh ignored storage failure: %v", err)
 	}
+	fold := e.newAutoCompact(th.ID, turn.ID, th)
+	if next, err := fold.finalizeFold(t.Context(), swarmCompactFixture(), schema.AssistantMessage(cmpBriefing, nil)); !errors.Is(err, denied) || next != nil {
+		t.Fatalf("fallback folded without its evidence: messages=%d err=%v", len(next), err)
+	}
 	e.mergeSessionMemory(th.ID, turn.ID, "A new conclusion.")
 	if _, err := e.CompactThread(th.ID); !errors.Is(err, denied) {
 		t.Fatalf("manual fold ignored storage failure: %v", err)
@@ -272,6 +276,62 @@ func TestHostedEvidenceReadFailureKeepsTheLastBriefingAndCursor(t *testing.T) {
 	}
 	if strings.Join(failed, ",") != "session_memory,compacted" {
 		t.Fatalf("missing failure diagnostics: %v", failed)
+	}
+}
+
+func TestSessionMemoryOnlyCompletedHostedAnswersReopenAFailedAttempt(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("Review", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := &store.Turn{ThreadID: th.ID, UserText: "review"}
+	if err := e.Store().CreateTurn(turn); err != nil {
+		t.Fatal(err)
+	}
+	appendRow := func(row store.Event) int64 {
+		t.Helper()
+		row.ThreadID, row.TurnID = th.ID, turn.ID
+		if err := e.Store().AppendEvent(&row); err != nil {
+			t.Fatal(err)
+		}
+		return row.Seq
+	}
+	attempt := appendRow(store.Event{Kind: KindUser, Text: turn.UserText})
+	if err := e.Store().UpdateThread(th.ID, map[string]any{
+		"session_memory_attempt_seq": attempt, "session_memory_tokens": sessionMemoryInitTokens,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Sufficient growth, but the manager is mid-tool and the quote is incomplete.
+	appendRow(store.Event{Kind: KindUser, Text: strings.Repeat("additional context ", 3000)})
+	appendRow(store.Event{Kind: "tool_call", Text: "inspect({})"})
+	appendRow(hostedReceipt("x", "started", "", 0))
+	appendRow(hostedReceipt("x", "running", "measured value", 0))
+	if pending, err := e.readSessionMemoryRefresh(t.Context(), th.ID, turn.ID, true); err != nil || pending.thread != nil {
+		t.Fatalf("unfinished stream bypassed the tool gate: pending=%v err=%v", pending.thread != nil, err)
+	}
+	appendRow(hostedReceipt("x", "completed", "", 0))
+	// Completion allows a refresh, but older unsummarized material must still
+	// be read. Never advance past it on a partial snapshot.
+	denied := errors.New("unreadable prior evidence")
+	pages := 0
+	if err := e.Store().DB().Callback().Row().Before("gorm:row").Register("test:prior-briefing-page", func(tx *gorm.DB) {
+		if tx.Statement.Table == "events" && strings.Contains(strings.Join(tx.Statement.Selects, " "), "COALESCE(work_record_payload, 0)") {
+			pages++
+			if pages == 2 {
+				_ = tx.AddError(denied)
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.syncSessionMemory(t.Context(), th.ID, turn.ID, true); !errors.Is(err, denied) || pages != 2 {
+		t.Fatalf("refresh ignored a failed prior page: pages=%d err=%v", pages, err)
+	}
+	got, err := e.Store().GetThread(th.ID)
+	if err != nil || got.SessionMemoryAttemptSeq != attempt || got.SessionMemoryThroughSeq != 0 || got.SessionMemory != "" {
+		t.Fatalf("partial evidence advanced a cursor: %v", err)
 	}
 }
 
