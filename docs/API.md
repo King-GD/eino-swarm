@@ -584,6 +584,45 @@ cause is retained. An early failure returns without opening the native window.
 Normal presence release does not report a terminal failure. No path replaces the
 engine or changes the frontend's presence ownership.
 
+## Conversation export and sharing (`F-423`, `C-066`)
+
+These local endpoints require a loopback peer and host, reject foreign origins
+and cross-site requests, and set `Cache-Control: no-store`. Submit a single
+`application/json` object, at most 512 KiB, with no extra, repeated, case-aliased
+or null fields. POST and DELETE follow the regular startup and backup gates.
+
+| Request | Input and response |
+| --- | --- |
+| `GET /api/threads/:id/export` | Returns `{title,messages:[{role,text}],revision}` from a consistent saved snapshot. Roles are `user` and `assistant`. The revision is opaque and specific to this thread and content. |
+| `POST /api/threads/:id/export` | Send `revision`, a nonempty strictly increasing array of zero-based `indices`, optional `hide_title` (defaults to false), `format` (`pdf` or `markdown`) and `locale` (`en` or `zh`). Returns an attachment of type `application/pdf` or `text/markdown; charset=utf-8`. No destination path is accepted. |
+| `GET /api/conversation-shares` | Returns `{origin,username,display_name?,account,shares}`. The opaque account binding protects an action against a change of origin, login or device. The list contains management `id`, `title`, `created_at` and `expires_at`. Times use RFC 3339. No link credentials are returned. |
+| `POST /api/threads/:id/shares` | Send the preview `revision` and `indices`, an explicit boolean `hide_title`, `account`, `expires_in_days` (1, 7 or 30) and `confirmed:true`. 201 returns the management fields plus `url`, only once. |
+| `DELETE /api/conversation-shares/:share` | Send `{"account":"<binding>"}` for the management ID. Acknowledged revocation returns 204. |
+
+An empty or invalid selection returns 400 `invalid_selection`. A stale preview
+returns 409 `export_changed`. Re-read the preview and ask the person to select
+again. The local source limits are 50,000 eligible events and 32 MiB of their
+text. An oversized source or a PDF exceeding 1,000 pages returns 413
+`export_too_large`. A missing thread returns 404.
+
+The engine reads the current desktop credential privately. It verifies the
+bootstrap owner and host and discovers `conversation_sharing` v1 from the
+same-origin `/client/models/v1/capabilities` response. Only the supported
+`/client/desktop/v1/shares` management path and `/share` viewer are accepted.
+No redirects are followed. Only a confirmed create forwards selected prose
+and the optional title, with the lifetime and confirmation. Gateway v1 allows
+20 active links per account, a 1,024-byte title, 10,000 messages and a 2 MiB
+request. Each read link ends in `/share#<32-character base64url code>`. The
+public page sends the code to `POST /share/read` on its own origin, separately
+from the authenticated management API.
+
+| Sharing refusal | Action |
+| --- | --- |
+| 400 `share_request` or 413 `share_size` | Correct the selection or choose a local file. |
+| 409 `share_login`, `share_changed` or `share_limit` | Sign in, review the account and its links, or revoke an old grant. |
+| 501 `share_unsupported` | Use local export with this gateway. |
+| 502 `share_unavailable` or `share_uncertain` | Refresh the active list. A lost creation response may have left an active grant. Never automatically retry publication. |
+
 ## Backup and restore (`F-422`, `C-044`)
 
 A backup is a zip named `*.zwai-backup` with `manifest.json`. The same package

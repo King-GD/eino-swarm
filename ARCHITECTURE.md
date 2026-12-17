@@ -1105,6 +1105,26 @@ role's own provider and protocol and sends the selected stored image. The
 result belongs to the open preview. Conversation sends use the conversation
 model's visual input path, independently of OCR availability.
 
+## Conversation export and explicit sharing
+
+The local server reads a single SQLite snapshot through `internal/store`.
+The engine applies steer edits, retractions, quiet-turn exclusions and the
+manager message identity rules before forming a text-only
+`internal/conversationdoc.Document`. Both downloads and shares select from a
+fresh read using the reviewed thread-bound revision and ordered indices.
+Downloads are generated locally without contacting a renderer or fetching
+message resources. PDF work is serialized per server. A browser downloads the
+blob. The native file bridge checks the engine origin and writes only after
+a user-chosen save destination, returning a path-free receipt.
+
+The dialog holds selection, account binding and one-time read link in memory.
+Opening the local preview makes no sharing calls. The remote adapter checks
+the configured account, origin, authenticated bootstrap and sharing capability
+before any upload. Confirmed publication submits a fixed projection without
+local IDs or file access. The gateway owns encryption, random read-code
+reservation, expiration and account-scoped revocation. The public page has no
+connection back to the engine. See `F-423` and `C-066`.
+
 ## Desktop task continuation
 
 A request to continue another desktop's project task enters the acting

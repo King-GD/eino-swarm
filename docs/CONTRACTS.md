@@ -4,6 +4,14 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol checks and the remaining implementation obligations for each contract.
 
+## C-066 Export and publication require a reviewed snapshot
+
+- `F-423` 只允许选取同一对话已保存的用户消息和主助手答复。预览和提交都读取同一套投影。选择项按位置严格递增，内容变化后必须重新选择。不同消息身份即使文字相同也不能合并。
+- 文件导出只在本地完成。桌面校验消息类型和引擎来源，macOS 还要求消息来自主窗口的主框架。桌面只向用户在系统保存面板选定的文件写入，浏览器只发起下载。禁止使用来自 HTTP 或网页参数的目标路径，取消和写入失败不能显示成功。
+- 网关上传要求账号与来源一致、协商支持、标题选择明确、有效期合法和本次确认。拒绝未知字段、重复键和空编号。公开码固定为 32 个随机字符，与管理 ID 分离。本人可以在原对话删除后继续管理链接。账号变更或回执丢失不自动重发。
+- `models/account/ConversationShare.tla` 覆盖一次确认下的提交和后续读取。模型检查内容变化、换账号、确认缺失、回执丢失和链接失效。真实 JSON 解码、存储、随机数和浏览器行为需另行验证。
+- 实现 `internal/store/conversation_export.go`、`internal/server/conversation_export.go`、`internal/remote/conversation_share.go`、`frontend/src/lib/use-conversation-share.ts`。回归见 `internal/server/conversation_share_test.go`、`internal/desktop/conversation_file_test.go` 和 `frontend/src/components/app/conversation-export.test.tsx`。
+
 ## C-065 Same-account desktops provide read-only task context
 
 - 状态 active。范围为同一 Gateway 账号下已获授权的桌面。关联功能 `F-136`。桌面票据和配对手机 RPC 使用独立 relay 和协议。Gateway 绑定授权来源、目的设备及会话。已有显式关闭及旧绑定仍受约束；退出、切换授权或撤销会使不再获授权的链路失效。

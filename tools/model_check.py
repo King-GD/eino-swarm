@@ -21,6 +21,8 @@ models/scheduling/ScheduleAnswerAdmission.tla checks external observations,
 mixed local claims and current evidence at answer publication (C-012).
 models/stream/ManagerCommentary.tla checks the order and privacy of admitted
 manager commentary before it enters the event stream.
+models/account/ConversationShare.tla checks explicit consent, snapshot and account
+binding, one submission per decision and anonymous read authority (C-066).
 models/account/DeviceLogin.tla checks validated public-link publication, manual
 authorization, explicit browser launch intent, terminal link clearing and required human approval.
 models/release/LinuxRelease.tla checks both Linux architecture targets, name/machine
@@ -143,6 +145,11 @@ MODELS = {
               ("SkipCheck", "TrustInsert", "LoseOwner", "ForgetMode", "LateRead",
                "EraseStart", "KeepInvalid", "CommitCancelled", "PublishFailed"),
               ("TypeOK", "Atomic", "Confirmed", "Published", "Stopped"), ()),
+        Model("conversation-share", ROOT / "models/account/ConversationShare.tla",
+              ("Implicit", "AcceptNull", "ReuseRevision", "SwitchOwner", "SendAll",
+               "Replay", "AcceptID", "ReadRetired", "DropValid"),
+              ("TypeOK", "Explicit", "Unambiguous", "Fresh", "SameAccount", "SelectedOnly",
+               "Once", "ExactKey", "Active", "Available"), ()),
         Model("backup-download", ROOT / "models/backup/BackupDownload.tla",
               ("OnRefusal", "SuccessOnly", "EarlyRelease", "SuccessOnError", "WrongArchive", "RetryClick"),
               ("TypeOK", "Available", "Held", "Released", "Truthful", "Selected", "Single"), ()),
@@ -885,6 +892,18 @@ CASES: tuple[Case, ...] = (
     _case("history-receipt-reach-rollback", "C-036 witness", witness="NeverRollback", model="history-receipt"),
     _case("history-receipt-reach-late", "C-036 witness", witness="NeverLate", model="history-receipt"),
     _case("history-receipt-reach-edit", "C-036 witness", witness="NeverEdit", model="history-receipt"),
+    _case("conversation-share-current", "C-066 reviewed snapshot", model="conversation-share"),
+    _case("conversation-share-null", "C-066 JSON null selects message zero", ("AcceptNull",), "Unambiguous", model="conversation-share"),
+    _case("conversation-share-implicit", "C-066 local download or dismissal", ("Implicit",), "Explicit", model="conversation-share"),
+    _case("conversation-share-stale", "C-066 conversation edited", ("ReuseRevision",), "Fresh", model="conversation-share"),
+    _case("conversation-share-account", "C-066 different login", ("SwitchOwner",), "SameAccount", model="conversation-share"),
+    _case("conversation-share-all", "C-066 unchecked content", ("SendAll",), "SelectedOnly", model="conversation-share"),
+    _case("conversation-share-retry", "C-066 lost creation receipt", ("Replay",), "Once", model="conversation-share"),
+    _case("conversation-share-id", "C-066 management ID used to read", ("AcceptID",), "ExactKey", model="conversation-share"),
+    _case("conversation-share-retired", "C-066 expired or revoked", ("ReadRetired",), "Active", model="conversation-share"),
+    _case("conversation-share-refuse", "C-066 valid reader refused", ("DropValid",), "Available", model="conversation-share"),
+    _case("conversation-share-reach-read", "C-066 valid read", witness="NeverRead", model="conversation-share"),
+    _case("conversation-share-reach-lost", "C-066 lost receipt and revoked", witness="NeverLost", model="conversation-share"),
     _case("backup-download-current", "C-044 current", model="backup-download"),
     _case("backup-download-onrefusal", "C-044 refused export", ("OnRefusal",), "Available", model="backup-download"),
     _case("backup-download-successonly", "C-044 failed handoff leak", ("SuccessOnly",), "Released", model="backup-download"),

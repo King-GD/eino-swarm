@@ -1,3 +1,4 @@
+import { conversationExportZh } from "./messages-conversation-export"
 import { toolNamesZh } from "./messages-tool-names"
 import { welcomeZh } from "./messages-welcome"
 import { imageGenerationZh } from "./messages-image-generation"
@@ -25,6 +26,7 @@ import type { en } from "./messages-en"
 import { speechZh } from "./messages-speech"
 
 export const zh: { [K in keyof typeof en]: string } = {
+  ...conversationExportZh,
   ...modelPolicyZh,
   ...imageGenerationZh,
   ...modelSettingsZh,

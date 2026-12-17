@@ -15,6 +15,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/backup"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/conversationdoc"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
@@ -74,6 +75,7 @@ type Server struct {
 	translations chan struct{}
 	imageOCR     chan struct{}
 	audioCalls   chan struct{}
+	pdfExports   chan struct{}
 }
 
 // New builds the server and its routes.
@@ -97,6 +99,7 @@ func New(opts Options) (*Server, error) {
 		translations: make(chan struct{}, selectionTranslationConcurrency),
 		imageOCR:     make(chan struct{}, imageOCRConcurrency),
 		audioCalls:   make(chan struct{}, speechHTTPConcurrency),
+		pdfExports:   make(chan struct{}, 1),
 	}
 	r := gin.New()
 	r.Use(gin.CustomRecovery(recoverServerPanic), s.accessLog())
@@ -109,6 +112,7 @@ func New(opts Options) (*Server, error) {
 	api.Use(s.rejectForeignOrigin(), s.requireStartupReady())
 	{
 		s.registerTaskPanels(api)
+		s.registerConversationExport(api)
 		api.GET("/meta", s.getMeta)
 		api.POST("/account/capabilities/refresh", s.refreshCapabilities)
 		api.POST("/desktop/recovery", s.postDesktopRecovery)
@@ -318,6 +322,28 @@ func (s *Server) rejectForeignOrigin() gin.HandlerFunc {
 // a missing conversation is not a bad request.
 func (s *Server) fail(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, remote.ErrShareLogin):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "share_login"})
+	case errors.Is(err, remote.ErrShareChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "share_changed"})
+	case errors.Is(err, remote.ErrShareUnsupported):
+		c.JSON(http.StatusNotImplemented, gin.H{"error": err.Error(), "code": "share_unsupported"})
+	case errors.Is(err, remote.ErrShareUnavailable):
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error(), "code": "share_unavailable"})
+	case errors.Is(err, remote.ErrShareUncertain):
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error(), "code": "share_uncertain"})
+	case errors.Is(err, remote.ErrShareLimit):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "share_limit"})
+	case errors.Is(err, remote.ErrShareSize):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": err.Error(), "code": "share_size"})
+	case errors.Is(err, remote.ErrShareRequest):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "share_request"})
+	case errors.Is(err, conversationdoc.ErrChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "export_changed"})
+	case errors.Is(err, conversationdoc.ErrSelection):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "invalid_selection"})
+	case errors.Is(err, store.ErrExportTooLarge), errors.Is(err, conversationdoc.ErrPDFTooLong):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": err.Error(), "code": "export_too_large"})
 	case errors.Is(err, engine.ErrFileScope):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "file_scope"})
 	case errors.Is(err, engine.ErrFileRoot):

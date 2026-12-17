@@ -18,6 +18,7 @@ import { DeleteProjectDialog } from "@/components/app/delete-project-dialog"
 import { EmptyState } from "@/components/app/empty-state"
 import { ExternalSkillsDialog } from "@/components/app/external-skills-dialog"
 import { FindBar, useFindController } from "@/components/app/find-bar"
+import { ConversationExportHost } from "@/components/app/conversation-export"
 import { GraphCorrectionHost } from "@/components/app/graph/graph-correction-host"
 import type { PanelTab } from "@/components/app/panel"
 import { AppPanel } from "@/components/app/app-panel"
@@ -584,6 +585,7 @@ function AppShell() {
 
       <SelectionMenu key={`${activeId ?? ""}:${side.owner ?? ""}`} threadId={activeId ?? undefined} onAdd={addQuote} onAsk={side.fromQuote}
         onGraphCorrection={canCorrectGraph && !loginWall ? openGraphCorrection : undefined} />
+      <ConversationExportHost blocked={loginWall} />
       <GraphCorrectionHost threadId={loginWall ? undefined : activeId} onOpenGraph={() => showInspector("graph")} />
 
       <AppPalette

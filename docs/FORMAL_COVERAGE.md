@@ -68,6 +68,7 @@ evidence. A successful model run alone cannot establish production behavior.
 | C-063 | graph-delivery | Frame sizes, offsets and snapshot assembly |
 | C-064 | legacy-omission, legacy-deletion | SQLite snapshots, archive bytes, transaction rollback, legacy turn recovery and UI exclusion |
 | C-065 | peer-snapshot, upload-publication | Device authorization, source selection, file identity, digest and transfer transport |
+| C-066 | conversation-share, local-origin | Durable projection, JSON validation, native file picker, token entropy, cryptography and gateway transactions |
 
 `tools/quality_scope.py` selects groups by changed path, independently of
 this index. A path match schedules checks. Refinement needs separate evidence.

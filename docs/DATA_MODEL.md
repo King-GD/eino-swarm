@@ -226,6 +226,21 @@ sources reject stale publication. Accepted reports keep their frozen rendered
 bytes and original publication identity. Private payloads remain unavailable
 to history SQL, SSE and ordinary replay.
 
+## Conversation export projection (`F-423` / `C-066`)
+
+Export adds no local table. A read transaction fetches the saved thread title
+and ordered eligible events joined to turns owned by that thread. It reads no
+attachment bodies, tool receipts, model prompts or worker history. Edits and
+retractions are resolved before assigning preview positions. Repeated
+checkpoints with the same turn and manager message ID occupy one position.
+Identical prose with distinct IDs stays distinct. A terminal answer is a
+fallback for old turns with no saved manager answer.
+
+The revision hashes the thread ID and complete projected document. The
+selection, account binding and newly returned URL are transient. The gateway
+stores a separately encrypted snapshot under its own account-scoped grant.
+A local rewind, thread deletion or backup restore does not change that grant.
+
 ## Durable composer snapshots (`F-145` / `C-033`)
 
 `composer_drafts` stores one current snapshot per `draft_key` (primary key):

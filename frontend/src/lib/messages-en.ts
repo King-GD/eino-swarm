@@ -1,3 +1,4 @@
+import { conversationExportEn } from "./messages-conversation-export"
 import { toolNamesEn } from "./messages-tool-names"
 import { welcomeEn } from "./messages-welcome"
 import { imageGenerationEn } from "./messages-image-generation"
@@ -24,6 +25,7 @@ import { fileWorkbenchEn } from "./messages-file-workbench"
 import { speechEn } from "./messages-speech"
 
 export const en = {
+  ...conversationExportEn,
   ...modelPolicyEn,
   ...imageGenerationEn,
   ...modelSettingsEn,
