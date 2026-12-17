@@ -269,6 +269,55 @@ func TestPhoneSideChatSealedCancelAndReconnectKeepRequestOwnership(t *testing.T)
 	}
 }
 
+// The ask waiter and the streamed tool call are published independently.
+// Before taking the baseline, observe both durable events for the same call.
+func pausedQuestionRecorded(threadID, turnID string) func(Response) bool {
+	var questionID string
+	calls := make(map[string]bool)
+	return func(r Response) bool {
+		event := r.Event
+		if event == nil || event.Seq <= 0 || event.ThreadID != threadID || event.TurnID != turnID || event.ToolCallID == "" {
+			return false
+		}
+		switch event.Kind {
+		case engine.KindAskReady:
+			questionID = event.ToolCallID
+		case "tool_call":
+			calls[event.ToolCallID] = true
+		}
+		return calls[questionID]
+	}
+}
+
+func TestPhoneSideChatWaitsForMatchingQuestionReceiptsInEitherOrder(t *testing.T) {
+	ask := EventView{ThreadID: "thread", TurnID: "turn", ToolCallID: "ask", Seq: 1, Kind: engine.KindAskReady}
+	call := ask
+	call.Kind, call.Seq = "tool_call", 2
+	for _, pair := range [][2]EventView{{ask, call}, {call, ask}} {
+		match := pausedQuestionRecorded(ask.ThreadID, ask.TurnID)
+		if match(Response{}) || match(Response{Event: &pair[0]}) {
+			t.Fatal("a single event cannot establish the paused turn baseline")
+		}
+		for _, change := range []func(*EventView){
+			func(e *EventView) { e.Seq = 0 },
+			func(e *EventView) { e.ThreadID = "another" },
+			func(e *EventView) { e.TurnID = "another" },
+			func(e *EventView) { e.ToolCallID = "" },
+			func(e *EventView) { e.ToolCallID = "another" },
+			func(e *EventView) { e.Kind = "agent_message" },
+		} {
+			other := pair[1]
+			change(&other)
+			if match(Response{Event: &other}) {
+				t.Fatalf("unrelated or transient event matched: %+v", other)
+			}
+		}
+		if !match(Response{Event: &pair[1]}) {
+			t.Fatalf("missing matching question in order %s, %s", pair[0].Kind, pair[1].Kind)
+		}
+	}
+}
+
 func TestPhoneSideChatPreservesThePausedMainTurnAndItsQuestion(t *testing.T) {
 	provider.SetMockAskUser(true)
 	t.Cleanup(func() { provider.SetMockAskUser(false) })
@@ -283,10 +332,7 @@ func TestPhoneSideChatPreservesThePausedMainTurnAndItsQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ask := phone.receive(t, func(r Response) bool { return r.Event != nil && r.Event.Kind == engine.KindAskReady })
-	if ask.Event.TurnID != turn.ID || ask.Event.ToolCallID == "" {
-		t.Fatalf("no active human question: %+v", ask.Event)
-	}
+	phone.receive(t, pausedQuestionRecorded(thread.ID, turn.ID))
 	before, err := e.Store().ListEvents(thread.ID, 0, 0)
 	if err != nil {
 		t.Fatal(err)

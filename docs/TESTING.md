@@ -526,8 +526,11 @@ The paired-phone regression uses the real relay, Noise and model HTTP
 boundary in `internal/remote/side_chat_test.go`. It checks delta correlation,
 read-only tool scope, pending human input, authorization, request budgets,
 owned cancellation, preview replacement, and clearing the old pump on
-reconnect. The phone unit
-tests exercise pending-RPC delivery, UTF-8 and frame limits, late frames,
+reconnect. For a paused main turn, take the baseline only once the phone has
+seen both stored `ask_ready` and `tool_call` events for the same thread, turn
+and call ID. They may arrive in either order. Compare the full event list
+before and after the side reply, including the original human question.
+The phone unit tests exercise pending-RPC delivery, UTF-8 and frame limits, late frames,
 metadata readiness, and temporary history. `mobile/e2e/side-chat.spec.ts`
 uses a disposable loopback host and a gated SSE model fixture. Chromium and
 WebKit drive transcript selection, side cancellation and real socket
