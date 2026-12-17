@@ -1,10 +1,11 @@
 //go:build !windows
 
-package config
+package atomicfile
 
 import "os"
 
-func syncRemoteDirectory(path string) error {
+// SyncDir flushes a directory after publishing a durable record.
+func SyncDir(path string) error {
 	directory, err := os.Open(path)
 	if err != nil {
 		return err

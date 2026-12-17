@@ -91,10 +91,11 @@ Web UI and needs neither Go nor Node on the target. The printed URL is local;
 remote access still requires the existing authenticated server configuration.
 See [Linux packaging and acceptance](docs/RELEASE.md#linux-amd64arm64-webcli-packages).
 
-To update a Mac from a paired phone, run a released `zwai.app` that supports
-phone updates. On the phone, select that Mac and choose **Menu → Check this
-host for updates**. [Review the version and confirm](mobile/README.md#paired-host-updates)
-to restart zwai on the Mac.
+To update zwai from a paired phone, run a compatible release of `zwai.app`
+on Mac or extract and run `zwai.exe` in a writable folder on Windows.
+Select that computer on your phone, choose **Menu → Check this host for
+updates**, then [review the version and confirm](mobile/README.md#paired-host-updates).
+The phone reconnects after zwai restarts on the computer.
 
 For unattended Linux updates, [set up the boot service once](docs/RELEASE.md#unattended-linux-host-updates).
 Then choose **Check this host for updates** from the paired phone's menu.

@@ -2,6 +2,8 @@ package update
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +36,15 @@ type Offer struct {
 	digest       string // Host-only GitHub asset digest, never supplied by a client.
 }
 
+func verifiedHostDigest(raw string) bool {
+	digest, ok := strings.CutPrefix(raw, "sha256:")
+	if !ok || len(digest) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(digest)
+	return err == nil
+}
+
 // Result is what GET /api/update returns. Status is current, available,
 // unsupported, or error. Message is for the person reading the menu.
 type Result struct {
@@ -50,7 +61,7 @@ type Checker interface {
 	Apply(ctx context.Context, version string, desktopPIDs []int) error
 }
 
-// Service talks to GitHub and installs a downloaded zwai.app over this one.
+// Service checks desktop releases and installs eligible paired host updates.
 type Service struct {
 	Current string
 	// DataDir and Mock preserve the engine instance when reopening the app.
@@ -65,7 +76,8 @@ type Service struct {
 	Now     func() time.Time
 	Spawn   func(script string) error
 
-	verifyMac func(context.Context, string, string, string) error
+	verifyMac            func(context.Context, string, string, string) error
+	verifyWindowsVersion func(context.Context, string, string) error
 
 	mu       sync.Mutex
 	cache    *cached

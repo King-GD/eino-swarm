@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/LubyRuffy/eino-swarm/internal/atomicfile"
 )
 
 var (
@@ -33,18 +35,20 @@ type HostUpdate struct {
 // HostJob owns one attempt's receipt until it transfers installer ownership
 // to a replacement coordinator. At most one process writes it at a time.
 type HostJob struct {
-	path string
-	mu   sync.Mutex
-	info HostUpdate
-	mac  *macRestart
-	peer string
+	path    string
+	mu      sync.Mutex
+	info    HostUpdate
+	mac     *macRestart
+	windows *windowsRestart
+	peer    string
 }
 
 // Only HostUpdate crosses Pairlink. The replacement identity stays on disk
 // alongside the operation in the same atomic write.
 type hostJobRecord struct {
 	HostUpdate
-	Mac *macRestart `json:"mac_restart,omitempty"`
+	Mac     *macRestart     `json:"mac_restart,omitempty"`
+	Windows *windowsRestart `json:"windows_restart,omitempty"`
 }
 
 // Peer identifies the encrypted phone that confirmed a protected update.
@@ -64,7 +68,7 @@ func OpenHostJob(dataDir, id string) (*HostJob, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := atomicfile.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrHostUpdateNotFound
 	}
@@ -76,11 +80,11 @@ func OpenHostJob(dataDir, id string) (*HostJob, error) {
 		return nil, fmt.Errorf("decode host update receipt: %w", err)
 	}
 	info := record.HostUpdate
-	if info.OperationID != strings.ToLower(id) || Canonical(info.Version) != info.Version ||
+	if record.Windows != nil && record.Mac != nil || info.OperationID != strings.ToLower(id) || Canonical(info.Version) != info.Version ||
 		info.Version == "" || !hostUpdateStage(info.Stage) {
 		return nil, errors.New("invalid host update receipt")
 	}
-	return &HostJob{path: path, info: info, mac: record.Mac}, nil
+	return &HostJob{path: path, info: info, mac: record.Mac, windows: record.Windows}, nil
 }
 
 // Snapshot returns independent current progress.
@@ -111,19 +115,19 @@ func (j *HostJob) SetError(stage string, reason error) error {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.saveLocked(stage, reason, j.mac)
+	return j.saveLocked(stage, reason, j.mac, j.windows)
 }
 
-func (j *HostJob) saveLocked(stage string, reason error, mac *macRestart) error {
+func (j *HostJob) saveLocked(stage string, reason error, mac *macRestart, windows *windowsRestart) error {
 	next := j.info
 	next.Stage, next.Error = stage, ""
 	if reason != nil {
 		next.Error = reason.Error()
 	}
-	if err := writeHostJob(j.path, hostJobRecord{HostUpdate: next, Mac: mac}); err != nil {
+	if err := writeHostJob(j.path, hostJobRecord{HostUpdate: next, Mac: mac, Windows: windows}); err != nil {
 		return err
 	}
-	j.info, j.mac = next, mac
+	j.info, j.mac, j.windows = next, mac, windows
 	return nil
 }
 
@@ -142,25 +146,23 @@ func writeHostJob(path string, info hostJobRecord) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	dirFile, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer dirFile.Close()
 	tmp, err := os.CreateTemp(dir, ".receipt-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name()) // only ever this attempt's private temporary file
-	writeErr := json.NewEncoder(tmp).Encode(info)
+	writeErr := protectHostReceipt(tmp)
+	if writeErr == nil {
+		writeErr = json.NewEncoder(tmp).Encode(info)
+	}
 	if writeErr == nil {
 		writeErr = tmp.Sync()
 	}
 	if err := errors.Join(writeErr, tmp.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := atomicfile.Replace(tmp.Name(), path); err != nil {
 		return err
 	}
-	return dirFile.Sync()
+	return atomicfile.SyncDir(dir)
 }

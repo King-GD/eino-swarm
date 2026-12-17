@@ -177,7 +177,7 @@ func New(opts Options) (*App, error) {
 	if !opts.HostUpdateTrial {
 		if (opts.Mode == server.ModeEngine || opts.Mode == server.ModeDesktop) && loopbackBind(addr) {
 			ready := func() bool { return eng.RequireReady() == nil && eng.RejectIfBackup() == nil }
-			if install, ok := updater.MacHostOptions(ready, srv.DesktopPIDs); ok {
+			if install, ok := updater.DesktopHostOptions(ready, srv.DesktopPIDs); ok {
 				a.ConfigureHostUpdate(startupCtx, opts.Version, install)
 			}
 		}

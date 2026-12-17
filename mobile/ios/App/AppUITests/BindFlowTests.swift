@@ -48,14 +48,18 @@ final class BindFlowTests: XCTestCase {
     try checkHostUpdate(manual: true)
   }
 
-  private func checkHostUpdate(manual: Bool) throws {
+  func testPairedWindowsHostUpdateFromMenu() throws {
+    try checkHostUpdate(manual: true, versions: "1.2.3 → 1.3.0")
+  }
+
+  private func checkHostUpdate(manual: Bool, versions: String = "1.2.3 → 1.2.4") throws {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launch()
     if manual { XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 12)) }
     let back = app.buttons["Back"]
     if back.waitForExistence(timeout: 5) { back.tap() }
-    let notice = app.staticTexts["Update available on Walkthrough PC · 1.2.3 → 1.2.4"]
+    let notice = app.staticTexts["Update available on Walkthrough PC · " + versions]
     if !manual { XCTAssertTrue(notice.waitForExistence(timeout: 12)) }
     XCTAssertTrue(app.buttons["Menu"].waitForExistence(timeout: 8))
     if manual { XCTAssertFalse(notice.exists) }
@@ -68,7 +72,7 @@ final class BindFlowTests: XCTestCase {
 
     app.buttons["Update this host"].tap()
     XCTAssertTrue(app.staticTexts["Update Walkthrough PC?"].waitForExistence(timeout: 5))
-    XCTAssertTrue(app.staticTexts["1.2.3 → 1.2.4"].exists)
+    XCTAssertTrue(app.staticTexts[versions].exists)
     addHostUpdateScreenshot(app, "Confirmed host and version")
     app.buttons["Confirm update"].tap()
 

@@ -9,6 +9,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/LubyRuffy/eino-swarm/internal/atomicfile"
 )
 
 // WinRM can enable backup/restore privileges, which legitimately bypass a
@@ -85,14 +87,14 @@ func TestWindowsRemoteDirectorySyncUsesWritableHandleAndPreservesErrors(t *testi
 	root := t.TempDir()
 	safe := remoteTestWindowsPrivateSDDL(current)
 	remoteTestWindowsACL(t, root, safe)
-	if err := syncRemoteDirectory(root); err != nil {
+	if err := atomicfile.SyncDir(root); err != nil {
 		t.Fatal("private writable Windows directory could not be flushed:", err)
 	}
 	file := filepath.Join(root, "not-directory")
 	if err := os.WriteFile(file, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := syncRemoteDirectory(file); err != nil {
+	if err := atomicfile.SyncDir(file); err != nil {
 		t.Fatal("existing regular-file sync compatibility changed:", err)
 	}
 	for _, tc := range []struct {
@@ -102,7 +104,7 @@ func TestWindowsRemoteDirectorySyncUsesWritableHandleAndPreservesErrors(t *testi
 		{filepath.Join(root, "missing"), os.ErrNotExist},
 		{root + "\x00", syscall.EINVAL},
 	} {
-		err := syncRemoteDirectory(tc.path)
+		err := atomicfile.SyncDir(tc.path)
 		var pathError *os.PathError
 		if !errors.Is(err, tc.cause) || !errors.As(err, &pathError) || pathError.Op != "sync" || pathError.Path != tc.path {
 			t.Fatal("directory sync lost its path or original failure:", err)
@@ -114,7 +116,7 @@ func TestWindowsRemoteDirectorySyncUsesWritableHandleAndPreservesErrors(t *testi
 	}
 	t.Cleanup(func() { remoteTestWindowsACL(t, denied, safe) })
 	remoteTestWindowsACL(t, denied, "O:"+current.String()+"D:P(D;;FW;;;"+current.String()+")(A;;FA;;;"+current.String()+")")
-	err := remoteSyncWithoutBackupPrivileges(t, func() error { return syncRemoteDirectory(denied) })
+	err := remoteSyncWithoutBackupPrivileges(t, func() error { return atomicfile.SyncDir(denied) })
 	var pathError *os.PathError
 	if !errors.Is(err, os.ErrPermission) || !errors.As(err, &pathError) || pathError.Path != denied {
 		t.Fatal("denied directory flush was hidden:", err)

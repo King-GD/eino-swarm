@@ -48,27 +48,10 @@ func (s *Service) apply(ctx context.Context, version string, windows func() []in
 	if want == "" {
 		return errors.New("missing version")
 	}
-	s.mu.Lock()
-	if s.applying {
-		s.mu.Unlock()
-		return ErrBusy
+	if err := s.beginInstall(want); err != nil {
+		return err
 	}
-	s.applying = true
-	s.progress = Progress{Stage: "checking", Version: want}
-	s.mu.Unlock()
-	defer func() {
-		// Keep a successful install locked until the old engine exits: its
-		// version still advertises the same offer while the new app starts.
-		if err != nil {
-			s.mu.Lock()
-			s.install.Release()
-			s.install = nil
-			s.applying = false
-			s.progress.Stage = "error"
-			s.progress.Error = err.Error()
-			s.mu.Unlock()
-		}
-	}()
+	defer func() { s.finishInstall(err) }()
 	result := s.Check(ctx, true)
 	if result.Status != "available" || result.Offer == nil || result.Offer.Version != want {
 		if result.Message != "" {
@@ -87,26 +70,21 @@ func (s *Service) apply(ctx context.Context, version string, windows func() []in
 	if err != nil {
 		return err
 	}
-	app, hold, err := lockBundle(app)
+	app, err = s.lockInstallation(app)
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	s.install = hold
-	s.mu.Unlock()
+	var job *HostJob
+	if phone != nil {
+		job = phone.job
+	}
 	dir, err := os.MkdirTemp("", "zwai-update-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
 	zipPath := filepath.Join(dir, "update.zip")
-	if err := s.setStage("downloading", phone); err != nil {
-		return err
-	}
-	if err := s.download(ctx, result.Offer, zipPath, phone); err != nil {
-		return err
-	}
-	if err := s.setStage("installing", phone); err != nil {
+	if err := s.downloadForInstall(ctx, result.Offer, zipPath, job); err != nil {
 		return err
 	}
 	if err := unzipApp(zipPath, filepath.Join(dir, "unpack")); err != nil {
@@ -137,7 +115,7 @@ func (s *Service) apply(ctx context.Context, version string, windows func() []in
 		}
 		return launchErr
 	}
-	if err := s.setStage("restarting", phone); err != nil {
+	if err := s.setStage("restarting", job); err != nil {
 		// LaunchServices has already accepted the new process. The durable
 		// pending record is sufficient for the successor to finish readback.
 		slog.Warn("could not record Mac launch acknowledgement", "err", err)
@@ -162,7 +140,11 @@ func (s *Service) open(app string) error {
 }
 
 func (s *Service) launcherArgs(app string) []string {
-	args := []string{"-n", app, "--args", "desktop"}
+	return append([]string{"-n", app, "--args"}, s.desktopArgs()...)
+}
+
+func (s *Service) desktopArgs() []string {
+	args := []string{"desktop"}
 	if s.DataDir != "" {
 		args = append(args, "--data-dir", s.DataDir)
 	}
@@ -258,7 +240,7 @@ func InstalledApp(exe string) (string, error) {
 	return filepath.FromSlash(slash[:i] + ".app"), nil
 }
 
-func (s *Service) download(ctx context.Context, offer *Offer, dest string, phone *macAttempt) error {
+func (s *Service) download(ctx context.Context, offer *Offer, dest string, phone *HostJob) error {
 	rawURL := offer.AssetURL
 	if AllowedDownload(rawURL) == "" {
 		return errNoAsset
@@ -283,9 +265,9 @@ func (s *Service) download(ctx context.Context, offer *Offer, dest string, phone
 	total := s.progress.TotalBytes
 	s.mu.Unlock()
 	if phone != nil {
-		phone.job.ReportDownload(0, total)
+		phone.ReportDownload(0, total)
 	}
-	out, err := os.Create(dest)
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
@@ -302,7 +284,7 @@ func (s *Service) download(ctx context.Context, offer *Offer, dest string, phone
 		return errors.New("the update size differs from its advertised length")
 	}
 	if offer.digest != "" && !strings.EqualFold(offer.digest, "sha256:"+hex.EncodeToString(sum.Sum(nil))) {
-		return errors.New("the macOS archive does not match its release digest")
+		return errors.New("the archive does not match its release digest")
 	}
 	return nil
 }

@@ -1,6 +1,9 @@
 package update
 
-import "io"
+import (
+	"context"
+	"io"
+)
 
 // Progress is the current installation attempt. TotalBytes is zero when the
 // release download did not advertise its size; DownloadedBytes is always real
@@ -30,12 +33,12 @@ func (s *Service) Progress() Progress {
 	return snapshot
 }
 
-func (s *Service) setStage(stage string, phone *macAttempt) error {
+func (s *Service) setStage(stage string, phone *HostJob) error {
 	s.mu.Lock()
 	s.progress.Stage = stage
 	s.mu.Unlock()
 	if phone != nil {
-		return phone.job.SetStage(stage)
+		return phone.SetStage(stage)
 	}
 	return nil
 }
@@ -43,7 +46,7 @@ func (s *Service) setStage(stage string, phone *macAttempt) error {
 type downloadReader struct {
 	io.Reader
 	service *Service
-	phone   *macAttempt
+	phone   *HostJob
 }
 
 func (r downloadReader) Read(p []byte) (int, error) {
@@ -53,7 +56,54 @@ func (r downloadReader) Read(p []byte) (int, error) {
 	progress := r.service.progress
 	r.service.mu.Unlock()
 	if r.phone != nil {
-		r.phone.job.ReportDownload(progress.DownloadedBytes, progress.TotalBytes)
+		r.phone.ReportDownload(progress.DownloadedBytes, progress.TotalBytes)
 	}
 	return n, err
+}
+
+func (s *Service) beginInstall(version string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.applying {
+		return ErrBusy
+	}
+	s.applying = true
+	s.progress = Progress{Stage: "checking", Version: version}
+	return nil
+}
+
+func (s *Service) lockInstallation(path string) (string, error) {
+	path, hold, err := lockBundle(path)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.install = hold
+	s.mu.Unlock()
+	return path, nil
+}
+
+// A successful installation stays locked until the old engine exits. Its
+// version still advertises the same offer while the new app starts.
+func (s *Service) finishInstall(err error) {
+	if err == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.install.Unlock()
+	s.install = nil
+	s.applying = false
+	s.progress.Stage = "error"
+	s.progress.Error = err.Error()
+}
+
+func (s *Service) downloadForInstall(ctx context.Context, offer *Offer, dest string, job *HostJob) error {
+	if err := s.setStage("downloading", job); err != nil {
+		return err
+	}
+	if err := s.download(ctx, offer, dest, job); err != nil {
+		return err
+	}
+	return s.setStage("installing", job)
 }

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/LubyRuffy/eino-swarm/internal/atomicfile"
 )
 
 const RemoteAuthIndependent = "independent"
@@ -221,7 +223,7 @@ func (c *Config) StageRemoteToken(token, origin, publicKey string) (string, erro
 	if err = file.Close(); err != nil {
 		return "", err
 	}
-	if err = syncRemoteDirectory(c.RemoteDir()); err != nil {
+	if err = atomicfile.SyncDir(c.RemoteDir()); err != nil {
 		return "", err
 	}
 	ok = true
@@ -325,7 +327,7 @@ func (c *Config) writeRemoteRecord(path string, raw []byte) error {
 	if err = os.Rename(file.Name(), path); err != nil {
 		return err
 	}
-	return syncRemoteDirectory(c.RemoteDir())
+	return atomicfile.SyncDir(c.RemoteDir())
 }
 
 // SetPendingRemoteRejected records a definitive start rejection, or makes
@@ -362,7 +364,7 @@ func (c *Config) RemoveRejectedRemoteScope(origin, publicKey string) error {
 			}
 		}
 	}
-	return syncRemoteDirectory(c.RemoteDir())
+	return atomicfile.SyncDir(c.RemoteDir())
 }
 
 func (c *Config) validateRemoteAuth() error {
@@ -427,13 +429,13 @@ func (c *Config) CompleteRemoteTokenActivation(path, origin, publicKey string) e
 			return err
 		}
 	}
-	if err := syncRemoteDirectory(c.RemoteDir()); err != nil {
+	if err := atomicfile.SyncDir(c.RemoteDir()); err != nil {
 		return err
 	}
 	if err := c.RemovePendingRemoteToken(path); err != nil {
 		return err
 	}
-	return syncRemoteDirectory(c.RemoteDir())
+	return atomicfile.SyncDir(c.RemoteDir())
 }
 
 // DesktopPeerAuthority identifies the authorized local device at the configured Gateway.

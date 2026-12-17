@@ -8,7 +8,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/update"
 )
 
-// ConfigureHostUpdate binds either the installed Mac desktop or the Linux
+// ConfigureHostUpdate binds either the installed desktop app or the Linux
 // supervisor to the paired links. Existing pumps see the Linux installer
 // even when it is attached after the listener has bound its address.
 func (a *App) ConfigureHostUpdate(ctx context.Context, current string, opts update.HostUpdateOptions) {

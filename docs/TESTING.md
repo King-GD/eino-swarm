@@ -6166,24 +6166,49 @@ in the packaged app; an offline Web screenshot is separate evidence.
 
 ## Desktop update lifecycle (F-190 / C-024)
 
-For the paired Mac path, run the installer and encrypted relay regressions
+For paired Mac and Windows hosts, run the installer and encrypted relay regressions
 with the race detector. The Darwin tests also exercise a signed app, an
 installed engine process and the actual command-line version probe.
 
 ```bash
-go test -race -count=1 -timeout 2m ./internal/update ./internal/remote ./internal/app -run 'Test(PairedMac|PairedHostUpdate|HostUpdate)'
+go test -race -count=1 -timeout 2m ./internal/update ./internal/remote ./internal/app -run 'Test(PairedMac|PairedWindows|Windows|PairedHostUpdate|HostUpdate)'
+go test -race -count=1 -timeout 2m ./internal/atomicfile ./internal/lease ./internal/config
 cd mobile
 npm test -- src/lib/use-host-update.test.tsx
 npm run e2e -- e2e/host-update.spec.ts
 ```
 
 Keep concurrent E2E runs isolated as above. The phone fixtures use
-`/?mock=1&tick=0&host-update=mac` for a manual refresh, confirmation,
-reconnect, restore and completion, or `host-update=1` for the Linux trial.
+`/?mock=1&tick=0&host-update=windows` or `host-update=mac` for a manual
+refresh, confirmation, reconnect, restore and completion. Use `host-update=1`
+for the Linux trial.
 Use the English locale in disposable packaged tests
-`HostUpdateTest.pairedMacHostUpdateFromMenu` and
-`BindFlowTests.testPairedMacHostUpdateFromMenu`. Never ship a fixture URL.
+`HostUpdateTest.pairedWindowsHostUpdateFromMenu` and
+`BindFlowTests.testPairedWindowsHostUpdateFromMenu` (replace `Windows`
+with `Mac` for the Mac fixture). Never ship a fixture URL.
 Those tests exercise the phone UI with offline replies.
+
+On Windows exercise real mapped-file replacement and rollback, private
+receipt ACLs, reader sharing and directory flushes on a writable NTFS volume.
+Run the engine admission test twice, once with the default console test
+binary and once with the same GUI subsystem as a release.
+
+```powershell
+go test -count=1 -run '^TestPairedWindowsUpdateIsAvailableOnlyOnTheInstalledEngine$' ./internal/app
+go test -count=1 -ldflags=-H=windowsgui -run '^TestPairedWindowsUpdateIsAvailableOnlyOnTheInstalledEngine$' ./internal/app
+```
+
+For each x64 and ARM64 packaged case, record the OS and process architectures,
+including emulation. Start an isolated older release and pair a fresh phone
+through a private relay. Confirm once, observe the old engine exit, then use
+the original pairing and operation ID to verify the new ready PID, version,
+installed executable digest and existing conversation. A replay must cause
+no second download. Repeat with an unanswered planning question. Verify the
+same turn and tool call after reconnect, then answer it from the phone and
+check that the original turn finishes and rejects duplicate input.
+Corrupt a separate download and verify failure with the
+original PID and file intact. Record interactive window observations separately.
+The local Windows desktop update menu must still offer a manual download.
 
 For full Mac acceptance, use an isolated `ci-macOS` case for each outcome.
 Pair through an isolated relay, request a fresh check and confirm once.
@@ -11742,11 +11767,13 @@ the next version take over the same directory on a new PID.
 
 `internal/lease/record_file_windows_test.go` runs on Windows and holds the actual
 discovery handle while `Publish` replaces `engine.json`. It verifies complete old
-and new records, retains the legacy `os.Rename` counterexample, and checks file
-errors, failed replacement preserving the old bytes, handle release and long/UNC
-path identities. The publisher uses `FileRenameInfoEx` with POSIX replacement;
-deletion sharing alone does not make legacy `MoveFileEx` accept an open target. `record_file_test.go` verifies exact bytes and handle release on every
-platform. Cross-compilation does not replace these Windows kernel checks or the
+and new records and retains the legacy `os.Rename` counterexample.
+`internal/atomicfile/file_windows_test.go` checks file errors, preservation of
+the old bytes on failure, handle release and long/UNC path identities.
+The publisher uses `FileRenameInfoEx` with POSIX replacement.
+Deletion sharing alone does not make legacy `MoveFileEx` accept an open target.
+`internal/atomicfile/read_test.go` verifies complete bytes, replacement and
+directory sync. Cross-compilation does not replace these Windows kernel checks or the
 packaged desktop window acceptance.
 
 ## Execution source and model policy regression
