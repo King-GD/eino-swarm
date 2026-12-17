@@ -307,7 +307,9 @@ macOS offers `zwai-<version>-darwin-<arch>.zip`. On Windows the offer has
 `download_only: true` and names `zwai-<version>-windows-<arch>.zip` for the
 running process (amd64 or arm64). The release tag, file name and GitHub
 download URL must agree. Only an explicit click opens that URL in the system
-browser. Windows does not request installation or poll installation progress.
+browser. The Windows desktop menu does not request installation or poll
+installation progress. [Paired host updates](#paired-host-updates) use the
+encrypted connection and their own confirmation and status operations.
 
 ### `POST /api/update`
 
@@ -366,8 +368,8 @@ returns `200` with `stage: "idle"` and zero byte counts; it does not start a che
 
 These are encrypted Pairlink operations for the current relay binding. Paired
 metadata advertises `host_version` and `host_update_supported`. A compatible
-installed Mac desktop engine or a verified Linux boot supervisor can offer
-updates. Versions on these links use numeric triples without a tag prefix.
+installed Mac or Windows desktop engine or a verified Linux boot supervisor
+can offer updates. Versions on these links use numeric triples without a tag prefix.
 
 | Operation | Request fields | Response |
 |---|---|---|
@@ -390,6 +392,14 @@ The phone cannot select an executable, download URL, path or window PID.
 and its recovery state before returning `completed`. The identity stays in
 the private receipt. If the old engine is still serving after one minute,
 `pending` advises opening the updated app. There is no trial challenge.
+
+**Windows** exposes only the version from a compatible release with a SHA-256
+digest. Starting the operation rechecks the confirmed offer. The host verifies
+the ZIP, GUI executable, architecture and version before replacing `zwai.exe`.
+The local `download_only` flag stays on the desktop HTTP API. As on Mac,
+`restarting` waits for the matching installed image to be ready. A delayed
+restart can return `pending` with instructions to reopen the updated app.
+There is no trial challenge.
 
 **Linux** requires the initiating phone to echo the challenge for its
 confirmed operation and target version. The supervisor uses that round trip

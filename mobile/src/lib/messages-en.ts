@@ -516,7 +516,7 @@ export const en = {
   "hostUpdate.check": "Check this host for updates",
   "hostUpdate.checking": "Checking {host} for updates…",
   "hostUpdate.current": "{host} is up to date.",
-  "hostUpdate.unsupported": "Remote updates are unavailable on {host}. Mac requires a compatible release of zwai.app. Linux requires the protected boot service.",
+  "hostUpdate.unsupported": "Remote updates are unavailable on {host}. On Mac, run a compatible release of zwai.app. On Windows, extract a compatible zwai.exe to a writable folder and run it. Linux requires the protected boot service.",
   "hostUpdate.checkFailed": "Could not check {host} for updates.",
   "hostUpdate.available": "Update available on {host} · {current} → {version}",
   "hostUpdate.upgrade": "Update this host",

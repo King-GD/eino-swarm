@@ -956,6 +956,13 @@ version and to have finished restoring work.
   the same data directory. If the launch command fails, zwai restores the
   previous app. If the phone asks you to open the updated app, open that
   same installation on the Mac.
+- **Windows** — Extract the official ZIP into a writable folder on a local
+  NTFS drive and run `zwai.exe`. If the installed version predates phone
+  updates, update it manually once. The PC selects its own x64 or ARM64
+  package, checks its digest and version, and restarts zwai with the same
+  data directory. If Windows refuses to start the new program, zwai restores
+  the previous executable. If prompted to finish restarting, open `zwai.exe`
+  from that same folder. The desktop menu still offers **Download ZIP**.
 - **Linux** — [Enable the boot service](../docs/RELEASE.md#unattended-linux-host-updates).
   Keep the initiating phone connected or let it reconnect during the trial.
   It verifies the candidate through the saved binding. If verification

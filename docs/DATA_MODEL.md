@@ -118,9 +118,13 @@ The engine writes each operation ID, version, stage, byte counts and optional
 phone-safe error to a private JSON file under `host-updates/`. Intermediate
 download counts are in memory until the next durable stage. A Mac replacement
 adds `mac_restart` with the target executable's version, device, inode and the
-time of the swap. This optional field stays on disk. Linux supervisor receipts
-remain readable without it. A restart acknowledgement alone leaves the Mac
-operation unfinished until the matching ready engine commits completion.
+time of the swap. A Windows replacement adds `windows_restart` with the
+installation path, previous and target versions, volume serial numbers, file
+indices and swap time. Windows restricts new receipts to the current user
+before writing them. The two optional records are mutually exclusive and stay
+on disk. Linux supervisor receipts remain readable without either. A launch
+acknowledgement leaves the operation unfinished until the matching ready
+engine commits completion.
 
 ## Read-only history SQL
 

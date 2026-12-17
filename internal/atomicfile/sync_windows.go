@@ -1,4 +1,4 @@
-package config
+package atomicfile
 
 import (
 	"os"
@@ -6,7 +6,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func syncRemoteDirectory(path string) (err error) {
+// SyncDir flushes a directory after publishing a durable record.
+func SyncDir(path string) (err error) {
 	defer func() {
 		if err != nil {
 			err = &os.PathError{Op: "sync", Path: path, Err: err}

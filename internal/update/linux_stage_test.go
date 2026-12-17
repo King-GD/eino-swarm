@@ -343,18 +343,18 @@ func TestLinuxVersionProbeUsesActualVersionOutput(t *testing.T) {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = --version ] || exit 1\nprintf 'zwai 2.0.1\\n'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyLinuxVersion(t.Context(), path, "2.0.1"); err != nil {
+	if err := verifyExecutableVersion(t.Context(), path, "2.0.1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyLinuxVersion(t.Context(), path, "2.0.2"); err == nil || !strings.Contains(err.Error(), "different version") {
+	if err := verifyExecutableVersion(t.Context(), path, "2.0.2"); err == nil || !strings.Contains(err.Error(), "different version") {
 		t.Fatalf("wrong version probe error = %v", err)
 	}
-	if err := verifyLinuxVersion(t.Context(), path+".missing", "2.0.1"); err == nil {
+	if err := verifyExecutableVersion(t.Context(), path+".missing", "2.0.1"); err == nil {
 		t.Fatal("missing staged executable passed")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := verifyLinuxVersion(ctx, path, "2.0.1"); !errors.Is(err, context.Canceled) {
+	if err := verifyExecutableVersion(ctx, path, "2.0.1"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("version probe lost cancellation: %v", err)
 	}
 }

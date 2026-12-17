@@ -1,6 +1,6 @@
 //go:build windows
 
-package lease
+package atomicfile
 
 import (
 	"os"
@@ -26,7 +26,8 @@ func recordPath(path string) (*uint16, error) {
 	return windows.UTF16PtrFromString(full)
 }
 
-func openRecordFile(path string) (*os.File, error) {
+// Open allows atomic replacement while the reader holds a complete version.
+func Open(path string) (*os.File, error) {
 	name, err := recordPath(path)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
@@ -40,7 +41,8 @@ func openRecordFile(path string) (*os.File, error) {
 	return os.NewFile(uintptr(h), path), nil
 }
 
-func replaceRecordFile(source, target string) error {
+// Replace atomically publishes a same-volume file, preserving open readers.
+func Replace(source, target string) error {
 	src, err := recordPath(source)
 	if err != nil {
 		return &os.LinkError{Op: "rename", Old: source, New: target, Err: err}
