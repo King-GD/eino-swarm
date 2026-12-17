@@ -887,9 +887,13 @@ compacted view. The same fold also runs on its own before a manager call would
 exceed the model window after its configured maximum output is included. With
 no known window it uses **Settings → Swarm → Auto-compact at (tokens)**
 (default 80 000). Pin a cheaper summarizer under Settings → Models the same
-way as the conversation namer. The compressed-context preview shows the
-briefing prose. Internal lifecycle records remain available to later turns
-and diagnostics.
+way as the conversation namer.
+
+For completed Gateway agents the preview also shows recent answers with
+their **Trace** event numbers. An ellipsis beside a number means the answer
+was too long or only partly available. Open the original conversation's
+Trace to check the full result and its scope. If the evidence is missing,
+the manager is instructed to flag the gap or repeat an authorized query.
 
 Caps live in Settings → Swarm. See [swarm](CONFIG.md#swarm).
 

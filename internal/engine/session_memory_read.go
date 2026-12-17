@@ -15,6 +15,7 @@ type sessionMemoryRefresh struct {
 	turnID   string
 	input    string
 	facts    string
+	answers  hostedAnswers
 	tokens   int
 }
 
@@ -40,51 +41,67 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 		if snapshot.ThroughSeq <= attemptSeq {
 			return nil
 		}
+		var lines sessionMemoryLines
 		firstSeq := make(map[string]int64)
-		countedBuiltin := map[string]struct{}{}
-		var pending []store.Event
 		tokens, tools := lastTokens, 0
 		var lastActivity string
+		var sawBuiltin bool
 		visit := func(event store.Event) {
+			role, body, relevant := projectedEventLine(event, false)
+			if event.Kind == KindBuiltinTool {
+				// Count citable result text, never envelopes, private fields
+				// or per-frame overhead. Completed agents are counted below.
+				sawBuiltin = true
+				event.Text = body
+			}
 			if event.Seq > attemptSeq && event.Kind != KindGoalContinued {
 				tokens += estimateTextTokens(event.Text)
 			}
 			if lastActivity == "" {
 				switch event.Kind {
-				case swarm.NotifyToolCall.String(), KindBuiltinTool, swarm.NotifyAgentMessage.String(), swarm.NotifyDone.String():
+				case KindUser, swarm.NotifyToolCall.String(), KindBuiltinTool, swarm.NotifyAgentMessage.String(), swarm.NotifyDone.String():
 					lastActivity = event.Kind
 				}
 			}
 			if event.Seq <= th.SessionMemoryThroughSeq {
 				return
 			}
-			role, _, relevant := reviewEventLine(event)
-			if event.Kind == swarm.NotifyToolCall.String() {
+			if event.Kind == swarm.NotifyToolCall.String() || (event.Kind == KindBuiltinTool && relevant) {
 				tools++
-			} else if event.Kind == KindBuiltinTool {
-				if part, ok := store.SessionMemoryBuiltinProjection(event); ok {
-					if part.Key == "" {
-						tools++
-					} else if _, seen := countedBuiltin[part.Key]; !seen {
-						countedBuiltin[part.Key] = struct{}{}
-						tools++
-					}
-				}
 			}
 			if relevant || event.Kind == KindCleanup {
 				firstSeq[event.TurnID] = event.Seq
 			}
-			if relevant && event.Kind != KindGoalContinued {
-				pending = append(pending, event)
-				_ = role
+			if relevant && event.Kind != KindGoalContinued && !lines.full {
+				lines.add(event.Seq, role, body)
 			}
 		}
 		err := reader.ScanSessionMemoryEvents(threadID, attemptSeq, snapshot.ThroughSeq, visit)
-		if err != nil || skipSessionMemoryRefresh(force, tokens, lastTokens, sessionMemoryMinToolCalls, true) {
+		if err != nil || (!force && !sawBuiltin && !shouldRefreshSessionMemory(tokens, lastTokens, sessionMemoryMinToolCalls, true)) {
 			return err
 		}
+		rows, err := reader.ListSessionGatewayEvents(ctx, threadID, snapshot.ThroughSeq)
+		if err != nil {
+			return err
+		}
+		answers := sessionHostedAnswers(rows)
+		for _, answer := range answers {
+			if answer.completed > attemptSeq {
+				tokens += estimateTextTokens(answer.text)
+			}
+			if answer.completed > th.SessionMemoryThroughSeq {
+				tools++
+			}
+		}
+		// A new completed answer must reach an imminent fold even below the
+		// update floor. A failed attempt still consumes this one opportunity.
+		freshAnswer := force && answers.through() > attemptSeq
+		if !freshAnswer && skipSessionMemoryRefresh(force, tokens, lastTokens, sessionMemoryMinToolCalls, true) {
+			return nil
+		}
 		endedWithTool := lastActivity == swarm.NotifyToolCall.String() || lastActivity == KindBuiltinTool
-		if lastActivity == "" {
+		// A new user request also ends any tool-only tail in the prior turn.
+		if lastActivity == "" || lastActivity == KindUser {
 			endedWithTool, err = reader.SessionMemoryEndsWithTool(threadID, snapshot.ThroughSeq)
 			if err != nil {
 				return err
@@ -97,13 +114,21 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 			}
 			tools += int(priorTools)
 		}
-		if skipSessionMemoryRefresh(force, tokens, lastTokens, tools, !endedWithTool) {
+		if !freshAnswer && skipSessionMemoryRefresh(force, tokens, lastTokens, tools, !endedWithTool) {
 			return nil
 		}
 		// A failed attempt did not summarize its events. Re-read those bodies
 		// only after later work has qualified for a new model call.
-		if err := reader.ScanSessionMemoryEvents(threadID, th.SessionMemoryThroughSeq, attemptSeq, visit); err != nil || len(firstSeq) == 0 {
+		if err := reader.ScanSessionMemoryEvents(threadID, th.SessionMemoryThroughSeq, attemptSeq, visit); err != nil {
 			return err
+		}
+		for _, answer := range answers {
+			if prev, ok := firstSeq[answer.turn]; answer.completed > th.SessionMemoryThroughSeq && (!ok || answer.completed < prev) {
+				firstSeq[answer.turn] = answer.completed
+			}
+		}
+		if len(firstSeq) == 0 {
+			return nil
 		}
 		facts, err := e.workerLifecycleFactsAt(ctx, reader, threadID, snapshot.ThroughSeq, sessionMemoryFactTurns(firstSeq))
 		if err != nil {
@@ -115,12 +140,8 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 				return err
 			}
 		}
-		// Pending was collected newest-first; restore chronological order so
-		// assembly and newest-first projection match an in-memory event log.
-		sort.SliceStable(pending, func(i, j int) bool { return pending[i].Seq < pending[j].Seq })
-		lines := sessionMemoryLinesFromEvents(pending)
-		input, _ := lines.input(th.SessionMemory, facts)
-		refresh = sessionMemoryRefresh{thread: th, snapshot: snapshot, turnID: turnID, input: input, facts: facts, tokens: tokens}
+		input, _ := lines.input(th.SessionMemory, facts, answers)
+		refresh = sessionMemoryRefresh{thread: th, snapshot: snapshot, turnID: turnID, input: input, facts: facts, answers: answers, tokens: tokens}
 		return nil
 	})
 	return refresh, err

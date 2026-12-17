@@ -2967,8 +2967,14 @@ Folds older replay into a briefing for later turns. The transcript the human
 sees does not change: events stay. Recent messages
 (`swarm.compact_keep_messages`, default 6) stay verbatim. When the conversation
 already has a rolling session briefing (`session_memory` on the thread), that
-text is copied as the compact view and the compact summarizer is not called
+text supplies the compact view without a second summarizer request
 (including a `/goal` wrap-up when there is not enough replay to fold).
+Both manual and automatic folds refresh public Gateway quotations from
+completed delegated calls. The `compacted.summary` disclosure includes their
+Trace event numbers and whole quoted answers when space permits. An ellipsis
+beside a reference marks an omitted body. Internal instructions, worker
+evidence, hosted reasoning and ordinary tool result bodies stay out of that
+disclosure. The existing `through_seq` remains a replay-message boundary.
 A briefing that is a `Tool:`/`Human:`/`Assistant:` transcript or pasted exec
 JSON is refused: the thread is unchanged and `compacted` carries `err`.
 Otherwise the summarizer follows the conversation's model unless

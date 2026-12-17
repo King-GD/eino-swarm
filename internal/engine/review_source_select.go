@@ -147,7 +147,7 @@ func collectReviewSources(events []store.Event, sessionMemory, final string) ([]
 		groups[group].items = append(groups[group].items, index)
 		return index
 	}
-	appendItem(store.Event{}, "session briefing (model-written claims)", withoutWorkerEvidence(sessionMemory), 2, -1)
+	appendItem(store.Event{}, "session briefing (model-written claims)", withoutHostedAnswers(withoutWorkerEvidence(sessionMemory)), 2, -1)
 	retracted := retractedSteerSeqs(events)
 	revised := revisedSteerText(events)
 	calls := make(map[reviewToolKey]int)

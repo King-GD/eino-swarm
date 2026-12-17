@@ -458,9 +458,9 @@ them and deleting the project removes them with it.
 | `goal_idle` | bool | true after an empty successful continuation without pending workers or three identical checks with no measured progress. Auto-continue stops until an explicit goal resume; ordinary sends retain the hold |
 | `plan_mode` | bool | true while `/plan` is open. Write/edit/exec and similar are unmounted; `ask_user` and `propose_plan` stay |
 | `plan_markdown` | text | current plan body. The file `$ZWAI_HOME/plans/<thread_id>/PLAN.md` is the on-disk copy; this column is what GET returns |
-| `compact_summary` | text | briefing that replaces earlier replay in the next turn's prompt. Empty means no fold yet. Copied from `session_memory` when that is set and accepted. A transcript dump is not stored, and a previously stored dump is omitted from the next manager prompt |
+| `compact_summary` | text | briefing that replaces earlier replay in the next turn's prompt. Empty means no fold yet. Uses accepted `session_memory` with public Gateway answers refreshed from receipts. A transcript dump is not stored, and a previously stored dump is omitted from the next manager prompt |
 | `compact_through_seq` | int64 | last **message** seq included in that briefing. Replay skips `seq <=` this when a summary is set |
-| `session_memory` | text | rolling briefing of this conversation, updated from the event log at token/tool breakpoints (newest events that fit a rune cap). The scan includes local tool results and citable cloud `builtin_tool` bodies: completed Gateway/Responses hosted results reuse the work-graph citation rule, and Gateway agent answers concatenate `agent_output.v2` fragments in `event_index` order per call before clipping. Status-only completions and agent reasoning stay out. Compact copies it; successful-turn review may read it, while failed-turn requirements-only review excludes it. Empty until the first accepted refresh. Post-turn refresh is background work and does not block the next follow-up |
+| `session_memory` | text | rolling briefing of this conversation, updated from the event log at token/tool breakpoints (newest events that fit a rune cap). The scan includes local tool results and citable cloud `builtin_tool` bodies: completed Gateway/Responses hosted results reuse the work-graph citation rule, and each completed Gateway agent answer joins its public `agent_output.v2` fragments in increasing `event_index` order. A whole quote or Trace locator is retained separately from model prose. Status-only completions and agent reasoning stay out. Compact refreshes the quotations. Successful-turn review may read the prose, while failed-turn requirements-only review excludes it. Empty until the first accepted refresh. Post-turn refresh is background work and does not block the next follow-up |
 | `session_memory_through_seq` | int64 | event boundary of the last accepted briefing. A rewind that deletes that event clears the briefing and its cursors |
 | `session_memory_attempt_seq` | int64, default 0 | captured event boundary of the last model attempt. A rewind that deletes this event clears the attempt cursor. Earlier databases start from the accepted briefing boundary |
 | `session_memory_tokens` | int | estimated transcript tokens at the last refresh attempt. Later attempts add the estimate for newly appended transcript events. Recovery snapshots and trace payloads stay outside this count |
@@ -550,7 +550,8 @@ plain `max_iterations_continued` 与已消费的 `model_retry` 在同一非终�
 恢复额度，读写失败不得重置额度或授予新的请求（`C-019`、`C-027`）。
 `/compact` is a second, optional fold: older
 of those replay messages become a briefing on the thread (`compact_summary`),
-copied from `session_memory` when that briefing exists;
+based on `session_memory` when that briefing exists. The engine refreshes the
+public Gateway quotations independently of the generated text. Original
 events stay, so the transcript the human sees does not change. The same
 columns are written mid-turn when a manager call would exceed
 the compact trigger (after older replayable tool results are cleared). Compacted
@@ -1493,13 +1494,18 @@ child text is stored as one `schema`, `event_index` and `text` fragment per
 receipt. An ordinary hosted tool may also store `result` on the completed
 receipt when Gateway sent `tool_result.v2`; that body is for work-graph
 citations and session-memory/auto-compact briefing input, and is omitted from
-chat projections. Gateway agent analysis text arrives as incremental `agent_output.v2`
-fragments; session memory concatenates them in `event_index` order per call
-before clipping so compact can retain measured figures, while graph citations
-still reject `agent:true` receipts. Status-only completed receipts enter
-neither path.
+chat projections. Graph citations still reject `agent:true` receipts.
+Status-only completions and private reasoning supply no briefing text.
 The existing thread and turn scope each receipt alongside the Gateway request
 and call IDs. Historical rows without these fields remain readable.
+
+The rolling briefing reconstructs successful delegated answers from public
+`agent_output.v2` text and retains their event sequence references. It reads
+the latest 1,024 tool receipts across the attempt boundary. Only a completed
+call with its start and ordered fragments can supply a whole quote. A body
+that exceeds the quote budget or lacks its start has a Trace locator. This
+does not add replay messages, change the event sequence or promote ordinary
+`result` bodies to chat.
 
 ### Startup restoration diagnostics (`F-110`, `C-027`)
 

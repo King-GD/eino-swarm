@@ -7967,6 +7967,23 @@ only its failing recurring schedule (`internal/engine/schedule_context_overflow_
 The same middleware test covers mixed ASCII/CJK replay with no billed usage;
 an estimator regression reserves framing for the 1848-message live replay,
 and `internal/engine/session_memory_test.go` checks the event-log estimate.
+
+For hosted results, `internal/engine/session_gateway_http_test.go` streams
+public answer fragments through a loopback Responses endpoint. Both the
+first manager and the briefing model omit the result. Verify the original
+Trace text, briefing input, stored session memory, compact disclosure,
+second manager request and final answer. `session_gateway_test.go` also
+covers interleaving, incomplete calls, bounded quotations, failed refreshes,
+cached and manual folds, goal progress and project-review isolation.
+Include both the start and terminal lifecycle receipts. Verify that the
+same stream before completion contributes no partial value. Use distinct
+markers for ordinary citable tool results and public agent answers, and
+check that an answer crossing a failed refresh reaches the next prompt once.
+The Gateway browser fixture in `e2e/gateway-tool-events.spec.ts` checks
+two separate answers in the expanded briefing before and after reopening.
+Its immediate reply can finish before a status poll observes Working, so
+wait for the actual answers and idle state.
+
 For a live regression, restart the desktop from the fixed build, run the
 affected scheduled check once, inspect its Trace and the reached desktop
 screen, and confirm compaction precedes any provider context rejection.

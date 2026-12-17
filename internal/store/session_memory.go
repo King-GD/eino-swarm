@@ -71,12 +71,39 @@ func (s *Store) ScanSessionMemoryEvents(threadID string, after, through int64, v
 	return nil
 }
 
+// ListSessionGatewayEvents reads a bounded window across briefing cursors.
+// A delegated answer can straddle an earlier refresh. Limit the indexed read
+// before inspecting JSON, including when a thread has no delegated answers.
+func (s *Store) ListSessionGatewayEvents(ctx context.Context, threadID string, through int64) ([]Event, error) {
+	const query = `WITH recent AS (
+        SELECT seq, kind, turn_id, agent_id, CASE WHEN COALESCE(err,'')='' AND work_record_payload=0
+            AND length(CAST(text AS BLOB))<=? THEN text END AS body
+        FROM events INDEXED BY idx_evt_thread_kind_seq
+        WHERE thread_id=? AND kind='builtin_tool' AND seq<=?
+        ORDER BY seq DESC LIMIT 1024
+    )
+    SELECT seq, kind, turn_id, agent_id,
+        json_remove(body,'$.arguments','$.result','$.message','$.description','$.error_message') AS text
+    FROM recent WHERE CASE WHEN json_valid(body) THEN
+        json_extract(body,'$.type')='aigateway.tool' AND (
+            json_extract(body,'$.status')='started' OR
+            (json_extract(body,'$.agent')=1 AND (json_extract(body,'$.status') IN ('completed','failed','cancelled')
+            OR json_extract(body,'$.schema')='agent_output.v2'))
+        ) END ORDER BY seq`
+	var events []Event
+	// A 16 KiB public frame can expand sixfold when re-encoded by Go.
+	if err := s.db.WithContext(ctx).Raw(query, 96<<10, threadID, through).Scan(&events).Error; err != nil {
+		return nil, fmt.Errorf("store: read hosted briefing results: %w", err)
+	}
+	return events, nil
+}
+
 // SessionMemoryEndsWithTool checks the latest conversation boundary when no
 // newly scanned event established it.
 func (s *Store) SessionMemoryEndsWithTool(threadID string, through int64) (bool, error) {
 	var row Event
 	if err := s.db.Model(&Event{}).Select("kind").Where("thread_id = ? AND seq <= ? AND kind IN ?",
-		threadID, through, []string{"tool_call", "builtin_tool", "agent_message", "done"}).Order("seq DESC").Limit(1).Find(&row).Error; err != nil {
+		threadID, through, []string{"user_message", "tool_call", "builtin_tool", "agent_message", "done"}).Order("seq DESC").Limit(1).Find(&row).Error; err != nil {
 		return false, fmt.Errorf("store: read briefing tool boundary: %w", err)
 	}
 	return row.Kind == "tool_call" || row.Kind == "builtin_tool", nil

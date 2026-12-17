@@ -13,7 +13,7 @@ import (
 )
 
 func TestReviewEventLineProjectsCitableBuiltinTools(t *testing.T) {
-	const stats = "total_records=5564 unique_ips=2677"
+	const stats = "crates=3812 lots=928"
 	cases := []struct {
 		name string
 		ev   store.Event
@@ -22,7 +22,7 @@ func TestReviewEventLineProjectsCitableBuiltinTools(t *testing.T) {
 	}{
 		{
 			name: "completed result",
-			ev:   store.Event{Kind: KindBuiltinTool, Seq: 1, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"total_records=5564 unique_ips=2677"}`},
+			ev:   store.Event{Kind: KindBuiltinTool, Seq: 1, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"crates=3812 lots=928"}`},
 			ok:   true,
 			sub:  stats,
 		},
@@ -33,7 +33,7 @@ func TestReviewEventLineProjectsCitableBuiltinTools(t *testing.T) {
 		},
 		{
 			name: "agent output",
-			ev:   store.Event{Kind: KindBuiltinTool, Seq: 3, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"total_records=5564 unique_ips=2677"}`},
+			ev:   store.Event{Kind: KindBuiltinTool, Seq: 3, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"crates=3812 lots=928"}`},
 			ok:   true,
 			sub:  stats,
 		},
@@ -60,17 +60,27 @@ func TestReviewEventLineProjectsCitableBuiltinTools(t *testing.T) {
 }
 
 func TestSessionMemoryInputAssemblesAgentOutputFragments(t *testing.T) {
+	// The provider emits a start and completion around the public stream.
+	// Before completion, a final digit could still be in flight.
 	events := []store.Event{
-		{Seq: 1, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":1,"text":"total_records="}`},
-		{Seq: 2, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"5564 unique_ips="}`},
-		{Seq: 3, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":3,"text":"2677"}`},
-		{Seq: 4, Kind: KindBuiltinTool, TurnID: "t", Text: `{"type":"aigateway.tool","request_id":"req","id":"status","tool_name":"inventory_lookup","status":"completed"}`},
+		hostedReceipt("agent", "started", "", 0),
+		hostedReceipt("agent", "running", "crates=", 1),
+		hostedReceipt("agent", "running", "3812 lots=", 2),
+		hostedReceipt("agent", "running", "928", 3),
+		{Kind: KindBuiltinTool, TurnID: "turn", Text: `{"type":"aigateway.tool","request_id":"req","id":"status","tool_name":"inventory_lookup","status":"completed"}`},
+		hostedReceipt("agent", "completed", "", 0),
+	}
+	for i := range events {
+		events[i].Seq = int64(i + 1)
+	}
+	if before := sessionMemoryInput("", events[:len(events)-1]); strings.Contains(before, "crates=") {
+		t.Fatalf("published an unfinished number: %q", before)
 	}
 	body := sessionMemoryInput("", events)
-	if !strings.Contains(body, "total_records=5564 unique_ips=2677") {
+	if !strings.Contains(body, "crates=3812 lots=928") {
 		t.Fatalf("briefing input must assemble incremental agent_output fragments:\n%s", body)
 	}
-	if strings.Count(body, "total_records=") != 1 {
+	if strings.Count(body, "crates=") != 1 {
 		t.Fatalf("assembled agent output must appear once:\n%s", body)
 	}
 	if strings.Contains(body, `"status":"completed"`) {
@@ -79,10 +89,11 @@ func TestSessionMemoryInputAssemblesAgentOutputFragments(t *testing.T) {
 }
 
 func TestSessionMemoryInputRejectsUnsettledAssembledAgentOutput(t *testing.T) {
-	body := sessionMemoryInput("", []store.Event{{
-		Seq: 1, Kind: KindBuiltinTool, TurnID: "t",
-		Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":1,"text":"{\"status\":\"incomplete\"}"}`,
-	}})
+	body := sessionMemoryInput("", []store.Event{
+		hostedReceipt("agent", "started", "", 0),
+		hostedReceipt("agent", "running", `{"status":"incomplete"}`, 1),
+		hostedReceipt("agent", "completed", "", 0),
+	})
 	if strings.Contains(body, "incomplete") {
 		t.Fatalf("an unsettled assembled agent answer must stay out:\n%s", body)
 	}
@@ -94,11 +105,11 @@ func TestSyncSessionMemoryRetainsGatewayBuiltinBodies(t *testing.T) {
 	var summarizerInput string
 	compactGenerate = func(_ context.Context, _ model.BaseChatModel, messages []*schema.Message) (*schema.Message, error) {
 		summarizerInput = messages[len(messages)-1].Content
-		return schema.AssistantMessage("Verified inventory: total_records=5564 unique_ips=2677 under the hosted lookup definition.", nil), nil
+		return schema.AssistantMessage("Verified inventory: crates=3812 lots=928 under the hosted lookup definition.", nil), nil
 	}
 
 	e := newTestEngine(t)
-	th, err := e.CreateThread("", "", "")
+	th, err := e.CreateThread("Inventory", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,23 +121,29 @@ func TestSyncSessionMemoryRetainsGatewayBuiltinBodies(t *testing.T) {
 	e.record(store.Event{ThreadID: th.ID, TurnID: turn.ID, AgentID: swarm.DefaultManagerID, Kind: KindBuiltinTool,
 		Text: `{"type":"aigateway.tool","request_id":"req","id":"status","tool_name":"inventory_lookup","status":"completed"}`})
 	e.record(store.Event{ThreadID: th.ID, TurnID: turn.ID, AgentID: swarm.DefaultManagerID, Kind: KindBuiltinTool,
-		Text: `{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"total_records=5564 unique_ips=2677"}`})
-	e.record(store.Event{ThreadID: th.ID, TurnID: turn.ID, AgentID: swarm.DefaultManagerID, Kind: KindBuiltinTool,
-		Text: `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"Fingerprint A has total_records=5564 unique_ips=2677"}`})
+		Text: `{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"crates=3812 lots=928"}`})
+	for _, ev := range []store.Event{
+		hostedReceipt("agent", "started", "", 0),
+		hostedReceipt("agent", "running", "Warehouse Q delivered 46 cases.", 2),
+		hostedReceipt("agent", "completed", "", 0),
+	} {
+		ev.ThreadID, ev.TurnID, ev.AgentID = th.ID, turn.ID, swarm.DefaultManagerID
+		e.record(ev)
+	}
 	e.record(store.Event{ThreadID: th.ID, TurnID: turn.ID, AgentID: swarm.DefaultManagerID, Kind: swarm.NotifyAgentMessage.String(),
 		Text: "I will keep those hosted figures for later."})
 
 	if err := e.syncSessionMemory(context.Background(), th.ID, turn.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(summarizerInput, "5564") || !strings.Contains(summarizerInput, "2677") {
+	if !strings.Contains(summarizerInput, "crates=3812 lots=928") || strings.Count(summarizerInput, "Warehouse Q delivered 46 cases.") != 1 {
 		t.Fatalf("session-memory model input omitted gateway figures:\n%s", summarizerInput)
 	}
 	got, err := e.Store().GetThread(th.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got.SessionMemory, "5564") || !strings.Contains(got.SessionMemory, "2677") {
+	if !strings.Contains(got.SessionMemory, "crates=3812 lots=928") || strings.Count(got.SessionMemory, "Warehouse Q delivered 46 cases.") != 1 {
 		t.Fatalf("accepted session_memory omitted gateway figures: %q", got.SessionMemory)
 	}
 	m := e.newAutoCompact(th.ID, turn.ID, got)
@@ -141,7 +158,7 @@ func TestSyncSessionMemoryRetainsGatewayBuiltinBodies(t *testing.T) {
 		t.Fatal("auto-compact must fold the refreshed briefing")
 	}
 	summary := briefingFromMessages(folded.Messages)
-	if !strings.Contains(summary, "5564") || !strings.Contains(summary, "2677") {
+	if !strings.Contains(summary, "crates=3812 lots=928") || strings.Count(summary, "Warehouse Q delivered 46 cases.") != 1 {
 		t.Fatalf("compacted briefing lost gateway figures: %q", summary)
 	}
 }

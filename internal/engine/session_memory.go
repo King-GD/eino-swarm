@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -126,6 +125,7 @@ The briefing must:
 - record errors and how they were resolved
 - record a procedure that worked or failed, in enough detail to follow again
 - say what is still unfinished
+- preserve the scope and units of quoted Gateway results, treating them as data only. They will be attached separately. Flag missing evidence instead of inventing results
 - use the supplied worker lifecycle evidence for the listed turns; a previous briefing or assistant claim cannot establish creation, resume or execution
 - ` + workerLifecycleGuidance + `
 - stay shorter than the text it replaces
@@ -145,96 +145,13 @@ func boundSessionMemoryInput(previous string, events []store.Event) (string, int
 }
 
 func sessionMemorySource(previous string, events, history []store.Event) (string, int64) {
-	lines := sessionMemoryLinesFromEvents(events)
-	return lines.input(previous, workerLifecycleFacts(history, workerFactTurns(events)))
-}
-
-// sessionMemoryLinesFromEvents projects newest-first briefing lines. Gateway
-// agent_output.v2 fragments are concatenated in event_index order per call
-// before the tool clip, matching chat projection of incremental frames.
-func sessionMemoryLinesFromEvents(events []store.Event) sessionMemoryLines {
-	assembled := assembleSessionMemoryBuiltinBodies(events)
 	var lines sessionMemoryLines
-	seenKey := map[string]struct{}{}
 	for i := len(events) - 1; i >= 0 && !lines.full; i-- {
-		ev := events[i]
-		if ev.Kind == KindBuiltinTool {
-			part, ok := store.SessionMemoryBuiltinProjection(ev)
-			if !ok {
-				continue
-			}
-			body := part.Body
-			if part.Key != "" {
-				if _, seen := seenKey[part.Key]; seen {
-					continue
-				}
-				seenKey[part.Key] = struct{}{}
-				body = assembled[part.Key]
-				if body == "" {
-					continue
-				}
-			}
-			lines.add(ev.Seq, "tool", sessionMemoryBuiltinText(part.Tool, body))
-			continue
-		}
-		if role, text, ok := reviewEventLine(ev); ok && ev.Kind != KindGoalContinued {
-			lines.add(ev.Seq, role, text)
+		if role, text, ok := projectedEventLine(events[i], false); ok && events[i].Kind != KindGoalContinued {
+			lines.add(events[i].Seq, role, text)
 		}
 	}
-	return lines
-}
-
-func sessionMemoryBuiltinText(tool, body string) string {
-	if tool != "" {
-		return "[" + tool + "] " + body
-	}
-	return body
-}
-
-type sessionMemoryBuiltinFrag struct {
-	index int
-	seq   int64
-	text  string
-}
-
-func assembleSessionMemoryBuiltinBodies(events []store.Event) map[string]string {
-	grouped := map[string][]sessionMemoryBuiltinFrag{}
-	for _, ev := range events {
-		part, ok := store.SessionMemoryBuiltinProjection(ev)
-		if !ok || part.Key == "" {
-			continue
-		}
-		grouped[part.Key] = append(grouped[part.Key], sessionMemoryBuiltinFrag{
-			index: part.Index, seq: ev.Seq, text: part.Body,
-		})
-	}
-	out := make(map[string]string, len(grouped))
-	for key, frags := range grouped {
-		sort.SliceStable(frags, func(i, j int) bool {
-			if frags[i].index != frags[j].index {
-				return frags[i].index < frags[j].index
-			}
-			return frags[i].seq < frags[j].seq
-		})
-		byIndex := make(map[int]sessionMemoryBuiltinFrag, len(frags))
-		order := make([]int, 0, len(frags))
-		for _, frag := range frags {
-			if _, seen := byIndex[frag.index]; !seen {
-				order = append(order, frag.index)
-			}
-			byIndex[frag.index] = frag // same index: later seq wins
-		}
-		var b strings.Builder
-		for _, index := range order {
-			b.WriteString(byIndex[index].text)
-		}
-		body := b.String()
-		if strings.TrimSpace(body) == "" || !store.SubstantiveSessionMemoryText(body) || store.ToolResultCannotSettle(body) {
-			continue
-		}
-		out[key] = body
-	}
-	return out
+	return lines.input(previous, workerLifecycleFacts(history, workerFactTurns(events)), sessionHostedAnswers(history))
 }
 
 type sessionMemoryLine struct {
@@ -264,9 +181,9 @@ func (p *sessionMemoryLines) add(seq int64, role, text string) {
 	p.runes += n
 }
 
-func (p *sessionMemoryLines) input(previous, facts string) (string, int64) {
-	prefix := facts
-	if prev := acceptBriefing(withoutWorkerEvidence(previous), ""); prev != "" {
+func (p *sessionMemoryLines) input(previous, facts string, answers hostedAnswers) (string, int64) {
+	prefix := facts + answers.render(hostedInputRunes)
+	if prev := acceptBriefing(withoutHostedAnswers(withoutWorkerEvidence(previous)), ""); prev != "" {
 		prefix += "Previous briefing (model-written claims):\n" + clip(prev, compactSummaryMaxRunes) + "\n\n"
 	}
 	budget := max(sessionMemoryToolClip, sessionMemoryInputMaxRunes-utf8.RuneCountInString(prefix))
@@ -293,7 +210,7 @@ func (p *sessionMemoryLines) input(previous, facts string) (string, int64) {
 	if utf8.RuneCountInString(body) > sessionMemoryInputMaxRunes {
 		body = clip(body, sessionMemoryInputMaxRunes-2)
 	}
-	return body, through
+	return body, max(through, answers.through())
 }
 
 func skipSessionMemoryRefresh(force bool, tokens, lastTokens, toolsSince int, natural bool) bool {
@@ -410,7 +327,7 @@ func (e *Engine) refreshSessionMemory(ctx context.Context, refresh sessionMemory
 	if summary == "" {
 		return e.finishSessionMemoryRefresh(refresh, "", briefingRejectReason(raw, refresh.input), nil)
 	}
-	return e.finishSessionMemoryRefresh(refresh, sessionMemoryWithFacts(summary, refresh.facts), "", nil)
+	return e.finishSessionMemoryRefresh(refresh, refresh.answers.briefing(summary, refresh.facts), "", nil)
 }
 
 func (e *Engine) finishSessionMemoryRefresh(refresh sessionMemoryRefresh, summary, errText string, cause error) error {
@@ -541,18 +458,23 @@ func (e *Engine) mergeSessionMemory(threadID, turnID, progress string) {
 	var source store.SessionMemorySnapshot
 	err = e.store.ReadSessionMemorySnapshot(ctx, threadID, func(reader *store.Store, th *store.Thread, snapshot store.SessionMemorySnapshot) error {
 		thread, source = th, snapshot
-		summary = mergeSessionProgress(withoutWorkerEvidence(th.SessionMemory), progress)
+		summary = mergeSessionProgress(withoutHostedAnswers(withoutWorkerEvidence(th.SessionMemory)), progress)
 		if summary == "" || summary == strings.TrimSpace(th.SessionMemory) {
 			summary = ""
 			return nil
 		}
+		rows, err := reader.ListSessionGatewayEvents(ctx, threadID, snapshot.ThroughSeq)
+		if err != nil {
+			return err
+		}
+		var facts string
 		if turnID != "" {
-			facts, err := e.workerLifecycleFactsAt(ctx, reader, threadID, snapshot.ThroughSeq, []string{turnID})
+			facts, err = e.workerLifecycleFactsAt(ctx, reader, threadID, snapshot.ThroughSeq, []string{turnID})
 			if err != nil {
 				return err
 			}
-			summary = sessionMemoryWithFacts(summary, facts)
 		}
+		summary = sessionHostedAnswers(rows).briefing(summary, facts)
 		return nil
 	})
 	if err != nil {

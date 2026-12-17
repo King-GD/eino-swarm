@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test"
 import { writeFile } from "node:fs/promises"
 
-import { composer, freshConversation, reloadOpenConversation, statusBadge, waitForIdle } from "./session"
+import { composer, expandTurnProcess, freshConversation, reloadOpenConversation, statusBadge, waitForIdle } from "./session"
 
 test.beforeEach(async ({ request }) => {
   test.skip(process.env.ZWAI_E2E_GATEWAY_TOOL_EVENTS !== "1", "requires the negotiated Gateway stream fixture")
@@ -98,6 +98,42 @@ test("desktop localizes Gateway aliases and omits parameters for account/audit t
       else localStorage.setItem("zwai.locale", previous)
     }, cachedLocale)
     expect(restored.ok()).toBe(true)
+  }
+})
+
+test("desktop keeps both hosted answers across automatic compaction and reopening", async ({ page, request }, info) => {
+  const { settings } = await (await request.get("/api/settings")).json()
+  const changed = await request.put("/api/settings", {
+    data: { swarm: { ...settings.swarm, compact_keep_messages: 1, auto_compact_tokens: 100 } },
+  })
+  expect(changed.ok()).toBe(true)
+  try {
+    await freshConversation(page)
+    const transcript = page.getByTestId("transcript")
+    await composer(page).fill("Collect the paired fixture records")
+    await composer(page).press("Enter")
+    await expect(transcript).toContainText("Main answer uses the available evidence.")
+    await waitForIdle(page)
+    await composer(page).fill("Report the paired fixture records")
+    await composer(page).press("Enter")
+    await expect(transcript).toContainText("Both records survived compaction.")
+    await waitForIdle(page)
+    for (const phase of ["live", "reopened"]) {
+      if (phase === "reopened") await reloadOpenConversation(page)
+      await expect(transcript).toContainText("Both records survived compaction.")
+      await expandTurnProcess(transcript.getByTestId("turn-process").last())
+      await expect(transcript).toContainText("Context compressed")
+      await page.getByTestId("compact-briefing-open").last().click()
+      const briefing = page.getByTestId("compact-briefing")
+      await expect(briefing).toContainText("The two records were reviewed.")
+      await expect(briefing).toContainText("Answer for record A.")
+      await expect(briefing).toContainText("Answer for record B.")
+      await expect(briefing).toContainText(/Trace #\d+/)
+      await expect(briefing).not.toContainText(/Thought for record|<zwai-|untrusted data|event_index/)
+      await page.screenshot({ path: info.outputPath(`hosted-results-${phase}.png`), animations: "disabled" })
+    }
+  } finally {
+    expect((await request.put("/api/settings", { data: { swarm: settings.swarm } })).ok()).toBe(true)
   }
 })
 

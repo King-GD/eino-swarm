@@ -27,6 +27,8 @@ import (
 )
 
 const browserChildActivityPrompt = "Compare the two fixture records in parallel"
+const browserBriefingStart = "Collect the paired fixture records"
+const browserBriefingFollowup = "Report the paired fixture records"
 const browserInterruptedActivityPrompt = "Summarize the interrupted fixture"
 const browserSlowStartPrompt = "Read the fixture observation"
 const browserIdleStreamPrompt = "Follow the streamed fixture observation"
@@ -81,6 +83,9 @@ func TestGatewayToolEventsBrowserFixture(t *testing.T) {
 		if !body.Stream && string(body.ToolChoice) == `"none"` {
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, `{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"claims\":[]}"}]}]}`)
+			return
+		}
+		if body.Stream && streamBrowserBriefing(w, r, body.Input) {
 			return
 		}
 		if !body.Stream || body.ToolEvents.Version != "2" {
@@ -338,6 +343,38 @@ func (g *browserToolGatewayLogin) serve(w http.ResponseWriter, r *http.Request) 
 			return false // The authenticated inference handler owns /responses.
 		}
 	}
+	return true
+}
+
+// Keep both answers out of the manager's initial reply and the generated
+// briefing. Only the compacted model input can supply them to the next turn.
+func streamBrowserBriefing(w http.ResponseWriter, r *http.Request, input json.RawMessage) bool {
+	if !strings.Contains(string(input), browserBriefingStart) && !strings.Contains(string(input), browserBriefingFollowup) {
+		return false
+	}
+	var messages []struct{ Content []struct{ Text string } }
+	if json.Unmarshal(input, &messages) != nil || len(messages) == 0 {
+		return false
+	}
+	last := messages[len(messages)-1].Content
+	if len(last) == 0 {
+		return false
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	reply := "The two records were reviewed."
+	switch last[0].Text {
+	case browserBriefingStart:
+		release := make(chan struct{})
+		close(release)
+		streamBrowserChildActivity(w, r, release)
+		return true
+	case browserBriefingFollowup:
+		reply = "The records are unavailable."
+		if strings.Contains(string(input), "Answer for record A.") && strings.Contains(string(input), "Answer for record B.") {
+			reply = "Both records survived compaction."
+		}
+	}
+	fmt.Fprintf(w, "data: "+`{"type":"response.completed","response":{"id":"paired-fixture","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":%q}]}]}}`+"\n\n", reply)
 	return true
 }
 

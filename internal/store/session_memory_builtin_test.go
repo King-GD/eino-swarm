@@ -8,7 +8,7 @@ import (
 
 func TestSessionMemoryBuiltinBodyRetainsHostedResults(t *testing.T) {
 	const (
-		stats = "total_records=5564 unique_ips=2677"
+		stats = "crates=3812 lots=928"
 		tool  = "inventory_lookup"
 	)
 	cases := []struct {
@@ -20,7 +20,7 @@ func TestSessionMemoryBuiltinBodyRetainsHostedResults(t *testing.T) {
 	}{
 		{
 			name:    "completed gateway result",
-			body:    `{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"total_records=5564 unique_ips=2677"}`,
+			body:    `{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"crates=3812 lots=928"}`,
 			wantOK:  true,
 			wantSub: stats,
 		},
@@ -31,7 +31,7 @@ func TestSessionMemoryBuiltinBodyRetainsHostedResults(t *testing.T) {
 		},
 		{
 			name:    "agent analysis output",
-			body:    `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"total_records=5564 unique_ips=2677"}`,
+			body:    `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"tool_name":"Review","status":"running","schema":"agent_output.v2","event_index":2,"text":"crates=3812 lots=928"}`,
 			wantOK:  true,
 			wantSub: stats,
 			wantKey: "aigateway\x00req\x00agent\x00output",
@@ -53,7 +53,7 @@ func TestSessionMemoryBuiltinBodyRetainsHostedResults(t *testing.T) {
 		},
 		{
 			name:    "agent output without a tool name",
-			body:    `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"status":"running","schema":"agent_output.v2","event_index":1,"text":"total_records=5564 unique_ips=2677"}`,
+			body:    `{"type":"aigateway.tool","request_id":"req","id":"agent","agent":true,"status":"running","schema":"agent_output.v2","event_index":1,"text":"crates=3812 lots=928"}`,
 			wantOK:  true,
 			wantSub: stats,
 			wantKey: "aigateway\x00req\x00agent\x00output",
@@ -92,7 +92,7 @@ func TestSessionMemoryBuiltinBodyRetainsHostedResults(t *testing.T) {
 			if tc.wantKey != "" && key != tc.wantKey {
 				t.Fatalf("dedupe key=%q want %q", key, tc.wantKey)
 			}
-			if strings.Contains(gotTool, "5564") {
+			if strings.Contains(gotTool, "3812") {
 				t.Fatalf("tool name must not swallow the result body: %q", gotTool)
 			}
 		})
@@ -141,7 +141,7 @@ func TestScanSessionMemoryEventsIncludesBuiltinTool(t *testing.T) {
 	if err := s.CreateTurn(turn); err != nil {
 		t.Fatal(err)
 	}
-	const stats = "total_records=5564 unique_ips=2677"
+	const stats = "crates=3812 lots=928"
 	for _, body := range []string{
 		`{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"started"}`,
 		`{"type":"aigateway.tool","request_id":"req","id":"lookup","tool_name":"inventory_lookup","status":"completed","result":"` + stats + `"}`,
