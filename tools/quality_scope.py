@@ -52,9 +52,14 @@ PROTOCOL_PATHS = {
     "keyword-repair": ("internal/store/search*.go", "internal/store/store.go", "internal/store/replay*.go",
                        "internal/store/rewind*.go", "internal/search/*.go", "internal/engine/backup*.go",
                        "internal/backup/*.go", "internal/server/*search*.go", "internal/remote/thread_search*.go"),
+    "conversation-share": ("internal/conversationdoc/*", "internal/desktop/conversation_file*.go",
+                           "internal/store/conversation_export*.go", "internal/engine/conversation_export*.go",
+                           "internal/server/conversation_*.go", "internal/remote/conversation_share*.go",
+                           "frontend/src/components/app/conversation-*.tsx", "frontend/src/lib/*conversation-*.ts",
+                           "frontend/src/store/conversation-export.ts", "frontend/e2e/conversation-export.spec.ts"),
     "local-origin": ("internal/app/app*.go", "internal/app/host_update*.go", "cmd/zwai/engine.go",
                      "internal/server/server.go", "internal/server/terminal*.go", "internal/server/origin*.go",
-                     "internal/server/steers_test.go", "internal/server/settings.go", "internal/config/config*.go"),
+                     "internal/server/steers_test.go", "internal/server/conversation_export*.go", "internal/server/settings.go", "internal/config/config*.go"),
     "composer-focus": ("mobile/src/components/composer*.tsx", "mobile/src/components/model-picker*.tsx",
                        "mobile/e2e/composer-layout.spec.ts", "mobile/e2e/quoted-goal.spec.ts",
                        "mobile/src/lib/composer-focus*.ts"),
@@ -388,7 +393,8 @@ def scope(paths: set[str], *, full: bool = False) -> dict[str, bool | str]:
     infra = matches(".github/workflows/quality.yml", "tools/quality_scope.py", "tools/test_quality_scope.py", "Makefile")
     release = full or matches("tools/release*.py", "tools/test_release*.py", "internal/release/*",
                               "tools/native_macos_case.py", "tools/test_native_macos_case.py")
-    go_inputs = full or infra or matches("internal/*/testdata/*", "internal/desktop/*.icns", "internal/desktop/*.png")
+    go_inputs = full or infra or matches("internal/*/testdata/*", "internal/desktop/*.icns", "internal/desktop/*.png",
+                                               "internal/conversationdoc/fonts/*")
     offline_inputs = full or infra or matches("evals/*", "tools/native_*.m", "tools/native_*.swift", "tools/native_*.go.txt")
     go = full or infra or release or go_inputs or matches("*.go", "go.mod", "go.sum", "Makefile")
     pc = full or infra or matches("frontend/*", "internal/server/*", "internal/engine/*plan*.go",
@@ -409,7 +415,7 @@ def scope(paths: set[str], *, full: bool = False) -> dict[str, bool | str]:
         "go": go,
         "go_inputs": go_inputs,
         "offline_inputs": offline_inputs,
-        "pc": pc or bool(selected & {"history-admission", "history-receipt", "backup-download"}),
+        "pc": pc or bool(selected & {"history-admission", "history-receipt", "backup-download", "conversation-share"}),
         "phone": phone,
         "startup": full or matches(*STARTUP_PATHS),
         "tools": full or infra or offline_inputs or matches("models/*.tla", "models/*.cfg", "tools/*.py", "docs/*", "*.md", ".gitignore"),

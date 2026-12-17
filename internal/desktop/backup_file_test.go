@@ -18,14 +18,14 @@ func TestBackupFileBridgeSavesAndOpensWithoutAPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		saveBackupDialog = func(opts *application.SaveFileDialogOptions) (string, error) {
+		saveFileDialog = func(opts *application.SaveFileDialogOptions) (string, error) {
 			return application.Get().Dialog.SaveFileWithOptions(opts).PromptForSingleSelection()
 		}
 		openBackupDialog = func(opts *application.OpenFileDialogOptions) (string, error) {
 			return application.Get().Dialog.OpenFileWithOptions(opts).PromptForSingleSelection()
 		}
 	})
-	saveBackupDialog = func(opts *application.SaveFileDialogOptions) (string, error) {
+	saveFileDialog = func(opts *application.SaveFileDialogOptions) (string, error) {
 		if opts.Window != window || len(opts.Filters) != 1 || opts.Filters[0].Pattern != "*"+backup.Extension {
 			t.Fatalf("save options = %+v", opts)
 		}

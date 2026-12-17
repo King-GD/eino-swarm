@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/LubyRuffy/eino-swarm/internal/conversationdoc"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/remote"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -22,6 +24,18 @@ func TestFailureClassificationPreservesWrappedLifecycleErrors(t *testing.T) {
 		code   string
 	}{
 		{ErrEngineStopping, http.StatusServiceUnavailable, "engine_stopping"},
+		{remote.ErrShareLogin, http.StatusConflict, "share_login"},
+		{remote.ErrShareChanged, http.StatusConflict, "share_changed"},
+		{remote.ErrShareUnsupported, http.StatusNotImplemented, "share_unsupported"},
+		{remote.ErrShareUnavailable, http.StatusBadGateway, "share_unavailable"},
+		{remote.ErrShareUncertain, http.StatusBadGateway, "share_uncertain"},
+		{remote.ErrShareLimit, http.StatusConflict, "share_limit"},
+		{remote.ErrShareSize, http.StatusRequestEntityTooLarge, "share_size"},
+		{remote.ErrShareRequest, http.StatusBadRequest, "share_request"},
+		{conversationdoc.ErrChanged, http.StatusConflict, "export_changed"},
+		{conversationdoc.ErrSelection, http.StatusBadRequest, "invalid_selection"},
+		{conversationdoc.ErrPDFTooLong, http.StatusRequestEntityTooLarge, "export_too_large"},
+		{store.ErrExportTooLarge, http.StatusRequestEntityTooLarge, "export_too_large"},
 		{engine.ErrNoPendingSteer, http.StatusConflict, "no_steer"},
 		{engine.ErrAskMismatch, http.StatusConflict, "ask_mismatch"},
 		{store.ErrGoalAdmissionChanged, http.StatusConflict, "goal_changed"},

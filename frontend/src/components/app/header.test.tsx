@@ -9,6 +9,7 @@ import {
 } from "@/lib/sidebar-width"
 import type { Thread, ThreadStatus } from "@/lib/types"
 import { useApp } from "@/store/app"
+import { closeConversationExport, useConversationExport } from "@/store/conversation-export"
 
 const idle: ThreadStatus = { running: false }
 
@@ -139,6 +140,23 @@ describe("Header project chip", () => {
     expect(screen.queryByTestId("thread-project")).not.toBeInTheDocument()
   })
 
+  it("offers export only for a saved conversation and opens that exact ID", () => {
+    const draft = renderHeader({ project })
+    expect(screen.queryByRole("button", { name: "Export & share" })).not.toBeInTheDocument()
+    draft.unmount()
+    const thread: Thread = {
+      id: "th_2", title: "", project_id: project.id, provider_id: "", reasoning_effort: "",
+      archived: false, created_at: "", last_active_at: "", running: false,
+    }
+    renderHeader({ project, thread })
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Export & share" }))
+      expect(useConversationExport.getState().target).toEqual({ threadID: thread.id })
+    } finally {
+      closeConversationExport()
+    }
+  })
+
   it("names the title bar Scheduled while that page is open", () => {
     useApp.setState({ scheduleInboxOpen: true })
     const thread: Thread = {
@@ -154,6 +172,7 @@ describe("Header project chip", () => {
     }
     renderHeader({ project, thread })
     expect(screen.getByTestId("thread-title")).toHaveTextContent("Scheduled")
+    expect(screen.queryByRole("button", { name: "Export & share" })).not.toBeInTheDocument()
     expect(screen.queryByTestId("thread-project")).not.toBeInTheDocument()
     expect(screen.queryByTestId("status-badge")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Toggle side panel" })).not.toBeInTheDocument()

@@ -186,13 +186,13 @@ async function streamTidyAt(
   return done
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await requestResponse(path, init)
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }
 
-async function requestResponse(path: string, init?: RequestInit): Promise<Response> {
+export async function requestResponse(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(path, {
     ...init,
     headers: {
