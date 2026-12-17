@@ -74,6 +74,19 @@ func (w *lineWriter) finish() error {
 var logPrefix = regexp.MustCompile(`^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} `)
 var progressLine = regexp.MustCompile(`^size: (\d+)/(\d+), [-+A-Za-z0-9.]+%$`)
 
+// collectorNoise is loader or runtime stderr that is not FOFA collection
+// diagnostics. macOS dyld lines must not demote a proven complete dump to
+// unknown completeness.
+func collectorNoise(text string) bool {
+	if text == "" {
+		return true
+	}
+	if strings.HasPrefix(text, "dyld:") || strings.HasPrefix(text, "dyld[") {
+		return true
+	}
+	return false
+}
+
 func collect(ctx context.Context, input Input, events chan<- event) {
 	commandCtx, cancelCommand := context.WithCancel(ctx)
 	defer cancelCommand()
@@ -97,6 +110,9 @@ func collect(ctx context.Context, input Input, events chan<- event) {
 	}}
 	stderr := &lineWriter{stop: cancelCommand, line: func(line []byte) error {
 		text := logPrefix.ReplaceAllString(string(line), "")
+		if collectorNoise(text) {
+			return nil
+		}
 		if strings.HasPrefix(text, "fetch error:") {
 			return emit(event{kind: "source_error", err: failure("collection_failed")})
 		}

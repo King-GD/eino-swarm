@@ -11312,6 +11312,13 @@ prove cold-start performance or accept a future formal release package.
 
 ### Authenticated LAN transport (F-210 / C-006)
 
+`internal/remote` Pairlink direct Go tests bind a hermetic `127.0.0.1/8`
+listener through `useHermeticLAN`. They exercise real TLS frames, attach,
+fallback and revocation without a host LAN peer or macOS Local Network
+permission. Production still discovers private on-link addresses; a peer on
+any advertised candidate subnet is admitted so same-host multi-homed hairpin
+does not reset the socket.
+
 `pairlink-lan-*` checks the finite handover protocol in TLC. It reaches
 direct use and fallback after an uncertain write, and rejects late TLS
 attachment, simultaneous task admission, use after authority expires, and
@@ -11901,7 +11908,7 @@ automatic-open signals. `frontend/src/store/graph.test.ts` drops a read that
 finishes after the panel moved to another conversation, so one owner's graph
 never renders under the next. See the [panel model bounds](../models/panels/README.md).
 
-Protocol and source tests use versioned state plus actual Registry/model HTTP, CLI and local HTTP boundaries. `internal/panelplugins/fofaworld` tests the installed compatible CLI only against a loopback fake API, with fictional credentials and no public targets. Two-batch blocking verifies actual overlap; counters and accepted receipts distinguish errors/unknown/cancellation from completion. `frontend/e2e/task-panels.spec.ts` verifies the actual bundled iframe and map without reloading on data updates. See [Task panels](TASK_PANELS.md) for the protocol and remaining native acceptance gate.
+Protocol and source tests use versioned state plus actual Registry/model HTTP, CLI and local HTTP boundaries. `internal/panelplugins/fofaworld` hermetic fixtures cover dump argv, two-batch overlap, loader-noise stderr and completeness receipts without a host FOFA CLI. Set `FOFA_WORLD_REAL_CLI=1` to optionally exercise an installed compatible CLI against a loopback fake API with fictional credentials and no public targets. Counters and accepted receipts distinguish errors/unknown/cancellation from completion. `frontend/e2e/task-panels.spec.ts` verifies the actual bundled iframe and map without reloading on data updates. See [Task panels](TASK_PANELS.md) for the protocol and remaining native acceptance gate.
 
 EASM retirement checks cover the model's available-plugin list, refusal to open
 or collect a portrait, refusal to publish a new update, and identical replay of
