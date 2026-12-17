@@ -394,6 +394,12 @@ separate timeline receipts, and are not additional model calls.
 Copy the turn ID from the **Trace** tab in the side panel, or use a conversation
 ID to look up multiple turns.
 
+Both trace modes print recorded `finish_reason`, `response_status`,
+`tool_call_signal` and `request_id` on each model call when available.
+Open **Full log → Model calls and finish reasons** in the Trace tab for the
+same fields. A function signal alone cannot establish execution. See the
+[HTTP Trace reference](API.md) for the possible values.
+
 Use `zwai trace <turn-id> --full` to inspect the full original text of a
 `scheduled_tool_prose_rejected` event. The manager printed that call in its
 reply. Only a structured tool call can trigger execution.

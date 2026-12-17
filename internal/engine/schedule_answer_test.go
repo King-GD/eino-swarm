@@ -14,6 +14,10 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+func decodeScheduleAnswer(out *schema.Message, text []string, sources ...scheduleAnswerSource) ([]scheduleAnswerClaim, error) {
+	return decodeScheduleClassification(out, text, false, sources...)
+}
+
 func TestScheduleClaimDecoderRequiresGroundedStructuredMeaning(t *testing.T) {
 	const text = "A new future check is armed. A separate scheduled job remains armed. This conversation has an armed wake."
 	for _, tc := range []struct {

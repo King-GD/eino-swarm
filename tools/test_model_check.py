@@ -58,7 +58,8 @@ class CaseTable(unittest.TestCase):
 
     def test_schedule_failure_models_remain_in_the_full_suite(self):
         for name, filename in (("schedule-report-final", "ScheduleReportFinal.tla"),
-                               ("scheduled-check-correction", "ScheduledCheckCorrection.tla")):
+                               ("scheduled-check-correction", "ScheduledCheckCorrection.tla"),
+                               ("scheduled-outcome", "ScheduledCheckOutcome.tla")):
             with self.subTest(model=name):
                 self.assertEqual(mc.MODELS[name].spec.name, filename)
 

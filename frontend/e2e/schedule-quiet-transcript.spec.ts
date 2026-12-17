@@ -362,6 +362,12 @@ test("scheduled tool prose stays in Trace after one correction and reload", asyn
       await panel.getByRole("tab", { name: "Trace", exact: true }).click()
       const full = panel.getByTestId("trace-log")
       if (!(await full.isVisible())) await panel.getByTestId("trace-log-toggle").click()
+      const calls = panel.getByTestId("trace-model-calls")
+      await calls.locator("summary").click()
+      await expect(calls.getByRole("listitem")).toHaveCount(2)
+      await expect(calls).toContainText("finish_reason=stop")
+      await expect(calls).toContainText("tool_call_signal=none")
+      await expect(calls).not.toContainText("withheld-")
       const rows = full.getByTestId("rejected-tool-output")
       await expect(rows).toHaveCount(2)
       for (const [index, raw] of originals.entries()) {
@@ -378,6 +384,113 @@ test("scheduled tool prose stays in Trace after one correction and reload", asyn
   } finally {
     try { if (scheduleID && !page.isClosed()) await request.delete(`/api/schedules/${scheduleID}`, { timeout: 5000 }) }
     finally {
+      model.closeAllConnections()
+      await new Promise<void>((resolve) => model.close(() => resolve()))
+    }
+  }
+})
+
+test("a scheduled preamble stays private and the third consecutive failure pauses only its check", async ({ page, request }, info) => {
+  test.skip(process.env.ZWAI_E2E_SCHEDULE_QUIET_TRANSCRIPT !== "1", "requires the offline scheduled manager")
+  await mkdir(info.outputDir, { recursive: true })
+  const candidate = "I will start the review now."
+  const task = "Report the current state of the workspace."
+  const errors: string[] = []
+  let managers = 0
+  let classifications = 0
+  const model = createServer(async (incoming, response) => {
+    try {
+      const chunks: Buffer[] = []
+      for await (const chunk of incoming) chunks.push(Buffer.from(chunk))
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as ModelInput & { tool_choice?: string }
+      if (incoming.headers.authorization || incoming.url !== "/chat/completions") throw new Error("Expected a keyless Chat endpoint")
+      if (!body.stream) {
+        if (body.tools?.length || body.messages.length !== 2 || !body.messages[0]?.content?.includes('"scheduled_result"')) {
+          throw new Error("Expected an isolated result classification")
+        }
+        const data = JSON.parse(body.messages[1].content ?? "{}")
+        if (data.messages.length !== 1 || data.messages[0] !== candidate || !data.scheduled_task.includes(task)) {
+          throw new Error("Result verification lost the task or its private answer")
+        }
+        classifications++
+        const content = JSON.stringify({ claims: [], scheduled_result: "preamble_only" })
+        response.writeHead(200, { "Content-Type": "application/json" })
+        response.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] }))
+        return
+      }
+      if (!body.tools?.some((tool) => tool.function.name === "report_schedule") || (body.tool_choice && body.tool_choice !== "auto") ||
+          body.messages.some((message) => message.content?.includes(candidate)) || ++managers > 3) {
+        throw new Error("Unexpected replay, forced tool use or duplicate model request")
+      }
+      response.writeHead(200, { "Content-Type": "text/event-stream" })
+      const choices = [{ index: 0, delta: { role: "assistant", content: candidate }, finish_reason: "stop" }]
+      response.end(`data: ${JSON.stringify({ choices })}\n\ndata: [DONE]\n\n`)
+    } catch (err) {
+      errors.push(String(err))
+      response.writeHead(400)
+      response.end()
+    }
+  })
+  await new Promise<void>((resolve, reject) => {
+    model.once("error", reject)
+    model.listen(0, "127.0.0.1", () => { model.off("error", reject); resolve() })
+  })
+  const paths: string[] = []
+  try {
+    const address = model.address()
+    if (!address || typeof address === "string") throw new Error("Missing offline fixture address")
+    await configureScheduledModel(request, `http://127.0.0.1:${address.port}`)
+    await freshConversation(page)
+    const threadID = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+    for (const title of ["Review the workspace", "Other check"]) {
+      const created = await request.post("/api/schedules", { data: {
+        kind: "thread", thread_id: threadID, title, prompt: task, every_s: 3600,
+      } })
+      expect(created.status()).toBe(201)
+      paths.push(`/api/schedules/${(await created.json()).schedule.id}`)
+    }
+    const [path, other] = paths
+    for (const count of [1, 2, 3]) {
+      const fire = await request.post(`${path}/run`)
+      expect(fire.status()).toBe(202)
+      const { turn } = await fire.json()
+      await expect.poll(async () => (await (await request.get(path)).json()).runs.at(-1)?.status).toBe("error")
+      const { schedule, runs } = await (await request.get(path)).json()
+      expect(runs).toHaveLength(count)
+      expect(runs.at(-1)).toMatchObject({ turn_id: turn.id, preamble_streak: count, summary: expect.stringContaining("scheduled_preamble_only") })
+      expect(schedule.status).toBe(count === 3 ? "paused" : "active")
+      const trace = await (await request.get(`/api/trace/${turn.id}`)).json()
+      expect(trace.turn).toMatchObject({ status: "error", final: "", error: runs.at(-1).summary })
+      expect(trace.events).toContainEqual(expect.objectContaining({ kind: "error", err: trace.turn.error }))
+      expect(trace.llm_calls).toContainEqual(expect.objectContaining({ agent_id: "manager", finish_reason: "stop", tool_call_signal: "none" }))
+      expect(JSON.stringify(trace)).not.toContain(candidate)
+      expect(errors).toEqual([])
+      expect([managers, classifications]).toEqual([count, count])
+    }
+    expect((await (await request.get(other)).json()).schedule.status).toBe("active")
+    expect((await request.post(`${path}/run`)).ok()).toBe(false)
+    const transcript = page.getByTestId("transcript")
+    for (const phase of ["live", "reloaded"]) {
+      if (phase === "reloaded") await reloadOpenConversation(page)
+      await expect(transcript).toContainText("paused after 3 consecutive replies")
+      await expect(transcript).not.toContainText(candidate)
+      const panel = await openSidePanel(page)
+      await panel.getByRole("tab", { name: "Trace", exact: true }).click()
+      await expect(panel).toContainText("scheduled_preamble_only")
+      const log = panel.getByTestId("trace-log")
+      if (!(await log.isVisible())) await panel.getByTestId("trace-log-toggle").click()
+      const calls = panel.getByTestId("trace-model-calls")
+      await calls.locator("summary").click()
+      await expect(calls).toContainText("finish_reason=stop")
+      await expect(calls).toContainText("tool_call_signal=none")
+      await expect(panel).not.toContainText(candidate)
+      await writeFile(info.outputPath(`scheduled-preamble-${phase}.png`), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    }
+    expect(errors).toEqual([])
+  } finally {
+    try {
+      for (const path of paths) await request.delete(path, { timeout: 5000 })
+    } finally {
       model.closeAllConnections()
       await new Promise<void>((resolve) => model.close(() => resolve()))
     }

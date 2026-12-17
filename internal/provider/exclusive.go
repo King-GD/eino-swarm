@@ -16,6 +16,7 @@ type exclusiveContentModel struct {
 }
 
 func (m *exclusiveContentModel) Generate(ctx context.Context, in []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+	ctx = context.WithValue(ctx, chatStreamKey{}, false)
 	out, err := m.inner.Generate(ctx, exclusiveContent(in), opts...)
 	if retry, ok := systemOrderRetry(ctx, err, in); ok {
 		return m.inner.Generate(ctx, exclusiveContent(retry), opts...)

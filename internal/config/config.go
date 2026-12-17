@@ -131,11 +131,10 @@ type SwarmConfig struct {
 	// CompactKeepMessages is how many recent user/assistant replay messages
 	// stay verbatim when the human runs /compact. The rest become the briefing.
 	CompactKeepMessages int `yaml:"compact_keep_messages" json:"compact_keep_messages"`
-	// AutoCompactTokens is how many prompt tokens may sit on a manager call
-	// before the next one is rewritten: older messages become a briefing,
-	// the recent tail stays. Zero or negative is repaired to the default so
-	// a long ReAct loop cannot silently skip compression. The same pin as
-	// /compact (compact_provider / compact_model) does the summary.
+	// AutoCompactTokens supplies the trigger when the window is unknown.
+	// Scheduled checks also cap a known-window trigger at this value.
+	// Older messages become a briefing and the recent tail stays. Zero
+	// or negative is repaired to the default.
 	AutoCompactTokens int `yaml:"auto_compact_tokens" json:"auto_compact_tokens"`
 	// GoalMaxAutoTurns is how many consecutive engine-started turns may
 	// pursue an open standing objective without another human message.

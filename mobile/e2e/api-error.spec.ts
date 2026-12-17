@@ -219,3 +219,17 @@ test("phone keeps a selection intact when a paired PC cannot check revisions", a
   await expect(page.getByText(/请更新配对的 PC/).first()).toBeVisible()
   await expect(queue).toContainText("second waiting message")
 })
+
+test("phone shows the scheduled preamble pause and recovery action after reload", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "zh"))
+  await page.goto("/?mock=1&tick=0&history=scheduled-preamble")
+  for (const stage of ["initial", "reloaded"]) {
+    await page.getByRole("button", { name: "返回", exact: true }).click()
+    await page.getByRole("button", { name: "打开 Sweep the unused exports", exact: true }).click()
+    const transcript = page.getByTestId("transcript")
+    await expect(transcript.locator("p.text-destructive")).toHaveText("助手连续 3 次只预告要做什么，未给出检查结果。已暂停这项计划，请检查任务说明或模型设置后再恢复。")
+    await expect(transcript).not.toContainText("scheduled_preamble_only")
+    await writeFile(info.outputPath(`scheduled-pause-${stage}.png`), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    if (stage === "initial") await page.reload()
+  }
+})

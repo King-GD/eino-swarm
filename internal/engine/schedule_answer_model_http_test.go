@@ -156,6 +156,15 @@ func TestScheduleAnswerDecisionErrorsUseTheExistingRetryBudget(t *testing.T) {
 
 func newScheduleAnswerModelFixture(t *testing.T, mode string, enabled, mounted bool, answer, probability string) (*Engine, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
+	return scheduleAnswerModelRoute(t, mode, enabled, mounted, answer, probability, "")
+}
+
+func scheduleAnswerModelRoute(t *testing.T, mode string, enabled, mounted bool, answer, probability, result string) (*Engine, *atomic.Int32, *atomic.Int32) {
+	t.Helper()
+	question, prompt := scheduleAnswerDecisionQuestion, scheduleAnswerPrompt
+	if result != "" {
+		question, prompt = scheduledResultDecisionQuestion, scheduledResultPrompt
+	}
 	decisions, extractions := new(atomic.Int32), new(atomic.Int32)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -165,11 +174,14 @@ func newScheduleAnswerModelFixture(t *testing.T, mode string, enabled, mounted b
 				Model, Input string
 				Questions    []struct{ Type, Name, Instructions string }
 			}
-			var input struct{ Messages []string }
+			var input struct {
+				Messages []string
+				Task     string `json:"scheduled_task"`
+			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || json.Unmarshal([]byte(req.Input), &input) != nil ||
 				req.Model != "fixture-decision" || len(input.Messages) != 1 || input.Messages[0] != answer ||
 				len(req.Questions) != 1 || req.Questions[0].Type != "predicate" || req.Questions[0].Name != scheduleAnswerDecisionName ||
-				req.Questions[0].Instructions != scheduleAnswerDecisionQuestion || r.Header.Get("Authorization") != "Bearer token" {
+				(result != "") != (input.Task != "") || req.Questions[0].Instructions != question || r.Header.Get("Authorization") != "Bearer token" {
 				t.Error("unexpected Gateway predicate wire request")
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -191,9 +203,12 @@ func newScheduleAnswerModelFixture(t *testing.T, mode string, enabled, mounted b
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if req.Messages[0].Content == scheduleAnswerPrompt {
+			if req.Messages[0].Content == prompt {
 				extractions.Add(1)
 				claims := `{"claims":[]}`
+				if result != "" {
+					claims = fmt.Sprintf(`{"claims":[],"scheduled_result":%q}`, result)
+				}
 				if answer == fixtureScheduleClaim {
 					claims = `{"claims":[{"stance":"affirmed","temporal":"current","attribution":"assistant","quote":"` + fixtureScheduleClaim + `","scope":"thread","scope_quote":"on this conversation","new":true,"every_s":90}]}`
 				}
@@ -222,4 +237,26 @@ func newScheduleAnswerModelFixture(t *testing.T, mode string, enabled, mounted b
 	}})
 	e.pool.SetAccountSource(source)
 	return e, decisions, extractions
+}
+
+func TestScheduledResultDecisionRouteOnlyCountsExplicitClassification(t *testing.T) {
+	for _, tc := range []struct {
+		mode, probability, result string
+		extractions               int32
+		rejected                  bool
+	}{
+		{config.ScheduleAnswerAuto, "0.01", "answer", 0, false},
+		{config.ScheduleAnswerDecision, "0.90", "answer", 1, false},
+		{config.ScheduleAnswerAuto, "0.10", "preamble_only", 1, true},
+	} {
+		t.Run(tc.mode+"/"+tc.probability, func(t *testing.T) {
+			e, decisions, extractions := scheduleAnswerModelRoute(t, tc.mode, true, true, "The response is available.", tc.probability, tc.result)
+			_, turn := startScheduleCompletionTurn(t, e, "run now")
+			got := waitForTurn(t, e, turn.ID)
+			run := waitForScheduleRun(t, e, turn.ScheduleRunID)
+			if (got.Status == store.TurnError) != tc.rejected || (run.PreambleStreak > 0) != tc.rejected || (got.Status == store.TurnDone) == tc.rejected || decisions.Load() != 1 || extractions.Load() != tc.extractions {
+				t.Fatalf("decisions=%d extractions=%d status=%s err=%s streak=%d", decisions.Load(), extractions.Load(), got.Status, got.Error, run.PreambleStreak)
+			}
+		})
+	}
 }

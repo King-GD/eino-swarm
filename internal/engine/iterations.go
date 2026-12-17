@@ -273,7 +273,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 				defer endPolicy()
 				return e.admitManagerCommentary(policyCtx, turn, acc.event(note, note.Kind.String()), prefix)
 			}
-			middlewares := append(e.autoCompactHandlers(rt.threadID, turn.ID, th, forceCompact), answer)
+			middlewares := append(e.autoCompactHandlers(turn, th, forceCompact), answer)
 			middlewares = append(middlewares, e.graphContextHandlers(turn)...)
 			if noteUsage != nil {
 				middlewares = append(middlewares, noteUsage)
@@ -445,7 +445,8 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		preempted := reg.TakePreempt()
 		invalidExhausted := row != nil && row.State == "deferred" && scheduleAnswerDeferralDetail(row) == "invalid"
 		superseded := failure != nil && failure.Code == "answer_superseded"
-		if (rejectedCall != nil || invalidExhausted || delivery != scheduleDeliveryNormal) && reg.HasPendingSteers() {
+		preamble := failure != nil && failure.Code == scheduledPreambleReason
+		if (rejectedCall != nil || invalidExhausted || preamble || delivery != scheduleDeliveryNormal) && reg.HasPendingSteers() {
 			superseded = true
 		}
 		if !admitted && (preempted || superseded) && (runErr == nil || isPreemptRunError(runErr)) {

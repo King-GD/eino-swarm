@@ -136,6 +136,18 @@ func printTurn(w io.Writer, st *store.Store, requested store.Turn, full bool) er
 		if c.WorkerGeneration > 0 {
 			line += fmt.Sprintf("  generation=%d", c.WorkerGeneration)
 		}
+		if c.FinishReason != "" {
+			line += "  finish_reason=" + c.FinishReason
+		}
+		if c.ResponseStatus != "" {
+			line += "  response_status=" + c.ResponseStatus
+		}
+		if c.ToolCallSignal != "" {
+			line += "  tool_call_signal=" + c.ToolCallSignal
+		}
+		if c.RequestID != "" {
+			line += "  request_id=" + c.RequestID
+		}
 		if c.Err != "" {
 			line += "  ERROR: " + c.Err
 		}

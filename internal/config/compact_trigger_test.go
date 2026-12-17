@@ -93,3 +93,24 @@ func TestCompactOutputReserveRepairsZero(t *testing.T) {
 		t.Fatalf("reserve = %d", s.CompactOutputReserve())
 	}
 }
+
+func TestScheduledCompactTrigger(t *testing.T) {
+	s := SwarmConfig{AutoCompactTokens: 80_000, GoalAutoCompactPercent: 80}
+	for _, tc := range []struct{ window, ordinary, scheduled int }{
+		{1 << 20, 838_860, 80_000},
+		{128_000, 64_000, 64_000},
+		{0, 80_000, 80_000},
+		{1, 1, 1},
+	} {
+		if normal, check := s.CompactTrigger(tc.window), s.ScheduledCompactTrigger(tc.window); normal != tc.ordinary || check != tc.scheduled {
+			t.Errorf("window=%d ordinary=%d check=%d", tc.window, normal, check)
+		}
+	}
+	s.AutoCompactTokens = 12_000
+	if got := s.ScheduledCompactTrigger(1 << 20); got != 12_000 {
+		t.Errorf("explicit scheduled budget=%d", got)
+	}
+	if got := (SwarmConfig{}).ScheduledCompactTrigger(1 << 20); got != DefaultAutoCompactTokens {
+		t.Errorf("default scheduled budget=%d", got)
+	}
+}

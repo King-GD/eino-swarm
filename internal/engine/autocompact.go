@@ -25,10 +25,9 @@ const (
 )
 
 // autoCompact rewrites the manager's ADK state before a model call once
-// billed/estimated prompt tokens pass the compact trigger: a percent of a
-// confirmed context window, or swarm.auto_compact_tokens when the window
-// is unknown. The human transcript is untouched; only what the next
-// Generate sees shrinks.
+// billed/estimated prompt tokens pass the live trigger. Scheduled checks
+// cap this at the configured replay budget even with a known window.
+// The human transcript is untouched. Only the model's input shrinks.
 type autoCompact struct {
 	adk.BaseChatModelAgentMiddleware
 	engine     *Engine
@@ -37,7 +36,7 @@ type autoCompact struct {
 	providerID string
 	modelName  string
 	sourceID   string
-	threshold  int
+	scheduled  bool
 	keep       int
 	// force is a one-shot. A context-length rejection proved the endpoint
 	// counted more than the local estimate, so the next call folds even
@@ -51,19 +50,19 @@ type autoCompact struct {
 	lastAfter int
 }
 
-func (e *Engine) autoCompactHandlers(threadID, turnID string, th *store.Thread, force bool) []adk.ChatModelAgentMiddleware {
-	ac := e.newAutoCompact(threadID, turnID, th)
+func (e *Engine) autoCompactHandlers(turn *store.Turn, th *store.Thread, force bool) []adk.ChatModelAgentMiddleware {
+	ac := e.newAutoCompact(turn.ThreadID, turn.ID, th)
+	ac.scheduled = turn.ScheduleContinue
 	ac.force = force
-	return []adk.ChatModelAgentMiddleware{ac, &threadWakePolicyMiddleware{engine: e, threadID: threadID}, &invalidToolJSONGuard{}}
+	return []adk.ChatModelAgentMiddleware{ac, &threadWakePolicyMiddleware{engine: e, threadID: turn.ThreadID}, &invalidToolJSONGuard{}}
 }
 
 func (e *Engine) newAutoCompact(threadID, turnID string, th *store.Thread) *autoCompact {
 	ac := &autoCompact{
-		engine:    e,
-		threadID:  threadID,
-		turnID:    turnID,
-		threshold: e.cfg.SwarmSnapshot().AutoCompactLimit(),
-		keep:      e.cfg.SwarmSnapshot().CompactKeep(),
+		engine:   e,
+		threadID: threadID,
+		turnID:   turnID,
+		keep:     e.cfg.SwarmSnapshot().CompactKeep(),
 	}
 	if th != nil {
 		ac.sourceID = th.ProviderID
@@ -88,7 +87,7 @@ func (m *autoCompact) BeforeModelRewriteState(ctx context.Context,
 		}
 	}
 	tokens := promptTokenCount(state.Messages)
-	threshold := m.engine.compactThreshold(m.threadID)
+	threshold := m.engine.compactThreshold(m.threadID, m.scheduled)
 	if tokens > threshold {
 		cleared := microCompact(state.Messages, microcompactKeepResults)
 		if microCompactChanged(state.Messages, cleared) {
@@ -146,7 +145,7 @@ func (m *autoCompact) BeforeModelRewriteState(ctx context.Context,
 	}
 
 	after := promptTokenCount(folded.Messages)
-	through := m.engine.throughSeqMatching(m.threadID, older)
+	through := m.engine.foldedReplayThrough(m.threadID, older)
 	m.persist(summary, through, tokens, after)
 	m.mu.Lock()
 	m.lastN = len(folded.Messages)
@@ -234,25 +233,12 @@ func (m *autoCompact) persist(summary string, through int64, tokensBefore, token
 	m.engine.recordCompact(m.threadID, m.turnID, string(body), "")
 }
 
-func (e *Engine) throughSeqMatching(threadID string, older []*schema.Message) int64 {
-	folded := map[string]struct{}{}
+// Only a stored occurrence in the folded prefix can move the replay
+// watermark. Unbound live messages and legacy checkpoints confer no position.
+func (e *Engine) foldedReplayThrough(threadID string, older []*schema.Message) int64 {
+	through := e.compactWatermark(threadID)
 	for _, m := range older {
-		if k := strings.TrimSpace(compactMessageText(m)); k != "" {
-			folded[k] = struct{}{}
-		}
-	}
-	if len(folded) == 0 {
-		return 0
-	}
-	rows, err := e.store.ListMessages(threadID)
-	if err != nil {
-		return 0
-	}
-	var through int64
-	for _, r := range rows {
-		if _, ok := folded[strings.TrimSpace(r.Content)]; ok && r.Seq > through {
-			through = r.Seq
-		}
+		through = max(through, replayMessageSeq(threadID, m))
 	}
 	return through
 }
@@ -503,21 +489,6 @@ func estimateTextTokens(s string) int {
 	// consume one or more tokens per rune. A single rune/4 fallback hid a
 	// real context overflow when a replayed conversation had no billed usage.
 	return (ascii+3)/4 + max(nonASCII, (len(s)-ascii+2)/3)
-}
-
-func compactMessageText(m *schema.Message) string {
-	if m == nil {
-		return ""
-	}
-	if s := strings.TrimSpace(m.Content); s != "" {
-		return s
-	}
-	var b strings.Builder
-	for _, tc := range m.ToolCalls {
-		b.WriteString(tc.Function.Name)
-		b.WriteString(tc.Function.Arguments)
-	}
-	return b.String()
 }
 
 func (e *Engine) storedUserText(threadID, turnID string) map[string]bool {

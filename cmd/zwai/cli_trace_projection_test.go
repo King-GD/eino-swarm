@@ -37,7 +37,7 @@ func TestTraceOnlyPrintsPublicRowsOfTheNamedTurn(t *testing.T) {
 		}
 	}
 	for _, row := range []store.LLMCall{
-		{ThreadID: turn.ThreadID, AgentID: "worker", WorkerGeneration: 3, Model: "known"},
+		{ThreadID: turn.ThreadID, AgentID: "worker", WorkerGeneration: 3, Model: "known", FinishReason: "stop", ResponseStatus: "completed", ToolCallSignal: "none", RequestID: "0123456789abcdef0123456789abcdef"},
 		{ThreadID: turn.ThreadID, AgentID: "worker", Model: "legacy"},
 	} {
 		row.TurnID = turnID
@@ -62,6 +62,11 @@ func TestTraceOnlyPrintsPublicRowsOfTheNamedTurn(t *testing.T) {
 		for _, want := range []string{"ordinary diagnostic", "safe-path", "safe-checkpoint", "known", "legacy", "model calls (2)"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("missing diagnostic %q", want)
+			}
+		}
+		for _, field := range []string{"finish_reason=stop", "response_status=completed", "tool_call_signal=none", "request_id=0123456789abcdef0123456789abcdef"} {
+			if strings.Count(out, field) != 1 {
+				t.Errorf("missing or invented terminal field %q in %s", field, out)
 			}
 		}
 		if strings.Count(out, "generation=") != 1 || !strings.Contains(out, "generation=3") {

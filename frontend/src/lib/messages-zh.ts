@@ -1,3 +1,4 @@
+import { scheduledResultZh } from "./scheduled-result-notice"
 import { conversationExportZh } from "./messages-conversation-export"
 import { toolNamesZh } from "./messages-tool-names"
 import { welcomeZh } from "./messages-welcome"
@@ -40,6 +41,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...mcpZH,
   ...backoffZh,
   ...scheduleAnswerSettingsZh,
+  ...scheduledResultZh,
   ...desktopAccountZh,
   ...remoteLoginZh,
   ...draftZH,
@@ -344,6 +346,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "panel.copied": "已复制",
   "panel.thinking": "{level} 思考",
   "panel.rejectedToolOutput": "查看未执行的原始调用",
+  "panel.modelOutcomes": "模型请求与结束原因",
+  "panel.noModelOutcomes": "没有记录模型结束信息。",
   "panel.traceUnavailable": "无法读取这条记录。请折叠后重新展开以重试。",
   "panel.traceLoading": "正在读取记录…",
   "panel.traceLog": "完整记录 ({n})",
@@ -798,7 +802,7 @@ export const zh: { [K in keyof typeof en]: string } = {
     "最近的用户和助手消息保持原文。更早的变成简报。",
   "settings.swarm.autoCompact": "自动压缩阈值（tokens）",
   "settings.swarm.autoCompactHint":
-    "模型没有上下文窗口时用这个数。窗口已知时按已保存的百分比压缩。更早的消息折进简报。你看到的记录不变。",
+    "窗口未知时用这个数。定时检查还会在这个数和模型窗口算出的阈值中取较小值。压缩只影响模型输入，保留原始记录。",
   "settings.swarm.goalTurns": "目标自动续跑回合",
   "settings.swarm.goalTurnsHint":
     "没有新的人工消息时，运行时最多自己开多少轮去追一个未完成的 /goal。",

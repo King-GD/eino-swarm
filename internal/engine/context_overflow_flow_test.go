@@ -344,7 +344,7 @@ func assertContextFlowCompaction(t *testing.T, e *Engine, endpoint *contextFlowE
 			if err := json.Unmarshal([]byte(event.Text), &payload); err != nil || !payload.Auto || payload.ThroughSeq <= 0 || payload.TokensBefore <= payload.TokensAfter {
 				t.Fatalf("compaction has no persisted reduction/watermark: %+v, %v", payload, err)
 			}
-			if payload.TokensBefore >= e.compactThreshold(threadID) {
+			if payload.TokensBefore >= e.compactThreshold(threadID, false) {
 				t.Fatal("fixture crossed the normal token trigger, so it did not prove forced recovery")
 			}
 		case KindModelRetry:

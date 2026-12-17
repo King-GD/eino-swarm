@@ -226,6 +226,19 @@ func TestFilteredReplayPreservesCompactionRetractionsAndMissingAnswers(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Compare the original replay data independently of the new,
+			// separately tested internal occurrence marker.
+			for _, m := range got {
+				if replayMessageSeq(th.ID, m) <= 0 || replayMessageSeq("other", m) != 0 {
+					t.Errorf("unbound replay occurrence: %.50q", m.Content)
+				}
+				if _, marked := m.Extra[replayPositionKey]; marked {
+					delete(m.Extra, replayPositionKey)
+					if len(m.Extra) == 0 {
+						m.Extra = nil
+					}
+				}
+			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("got=%+v\nwant=%+v", got, want)
 			}

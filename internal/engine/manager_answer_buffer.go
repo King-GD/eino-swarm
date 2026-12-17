@@ -208,7 +208,7 @@ func (e *Engine) admitManagerCommentary(ctx context.Context, turn *store.Turn, e
 	if failure != nil || required || ctx.Err() != nil {
 		return false
 	}
-	classification, failure := e.classifyScheduleAnswer(ctx, turn, prefix, false)
+	classification, failure := e.classifyScheduleAnswer(ctx, turn, prefix, scheduleAnswerReview{})
 	if failure != nil || len(classification.claims) > 0 || ctx.Err() != nil {
 		return false
 	}

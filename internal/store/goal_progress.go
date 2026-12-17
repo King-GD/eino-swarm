@@ -204,6 +204,7 @@ func (s *Store) RecordGoalProgress(ctx context.Context, scope GoalTurnScope, rev
 // views fall back to the current prompt. Preserve explicitly assigned titles.
 func refreshGoalPrompt(fields map[string]any, wake *Schedule, next string) {
 	fields["prompt"] = next
+	fields["last_check_id"] = ""
 	if wake.TitleAuto || wake.TitleGenerated {
 		fields["title"] = ""
 		fields["title_generated"] = false

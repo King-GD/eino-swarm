@@ -413,3 +413,26 @@ describe("thread blocks", () => {
     expect(screen.queryByTestId("planning-tail")).not.toBeInTheDocument()
   })
 })
+
+it("shows why a recurring check paused and distinguishes a failed save", () => {
+  setLocale("zh")
+  try {
+    const prefix = "scheduled_preamble_only: The scheduled response only announced work and gave no result."
+    const errors = [
+      prefix,
+      prefix + " Consecutive incomplete replies: 2 of 3 before automatic pause.",
+      prefix + " This recurring check is paused after 3 consecutive incomplete replies. Review the task or model and resume the schedule.",
+      prefix + " The failure count could not be saved. Check the schedule before it runs again.",
+    ]
+    const blocks = errors.reduce<Parameters<typeof applyEvent>[0]>((blocks, err, i) => applyEvent(blocks, {
+      thread_id: "thread", turn_id: String(i), created_at: "2026-01-01T00:00:00Z", seq: i + 1, kind: "error", text: "", err,
+    }), [])
+    render(<ThreadLog blocks={blocks} />)
+    expect(screen.getByText("助手只说明了要做什么，未给出检查结果。")).toBeInTheDocument()
+    expect(screen.getByText(/已连续发生 2 次，达到 3 次/)).toBeInTheDocument()
+    expect(screen.getByText(/已暂停这项计划/)).toBeInTheDocument()
+    expect(screen.getByText(/连续次数保存失败/)).toBeInTheDocument()
+  } finally {
+    setLocale("en")
+  }
+})

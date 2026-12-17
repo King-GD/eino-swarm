@@ -63,7 +63,13 @@ func newMockModelWithStreamDelay(role string, delay time.Duration) model.BaseCha
 			return schema.AssistantMessage(`{"decision":"unchanged","quote":""}`, nil)
 		}, instant: true, role: role}
 	case "schedule-answer-policy":
-		return &mockModel{script: func(int, []*schema.Message) *schema.Message {
+		return &mockModel{script: func(_ int, msgs []*schema.Message) *schema.Message {
+			var input struct {
+				Task *string `json:"scheduled_task"`
+			}
+			if json.Unmarshal([]byte(lastUserText(msgs)), &input) == nil && input.Task != nil {
+				return schema.AssistantMessage(`{"claims":[],"scheduled_result":"answer"}`, nil)
+			}
 			return schema.AssistantMessage(`{"claims":[]}`, nil)
 		}, instant: true, role: role}
 	case titleRole:

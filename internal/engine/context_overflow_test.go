@@ -129,14 +129,14 @@ func TestCompactThresholdFollowsTheLiveWindow(t *testing.T) {
 	e := newTestEngine(t)
 	th, _ := e.CreateThread("", "", "")
 	// The 128k mock window must leave 64k for generation.
-	if got := e.compactThreshold(th.ID); got != 64_000 {
+	if got := e.compactThreshold(th.ID, false); got != 64_000 {
 		t.Fatalf("mock window trigger = %d, want 64000", got)
 	}
 	e.Config().Models.Providers[0].ContextWindow = 0
 	if !e.learnContextCeiling(th.ProviderID, th.Model, errors.New("maximum context length is 96000 tokens"), 100_000) {
 		t.Fatal("learn")
 	}
-	if got := e.compactThreshold(th.ID); got != 32_000 {
+	if got := e.compactThreshold(th.ID, false); got != 32_000 {
 		t.Fatalf("after learn trigger = %d, want 32000", got)
 	}
 }
