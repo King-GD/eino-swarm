@@ -717,3 +717,30 @@ for (const hideBy of ["switching to Agents", "closing the inspector"] as const) 
     await expect(page.getByTestId("file-source")).toHaveText("Retained file")
   })
 }
+
+test("highlights JSON file previews with Shiki inside CodeBlock without breaking indentation", async ({ page }, info) => {
+  const payload = `${JSON.stringify({
+    title: "preview",
+    count: 7,
+    long_value: "a".repeat(120),
+  }, null, 2)}\n`
+  const { tree } = await workspace(page, info.title, "sample.json", Buffer.from(payload))
+  await tree.getByRole("treeitem", { name: "sample.json", exact: true }).click()
+
+  const preview = page.getByTestId("file-preview")
+  const source = preview.getByTestId("file-source")
+  await expect(source).toBeVisible()
+  await expect(source).toHaveText(payload)
+  await expect(source.locator("[style*='--shiki-light']").first()).toBeVisible()
+
+  const keyColor = await source.getByText('"title"', { exact: true }).evaluate((el) => getComputedStyle(el).color)
+  const valueColor = await source.getByText('"preview"', { exact: true }).evaluate((el) => getComputedStyle(el).color)
+  expect(keyColor).not.toBe(valueColor)
+
+  const layout = await source.evaluate((el) => ({
+    whiteSpace: getComputedStyle(el).whiteSpace,
+    overflowsX: el.scrollWidth > el.clientWidth,
+  }))
+  expect(layout.whiteSpace).toBe("pre")
+  expect(layout.overflowsX).toBe(true)
+})
