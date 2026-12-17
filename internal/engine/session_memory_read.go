@@ -40,8 +40,9 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 		if snapshot.ThroughSeq <= attemptSeq {
 			return nil
 		}
-		var lines sessionMemoryLines
 		firstSeq := make(map[string]int64)
+		countedBuiltin := map[string]struct{}{}
+		var pending []store.Event
 		tokens, tools := lastTokens, 0
 		var lastActivity string
 		visit := func(event store.Event) {
@@ -50,29 +51,39 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 			}
 			if lastActivity == "" {
 				switch event.Kind {
-				case swarm.NotifyToolCall.String(), swarm.NotifyAgentMessage.String(), swarm.NotifyDone.String():
+				case swarm.NotifyToolCall.String(), KindBuiltinTool, swarm.NotifyAgentMessage.String(), swarm.NotifyDone.String():
 					lastActivity = event.Kind
 				}
 			}
 			if event.Seq <= th.SessionMemoryThroughSeq {
 				return
 			}
+			role, _, relevant := reviewEventLine(event)
 			if event.Kind == swarm.NotifyToolCall.String() {
 				tools++
+			} else if event.Kind == KindBuiltinTool {
+				if part, ok := store.SessionMemoryBuiltinProjection(event); ok {
+					if part.Key == "" {
+						tools++
+					} else if _, seen := countedBuiltin[part.Key]; !seen {
+						countedBuiltin[part.Key] = struct{}{}
+						tools++
+					}
+				}
 			}
-			role, body, relevant := reviewEventLine(event)
 			if relevant || event.Kind == KindCleanup {
 				firstSeq[event.TurnID] = event.Seq
 			}
-			if relevant && event.Kind != KindGoalContinued && !lines.full {
-				lines.add(event.Seq, role, body)
+			if relevant && event.Kind != KindGoalContinued {
+				pending = append(pending, event)
+				_ = role
 			}
 		}
 		err := reader.ScanSessionMemoryEvents(threadID, attemptSeq, snapshot.ThroughSeq, visit)
 		if err != nil || skipSessionMemoryRefresh(force, tokens, lastTokens, sessionMemoryMinToolCalls, true) {
 			return err
 		}
-		endedWithTool := lastActivity == swarm.NotifyToolCall.String()
+		endedWithTool := lastActivity == swarm.NotifyToolCall.String() || lastActivity == KindBuiltinTool
 		if lastActivity == "" {
 			endedWithTool, err = reader.SessionMemoryEndsWithTool(threadID, snapshot.ThroughSeq)
 			if err != nil {
@@ -104,6 +115,10 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 				return err
 			}
 		}
+		// Pending was collected newest-first; restore chronological order so
+		// assembly and newest-first projection match an in-memory event log.
+		sort.SliceStable(pending, func(i, j int) bool { return pending[i].Seq < pending[j].Seq })
+		lines := sessionMemoryLinesFromEvents(pending)
 		input, _ := lines.input(th.SessionMemory, facts)
 		refresh = sessionMemoryRefresh{thread: th, snapshot: snapshot, turnID: turnID, input: input, facts: facts, tokens: tokens}
 		return nil

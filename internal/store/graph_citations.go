@@ -234,6 +234,12 @@ func substantiveGraphText(text string) bool {
 	return !unfinishedToolStatus(text)
 }
 
+// SubstantiveSessionMemoryText reports whether assembled hosted analysis text
+// is worth keeping in a conversation briefing.
+func SubstantiveSessionMemoryText(text string) bool {
+	return substantiveGraphText(text)
+}
+
 func (w *graphWriter) verifyCitationSource(ref int64) (verifiedGraphSource, error) {
 	var verified verifiedGraphSource
 	var event Event
