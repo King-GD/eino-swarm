@@ -3370,9 +3370,11 @@ byte offsets and hashes. A direct quotation of a decoded JSON string can
 resolve to its unique encoded span in the original result.
 Versioned link edits and new edges can commit together. Committed legacy call
 identities can still replay their original receipt.
-The ordinary write adapter reconstructs a complete provider-encoded batch and
-maps an unambiguous to-do `description` to `result` before strict decoding.
-The store uses the same checked batch for native and recovered JSON.
+The ordinary write adapter reconstructs complete provider-encoded arrays,
+maps unambiguous field aliases and separates independently cited subjects
+and versioned to-do changes before strict decoding. It can resolve an exact
+public identity within the current batch. Inferred refs expire with the batch.
+Native and recovered JSON share the same transaction and evidence checks.
 Diagnostic copies omit string-encoded arrays because their contents can
 include quotes and credentials. An intervening eligible tool result clears
 the repeated-refusal count and can reopen paused writes. Before a pause, the
@@ -3381,6 +3383,12 @@ The writable manager's model adapter adds those refs to matching tool results
 in a request copy. A JSON object keeps its existing fields and receives an
 additional metadata field. The original messages remain available for
 transcript storage, compaction and worker context.
+Each ordinary manager run has a bounded map from short passage IDs to full
+selectors. It holds no excerpts. The writer hashes the submitted selector
+for receipt replay, expands exact matches and verifies the original source
+and range in storage. An invalid selection from a verified source can return
+the same bounded choices as a scoped source read. Diagnostic copies omit
+the excerpts.
 When the model already has a tool result whose receipt is still being saved,
 the adapter waits briefly for publication and verifies it in storage before
 including its ref.

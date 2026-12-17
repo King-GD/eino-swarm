@@ -94,7 +94,7 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 				out = slices.Clone(input)
 			}
 			msg := *input[i]
-			msg.Content = graphSourceContent(msg.Content, source.Ref, source.Passages...)
+			msg.Content = passageAliases(ctx).sourceContent(msg.Content, source.Ref, source.Passages...)
 			out[i] = &msg
 		}
 	}
@@ -106,7 +106,7 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 
 // Keep structured tool outputs parseable without changing their existing
 // fields or wrapping arrays and scalars in a different shape.
-func graphSourceContent(content string, ref int64, passages ...store.GraphCitationPassage) string {
+func (a *graphPassageAliases) sourceContent(content string, ref int64, passages ...store.GraphCitationPassage) string {
 	// Keep every excerpt within what the original request already shows,
 	// including when a tool result in the model request was clipped.
 	var visible []store.GraphCitationPassage
@@ -116,7 +116,6 @@ func graphSourceContent(content string, ref int64, passages ...store.GraphCitati
 			visible = append(visible, passage)
 		}
 	}
-	passageJSON, _ := json.Marshal(visible)
 	text := strings.TrimSpace(content)
 	if strings.HasPrefix(text, "{") {
 		var fields map[string]json.RawMessage
@@ -129,6 +128,8 @@ func graphSourceContent(content string, ref int64, passages ...store.GraphCitati
 				rest = "," + rest
 			}
 			if _, exists := fields[graphSourcePassagesField]; !exists && len(visible) > 0 {
+				a.offer(visible)
+				passageJSON, _ := json.Marshal(visible)
 				rest = fmt.Sprintf(",%q:%s%s", graphSourcePassagesField, passageJSON, rest)
 			}
 			return fmt.Sprintf(`{%q:%d%s`, graphSourceRefField, ref, rest)
@@ -138,6 +139,8 @@ func graphSourceContent(content string, ref int64, passages ...store.GraphCitati
 		return content
 	}
 	if len(visible) > 0 {
+		a.offer(visible)
+		passageJSON, _ := json.Marshal(visible)
 		return fmt.Sprintf("%s%d\n%s%s\n\n%s", graphSourceRefHeader, ref, graphSourcePassagesHeader, passageJSON, content)
 	}
 	return fmt.Sprintf("%s%d\n\n%s", graphSourceRefHeader, ref, content)
