@@ -22,6 +22,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Automatic checks and **Run now** respect the configured token trigger
   even on models with large context windows. Compression tracks individual
   messages so repeated text cannot hide a recent result or duplicate history.
+- The scheduled-check regression now holds two worker requests open across
+  both checks so a fast worker finishing normally cannot look like a cancellation.
 - Scheduled checks no longer publish an unexecuted tool call printed as
   answer text. The manager gets one chance to send a structured call or a
   text result. A repeat visibly fails the check. Trace keeps the original
