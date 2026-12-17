@@ -165,7 +165,10 @@ func TestTaskMemoryCannotBindAnUnverifiedWriterOrUseACancelledScope(t *testing.T
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	checked := 0
+	pending := make(map[string]bool)
+	for _, name := range append(memory.Names(), memory.ToolProjectTopic) {
+		pending[name] = true
+	}
 	for i, base := range mounted {
 		writer, ok := base.(*scopedMemoryTool)
 		if !ok {
@@ -174,7 +177,10 @@ func TestTaskMemoryCannotBindAnUnverifiedWriterOrUseACancelledScope(t *testing.T
 			}
 			continue
 		}
-		checked++
+		if !pending[writer.name] {
+			t.Fatalf("unexpected or duplicate scoped tool %q", writer.name)
+		}
+		delete(pending, writer.name)
 		if pc.tools[i] == base {
 			t.Fatal("mutated the reusable tool list")
 		}
@@ -184,8 +190,8 @@ func TestTaskMemoryCannotBindAnUnverifiedWriterOrUseACancelledScope(t *testing.T
 		}
 	}
 	notes, err := pc.memory.Read()
-	if checked != 3 || err != nil || len(notes.Entries) != 0 {
-		t.Fatalf("catalog tools=%d notes=%v err=%v", checked, notes.Entries, err)
+	if len(pending) != 0 || err != nil || len(notes.Entries) != 0 {
+		t.Fatalf("unchecked tools=%v notes=%v err=%v", pending, notes.Entries, err)
 	}
 }
 

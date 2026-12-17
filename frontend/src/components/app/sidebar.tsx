@@ -165,23 +165,28 @@ export function Sidebar({
           max={SIDEBAR_WIDTH_MAX}
         />
       ) : null}
-      <div className="wb-brand" role="img" aria-label={`${t("app.name")} Alpha`} title={`${t("app.name")} Alpha`}>
-        {listOpen ? <>
-          <img className="wb-logo-light" src={fofaLight} alt="" width={108} height={28} />
-          <img className="wb-logo-dark" src={fofaDark} alt="" width={108} height={28} />
-        </> : <>
-          <img className="wb-mark-light" src={railLight} alt="" width={24} height={24} />
-          <img className="wb-mark-dark" src={railDark} alt="" width={24} height={24} />
-        </>}
-        <span className="fofa-alpha">Alpha</span>
+      <div className="wb-brand">
+        <div role="img" aria-label={`${t("app.name")} Alpha`} title={`${t("app.name")} Alpha`}>
+          {listOpen ? <>
+            <img className="wb-logo-light" src={fofaLight} alt="" width={108} height={28} />
+            <img className="wb-logo-dark" src={fofaDark} alt="" width={108} height={28} />
+          </> : <>
+            <img className="wb-mark-light" src={railLight} alt="" width={24} height={24} />
+            <img className="wb-mark-dark" src={railDark} alt="" width={24} height={24} />
+          </>}
+          <span className="fofa-alpha">Alpha</span>
+        </div>
+        {listOpen && (
+          <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={onSearch}
+            aria-label={t("sidebar.searchLabel")} title={t("sidebar.searchLabel")}>
+            <Search />
+          </Button>
+        )}
       </div>
       <div className="wb-new-row">
         <Button onClick={onNew} aria-label={t("sidebar.newConversation")} title={t("sidebar.newConversation")}
           variant="ghost" className="wb-new-chat">
           <SquarePen />{listOpen ? <span>{t("sidebar.newConversation")}</span> : null}
-        </Button>
-        <Button aria-hidden={!listOpen || undefined} tabIndex={listOpen ? undefined : -1} disabled={!listOpen} onClick={onSearch} variant="ghost" className="wb-search" title={t("sidebar.searchLabel")}>
-          <Search /><span>{t("sidebar.searchLabel")}</span>
         </Button>
       </div>
       <DestRail

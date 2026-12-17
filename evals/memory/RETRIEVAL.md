@@ -103,7 +103,9 @@ edited topic and digest of the leading JSON line (a dash if absent).
 The packed section contained more short records outside the target topic
 on every split. The total share matching the edited topic fell from
 515/1846 to 609/2748. Another topic may still be relevant. Conversely, an
-on-topic record may be unhelpful. Keep this path opt-in. This study did not
+on-topic record may be unhelpful. The study recommended keeping retrieval
+opt-in at the time. The [later default change](reliability/RECORDS.md#默认开启项目知识召回)
+was a separate product decision. This study did not
 grade final model answers, test embedding similarity or estimate token costs.
 
 Time inside `RelevantContext` on the instrumented replay, in milliseconds,

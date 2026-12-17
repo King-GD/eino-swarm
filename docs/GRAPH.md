@@ -226,7 +226,9 @@ and one to sixteen citations on each supplied subject, link, link edit or
 to-do. Status-only to-do changes also need their own citation. Put the
 to-do's progress or outcome in `result`. A change to a saved to-do needs
 its current version and evidence newer than its saved evidence.
-Give each new subject used by a relationship a `ref`. The evidence must support
+Send separate JSON arrays. Give each new subject used by a relationship
+or a to-do a unique `ref`. Use that string or a saved subject ID in
+`from`, `to` and `about`. The evidence must support
 the directed statement read from `from` through `rel` to `to`, including material
 conditions, attribution and timing. Use an empty links array for a supported
 standalone subject. Send `link_edits` with the existing relationship ID, version
@@ -237,11 +239,24 @@ in one batch. The catalog uses
 When an ordinary write creates an `address` subject containing an exact IP
 literal, the host files it under `ip` and keeps the local ref and citations.
 
-The writer can recover a provider-encoded array or a flattened tail of complete
-arrays when every array has a single unambiguous definition. A relationship's
-top-level `description` can supply `attrs.detail`, and a top-level subject
-`name` or `title` can supply the same attribute if its kind declares it.
-A to-do's `description` can supply its `result`.
+The writer can recover a provider-encoded array or a flattened list of complete
+array members, with or without the closing outer brace. Each collection must
+have a single definition. A relationship or link edit's top-level `detail`
+or `description` can supply `attrs.detail`. A subject's `name` or `title`
+can supply the same attribute if its kind declares it. A to-do's
+`description` can supply its `result`.
+
+An inline endpoint on a new link can be separated into a new subject only
+with its own ref, kind, attributes and citations. The same four fields can
+identify a subject misplaced among to-dos when no other fields are present.
+A to-do change misplaced
+among subjects or new links must identify a saved to-do, give its version
+and carry its own changes and citations. The adapter refuses competing edits
+or mixed fields. For a bare endpoint or `about` the writer can use an exact
+unchanged value of a single public identity attribute unique to one new
+subject in this batch. It never searches saved names or remembers an
+inferred ref for later calls.
+
 Conflicting values and incomplete data are refused. Recovered arguments go
 through the original evidence, identity, version and transaction checks.
 Trace keeps the refusal or the commit receipt and omits the opaque array
@@ -263,6 +278,11 @@ recent tool results the model also receives bounded, verified passages already
 visible in its input. Short adjacent passages can each have a selector within
 the same text budget. Use just the offered `passage` ID when the entire passage
 supports the item. The ID binds the source, so omit the separate `source_ref`.
+An ordinary manager run can offer a short ID with the source ref and a
+nine-digit suffix. Only an exact lookup in that run's table restores the
+full selector. A collision invalidates the short ID. New choices use their
+full IDs when the table reaches 4,096 entries. The full selector still
+undergoes all storage checks. A later run can request fresh choices.
 To quote a result directly, supply `source_ref` and a short exact `quote`.
 For a JSON object result, a decoded string excerpt can also select a unique
 exact sequence of encoded bytes inside a top-level string value. The stored
@@ -288,9 +308,11 @@ quote must occur once in the chosen passage and any separate source reference
 must agree with the ID. The host revalidates the exact source and byte range.
 Passage text is available to the calling model and omitted from graph tool
 diagnostics and persisted tool payloads.
-On a quote mismatch, the refusal gives the passage lookup for that source.
-Copy the offered passage ID if it supports the item. The host checks the
-complete call and result within the caller's conversation,
+For a mismatched passage or missing or non-unique quote on a verified source, the
+refusal identifies the item and citation index and offers the same bounded
+passages as a source lookup. A missing or ineligible source yields no
+excerpts. Copy the offered passage ID only if its text supports the item.
+The host checks the complete call and result within the caller's conversation,
 agent generation and receipt scope before storing the citation. A missing,
 invalid, or ambiguous required citation refuses the batch atomically.
 

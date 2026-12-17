@@ -27,9 +27,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
-- 开启相关项目上下文后，智能体阅读小型 CSV 时可逐条核对表中整数与项目笔记中的数值。原始文件和读取记录不变，默认设置不变。
+- 桌面端和 Web 端的网关工具行直接显示单独的 `progress_message` 文案，省略字段名。单个参数的行内显示上限从 96 提高到 120 个字符，多行或多个参数仍可展开查看。
+- 「设置 → 记忆」只保留一个常用开关。启用后，可展开「高级设置」或直接搜索复盘、召回、归档及用量选项。关闭再开启会沿用原设置。
+- 启用记忆的项目现在默认按任务召回知识。选中的内容会发送给对话模型，可在「设置 → 记忆 → 高级设置」关闭召回。配置中明确保存的关闭选择继续生效。旧版可能省略关闭值，缺少该项时升级后需重新关闭。
+- 开启相关项目上下文后，智能体阅读小型 CSV 时可逐条核对表中整数与项目笔记中的数值。没有适用的整数对照时，三列及以上的表格可逐行显示每个值对应的列名，减少相邻字段混淆。原始文件和读取记录保持不变。
 - 实验性项目上下文标明原文覆盖范围，按原文排列完整文档和位置明确且包含标题的选段。在剩余空间中提示先核对适用对象，分开判断不同结果。代码块里的同名标题不会带入其他章节的条件。
 - 相关项目上下文在检索预算不足时保留首条结果，其余同分记录优先放入较短的完整内容。
+
+- Desktop and Web omit the direct-chat badge from drafts and saved conversations outside projects.
 
 - 专题查阅工具提示智能体对每项决定分别核对触发条件、前提和例外，依据充分后停止搜索。
 
@@ -39,9 +44,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - 目标只剩等待子智能体时，可等结果或用户指令到达再请求模型。自动续跑连续两次操作和结果相同会提示换方法，第三次仍无变化就暂停。
 - 目标进入新阶段后，主智能体为当前会话安排的后续检查可沿用新的指令。检查时间和手动标题保持原样。
 
+- Desktop and Web move search beside the sidebar logo, widen the search dialog for longer titles and keep appearance and language switches in Settings.
+
 ### Fixed
 
 - macOS 本地运行 `go run ./cmd/zwai desktop` 时使用 `FOFA One.app` 作为缓存包名，让 Dock 显示名与窗口标题一致。
+- 工作图谱可以识别放错位置的待办更新、带独立证据的内嵌主体和部分被转成字符串的数组。证据编号更短，引用错误时会指出具体位置，并在来源已核实的情况下返回可选原文片段。
 
 - 在任务中途关闭记忆后，主管和子任务不能再打开已挂载的技能或项目主题，拒绝的读取不增加技能查看次数。只关闭相关上下文时仍可查阅技能。
 - 主管等待模型回复时，如果你关闭记忆或移走会话，迟到的笔记和技能操作也会被拒绝。原项目和新项目都不会收到这次写入。
@@ -291,8 +299,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   clears the guard if `keyup` was lost).
 
 - A project can keep long-term knowledge separately from prompt notes.
-  **Relevant project context** optionally selects whole paragraphs, skill
-  summaries and cited, confirmed records from manual graph merges. It starts off.
+  **Relevant project context** selects whole paragraphs, skill summaries and
+  cited, confirmed records from manual graph merges by default.
 - Work records show confirmed subjects, leads and to-do progress on desktop and
   phone. Review details on desktop identify source events shared with the task
   graph. Automatic review receipts include queue and execution times.

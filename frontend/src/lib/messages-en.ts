@@ -92,7 +92,6 @@ export const en = {
   "header.linkFailed": "Could not open the link. Copy it into your browser.",
   "header.projectFolder": "Project folder: {path}",
   "header.managedProjectFolder": "App-managed project folder",
-  "header.directChat": "Direct chat",
   "header.shared": "Also open in {where}",
 
   "surface.desktop": "Desktop",
@@ -158,10 +157,6 @@ export const en = {
   "palette.find": "Find in conversation",
   "palette.toggleSidebar": "Show or hide conversations",
   "palette.settings": "Settings",
-  "palette.theme": "Switch between light and dark",
-  "palette.language": "Switch language",
-  "palette.width": "Switch between standard and wide",
-  "palette.transcriptMode": "Switch between user and developer view",
   "palette.terminal": "Open terminal",
   "palette.conversations": "Conversations",
   "palette.untitled": "Untitled",

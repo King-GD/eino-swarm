@@ -402,22 +402,32 @@ func TestProjectMemoryIsReadableByWorkersAndWritableByTheManager(t *testing.T) {
 
 	toolset := buildTestToolset(t, e, th.ID)
 	managerTools := pc.managerTools(toolset)
-	if len(managerTools) != len(toolset.Tools)+len(memory.Names()) {
+	manager := toolNames(t, managerTools)
+	wantManager := append(memory.Names(), memory.ToolProjectTopic)
+	for _, name := range wantManager {
+		if !manager[name] {
+			t.Fatalf("manager missing %s", name)
+		}
+	}
+	if len(managerTools) != len(toolset.Tools)+len(wantManager) {
 		t.Fatalf("the manager got %d tools, want the workspace toolset plus %d memory tools",
-			len(managerTools), len(memory.Names()))
+			len(managerTools), len(wantManager))
 	}
 	got := toolNames(t, pc.workerTools(toolset))
-	if !got[memory.ToolSkillView] {
-		t.Fatal("workers must receive skill_view")
+	wantWorker := append(memory.ViewNames(), memory.ToolProjectTopic)
+	for _, name := range wantWorker {
+		if !got[name] {
+			t.Fatalf("workers missing %s", name)
+		}
 	}
 	for _, write := range memory.WriteNames() {
 		if got[write] {
 			t.Fatalf("workers received the write tool %s", write)
 		}
 	}
-	if len(pc.workerTools(toolset)) != len(toolset.Tools)+len(memory.ViewNames()) {
+	if len(pc.workerTools(toolset)) != len(toolset.Tools)+len(wantWorker) {
 		t.Fatalf("workers got %d tools, want workspace plus %d view tools",
-			len(pc.workerTools(toolset)), len(memory.ViewNames()))
+			len(pc.workerTools(toolset)), len(wantWorker))
 	}
 	// The sub-agents' slice must not have grown: it shares a backing array
 	// with the manager's, so appending in place would hand them the write

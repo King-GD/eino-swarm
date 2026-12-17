@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { defaultFilter } from "cmdk"
-import { Languages, Code2, MessageSquare, MessageSquarePlus, PanelLeft, Search, Settings, SquareTerminal, SunMoon, UnfoldHorizontal } from "lucide-react"
+import { MessageSquare, MessageSquarePlus, PanelLeft, Search, Settings, SquareTerminal } from "lucide-react"
 
 import {
   CommandDialog,
@@ -30,10 +30,6 @@ export function Palette({
   onOpen,
   onNew,
   onSettings,
-  onToggleTheme,
-  onToggleLocale,
-  onToggleContentWidth,
-  onToggleTranscriptMode,
   onToggleSidebar,
   onFind,
   onOpenTerminal,
@@ -44,10 +40,6 @@ export function Palette({
   onOpen: (id: string) => void
   onNew: () => void
   onSettings: () => void
-  onToggleTheme: () => void
-  onToggleLocale: () => void
-  onToggleContentWidth: () => void
-  onToggleTranscriptMode: () => void
   onToggleSidebar: () => void
   onFind: () => void
   onOpenTerminal: () => void
@@ -187,38 +179,6 @@ export function Palette({
           >
             <Settings />
             {t("palette.settings")}
-          </CommandItem>
-          <CommandItem
-            value="theme appearance 主题"
-            keywords={[t("palette.theme")]}
-            onSelect={() => run(onToggleTheme)}
-          >
-            <SunMoon />
-            {t("palette.theme")}
-          </CommandItem>
-          <CommandItem
-            value="language 语言 中文 english 切换"
-            keywords={[t("palette.language")]}
-            onSelect={() => run(onToggleLocale)}
-          >
-            <Languages />
-            {t("palette.language")}
-          </CommandItem>
-          <CommandItem
-            value="width wide standard full comfortable 宽屏 标准 铺满"
-            keywords={[t("palette.width")]}
-            onSelect={() => run(onToggleContentWidth)}
-          >
-            <UnfoldHorizontal />
-            {t("palette.width")}
-          </CommandItem>
-          <CommandItem
-            value="transcript user developer compact tools thinking 用户 开发 精简"
-            keywords={[t("palette.transcriptMode")]}
-            onSelect={() => run(onToggleTranscriptMode)}
-          >
-            <Code2 />
-            {t("palette.transcriptMode")}
           </CommandItem>
           <CommandItem
             value="terminal shell 终端"

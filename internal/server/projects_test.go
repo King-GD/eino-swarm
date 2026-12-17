@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/memory"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -436,10 +437,11 @@ func TestMemorySettingsRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatalf("settings do not include memory: %v", got)
 	}
-	if mem["relevant_context"] != false || mem["char_limit"].(float64) <= 0 || mem["entry_max"].(float64) <= 0 {
+	if mem["relevant_context"] != true || mem["char_limit"].(float64) <= 0 || mem["entry_max"].(float64) <= 0 {
 		t.Fatalf("memory settings=%v", mem)
 	}
-	mem["relevant_context"] = true
+	// An older client saving other fields must preserve an explicit opt-out.
+	mem["relevant_context"] = false
 	h.json(http.MethodPut, "/api/settings", map[string]any{"memory": mem}, http.StatusOK)
 
 	h.json(http.MethodPut, "/api/settings", map[string]any{
@@ -450,11 +452,24 @@ func TestMemorySettingsRoundTrip(t *testing.T) {
 		},
 	}, http.StatusOK)
 	reread := h.json(http.MethodGet, "/api/settings", nil, http.StatusOK)["settings"].(map[string]any)["memory"].(map[string]any)
-	if reread["relevant_context"] != true || reread["auto_review"] != false || reread["char_limit"].(float64) != 900 ||
+	if reread["relevant_context"] != false || reread["auto_review"] != false || reread["char_limit"].(float64) != 900 ||
 		reread["entry_max"].(float64) != 200 ||
 		reread["review_max_iterations"].(float64) != 3 || reread["skills_index_max"].(float64) != 7 ||
 		reread["notifications"] != "verbose" {
 		t.Fatalf("memory settings not persisted: %v", reread)
+	}
+	for _, enabled := range []bool{false, true} {
+		if enabled {
+			reread["relevant_context"] = true
+			h.json(http.MethodPut, "/api/settings", map[string]any{"memory": reread}, http.StatusOK)
+		}
+		reloaded, err := config.Load(h.app.Config.DataDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reloaded.Memory.RelevantContext != enabled {
+			t.Fatalf("reloaded relevant_context=%t, want %t", reloaded.Memory.RelevantContext, enabled)
+		}
 	}
 }
 
