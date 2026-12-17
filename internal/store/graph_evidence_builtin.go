@@ -108,6 +108,49 @@ func graphBuiltinCitationBody(event Event) (tool, body string, ok bool) {
 	return info.Tool, info.Body, true
 }
 
+// SessionMemoryBuiltinBody projects a cloud builtin_tool receipt into
+// session briefing and memory-review evidence. Completed hosted results reuse
+// the graph citation body rule. Gateway agent answers keep the durable
+// agent_output.v2 text so auto-compact can retain measured figures. Status-only
+// completions and agent reasoning stay out. The optional dedupe key collapses
+// accumulated agent_output frames for one call when scanning newest-first.
+func SessionMemoryBuiltinBody(event Event) (tool, body, dedupeKey string, ok bool) {
+	if event.Kind != "builtin_tool" || event.WorkRecordPayload || event.Err != "" {
+		return "", "", "", false
+	}
+	if tool, body, ok := graphBuiltinCitationBody(event); ok {
+		return tool, body, "", true
+	}
+	if len(event.Text) == 0 || len(event.Text) > 64<<10 {
+		return "", "", "", false
+	}
+	var receipt struct {
+		Type       string `json:"type"`
+		Request    string `json:"request_id"`
+		ID         string `json:"id"`
+		Agent      bool   `json:"agent"`
+		ToolName   string `json:"tool_name"`
+		Status     string `json:"status"`
+		Schema     string `json:"schema"`
+		EventIndex *int   `json:"event_index"`
+		Text       string `json:"text"`
+	}
+	if json.Unmarshal([]byte(event.Text), &receipt) != nil || receipt.Type != "aigateway.tool" ||
+		receipt.Request == "" || receipt.ID == "" || !receipt.Agent || receipt.Schema != "agent_output.v2" ||
+		receipt.EventIndex == nil || *receipt.EventIndex < 0 || *receipt.EventIndex > 256 {
+		return "", "", "", false
+	}
+	text := strings.TrimSpace(receipt.Text)
+	if text == "" || !substantiveGraphText(text) || ToolResultCannotSettle(text) {
+		return "", "", "", false
+	}
+	tool = strings.TrimSpace(receipt.ToolName)
+	if tool == "" {
+		tool = "agent"
+	}
+	return tool, text, "aigateway\x00" + receipt.Request + "\x00" + receipt.ID + "\x00output", true
+}
+
 func hostedCallToolName(details json.RawMessage) string {
 	var item struct {
 		Name string `json:"name"`

@@ -145,12 +145,34 @@ func boundSessionMemoryInput(previous string, events []store.Event) (string, int
 
 func sessionMemorySource(previous string, events, history []store.Event) (string, int64) {
 	var lines sessionMemoryLines
+	seenBuiltin := map[string]struct{}{}
 	for i := len(events) - 1; i >= 0 && !lines.full; i-- {
-		if role, text, ok := reviewEventLine(events[i]); ok && events[i].Kind != KindGoalContinued {
-			lines.add(events[i].Seq, role, text)
+		ev := events[i]
+		if role, text, ok := reviewEventLine(ev); ok && ev.Kind != KindGoalContinued {
+			if !admitSessionMemoryBuiltin(ev, seenBuiltin) {
+				continue
+			}
+			lines.add(ev.Seq, role, text)
 		}
 	}
 	return lines.input(previous, workerLifecycleFacts(history, workerFactTurns(events)))
+}
+
+// admitSessionMemoryBuiltin keeps only the newest accumulated agent_output
+// frame per Gateway call. Completed hosted bodies have no dedupe key.
+func admitSessionMemoryBuiltin(ev store.Event, seen map[string]struct{}) bool {
+	if ev.Kind != KindBuiltinTool || seen == nil {
+		return true
+	}
+	_, _, key, ok := store.SessionMemoryBuiltinBody(ev)
+	if !ok || key == "" {
+		return true
+	}
+	if _, exists := seen[key]; exists {
+		return false
+	}
+	seen[key] = struct{}{}
+	return true
 }
 
 type sessionMemoryLine struct {

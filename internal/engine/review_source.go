@@ -66,6 +66,15 @@ func reviewEventLine(ev store.Event) (role, text string, ok bool) {
 			}
 		}
 		return "tool", text, true
+	case KindBuiltinTool:
+		tool, body, _, ok := store.SessionMemoryBuiltinBody(ev)
+		if !ok {
+			return "", "", false
+		}
+		if tool != "" {
+			body = "[" + tool + "] " + body
+		}
+		return "tool", body, true
 	case swarm.NotifySpawned.String():
 		name := strings.TrimSpace(ev.AgentID)
 		if name == "" {

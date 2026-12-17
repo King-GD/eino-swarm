@@ -42,6 +42,7 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 		}
 		var lines sessionMemoryLines
 		firstSeq := make(map[string]int64)
+		seenBuiltin := map[string]struct{}{}
 		tokens, tools := lastTokens, 0
 		var lastActivity string
 		visit := func(event store.Event) {
@@ -50,21 +51,25 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 			}
 			if lastActivity == "" {
 				switch event.Kind {
-				case swarm.NotifyToolCall.String(), swarm.NotifyAgentMessage.String(), swarm.NotifyDone.String():
+				case swarm.NotifyToolCall.String(), KindBuiltinTool, swarm.NotifyAgentMessage.String(), swarm.NotifyDone.String():
 					lastActivity = event.Kind
 				}
 			}
 			if event.Seq <= th.SessionMemoryThroughSeq {
 				return
 			}
-			if event.Kind == swarm.NotifyToolCall.String() {
+			role, body, relevant := reviewEventLine(event)
+			admitted := relevant
+			if relevant && event.Kind == KindBuiltinTool {
+				admitted = admitSessionMemoryBuiltin(event, seenBuiltin)
+			}
+			if event.Kind == swarm.NotifyToolCall.String() || (event.Kind == KindBuiltinTool && admitted) {
 				tools++
 			}
-			role, body, relevant := reviewEventLine(event)
 			if relevant || event.Kind == KindCleanup {
 				firstSeq[event.TurnID] = event.Seq
 			}
-			if relevant && event.Kind != KindGoalContinued && !lines.full {
+			if admitted && event.Kind != KindGoalContinued && !lines.full {
 				lines.add(event.Seq, role, body)
 			}
 		}
@@ -72,7 +77,7 @@ func (e *Engine) readSessionMemoryRefresh(ctx context.Context, threadID, turnID 
 		if err != nil || skipSessionMemoryRefresh(force, tokens, lastTokens, sessionMemoryMinToolCalls, true) {
 			return err
 		}
-		endedWithTool := lastActivity == swarm.NotifyToolCall.String()
+		endedWithTool := lastActivity == swarm.NotifyToolCall.String() || lastActivity == KindBuiltinTool
 		if lastActivity == "" {
 			endedWithTool, err = reader.SessionMemoryEndsWithTool(threadID, snapshot.ThroughSeq)
 			if err != nil {

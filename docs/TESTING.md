@@ -7981,6 +7981,13 @@ the prompt),
 a force refresh that is already caught up, a short extract still storing a
 briefing, cancel while another refresh holds
 the gate),
+`internal/engine/session_memory_builtin_test.go` (citable Gateway
+`builtin_tool` bodies and newest `agent_output.v2` frames reach forced
+session-memory input and fold into auto-compact; status-only completions and
+agent reasoning stay out),
+`internal/store/session_memory_builtin_test.go` (briefing projection reuses
+graph citation bodies, admits agent analysis text, and the session-memory
+scan visits `builtin_tool` rows),
 `internal/engine/session_memory_incremental_test.go` (large recovery bodies
 stay out of the refresh gate and model input, worker state still reaches the
 model, and appends or rewinds during the model call respect its read boundary),
