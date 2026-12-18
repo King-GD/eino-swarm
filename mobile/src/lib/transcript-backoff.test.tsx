@@ -101,3 +101,20 @@ it("removes a recovered candidate's waiting notice and leaves other waits visibl
   expect(screen.getByText("等待 10 秒后重试未发布答复的核对。")).toBeVisible()
   expect(applyEvent(blocks, { ...recovered, seq: 4, kind: "worker_progress", text: "[]" })).toBe(blocks)
 })
+
+it.each([
+  ["security_guard", "上游安全策略拦截了核对请求（HTTP 403）。"],
+  ["forbidden", "上游拒绝了核对请求（HTTP 403）。"],
+  ["content_filter", "上游内容过滤阻止了答复核对。"],
+])("explains %s without rendering upstream text or promising a retry", (detail, reason) => {
+  const body = { scope: "schedule_answer", code: "classification_deferred", detail, attempt: 1, wait_ms: 0,
+    candidate_id: "private-answer", cause: "private-echo", last_failure: { code: "classification_blocked", detail: "private-detail" } }
+  setLocale("zh")
+  const blocks = applyEvent([], event(body, 1, "schedule-answer-policy"))
+  expect(JSON.stringify(blocks)).not.toContain("private-")
+  render(renderBlock(blocks[0]))
+  expect(screen.getByText("核对被拦截，答复未发布。")).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "重试说明" }))
+  expect(screen.getByText(reason + "不会自动重试这份答复。")).toBeVisible()
+  expect(document.body).not.toHaveTextContent(/private-|等待 .* 秒/)
+})

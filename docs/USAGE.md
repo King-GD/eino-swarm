@@ -574,11 +574,12 @@ saved limit. A paired phone shows the same prompt with **Continue** and
 controls. A refused action keeps the prompt and its error. Update both the
 phone and the PC to use these controls.
 
-When answer verification pauses, the notice identifies an invalid response
-or a failed request if the last attempt was recorded. **Retry details** shows
-the limit reached and any specific response error. The unpublished candidate
-stays private. **Continue** resumes work in the same turn. The pause card shows
-the manager rounds already used and the configured limit.
+If a service refuses answer verification with HTTP 403 or explicitly filters
+the response, the app keeps the draft private and stops retrying that draft.
+Open **Retry details** to distinguish a security block from a general refusal.
+Temporary failures still retry automatically. If the turn pauses, the card
+shows the recorded reason without any round counts or settings link.
+**Continue** resumes work in the same turn. **Stop** ends the turn.
 
 ### Asking you, and side chat
 

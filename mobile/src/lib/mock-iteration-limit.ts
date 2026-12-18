@@ -8,6 +8,18 @@ const refused = new WeakSet<object>()
 type PausedThread = { running: boolean; events: RemoteEvent[] }
 
 export function iterationLimitHistory(): Step[] {
+  if (new URLSearchParams(location.search).get("verification") === "blocked") {
+    return [
+      { kind: "user_message", turnID, text: "Inspect the current workspace." },
+      { kind: "model_backoff", agentID: "schedule-answer-policy", turnID, text: JSON.stringify({
+        scope: "schedule_answer", code: "classification_deferred", candidate_id: "private-answer",
+        detail: "security_guard", last_failure: { code: "classification_blocked", http_status: 403 }, attempt: 1, wait_ms: 0,
+      }) },
+      { kind: "max_iterations", turnID, text: JSON.stringify({
+        reason: "classification_deferred", detail: "security_guard", limit: 1, extend_by: 2000, continue_pause_id: pauseID,
+      }) },
+    ]
+  }
   return [
     { kind: "user_message", turnID, text: "Inspect the current workspace." },
     { kind: "max_iterations", turnID, text: JSON.stringify({ limit: 6, extend_by: 24, continue_pause_id: pauseID }) },

@@ -11,8 +11,9 @@ import (
 )
 
 type scheduleAnswerFailureReason struct {
-	Code   string `json:"code"`
-	Detail string `json:"detail,omitempty"`
+	Code       string `json:"code"`
+	Detail     string `json:"detail,omitempty"`
+	HTTPStatus int    `json:"http_status,omitempty"`
 }
 
 func scheduleAnswerBackoffFailure(code, detail string) *scheduleAnswerFailureReason {
@@ -124,8 +125,8 @@ func (e *Engine) recordScheduleAnswerBackoff(turn *store.Turn, row *store.Pendin
 }
 
 // Only an executable owner permits new automatic work. Ordinary turns retain
-// their workers and wait for human Continue/Stop after the finite check budget.
-func (rt *runtime) continueAfterDeferredAnswer(ctx context.Context, turn *store.Turn, reg *swarm.Registry, res swarm.RunResult, fallback []adk.Message, used, budget int, humanApproved bool) ([]adk.Message, int, error) {
+// their workers and wait for human Continue/Stop when verification is deferred.
+func (rt *runtime) continueAfterDeferredAnswer(ctx context.Context, turn *store.Turn, reg *swarm.Registry, res swarm.RunResult, fallback []adk.Message, used, budget int, humanApproved bool, detail string) ([]adk.Message, int, error) {
 	if ctx.Err() != nil {
 		return nil, budget, ctx.Err()
 	}
@@ -146,14 +147,44 @@ func (rt *runtime) continueAfterDeferredAnswer(ctx context.Context, turn *store.
 		extend := rt.engine.cfg.SwarmSnapshot().ManagerIterations()
 		// used is rounds already spent. The configured cap is still extend;
 		// labeling this pause as that cap is what made 80 look like the limit.
-		if !humanApproved && !rt.waitToExtendReason(ctx, turn, used, extend, "classification_deferred", reg) {
+		if !humanApproved && !rt.waitToExtendReason(ctx, turn, used, extend, "classification_deferred", detail, reg) {
 			if ctx.Err() != nil {
 				return nil, budget, ctx.Err()
 			}
-			return nil, budget, limitStopError{Used: used}
+			return nil, budget, limitStopError{Used: used, Reason: "classification_deferred"}
 		}
 		budget = extend
 	}
 	messages := stitchManagerToolResults(nextManagerMessages(res, fallback, reg.TakePendingSteerMessages()), rt.engine.managerToolResults(turn.ID))
-	return append(messages, runtimeUserMessage(scheduleAnswerDeferredCue)), budget, nil
+	cue := scheduleAnswerDeferredCue
+	if blockedAnswerDetail(detail) {
+		cue = scheduleAnswerBlockedCue
+	}
+	return append(messages, runtimeUserMessage(cue)), budget, nil
+}
+
+func blockedAnswerDetail(detail string) bool {
+	return detail == "security_guard" || detail == "forbidden" || detail == "content_filter"
+}
+
+// A cold start may precede the pause checkpoint. Recover the refusal only
+// from this candidate's final attempt in the existing startup snapshot.
+func restoredAnswerDetail(row *store.PendingScheduleAnswer, snapshot *restoreSnapshot) string {
+	if snapshot != nil {
+		for i := len(snapshot.events) - 1; i >= 0; i-- {
+			ev := snapshot.events[i]
+			if ev.TurnID != row.TurnID || ev.Kind != KindModelBackoff || ev.AgentID != scheduleAnswerAgentID {
+				continue
+			}
+			var body struct {
+				CandidateID  string `json:"candidate_id"`
+				Code, Detail string
+				Attempt      int
+			}
+			if json.Unmarshal([]byte(ev.Text), &body) == nil && body.CandidateID == row.ID && body.Attempt == row.Attempts && body.Code == "classification_deferred" && blockedAnswerDetail(body.Detail) {
+				return body.Detail
+			}
+		}
+	}
+	return scheduleAnswerDeferralDetail(row)
 }

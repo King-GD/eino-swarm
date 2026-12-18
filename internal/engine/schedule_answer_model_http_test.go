@@ -77,6 +77,7 @@ func TestScheduleAnswerDecisionErrorsUseTheExistingRetryBudget(t *testing.T) {
 	for _, tc := range []struct{ name, probability, code, detail string }{
 		{"invalid probability", "null", "classification_invalid", "decision_response"},
 		{"HTTP failure", "", "classification_unavailable", ""},
+		{"HTTP forbidden", "forbidden", "classification_blocked", "forbidden"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, decisions, extractions := newScheduleAnswerModelFixture(t, config.ScheduleAnswerAuto, true, true, timingFixtureAnswer, tc.probability)
@@ -136,14 +137,21 @@ func TestScheduleAnswerDecisionErrorsUseTheExistingRetryBudget(t *testing.T) {
 					}
 					retries++
 				case "classification_deferred":
-					if body.LastFailure == nil || body.LastFailure.Code != tc.code || body.LastFailure.Detail != tc.detail {
+					if tc.code == "classification_blocked" {
+						if body.Detail != "forbidden" || body.LastFailure == nil || body.LastFailure.Code != tc.code {
+							t.Fatalf("unexpected decision refusal: %s", event.Text)
+						}
+					} else if body.LastFailure == nil || body.LastFailure.Code != tc.code || body.LastFailure.Detail != tc.detail {
 						t.Fatalf("wrong final failure reason: %s", event.Text)
 					}
 					deferrals++
 				}
 			}
 			minDecisions, maxDecisions, wantRetries := int32(3), int32(3), 2
-			if invalid {
+			if tc.code == "classification_blocked" {
+				minDecisions, maxDecisions, wantRetries = 1, 1, 0
+				assertFixtureBackoffWaits(t, e)
+			} else if invalid {
 				minDecisions, maxDecisions, wantRetries = 4, 6, 3
 			}
 			if decisions.Load() < minDecisions || decisions.Load() > maxDecisions || extractions.Load() != 0 || retries != wantRetries || deferrals != 1 ||
@@ -184,6 +192,10 @@ func scheduleAnswerModelRoute(t *testing.T, mode string, enabled, mounted bool, 
 				(result != "") != (input.Task != "") || req.Questions[0].Instructions != question || r.Header.Get("Authorization") != "Bearer token" {
 				t.Error("unexpected Gateway predicate wire request")
 				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if probability == "forbidden" {
+				w.WriteHeader(http.StatusForbidden)
 				return
 			}
 			if probability == "" {

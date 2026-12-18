@@ -2394,8 +2394,8 @@ Chromium and iPhone-sized WebKit for English/Chinese controls, reopening,
 Continue/Stop and a rejected action followed by retry. A cap event names the
 PC setting; continuing removes that sentence, stopping keeps it, and a
 snapshot-only pause does not show it. `classification_deferred` stays visible
-and actionable, states the rounds already used and the configured limit, and
-does not name that setting. `frontend/e2e/conversation.spec.ts`
+and actionable. Its recorded reason survives reopening and Stop without
+showing either round count or the setting. `frontend/e2e/conversation.spec.ts`
 opens Settings → Swarm from the desktop pause and focuses Manager tool
 rounds before Stop. These browser fixtures
 do not accept an installed native phone package.
@@ -2747,12 +2747,19 @@ service failures through the real loopback adapter, preserving one manager
 request, the original candidate/turn, recovery backoff and a single published
 answer. A legal HTTP 200 with invalid classification JSON retains
 `model_backoff.code:classification_invalid` and the original `candidate_id`,
-even though its LLM transport call succeeded. Request failures retain
+even though its LLM transport call succeeded. Transient request failures retain
 `classification_unavailable`; local storage/configuration failures have distinct
 codes. A retry does not repeat the manager/tools or consume the single
 same-turn correction for a confirmed unsupported claim. HTTP budget regressions
 use the offline loopback provider and temporary persistent stores, never the
 reported live conversation, its credentials or its successful schedule.
+
+`internal/engine/schedule_answer_forbidden_http_test.go` checks chat and
+Responses refusals, including empty and HTML 403 bodies, explicit filtering,
+a 503 that echoes private input, retry timers, cold recovery and Continue.
+`schedule_answer_model_http_test.go` covers the decision route.
+`frontend/e2e/schedule-answer.spec.ts` checks the live pause, Trace,
+reload and Stop against the offline engine and HTTP provider.
 
 `internal/engine/schedule_answer_invalid_budget_http_test.go` drives the real
 Registry, HTTP adapter and persistent store. Three malformed HTTP 200 responses

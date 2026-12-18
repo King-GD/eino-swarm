@@ -3604,8 +3604,11 @@ Body `{continue, expected_turn_id?, continue_pause_id?}`. Answers a pause at the
 another `swarm.manager_max_iterations` rounds; `false` ends it as `cancelled`
 with a short "stopped after N tool rounds" rather than eino's graph error.
 The same endpoint also answers `reason:classification_deferred`: `limit` is
-rounds already used and `extend_by` is the configured next slice. That pause
-is an answer-verification deferral, not the round cap.
+rounds already used and `extend_by` is the configured next slice. Clients
+hide both counts and the round setting for this reason. The optional
+`max_iterations.detail` carries `security_guard`, `forbidden`, `content_filter`,
+`unavailable` or `attempts`. Missing or unknown values give a generic
+verification pause. A decline ends the turn as `cancelled` with `interrupted`.
 Steering while paused also continues. Each pause accepts one decision.
 Current clients send both identifiers from the visible pause over HTTP and
 Pairlink. Status and Watch snapshots expose `continue_pause_id`; the ordinary
@@ -4147,7 +4150,11 @@ Classification uses the provider's full `first_byte_timeout_seconds` and
 body-silence `timeout_seconds`, without an extra total deadline. It completely
 bypasses origin admission/health updates and the HTTP adapter's implicit
 header reconnect. Its request failure cannot block unrelated calls or emit
-origin cooldown observations. Request failures (`classification_unavailable`)
+origin cooldown observations. An HTTP 403 on decision screening or extraction,
+or an explicit Responses content filter, immediately defers the candidate.
+The engine counts the attempt, clears both consecutive counts and the retry
+time, and saves the deferred decision before emitting its receipt.
+Other request failures (`classification_unavailable`)
 and malformed output (`classification_invalid`) retry the original durable
 candidate with 5/10/20/30-second capped delay, retaining the same turn, Registry,
 workers and actual tool receipts. The two failure kinds have separate durable
@@ -4175,8 +4182,8 @@ alongside `claims`. The values are `answer` and `preamble_only`. A missing,
 ambiguous or contradictory verdict follows the invalid-response budget.
 Duplicate top-level fields are invalid. Other calls keep the claims-only format.
 
-Three consecutive request failures, three consecutive invalid responses, or
-six total attempts atomically defer that candidate and retain its unpublished
+Three consecutive transient request failures, three consecutive invalid responses,
+or six total attempts atomically defer that candidate and retain its unpublished
 bytes. These limits are internal config constants, not Settings fields. The
 old candidate stays private. An executable goal or active same-thread wake
 normally continues the next user-work slice within the same turn and
@@ -4188,8 +4195,9 @@ tool-free rewrite from actual receipts. The replacement uses ordinary answer
 admission. If verification still cannot complete, the host can publish a fixed
 message explaining that the scheduling check prevented publication of the final
 answer. A real manager cap still uses
-the ordinary cap pause. Request-failure and mixed-attempt budgets retain their
-existing Continue/Stop pause. Only a confirmed mismatch uses the claim
+the ordinary cap pause. An ordinary turn without an executable owner asks
+for Continue or Stop when the service refuses verification or when the
+request-failure or mixed-attempt budget runs out. Only a confirmed mismatch uses the claim
 correction allowance. Already committed `schedule_task`
 and `schedule_wake` rows remain unchanged. Attempts, next retry time, both
 consecutive counts and deferral survive restart. A deferred candidate cannot
@@ -4212,8 +4220,13 @@ Invalid retry
 `detail` is limited to `missing_message`, `json`, `trailing`, `claim_list`,
 `claim_meaning`, `claim_shape`, `unspecified_scope_quote`, `scope_quote`,
 `schedule_id`, `quote_not_in_candidate`, `next_run_at`, `scheduled_result` or
-`decision_response`. The deferred receipt
-instead identifies the exhausted limit with `detail:"unavailable"`, `"invalid"`
+`decision_response`. A blocked request emits one `classification_deferred`
+receipt with `wait_ms:0` and `last_failure.code:"classification_blocked"`.
+A 403 carries `last_failure.http_status:403`. Its `detail` is `security_guard`
+for an explicit integration guard refusal and `forbidden` otherwise.
+An explicit response filter uses `content_filter` without a fabricated status.
+The policy call's Trace error omits untrusted response text.
+A budget deferral identifies the exhausted limit with `detail:"unavailable"`, `"invalid"`
 or `"attempts"`. The same receipt carries the final attempt's
 `last_failure: {code, detail?}`. Its code is `classification_unavailable`
 or `classification_invalid`, and the latter uses the same closed detail

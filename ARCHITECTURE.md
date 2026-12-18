@@ -534,7 +534,13 @@ Classification requests use `provider.WithIsolatedRecovery`: they neither
 wait for nor update the shared origin gate, emit provider cooldown observations,
 or receive the HTTP adapter's implicit header-timeout reconnect. Each request
 still uses the complete configured response-header and body-idle budgets,
-without an extra total deadline. Request failures (`classification_unavailable`)
+without an extra total deadline. Both predicate and extraction requests
+preserve typed HTTP status. A 403 or explicit content filter immediately
+defers that candidate with `last_failure.code:classification_blocked` and
+zero wait. The policy recorder removes untrusted error text before Trace
+persistence. The pause carries a closed detail through planned replacement.
+A cold start can recover it from the matching candidate and attempt in the
+startup snapshot. Other request failures (`classification_unavailable`)
 and malformed output (`classification_invalid`) retry only the original
 candidate with persistent 5/10/20/30-second capped delay. The private row keeps
 separate consecutive request-failure and invalid-output counters; each kind
@@ -574,7 +580,8 @@ replay items and tool receipts. The replacement goes through ordinary answer
 admission under its own candidate identity. If verification still cannot
 complete, the host can publish a fixed message that reports the scheduling
 check failure and the unpublished final. An exhausted request-failure or
-mixed-attempt budget retains its existing Continue/Stop pause. A reached manager
+mixed-attempt budget retains its existing Continue/Stop pause. A blocked
+check uses the same pause for ordinary turns without an executable owner. A reached manager
 cap uses the ordinary cap path. Stop cancels a request or wait. A human steer supersedes the private
 candidate and continues with actual receipts.
 

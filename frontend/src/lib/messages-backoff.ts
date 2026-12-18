@@ -1,4 +1,7 @@
+import { verificationEn, verificationZh } from "./answer-verification"
+
 export const backoffEn = {
+  ...verificationEn,
   "backoff.details": "Retry details",
   "backoff.hide": "Hide details",
   "backoff.steps": "Steps associated with this wait:",
@@ -43,6 +46,7 @@ export const backoffEn = {
 } as const
 
 export const backoffZh: { [K in keyof typeof backoffEn]: string } = {
+  ...verificationZh,
   "backoff.details": "重试说明",
   "backoff.hide": "收起说明",
   "backoff.steps": "本次等待涉及的步骤：",

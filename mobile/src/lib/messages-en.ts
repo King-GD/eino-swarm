@@ -1,3 +1,4 @@
+import { verificationEn } from "../../../frontend/src/lib/answer-verification"
 import { scheduledResultEn } from "../../../frontend/src/lib/scheduled-result-notice"
 import { accountEn } from "./messages-account"
 import { pcWaitEn } from "./messages-pc-wait"
@@ -9,6 +10,7 @@ export const en = {
   "workRecords.correctionUnavailable": "The paired PC cannot save this correction right now.",
   "workRecords.updatePC": "Update the paired PC to replay or enrich the graph.",
   ...pcWaitEn,
+  ...verificationEn,
   ...scheduledResultEn,
   ...speechEn,
   "account.capabilitiesUnknown": "Gateway capabilities could not be verified. Your saved settings are retained; retry below.",
@@ -46,9 +48,6 @@ export const en = {
   "startup.restoring": "Restoring unfinished tasks {completed}/{total}",
   ...generationEn,
   "thread.limitAsk": "Reached the manager tool-round limit ({limit}). Continue for another {extendBy} rounds?",
-  "thread.deferredAsk": "Answer verification was deferred, so this turn is paused. The manager round limit is still {extendBy}; this turn has used {limit} rounds. Continue the work?",
-  "thread.deferredContinued": "Continuing. The next slice allows up to {extendBy} rounds.",
-  "thread.deferredStopped": "Stopped. This turn used {limit} rounds. The manager round limit is still {extendBy}.",
   "thread.deferredContinueAria": "Continue after deferred answer verification",
   "thread.deferredStopAria": "Stop after deferred answer verification",
   "thread.limitAskLegacy": "Reached the manager tool-round limit ({limit}). Continue this turn, or stop?",

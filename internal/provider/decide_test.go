@@ -214,3 +214,14 @@ func TestDecideRejectsAnEmptyAnswer(t *testing.T) {
 		t.Fatalf("blank name = %q %v", got, err)
 	}
 }
+
+func TestDecisionHTTPStatusOmitsResponseBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "private decision input", http.StatusForbidden)
+	}))
+	defer srv.Close()
+	_, err := requestDecision(context.Background(), config.Provider{BaseURL: srv.URL}, decisionRequest{})
+	if HTTPStatus(err) != http.StatusForbidden || err.Error() != "provider: decisions failed (403 Forbidden)" {
+		t.Fatalf("unsafe decision status: %v", err)
+	}
+}

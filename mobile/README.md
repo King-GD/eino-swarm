@@ -712,6 +712,12 @@ Steer action starts it as a new turn when the PC is idle; the other rows stay
 queued while that turn runs. A later completion or failure continues the FIFO, whereas
 a second Stop leaves the remaining rows waiting. This queue runs on the paired PC;
 completion/error recovery requires the updated PC engine, not a new phone app.
+When the paired PC pauses for answer verification, the card shows the reason
+and offers **Continue** or **Stop**. Open **Retry details** to see whether
+the upstream service refused verification with HTTP 403 or explicitly
+filtered it. The PC keeps the unpublished draft private and skips automatic
+retries for that draft. Only a tool-round pause names the PC round setting.
+
 A failed scheduled check keeps its failed result. A recurring check normally
 keeps its next wake. With answer verification enabled, three consecutive
 confirmed replies that only announce work pause that schedule. The phone

@@ -31,9 +31,7 @@ it("does not send a deferred answer check to the manager round setting", () => {
   render(<IterationLimitCard pause={{ limit: 80, extendBy: 2000, pending: true, reason: "classification_deferred" }} onContinue={vi.fn()} />)
   const card = screen.getByTestId("iteration-limit")
   expect(card).toHaveTextContent("答复核对已暂缓")
-  expect(card).toHaveTextContent("主管工具回合上限仍是 2000")
-  expect(card).not.toHaveTextContent("已到主管工具回合上限")
-  expect(card).not.toHaveTextContent("主管工具回合即可修改")
+  expect(card).not.toHaveTextContent(/80|2000|主管工具回合|上限|设置/)
 })
 
 it("retains a refused pause with a visible error and permits another decision", async () => {

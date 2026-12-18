@@ -45,7 +45,7 @@ export function BackoffNotice({ block }: { block: Block }) {
         <div className="mt-2 space-y-2 pl-5 leading-relaxed">
           {context.code !== "classification_deferred" ? <p>{t(context.scope === "origin" ? "backoff.origin" : context.scope === "schedule_answer" ? "backoff.scheduleReason" : "backoff.unknown")}</p> : null}
           <div>
-            <p>{t("backoff.steps")}</p>
+            {context.code !== "classification_deferred" ? <p>{t("backoff.steps")}</p> : null}
             <ul className="list-disc pl-5">{context.callers.map((caller) => <li key={caller.agentId} className="wrap-break-word">{callerLabel(caller, t)}</li>)}</ul>
           </div>
           {context.attempt && context.scope !== "unknown" ? <p>{t(context.scope === "origin" ? "backoff.failures" : "backoff.attempt", { count: context.attempt })}</p> : null}
