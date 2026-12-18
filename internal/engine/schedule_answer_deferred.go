@@ -144,6 +144,9 @@ func (rt *runtime) continueAfterDeferredAnswer(ctx context.Context, turn *store.
 		}
 	}
 	if owner == "" {
+		if blockedAnswerDetail(detail) && !humanApproved && !rt.hasPendingWorkers(reg) {
+			return nil, budget, errAnswerVerificationBlocked
+		}
 		extend := rt.engine.cfg.SwarmSnapshot().ManagerIterations()
 		// used is rounds already spent. The configured cap is still extend;
 		// labeling this pause as that cap is what made 80 look like the limit.
@@ -161,6 +164,15 @@ func (rt *runtime) continueAfterDeferredAnswer(ctx context.Context, turn *store.
 		cue = scheduleAnswerBlockedCue
 	}
 	return append(messages, runtimeUserMessage(cue)), budget, nil
+}
+
+func (rt *runtime) hasPendingWorkers(reg *swarm.Registry) bool {
+	if len(reg.PendingAgents()) > 0 {
+		return true
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return len(rt.restore) > 0 || len(rt.planted) > 0
 }
 
 func blockedAnswerDetail(detail string) bool {

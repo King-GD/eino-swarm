@@ -159,7 +159,8 @@ func phoneAnswerBackoffTraceOnly(text string) bool {
 	case "classification_deferred":
 		last, _ := body["last_failure"].(map[string]any)
 		detail := body["detail"]
-		return detail == "invalid" || detail == nil && last["code"] == "classification_invalid"
+		return detail == "invalid" || detail == "security_guard" || detail == "forbidden" || detail == "content_filter" ||
+			detail == nil && last["code"] == "classification_invalid"
 	default:
 		return false
 	}

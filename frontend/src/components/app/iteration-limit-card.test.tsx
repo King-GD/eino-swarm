@@ -119,13 +119,13 @@ it("keeps the setting link after stopping at the cap", () => {
 })
 
 it.each([
-  ["security_guard", "上游安全策略拦截，HTTP 403"],
-  ["forbidden", "上游拒绝请求，HTTP 403"],
-  ["content_filter", "上游内容过滤"],
-  ["unavailable", "核对请求连续失败"],
-  ["attempts", "多次核对未成功"],
-  ["private-fragment", "答复核对已暂缓"],
-])("restores and settles a deferred verification card for %s", (detail, reason) => {
+  ["security_guard", "这条答复因安全限制未能发出。", true],
+  ["forbidden", "这条答复因安全限制未能发出。", true],
+  ["content_filter", "这条答复因安全限制未能发出。", true],
+  ["unavailable", "核对请求连续失败", false],
+  ["attempts", "多次核对未成功", false],
+  ["private-fragment", "答复核对已暂缓", false],
+])("restores and settles a deferred verification card for %s", (detail, reason, blocked) => {
   useApp.setState({ status: { running: true, awaiting_continue: true, turn_id: "turn", continue_pause_id: "pause" }, locale: "zh" })
   const pause = parseIterationLimit({ kind: "max_iterations", agent_id: "manager", thread_id: "thread", turn_id: "turn", seq: 1, created_at: block.at,
     text: JSON.stringify({ limit: 80, extend_by: 2000, reason: "classification_deferred", detail, continue_pause_id: "pause" }) })!
@@ -138,6 +138,7 @@ it.each([
     const text = screen.getByTestId("iteration-limit")
     expect(text).toHaveTextContent(reason)
     expect(text).toHaveTextContent(label)
-    expect(text).not.toHaveTextContent(/80|2000|主管工具回合|上限|设置|private-fragment/)
+    expect(Boolean(text.querySelector("svg"))).toBe(blocked)
+    expect(text).not.toHaveTextContent(/80|2000|主管工具回合|上限|设置|private-fragment|HTTP 403/)
   }
 })

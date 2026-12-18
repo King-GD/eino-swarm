@@ -72,6 +72,9 @@ func TestPhoneEarlierSkipsTraceOnlyAnswerChecks(t *testing.T) {
 	}{
 		{"invalid response", `{"scope":"schedule_answer","candidate_id":"answer","code":"classification_invalid","detail":"scope_quote","wait_ms":5000}`, false},
 		{"invalid budget", `{"scope":"schedule_answer","candidate_id":"answer","code":"classification_deferred","detail":"invalid","wait_ms":0}`, false},
+		{"security guard block", `{"scope":"schedule_answer","candidate_id":"answer","code":"classification_deferred","detail":"security_guard","wait_ms":0}`, false},
+		{"forbidden block", `{"scope":"schedule_answer","candidate_id":"answer","code":"classification_deferred","detail":"forbidden","wait_ms":0}`, false},
+		{"content filter block", `{"scope":"schedule_answer","candidate_id":"answer","code":"classification_deferred","detail":"content_filter","wait_ms":0}`, false},
 		{"legacy invalid deferral", `{"candidate_id":"answer","code":"classification_deferred","last_failure":{"code":"classification_invalid"},"wait_ms":0}`, false},
 		{"request failure", `{"scope":"schedule_answer","code":"classification_unavailable","wait_ms":5000}`, true},
 		{"total attempt budget", `{"scope":"schedule_answer","code":"classification_deferred","detail":"attempts","last_failure":{"code":"classification_invalid"},"wait_ms":0}`, true},

@@ -3605,9 +3605,11 @@ another `swarm.manager_max_iterations` rounds; `false` ends it as `cancelled`
 with a short "stopped after N tool rounds" rather than eino's graph error.
 The same endpoint also answers `reason:classification_deferred`: `limit` is
 rounds already used and `extend_by` is the configured next slice. Clients
-hide both counts and the round setting for this reason. The optional
-`max_iterations.detail` carries `security_guard`, `forbidden`, `content_filter`,
-`unavailable` or `attempts`. Missing or unknown values give a generic
+hide both counts and the round setting for this reason. The optional `max_iterations.detail` carries `security_guard`, `forbidden`, `content_filter`,
+`unavailable` or `attempts`. For blocked verification (`security_guard`, `forbidden`,
+`content_filter`), ordinary turns without pending workers or an executable owner end
+directly with `model_request_blocked` instead of pausing; turns with pending workers
+pause and display the friendly shield safety notice. Missing or unknown values give a generic
 verification pause. A decline ends the turn as `cancelled` with `interrupted`.
 Steering while paused also continues. Each pause accepts one decision.
 Current clients send both identifiers from the visible pause over HTTP and
@@ -4233,9 +4235,10 @@ or `classification_invalid`, and the latter uses the same closed detail
 values as an invalid retry. The field may be absent on older receipts or when
 recovery has no durable evidence of the final attempt. Diagnostics carry
 neither raw errors nor model response text, quotes, or candidate prose. Markdown fences, extra fields and approximate
-quotes remain invalid. Desktop and phone omit invalid attempts and invalid-budget
-deferrals from live chat and history playback. Phone history paging skips pages
-with only hidden diagnostics. The original receipts remain in Trace. Other
+quotes remain invalid. Desktop and phone omit invalid attempts, invalid-budget deferrals, and blocked
+verification deferrals (`security_guard`, `forbidden`, `content_filter`) from
+live chat and history playback. Phone history paging skips pages with only
+hidden diagnostics. The original receipts remain in Trace. Other
 deferral notices identify the relevant request failure or total-attempt budget.
 HTTP 200 with invalid classifier JSON remains diagnosable
 even if its LLM-call transport error is empty. Classification call records,

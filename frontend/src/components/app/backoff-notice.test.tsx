@@ -135,19 +135,15 @@ it("keeps an unscoped legacy invalid receipt's original explanation", () => {
   expect(screen.getByText("核对响应格式无效。")).toBeVisible()
 })
 
-it.each([
-  ["security_guard", "上游安全策略拦截了核对请求（HTTP 403）。"],
-  ["forbidden", "上游拒绝了核对请求（HTTP 403）。"],
-  ["content_filter", "上游内容过滤阻止了答复核对。"],
-])("explains %s without rendering upstream text or promising a retry", (detail, reason) => {
+it.each(["security_guard", "forbidden", "content_filter"] as const)("keeps blocked verification %s out of chat without leaking upstream text", (detail) => {
   const body = { scope: "schedule_answer", code: "classification_deferred", detail, attempt: 1, wait_ms: 0,
     candidate_id: "private-answer", cause: "private-echo", last_failure: { code: "classification_blocked", detail: "private-detail" } }
   act(() => useApp.setState({ locale: "zh" }))
   const state = reduceEvent(emptyTranscript(), wait(1, "schedule-answer-policy", body))
-  expect(JSON.stringify(state.agents)).not.toContain("private-")
+  const serialized = JSON.stringify(state.agents)
+  expect(serialized).not.toContain("private-echo")
+  expect(serialized).not.toContain("private-detail")
   render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
-  expect(screen.getByText("核对被拦截，答复未发布。")).toBeVisible()
-  fireEvent.click(screen.getByRole("button", { name: "重试说明" }))
-  expect(screen.getByText(reason + "不会自动重试这份答复。")).toBeVisible()
-  expect(document.body).not.toHaveTextContent(/private-|等待 .* 秒/)
+  expect(screen.queryByTestId("backoff-notice")).not.toBeInTheDocument()
+  expect(document.body).not.toHaveTextContent(/private-|等待 .* 秒|HTTP 403|核对被拦截/)
 })

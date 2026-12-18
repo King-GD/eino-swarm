@@ -576,10 +576,12 @@ phone and the PC to use these controls.
 
 If a service refuses answer verification with HTTP 403 or explicitly filters
 the response, the app keeps the draft private and stops retrying that draft.
-Open **Retry details** to distinguish a security block from a general refusal.
-Temporary failures still retry automatically. If the turn pauses, the card
-shows the recorded reason without any round counts or settings link.
-**Continue** resumes work in the same turn. **Stop** ends the turn.
+When no sub-agent needs to be retained, the turn ends with the same shield
+safety notice used for blocked model requests, keeping HTTP 403 and
+verification details in Trace. If a sub-agent is still pending, the pause card
+uses the same shield icon and safety wording with **Continue** and **Stop**,
+without round counts or a settings link. Temporary failures still retry
+automatically.
 
 ### Asking you, and side chat
 

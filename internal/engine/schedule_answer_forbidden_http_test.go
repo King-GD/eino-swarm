@@ -58,21 +58,37 @@ func TestScheduleAnswerHTTPForbiddenAndTransientDeferral(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = e.Interrupt(th.ID) }()
+			attempts := len(tc.statuses)
+			blocked := tc.statuses[attempts-1] == http.StatusForbidden
 			waitRestartState(t, func() bool {
+				if blocked {
+					return !e.Status(th.ID).Running
+				}
 				events, _ := e.store.ListTurnEvents(turn.ID)
 				return slices.ContainsFunc(events, func(ev store.Event) bool { return ev.Kind == KindMaxIterations }) || !e.Status(th.ID).Running
 			})
-			attempts := len(tc.statuses)
-			if !e.Status(th.ID).AwaitingContinue || managers.Load() != 1 || int(checks.Load()) != attempts {
+			if blocked {
+				got := waitForTurn(t, e, turn.ID)
+				if got.Status != store.TurnError || got.Error != modelRequestBlocked || got.Final != "" || e.Status(th.ID).AwaitingContinue || managers.Load() != 1 || int(checks.Load()) != attempts {
+					t.Fatalf("blocked turn=%+v manager=%d policy=%d want=%d status=%+v", got, managers.Load(), checks.Load(), attempts, e.Status(th.ID))
+				}
+			} else if !e.Status(th.ID).AwaitingContinue || managers.Load() != 1 || int(checks.Load()) != attempts {
 				t.Fatalf("manager=%d policy=%d want=%d status=%+v", managers.Load(), checks.Load(), attempts, e.Status(th.ID))
 			}
 			assertFixtureBackoffWaits(t, e, tc.waits...)
 			rows, err := e.store.ListPendingScheduleAnswers(turn.ID)
-			if err != nil || len(rows) != 1 || rows[0].State != "deferred" || rows[0].Attempts != attempts || !strings.Contains(rows[0].Payload, timingFixtureAnswer) {
+			if err != nil || len(rows) != 1 || rows[0].Attempts != attempts {
+				t.Fatalf("private deferral missing: %v", err)
+			}
+			if blocked {
+				if rows[0].State != "rejected" || rows[0].Payload != "" {
+					t.Fatalf("blocked terminal turn retained draft: %+v", rows[0])
+				}
+			} else if rows[0].State != "deferred" || !strings.Contains(rows[0].Payload, timingFixtureAnswer) {
 				t.Fatalf("private deferral missing: %v", err)
 			}
 			detail, last := "unavailable", "classification_unavailable"
-			if tc.statuses[attempts-1] == http.StatusForbidden {
+			if blocked {
 				detail, last = "forbidden", "classification_blocked"
 				if tc.body == "guard" {
 					detail = "security_guard"
@@ -143,71 +159,120 @@ func TestScheduleAnswerHTTPForbiddenAndTransientDeferral(t *testing.T) {
 					t.Errorf("wrong deferral receipt: %s", ev.Text)
 				}
 			}
-			if policy != attempts || backoffs != attempts || pauses != 1 {
-				t.Fatalf("calls=%d backoffs=%d pauses=%d", policy, backoffs, pauses)
+			wantPauses := 1
+			if blocked {
+				wantPauses = 0
 			}
-			if err := e.ContinueTurn(th.ID, false); err != nil {
-				t.Fatal(err)
+			if policy != attempts || backoffs != attempts || pauses != wantPauses {
+				t.Fatalf("calls=%d backoffs=%d pauses=%d wantPauses=%d", policy, backoffs, pauses, wantPauses)
 			}
-			if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnCancelled || got.Final != "" || got.Error != "interrupted" {
-				t.Fatalf("unexpected stop: %s", got.Status)
+			if !blocked {
+				if err := e.ContinueTurn(th.ID, false); err != nil {
+					t.Fatal(err)
+				}
+				if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnCancelled || got.Final != "" || got.Error != "interrupted" {
+					t.Fatalf("unexpected stop: %s", got.Status)
+				}
 			}
 		})
 	}
 }
 
 // A cold restart can have a durable decision and a backoff receipt without
-// having reached the human pause or written a handoff checkpoint yet.
+// having reached the human pause or terminal write yet. With no retained
+// worker, a blocked ordinary turn finishes cleanly; with a pending worker, it
+// pauses so the human can choose to continue or stop.
 func TestScheduleAnswerBlockedColdResume(t *testing.T) {
-	e, managers, checks := newScheduleAnswerTimingFixture(t, 5, 5, func(w http.ResponseWriter, _ *http.Request, _ int32) {
-		writeContextFlowReply(w, false, map[string]any{"content": `{"claims":[]}`}, "stop")
-	})
-	th, _ := e.CreateThread("cold policy refusal", "", "")
-	turn := mustStoredTurn(t, e, th.ID, store.Turn{})
-	reg := swarm.NewRegistry()
-	_, release := ownManagerTestFixture(t.Context(), e.runtimeFor(th.ID), turn.ID, reg)
-	const id = "blocked-candidate"
-	row, failure := e.savePendingScheduleAnswer(turn, "answer", id, pendingScheduleAnswer{AnswerID: id, Text: []string{"withheld original"}})
-	release()
-	reg.Close()
-	if failure != nil {
-		t.Fatal(failure)
-	}
-	row.Attempts = 1
-	if err := e.store.SetScheduleAnswerRecovery(row.ID, row.Attempts, 0, 0, time.Time{}, true); err != nil {
-		t.Fatal(err)
-	}
-	e.recordScheduleAnswerBackoff(turn, row, "classification_deferred", "security_guard", 0, &scheduleAnswerFailureReason{Code: "classification_blocked", HTTPStatus: 403})
-	row.ID = "another-candidate"
-	e.recordScheduleAnswerBackoff(turn, row, "classification_deferred", "forbidden", 0, &scheduleAnswerFailureReason{Code: "classification_blocked", HTTPStatus: 403})
-	e.Shutdown()
-	if err := e.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	next := openRestartReplayEngine(t, e.cfg)
-	if count, err := next.ResumeOrphanedTurns(); err != nil || count != 1 {
-		t.Fatalf("resume=%d error=%v", count, err)
-	}
-	defer func() { _ = next.Interrupt(th.ID) }()
-	var pause iterationPause
-	waitRestartState(t, func() bool {
-		events, _ := next.store.ListTurnEvents(turn.ID)
-		for _, event := range events {
-			if event.Kind == KindMaxIterations && json.Unmarshal([]byte(event.Text), &pause) == nil {
-				return true
-			}
+	t.Run("no pending workers ends blocked", func(t *testing.T) {
+		e, managers, checks := newScheduleAnswerTimingFixture(t, 5, 5, func(w http.ResponseWriter, _ *http.Request, _ int32) {
+			writeContextFlowReply(w, false, map[string]any{"content": `{"claims":[]}`}, "stop")
+		})
+		th, _ := e.CreateThread("cold policy refusal", "", "")
+		turn := mustStoredTurn(t, e, th.ID, store.Turn{})
+		reg := swarm.NewRegistry()
+		_, release := ownManagerTestFixture(t.Context(), e.runtimeFor(th.ID), turn.ID, reg)
+		const id = "blocked-candidate"
+		row, failure := e.savePendingScheduleAnswer(turn, "answer", id, pendingScheduleAnswer{AnswerID: id, Text: []string{"withheld original"}})
+		release()
+		reg.Close()
+		if failure != nil {
+			t.Fatal(failure)
 		}
-		return !next.Status(th.ID).Running
+		row.Attempts = 1
+		if err := e.store.SetScheduleAnswerRecovery(row.ID, row.Attempts, 0, 0, time.Time{}, true); err != nil {
+			t.Fatal(err)
+		}
+		e.recordScheduleAnswerBackoff(turn, row, "classification_deferred", "security_guard", 0, &scheduleAnswerFailureReason{Code: "classification_blocked", HTTPStatus: 403})
+		row.ID = "another-candidate"
+		e.recordScheduleAnswerBackoff(turn, row, "classification_deferred", "forbidden", 0, &scheduleAnswerFailureReason{Code: "classification_blocked", HTTPStatus: 403})
+		e.Shutdown()
+		if err := e.store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		next := openRestartReplayEngine(t, e.cfg)
+		if count, err := next.ResumeOrphanedTurns(); err != nil || count != 1 {
+			t.Fatalf("resume=%d error=%v", count, err)
+		}
+		if got := waitForTurn(t, next, turn.ID); got.Status != store.TurnError || got.Error != modelRequestBlocked || got.Final != "" || managers.Load() != 0 || checks.Load() != 0 {
+			t.Fatalf("expected clean blocked finish: %+v managers=%d checks=%d", got, managers.Load(), checks.Load())
+		}
 	})
-	if pause.Reason != "classification_deferred" || pause.Detail != "security_guard" || pause.PauseID == "" || managers.Load() != 0 || checks.Load() != 0 {
-		t.Fatalf("lost refusal or requested model: %+v", pause)
-	}
-	if err := next.ContinueTurnTarget(th.ID, true, ContinueTarget{TurnID: turn.ID, PauseID: pause.PauseID}); err != nil {
-		t.Fatal(err)
-	}
-	if got := waitForTurn(t, next, turn.ID); got.Final != timingFixtureAnswer || got.Status != store.TurnDone || managers.Load() != 1 || checks.Load() != 1 {
-		t.Fatalf("did not check only the new candidate: status=%s managers=%d checks=%d", got.Status, managers.Load(), checks.Load())
-	}
+
+	t.Run("pending worker pauses with refusal detail", func(t *testing.T) {
+		e, managers, checks := newScheduleAnswerTimingFixture(t, 5, 5, func(w http.ResponseWriter, _ *http.Request, _ int32) {
+			writeContextFlowReply(w, false, map[string]any{"content": `{"claims":[]}`}, "stop")
+		})
+		th, _ := e.CreateThread("cold policy refusal with worker", "", "")
+		turn := mustStoredTurn(t, e, th.ID, store.Turn{})
+		if err := e.store.AppendEvent(&store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: "spawned", AgentID: "worker-1", Role: "worker", Text: "check"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.store.AppendEvent(&store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: "finished", AgentID: "worker-1", Role: "worker", Text: "done"}); err != nil {
+			t.Fatal(err)
+		}
+		reg := swarm.NewRegistry()
+		_, release := ownManagerTestFixture(t.Context(), e.runtimeFor(th.ID), turn.ID, reg)
+		const id = "blocked-candidate-worker"
+		row, failure := e.savePendingScheduleAnswer(turn, "answer", id, pendingScheduleAnswer{AnswerID: id, Text: []string{"withheld original"}})
+		release()
+		reg.Close()
+		if failure != nil {
+			t.Fatal(failure)
+		}
+		row.Attempts = 1
+		if err := e.store.SetScheduleAnswerRecovery(row.ID, row.Attempts, 0, 0, time.Time{}, true); err != nil {
+			t.Fatal(err)
+		}
+		e.recordScheduleAnswerBackoff(turn, row, "classification_deferred", "security_guard", 0, &scheduleAnswerFailureReason{Code: "classification_blocked", HTTPStatus: 403})
+		e.Shutdown()
+		if err := e.store.Close(); err != nil {
+			t.Fatal(err)
+		}
+		next := openRestartReplayEngine(t, e.cfg)
+		if count, err := next.ResumeOrphanedTurns(); err != nil || count != 1 {
+			t.Fatalf("resume=%d error=%v", count, err)
+		}
+		defer func() { _ = next.Interrupt(th.ID) }()
+		var pause iterationPause
+		waitRestartState(t, func() bool {
+			events, _ := next.store.ListTurnEvents(turn.ID)
+			for _, event := range events {
+				if event.Kind == KindMaxIterations && json.Unmarshal([]byte(event.Text), &pause) == nil {
+					return true
+				}
+			}
+			return !next.Status(th.ID).Running
+		})
+		if pause.Reason != "classification_deferred" || pause.Detail != "security_guard" || pause.PauseID == "" || managers.Load() != 0 || checks.Load() != 0 {
+			t.Fatalf("lost refusal or requested model: %+v", pause)
+		}
+		if err := next.ContinueTurnTarget(th.ID, false, ContinueTarget{TurnID: turn.ID, PauseID: pause.PauseID}); err != nil {
+			t.Fatal(err)
+		}
+		if got := waitForTurn(t, next, turn.ID); got.Status != store.TurnCancelled || got.Error != "interrupted" {
+			t.Fatalf("unexpected stop: %+v", got)
+		}
+	})
 }
 
 func TestScheduleAnswerResponsesBlocked(t *testing.T) {
