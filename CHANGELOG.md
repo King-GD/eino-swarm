@@ -6,6 +6,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Added
+
+- A macOS native smoke queue runs serial isolated cases on one verified
+  guest candidate and retains per-round readiness, timing and cleanup evidence.
+
 ### Fixed
 
 - With translation enabled, the English selection menu on desktop, Web and

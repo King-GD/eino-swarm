@@ -100,14 +100,16 @@ class ScreenshotEvidenceTests(unittest.TestCase):
             self.assertLessEqual(captures[0]["timeout"], 2)
             self.assertEqual(actions, [])
 
-    def test_final_run_smoke_secures_both_replaced_images_without_repeating_input(self):
+    def test_final_run_smoke_secures_all_replaced_images_without_repeating_input(self):
         with self.boundary(final=True) as (context, png, captures, actions):
             end = self.deadline.ends
             result = smoke.run_smoke(context, deadline=self.deadline)
             self.assertTrue(result["passed"])
             self.assertEqual(result["screenshot_dimensions"], [100, 100])
             self.assertEqual(self.deadline.ends, end)
-            self.assertEqual(len(captures), 2)
+            self.assertEqual([Path(item["argv"][-1]).name for item in captures], [
+                "smoke-initial-0001.png", "smoke-result-frame-01.png",
+                "smoke-result-frame-02.png", "smoke-window.png"])
             self.assertEqual(actions, ["snapshot", "fill", "snapshot", "send", "snapshot"])
             for capture in captures:
                 self.assert_private_png(Path(capture["argv"][-1]), png)
