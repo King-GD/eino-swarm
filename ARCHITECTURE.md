@@ -3926,6 +3926,13 @@ log I/O, separate from its existing ownership-lock admission. Input-body capture
 and offline stage revalidation live in `tools/native_macos_input_evidence.py`,
 which belongs to the same frozen runtime dependency set as the scenario modules.
 
+The optional [UTM release gate](docs/RELEASE.md#utm-desktop-gate) binds a
+retained archive set to its source, tools and evidence. The Mac queue runs
+selected resilience phases through `native_macos_resilience_case.py` and the
+existing case runner. Windows uses a UUID-bound guest-agent observer,
+a limited interactive task and separate kill-on-close Jobs. The release
+coordinator rechecks evidence before handing digests to the publisher.
+
 `make native-smoke` runs `tools/native_macos_smoke.py` through that same lifecycle.
 Its `--case` entry validates the prepared helper and probes current invocation
 permissions and console/login state under the case exclusion lock, before any

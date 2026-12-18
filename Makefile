@@ -115,6 +115,10 @@ linux-release: frontend
 
 # One allocated batch/version; only required platforms run, with independent gates.
 .PHONY: release release-check mobile-ios-release
+.PHONY: release-native
+release-native:
+	python3 -B tools/release.py --version "$(VERSION)" --native-only --platform "$(PLATFORM)" --source-dir "$(or $(SOURCE_DIR),.)"
+
 release:
 	python3 tools/release.py --version "$(VERSION)"
 

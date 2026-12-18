@@ -180,7 +180,7 @@ def validate_sent_input(context, text, draft, row, trace, harness):
     if len(events) != 1:
         raise RuntimeError("sent input has no unique actual user-message event")
     event = events[0]
-    listing = harness.api(context["origin"], prefix + "/files")["files"]
+    listing = harness.api(context["origin"], prefix + "/files?dir=uploads")["files"]
     paths, evidence, captures, primary, snapshot = [], [], [], None, None
     label = "sent-" + _component(row["id"])
     images = list(event.get("images", []))

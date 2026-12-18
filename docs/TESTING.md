@@ -1,5 +1,15 @@
 # Testing
 
+For desktop release trials, follow the [UTM plan](RELEASE.md#utm-desktop-gate).
+Run `python3 -B -m unittest test_release_native test_release_windows test_native_macos_pool test_native_macos_queue test_native_macos_resilience test_native_macos_input_evidence` in `tools`.
+Check unknown requests, digest changes, missing or reused case evidence,
+wrong foreground PID, incomplete cleanup and publisher arguments. Compare
+identical archives and selected stages in order. Include every attempted
+round, its cleanup and any refusal. Report guest elapsed time separately
+from the batch wall time including staging, collection and verification.
+A successful rerun cannot replace an earlier failure.
+
+
 In `frontend/e2e/queue-selection.spec.ts`, replace a stopped row between
 the click and HTTP admission. Sending, removing or clearing from the old
 view must preserve it. The queue tray test covers an arrival behind the open

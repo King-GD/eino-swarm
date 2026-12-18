@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Desktop release plans can run selected macOS resilience tests and Windows
+  ARM64/AMD64 native checks in UTM, then reuse the verified archives at upload.
+
 - A macOS native smoke queue runs serial isolated cases on one verified
   guest candidate and retains per-round readiness, timing and cleanup evidence.
 

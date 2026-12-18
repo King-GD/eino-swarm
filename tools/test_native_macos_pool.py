@@ -25,6 +25,26 @@ class PoolTest(unittest.TestCase):
             with pool.reserve(vm, 1):
                 pass
 
+    def test_special_transfers_the_archive_even_after_dependency_enumeration(self):
+        import hashlib
+        import zipfile
+        import tarfile
+        asset = self.root / "candidate.zip"
+        with zipfile.ZipFile(asset, "w") as out:
+            out.writestr("zwai.app/Contents/MacOS/zwai", b"app")
+        ax = self.root / "ax"
+        ax.write_bytes(b"helper")
+        (self.root / "ax.json").write_bytes(b"{}")
+        profile = dict(uid=501, interface="en0", vm_id=str(uuid.uuid4()), mac="guest")
+        special = dict(plan=dict(phases=["renderer"]), writer=ax, binding=ax)
+        with patch.object(pool, "remote", side_effect=[b"/tmp/zwai-smoke.12345678", b"", b"{}"]) as ssh:
+            pool.stage([], profile, self.root, asset, hashlib.sha256(asset.read_bytes()).hexdigest(),
+                       ax, special=special)
+        self.assertEqual(ssh.call_args_list[1].args[2], (self.root / "input.tar").read_bytes())
+        with tarfile.open(self.root / "input.tar") as content:
+            self.assertEqual(content.extractfile("candidate.zip").read(), asset.read_bytes())
+            self.assertIn("tools/native_macos_resilience_case.py", content.getnames())
+
     def test_wait_reconnect_only(self):
         done = dict(self.job, rows=[], passed=False)
         with patch.object(pool, "remote", side_effect=[

@@ -70,7 +70,8 @@ def prepare(context, harness, manifest, timeout):
                      for kind, model in fixture.models.items()]
         harness.api(context["origin"], "/api/settings", "PUT", dict(
             models=dict(default="resilience-checkpoint", providers=providers),
-            swarm=dict(settings["swarm"], auto_title=False, agent_timeout_seconds=86400,
+            swarm=dict(settings["swarm"], auto_title=False, composer_predictions=False,
+                       agent_timeout_seconds=86400,
                        manager_max_iterations=20000, compact_provider="resilience-checkpoint",
                        compact_model=fixture.models["checkpoint"]), memory=dict(settings["memory"], auto_review=False)))
         # The generic runner initially launches --mock. Configure a keyless
@@ -282,10 +283,10 @@ def finish(context, harness, timeout, result):
 
 
 def select_thread(context, harness, timeout):
-    if context["thread_title"] not in harness.native(context).get("text", ""):
-        harness.native(context, "press", "Conversations")
-    harness.wait_for(lambda: harness.native(context, "select-thread", context["thread_title"]).get("pressed"),
-                     harness.Deadline(timeout))
+    deadline = harness.Deadline(timeout)
+    title = context["thread_title"]
+    harness.wait_for(lambda: title in harness.native(context).get("text", ""), deadline)
+    harness.wait_for(lambda: harness.native(context, "select-thread", title).get("pressed"), deadline)
 
 
 def reopen(context, harness, timeout):

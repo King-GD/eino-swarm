@@ -74,7 +74,7 @@ def remote(ssh, script, data=None, timeout=60):
     return result.stdout.strip()
 
 
-def stage(ssh, profile, evidence, asset, expected, ax):
+def stage(ssh, profile, evidence, asset, expected, ax, *, special=None):
     def digest(data):
         return hashlib.sha256(data).hexdigest()
 
@@ -84,12 +84,22 @@ def stage(ssh, profile, evidence, asset, expected, ax):
         binary = digest(archive.read("zwai.app/Contents/MacOS/zwai"))
     config = {key: profile[key] for key in ("uid", "interface", "mac", "vm_id")}
     config.update(binary=binary, asset_sha256=expected)
+    if special:
+        config["special"] = special["plan"]
     save_json(evidence / "candidate.json", config)
     path = evidence / "input.tar"
     with private_binary(path) as stream, tarfile.open(fileobj=stream, mode="w", dereference=True) as archive:
         for name in ("case.py", "queue.py", "access_guest.py", "smoke.py", "readiness.py", "ax.m"):
             relative = "tools/native_macos_" + name
             archive.add(ROOT / relative, relative)
+        if special:
+            for name in ("writer", "binding"):
+                archive.add(special[name], name)
+            for pattern in ("native_macos_resilience*", "native_macos_input_evidence.py",
+                            "native_macos_recovery*", "native_macos_special.py"):
+                for dependency in sorted((ROOT / "tools").glob(pattern)):
+                    if dependency.is_file():
+                        archive.add(dependency, "tools/" + dependency.name)
         archive.add(ax, "bin/native-macos-ax")
         archive.add(str(ax) + ".json", "bin/native-macos-ax.json")
         archive.add(asset, "candidate.zip")
@@ -111,6 +121,10 @@ codesign --verify --deep --strict package/zwai.app
 touch actor.log
 chmod 700 start.command)
 """, data, 240)
+    if special:
+        proof = remote(ssh, f"cd {stage_dir} && chmod 700 writer && "
+                       "/usr/bin/python3 -B tools/native_macos_special.py", timeout=240)
+        save_json(evidence / "proof.json", json.loads(proof))
     return stage_dir
 
 
@@ -185,8 +199,8 @@ with runner.case_lock():
                 raise
 
 
-def wait_job(ssh, directory, evidence, job):
-    deadline = time.monotonic() + 110 * job["rounds"] + 120
+def wait_job(ssh, directory, evidence, job, *, seconds=110):
+    deadline = time.monotonic() + seconds * job["rounds"] + 120
     path = directory + "/results/" + job["request"]
     index = 0
     while time.monotonic() < deadline:
@@ -291,6 +305,8 @@ def reuse(ssh, evidence, previous, profile, expected, ax):
     remote(ssh, f"cd {directory} && shasum -a 256 -c - && codesign --verify --deep --strict package/zwai.app",
            ("\n".join(checks) + "\n").encode())
     save_json(evidence / "stage.json", record)
+    if special:
+        config["special"] = special["plan"]
     save_json(evidence / "candidate.json", config)
     return directory
 

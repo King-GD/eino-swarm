@@ -123,16 +123,22 @@ def run_round(folder, digest):
                 elapsed=time.monotonic() - start, failure=result.get("failure") or cleanup.get("failure"))
 
 
-def execute(job, folder, digest):
+def execute(job, folder, digest, *, special=None):
     rows = []
     start = time.monotonic()
+    budget = special["seconds"] if special else 100
     with subprocess.Popen(["/usr/bin/caffeinate", "-diu", "-w", str(os.getpid()), "-t",
-                           str(100 * job["rounds"] + 30)]) as hold:
+                           str(budget * job["rounds"] + 30)]) as hold:
         try:
             for number in range(1, job["rounds"] + 1):
                 if hold.poll() is not None:
                     raise RuntimeError("display assertion exited")
-                row = run_round(folder / ("%03d" % number), digest)
+                current = folder / ("%03d" % number)
+                if special:
+                    from native_macos_special import run_round as run_special
+                    row = run_special(current, special)
+                else:
+                    row = run_round(current, digest)
                 rows.append(row)
                 publish(folder / "progress.json", dict(job, rows=rows))
                 if row["status"] in ("cleanup", "capacity", "admission", "runner", "evidence"):
@@ -173,7 +179,7 @@ def serve():
                 continue
             publish(ROOT / "service.json", dict(state, status="running", request=path.stem))
             try:
-                outcome = execute(job, folder, config["binary"])
+                outcome = execute(job, folder, config["binary"], special=config.get("special"))
             except Exception as exc:
                 publish(folder / "done.json", dict(job, passed=False, error=str(exc)))
                 raise
