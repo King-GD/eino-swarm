@@ -3,13 +3,14 @@ import { BackoffNotice } from "./backoff-notice"
 import { GenerationNotice, ModelRequestBlockedNotice } from "./generation-notice"
 import { IterationLimitCard } from "./iteration-limit-card"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ChevronRight, Loader2, Pencil, RotateCcw } from "lucide-react"
+import { ChevronRight, Loader2, MessageSquareText, Pencil, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
 import { GoalProgressNotice } from "../../../frontend/src/components/goal-progress-notice"
 import { PeerMessage } from "../../../frontend/src/lib/static-markdown"
 import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
+import { installAndroidBack } from "@/lib/android-back"
 import { getLocale, localizeModelFailure, t } from "@/lib/i18n"
 import { continuePauseTarget, type ContinuePauseDecision } from "@/lib/iteration-limit"
 import { parseQuotedMessage } from "@/lib/quote"
@@ -66,6 +67,30 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     const images = imageOwner ? b.imageIDs : undefined
     const steer = b.kind === "steer"
     if (!text && !b.hasImages && !images?.length) return null
+    const parsed = text ? parseQuotedMessage(text) : { quotes: [], body: "" }
+    if (parsed.quotes.length > 0) {
+      const hasBody = Boolean(parsed.body)
+      const hasImages = Boolean((imageOwner && images?.length) || b.hasImages)
+      return (
+        <div data-quote-text="" ref={(node) => bindGraphTextSource(node, graphSource)} className="ml-auto flex w-fit min-w-0 max-w-[85%] flex-col items-end gap-1.5">
+          <QuotedPhoneChip quotes={parsed.quotes} />
+          {hasBody || hasImages || (steer && b.pending !== undefined) ? (
+            <div className={cn("w-fit min-w-0 max-w-full wrap-break-word rounded-2xl px-3 py-2 text-sm",
+              steer ? "bg-accent" : "bg-secondary text-secondary-foreground")}>
+              {imageOwner && images?.length ? (
+                <div className={cn("flex flex-col gap-2", hasBody && "mb-2")}>
+                  {images.map(id => <TranscriptImage key={id} id={id} owner={imageOwner} />)}
+                </div>
+              ) : b.hasImages ? (
+                <p className="mt-1 text-xs text-muted-foreground">{t("thread.image")}</p>
+              ) : null}
+              {hasBody ? <PhoneMarkdown text={parsed.body} /> : null}
+              {steer && b.pending !== undefined ? <p className="mt-1 text-xs text-muted-foreground">{t(b.pending ? "delivery.pending" : "delivery.consumed")}</p> : null}
+            </div>
+          ) : null}
+        </div>
+      )
+    }
     return (
       // A bubble as wide as the screen for three words reads as a banner.
       // What you said hugs its own text and sits on the side you typed from.
@@ -78,7 +103,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
         ) : b.hasImages ? (
           <p className="mt-1 text-xs text-muted-foreground">{t("thread.image")}</p>
         ) : null}
-        {text ? <QuotedPhoneText text={text} /> : null}
+        {text ? <PhoneMarkdown text={text} /> : null}
         {steer && b.pending !== undefined ? <p className="mt-1 text-xs text-muted-foreground">{t(b.pending ? "delivery.pending" : "delivery.consumed")}</p> : null}
       </div>
     )
@@ -150,22 +175,78 @@ function GatewayAgentActivity({ block, providerId }: { block: CompactBlock; prov
   )
 }
 
-function QuotedPhoneText({ text }: { text: string }) {
-  const parsed = parseQuotedMessage(text)
-  if (parsed.quotes.length === 0) {
-    return <PhoneMarkdown text={text} />
-  }
+function QuotedPhoneChip({ quotes }: { quotes: { text: string; note?: string }[] }) {
+  const [open, setOpen] = useState(false)
+  const [place, setPlace] = useState<"above" | "below">("above")
+  const rootRef = useRef<HTMLDivElement>(null)
+  const label = quotes.length === 1 ? t("quote.chipOne") : t("quote.chipMany", { n: quotes.length })
+
+  useEffect(() => {
+    if (!open) return
+    if (rootRef.current) {
+      const top = rootRef.current.getBoundingClientRect().top
+      setPlace(top > 0 && top < 220 ? "below" : "above")
+    }
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current?.contains(event.target as Node | null)) return
+      setOpen(false)
+    }
+    document.addEventListener("mousedown", onPointerDown)
+    const releaseBack = installAndroidBack(() => {
+      setOpen(false)
+      return true
+    })
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown)
+      releaseBack()
+    }
+  }, [open])
+
   return (
-    <div className="flex flex-col gap-2" data-testid="quoted-message">
-      {parsed.quotes.map((q, i) => (
-        <p
-          key={`${i}-${q.slice(0, 24)}`}
-          className="min-w-0 whitespace-pre-wrap wrap-break-word rounded-lg border border-border bg-muted/50 px-2 py-1 text-xs text-muted-foreground line-clamp-3"
+    <div ref={rootRef} className="relative inline-flex" data-testid="quoted-message">
+      {open ? (
+        <div
+          data-testid="quoted-message-popover"
+          data-placement={place}
+          className={cn(
+            "absolute right-0 z-10 w-[min(20rem,calc(100vw-2rem))]",
+            place === "above" ? "bottom-full pb-2" : "top-full pt-2",
+          )}
         >
-          {i + 1}. {t("quote.selected")}: {q}
-        </p>
-      ))}
-      {parsed.body ? <PhoneMarkdown text={parsed.body} /> : null}
+          <div className="max-h-64 overflow-y-auto rounded-2xl border border-border/90 bg-card p-1.5 text-card-foreground shadow-xl">
+            <ul className="flex flex-col divide-y divide-border/50">
+              {quotes.map((q, i) => (
+                <li key={`${i}-${q.text.slice(0, 24)}`} className="flex items-start gap-2 px-2.5 py-2 text-left text-xs leading-5">
+                  <span className="shrink-0 tabular-nums text-muted-foreground">{i + 1}.</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="min-w-0 whitespace-pre-wrap wrap-break-word line-clamp-3 text-foreground">
+                      <span className="block text-muted-foreground">{t("quote.selected")}:</span>
+                      <span>{q.text}</span>
+                    </p>
+                    {q.note ? (
+                      <p className="mt-2 min-w-0 whitespace-pre-wrap wrap-break-word text-foreground">
+                        <span className="block text-muted-foreground">{t("quote.userComment")}:</span>
+                        <span>{q.note}</span>
+                      </p>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      ) : null}
+      <button
+        type="button"
+        data-testid="quoted-message-chip"
+        aria-label={label}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-background px-3 py-1 text-xs font-medium text-foreground shadow-2xs"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <MessageSquareText className="size-3.5 text-muted-foreground" aria-hidden />
+        <span>{label}</span>
+      </button>
     </div>
   )
 }

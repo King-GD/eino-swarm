@@ -13,6 +13,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop quote comments keep keyboard focus styling and survive input method
+  cancellation and provider changes. Selecting text in an opened annotation
+  restores message actions on desktop and paired phones.
+
 - With translation enabled, the English selection menu on desktop, Web and
   paired phones now offers **Translate**. Chinese text translates into English.
   English words, phrases and sentences get an English explanation and a Chinese
@@ -50,8 +54,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The paired-phone side chat test waits for the main turn's question and
   matching tool call before comparing history. A late main-turn event could
   otherwise make `make test-go` report an unrelated side chat change.
+- Resizing the desktop window keeps unfinished quote comments. Conversation
+  Find reveals matching quotations and comments. Long quotations no longer
+  crowd later comments out of the latest task preview in side chat.
 
 ### Added
+
+- 电脑和手机端选中对话内容加入对话时，支持为每条引用单独添加可选评论：PC 端在选区上方以可多行自适应的悬浮胶囊输入，手机端以跟随输入法高度的底部弹层输入；输入框与已发送消息均以紧凑引用标签收纳，悬浮或点击可查看、编辑或删除成对的所选文本与用户评论；发送协议在 `<selected_text>` 后按需附带 `<selected_text_note>` 并保持草稿持久化和旧消息兼容。
 
 - Trace shows model finish reasons, Responses status, request IDs and
   whether a structured function signal reached the model adapter. Older

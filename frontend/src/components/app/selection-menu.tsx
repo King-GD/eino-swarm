@@ -1,10 +1,12 @@
 import { selectionTranslationAvailable } from "@/lib/model-policy"
 import { refreshCapabilities } from "@/lib/refresh-capabilities"
-import { GitBranch, Languages, Loader2, MessageSquare, MessageSquarePlus, Square, Volume2 } from "lucide-react"
+import { ArrowUp, GitBranch, Languages, Loader2, MessageSquare, MessageSquarePlus, Square, Volume2 } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
 import { ApiError, api } from "@/lib/api"
+import { afterImeSettles, imeOwnsKey } from "@/lib/ime"
 import {
   QUOTE_SELECTION_EVENT,
   menuPosition,
@@ -33,10 +35,28 @@ function sameRange(a?: Range, b?: Range): boolean {
     a.endContainer === b.endContainer && a.endOffset === b.endOffset
 }
 
+const ACTIVE_HIGHLIGHT_KEY = "zwai-quote-active"
+
 type SelectionTranslation = { status: "loading" | "done" | "error"; text: string; error?: string }
 
+function paintActiveHighlight(range: Range | null) {
+  if (typeof CSS === "undefined" || !("highlights" in CSS)) return
+  const registry = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights
+  if (!registry) return
+  if (!range || typeof Highlight === "undefined") {
+    registry.delete(ACTIVE_HIGHLIGHT_KEY)
+    return
+  }
+  try {
+    registry.set(ACTIVE_HIGHLIGHT_KEY, new Highlight(range))
+  } catch {
+    registry.delete(ACTIVE_HIGHLIGHT_KEY)
+  }
+}
+
 /** Offers quote actions after a selection inside a quote source settles.
- *  Reading and translation stay beside that selection; they are not quotes. */
+ *  Choosing Add to chat replaces the toolbar with a compact pill right over
+ *  the selection so the user can type an optional comment and press Enter. */
 export function SelectionMenu({
   threadId,
   onAdd,
@@ -44,7 +64,7 @@ export function SelectionMenu({
   onGraphCorrection,
 }: {
   threadId?: string
-  onAdd: (text: string) => void
+  onAdd: (text: string, note?: string) => void
   onAsk?: (text: string, source?: SelectedMessageRef) => void
   onGraphCorrection?: (source: GraphCorrectionSourceDraft) => void
 }) {
@@ -54,8 +74,20 @@ export function SelectionMenu({
   const [active, setActive] = useState<PageSelection | null>(null)
   const [clearSelection, setClearSelection] = useState<(() => void) | null>(null)
   const [translation, setTranslation] = useState<SelectionTranslation | null>(null)
+  const [annotating, setAnnotating] = useState(false)
+  const [noteDraft, setNoteDraft] = useState("")
+  const annotatingRef = useRef(false)
+  const noteDraftRef = useRef("")
+  const savedRangeRef = useRef<Range | null>(null)
+  const noteInputRef = useRef<HTMLTextAreaElement>(null)
+  const [multiline, setMultiline] = useState(false)
+  const composingRef = useRef(false)
+  const imeEscape = useRef(false)
+  const cancelIme = useRef<(() => void) | null>(null)
   const translateAbort = useRef<AbortController | null>(null)
   const menu = useRef<HTMLDivElement>(null)
+  annotatingRef.current = annotating
+  noteDraftRef.current = noteDraft
   const canAsk = Boolean(onAsk && !clearSelection)
   const graphSource = !clearSelection && active?.graphSource?.threadId === threadId ? active?.graphSource : undefined
   const selectionText = active?.text ?? ""
@@ -92,6 +124,7 @@ export function SelectionMenu({
 
     const onMouseDown = (event: MouseEvent) => {
       if (event.button !== 0 || fromEventTarget(event.target)) return
+      if (annotatingRef.current && noteDraftRef.current.trim()) return
       pressed = true
       dismissedClick = false
       downRange = selectedRange()?.cloneRange()
@@ -100,6 +133,13 @@ export function SelectionMenu({
       if (event.button !== 0) return
       pressed = false
       if (fromEventTarget(event.target)) return
+      if (annotatingRef.current) {
+        if (noteDraftRef.current.trim()) return
+        paintActiveHighlight(null)
+        savedRangeRef.current = null
+        setAnnotating(false)
+        setNoteDraft("")
+      }
       const insideTerminal = Boolean(
         terminal && event.target instanceof Node && terminal.source.contains(event.target),
       )
@@ -124,22 +164,29 @@ export function SelectionMenu({
       // A click that did not paint a new range already dismissed the menu.
       // A queued selectionchange for the same range can arrive after
       // streaming has already appended more prose around the selection.
-      if (pressed || dismissedClick || sameRange(selectedRange(), settledRange)) return
+      if (pressed || dismissedClick || annotatingRef.current || sameRange(selectedRange(), settledRange)) return
       apply(false)
     }
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        const owned = imeEscape.current || imeOwnsKey(event, composingRef.current)
+        imeEscape.current = false
+        if (owned) return
         hide()
         return
       }
-      if (!fromEventTarget(event.target)) apply(true)
+      if (!fromEventTarget(event.target) && !annotatingRef.current) apply(true)
     }
     const hide = () => {
       if (speechPlayback.getSnapshot().key === selectionSpeechKey) speechPlayback.stop()
       translateAbort.current?.abort()
+      paintActiveHighlight(null)
+      savedRangeRef.current = null
       terminal = null
       settledRange = undefined
       dismissedClick = false
+      setAnnotating(false)
+      setNoteDraft("")
       setClearSelection(null)
       setActive(null)
     }
@@ -158,19 +205,29 @@ export function SelectionMenu({
       if (!pressed) apply(true)
     }
     const onUserPan = (event: Event) => {
-      if (fromEventTarget(event.target)) return
+      if (fromEventTarget(event.target) || annotatingRef.current) return
       hide()
     }
     // Streaming output may scroll a different pane. Keep the settled snapshot;
     // wheel/touch gestures below already dismiss deliberate user movement.
     const onScroll = (event: Event) => {
-      if (terminal || pressed || dismissedClick || fromEventTarget(event.target)) return
+      if (terminal || pressed || dismissedClick || annotatingRef.current || fromEventTarget(event.target)) return
       const range = selectedRange()
       if (!range?.getBoundingClientRect || !sameRange(range, settledRange)) return
       // A scroll can move the anchor, but appended tokens must not change
       // the context that was captured when the reader selected the word.
       const rect = range.getBoundingClientRect()
       setActive(current => current && { ...current, rect })
+    }
+
+    const onResize = () => {
+      if (!annotatingRef.current) return hide()
+      const range = savedRangeRef.current
+      const rect = range?.commonAncestorContainer.isConnected && range.getBoundingClientRect?.()
+      setActive(current => current && {
+        ...current,
+        rect: rect && (rect.width || rect.height) ? rect : current.rect,
+      })
     }
 
     document.addEventListener("mousedown", onMouseDown)
@@ -180,9 +237,10 @@ export function SelectionMenu({
     document.addEventListener("scroll", onScroll, true)
     document.addEventListener("wheel", onUserPan, { capture: true, passive: true })
     document.addEventListener("touchmove", onUserPan, { capture: true, passive: true })
-    window.addEventListener("resize", hide)
+    window.addEventListener("resize", onResize)
     document.addEventListener(TERMINAL_SELECTION_EVENT, onTerminalSelection)
     return () => {
+      paintActiveHighlight(null)
       document.removeEventListener("mousedown", onMouseDown)
       document.removeEventListener("mouseup", onMouseUp)
       document.removeEventListener("selectionchange", onSelectionChange)
@@ -190,7 +248,7 @@ export function SelectionMenu({
       document.removeEventListener("scroll", onScroll, true)
       document.removeEventListener("wheel", onUserPan, true)
       document.removeEventListener("touchmove", onUserPan, true)
-      window.removeEventListener("resize", hide)
+      window.removeEventListener("resize", onResize)
       document.removeEventListener(TERMINAL_SELECTION_EVENT, onTerminalSelection)
     }
   }, [])
@@ -200,6 +258,40 @@ export function SelectionMenu({
     setTranslation(null)
     return () => translateAbort.current?.abort()
   }, [translationText, active?.context?.before, active?.context?.after, threadId, providerId, translationMode])
+
+  useLayoutEffect(() => {
+    setAnnotating(false)
+    setNoteDraft("")
+    setMultiline(false)
+    paintActiveHighlight(null)
+    savedRangeRef.current = null
+  }, [selectionText, active?.context?.before, active?.context?.after, threadId])
+
+  useEffect(() => {
+    if (annotating) {
+      paintActiveHighlight(savedRangeRef.current)
+      noteInputRef.current?.focus()
+    } else {
+      composingRef.current = false
+      imeEscape.current = false
+      setMultiline(false)
+      paintActiveHighlight(null)
+    }
+  }, [annotating])
+
+  useLayoutEffect(() => {
+    const el = noteInputRef.current
+    if (!annotating || !el) return
+    el.style.height = "auto"
+    const nextH = Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, 96)
+    el.style.height = `${nextH}px`
+    setMultiline(nextH > 30 || noteDraft.includes("\n"))
+  }, [annotating, noteDraft])
+
+  useEffect(() => () => {
+    cancelIme.current?.()
+    paintActiveHighlight(null)
+  }, [])
 
   useEffect(() => () => {
     if (speechPlayback.getSnapshot().key === selectionSpeechKey) speechPlayback.stop()
@@ -224,16 +316,30 @@ export function SelectionMenu({
     el.style.left = `${left}px`
     el.style.top = `${top}px`
     el.style.transform = place === "above" ? "translate(-50%, -100%)" : "translate(-50%, 0)"
-  }, [active, canAsk, canRead, translationMode, onGraphCorrection, t.locale, translation?.status])
+  }, [active, annotating, multiline, canAsk, canRead, translationMode, onGraphCorrection, t.locale, translation?.status])
 
   if (!active) return null
   const choose = (action: (text: string) => void) => {
     if (speechPlayback.getSnapshot().key === selectionSpeechKey) speechPlayback.stop()
     translateAbort.current?.abort()
+    paintActiveHighlight(null)
+    savedRangeRef.current = null
     clearSelection?.()
     window.getSelection()?.removeAllRanges()
+    setAnnotating(false)
+    setNoteDraft("")
     setActive(null)
     action(active.text)
+  }
+  const beginAnnotate = () => {
+    const sel = window.getSelection()
+    savedRangeRef.current = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null
+    setTranslation(null)
+    setAnnotating(true)
+  }
+  const commitAnnotation = () => {
+    const note = noteDraft
+    choose((text) => onAdd(text, note))
   }
   const read = () => {
     if (!speech || !canRead) return
@@ -283,81 +389,141 @@ export function SelectionMenu({
     <div
       ref={menu}
       data-testid="selection-menu"
-      role="menu"
+      role={annotating ? "dialog" : "menu"}
       aria-label={t("selection.menu")}
-      className="fixed z-50 flex max-h-[calc(100vh-1rem)] w-max max-w-[calc(100vw-1rem)] flex-col overflow-auto overscroll-contain rounded-md border border-border bg-popover p-0.5 text-popover-foreground shadow-md"
+      className={
+        annotating
+          ? `fixed z-50 flex w-[min(22rem,calc(100vw-1.5rem))] gap-2 border border-border/90 bg-popover py-1.5 pl-4 pr-1.5 text-popover-foreground shadow-lg ${multiline ? "items-end rounded-2xl" : "items-center rounded-full"}`
+          : "fixed z-50 flex max-h-[calc(100vh-1rem)] w-max max-w-[calc(100vw-1rem)] flex-col overflow-auto overscroll-contain rounded-xl border border-border bg-popover p-0.5 text-popover-foreground shadow-md"
+      }
     >
-      <div className="flex shrink-0 flex-wrap">
-        <Button
-          role="menuitem"
-          variant="ghost"
-          size="sm"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => choose(onAdd)}
-        >
-          <MessageSquarePlus />
-          {t("selection.add")}
-        </Button>
-        {graphSource && onGraphCorrection ? (
-          <Button role="menuitem" variant="ghost" size="sm" onMouseDown={(event) => event.preventDefault()}
-            onClick={() => choose(() => onGraphCorrection(graphSource))}>
-            <GitBranch />
-            {t("graph.correctionOpen")}
-          </Button>
-        ) : null}
-        {onAsk && canAsk ? (
+      {annotating ? (
+        <>
+          <Textarea
+            ref={noteInputRef}
+            rows={1}
+            data-testid="selection-note-input"
+            aria-label={t("selection.annotatePlaceholder")}
+            placeholder={t("selection.annotatePlaceholder")}
+            value={noteDraft}
+            className="max-h-24 min-h-6 min-w-0 flex-1 overflow-y-auto border-transparent bg-transparent px-0 py-px text-sm leading-6 text-foreground shadow-none placeholder:text-muted-foreground/70"
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onCompositionStart={() => {
+              cancelIme.current?.()
+              composingRef.current = true
+            }}
+            onCompositionEnd={() => {
+              cancelIme.current?.()
+              cancelIme.current = afterImeSettles(() => {
+                composingRef.current = false
+                cancelIme.current = null
+              })
+            }}
+            onKeyDown={(e) => {
+              const owned = imeOwnsKey(e.nativeEvent, composingRef.current)
+              if (e.key === "Escape" || e.code === "Escape") imeEscape.current = owned
+              if (owned) return
+              if (e.key === "Escape") {
+                e.preventDefault()
+                e.stopPropagation()
+                paintActiveHighlight(null)
+                savedRangeRef.current = null
+                setAnnotating(false)
+                setNoteDraft("")
+                setActive(null)
+                return
+              }
+              if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
+                e.preventDefault()
+                commitAnnotation()
+              }
+            }}
+          />
           <Button
-            role="menuitem"
-            variant="ghost"
-            size="sm"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => choose((text) => onAsk(text, graphSource && { turn_id: graphSource.turnId, seq: graphSource.seq }))}
+            type="button"
+            size="icon"
+            data-testid="selection-note-confirm"
+            aria-label={t("selection.annotateConfirm")}
+            className="size-8 cursor-pointer rounded-full bg-foreground text-background hover:bg-foreground/90"
+            onClick={commitAnnotation}
           >
-            <MessageSquare />
-            {t("selection.sideChat")}
+            <ArrowUp className="size-4" />
           </Button>
-        ) : null}
-        {canRead ? (
-          <Button
-            role="menuitem"
-            variant="ghost"
-            size="sm"
-            aria-label={readLabel}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={read}
-          >
-            {reading && playback.state === "loading" ? <Loader2 className="animate-spin" /> : reading ? <Square className="fill-current" /> : <Volume2 />}
-            {readLabel}
-          </Button>
-        ) : null}
-        {translationMode ? (
-          <Button
-            role="menuitem"
-            variant="ghost"
-            size="sm"
-            aria-busy={translation?.status === "loading"}
-            disabled={translation?.status === "loading"}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={translate}
-          >
-            {translation?.status === "loading" ? <Loader2 className="animate-spin" /> : <Languages />}
-            {t("selection.translate")}
-          </Button>
-        ) : null}
-      </div>
-      {/* Start with a readable width, then span the full toolbar when its labels need more room. */}
-      {translation ? (
-        <div
-          role="status"
-          aria-live="polite"
-          aria-label={t("selection.translation")}
-          className="max-h-[min(45vh,26rem)] w-md min-w-full max-w-full overflow-auto overscroll-contain border-t border-border px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere"
-        >
-          {translation.status === "loading" ? t("selection.translating")
-            : translation.status === "error" ? <span className="text-destructive">{translation.error}</span>
-            : translation.text}
-        </div>
-      ) : null}
+        </>
+      ) : (
+        <>
+          <div className="flex shrink-0 flex-wrap">
+            <Button
+              role="menuitem"
+              variant="ghost"
+              size="sm"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={beginAnnotate}
+            >
+              <MessageSquarePlus />
+              {t("selection.add")}
+            </Button>
+            {graphSource && onGraphCorrection ? (
+              <Button role="menuitem" variant="ghost" size="sm" onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(() => onGraphCorrection(graphSource))}>
+                <GitBranch />
+                {t("graph.correctionOpen")}
+              </Button>
+            ) : null}
+            {onAsk && canAsk ? (
+              <Button
+                role="menuitem"
+                variant="ghost"
+                size="sm"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose((text) => onAsk(text, graphSource && { turn_id: graphSource.turnId, seq: graphSource.seq }))}
+              >
+                <MessageSquare />
+                {t("selection.sideChat")}
+              </Button>
+            ) : null}
+            {canRead ? (
+              <Button
+                role="menuitem"
+                variant="ghost"
+                size="sm"
+                aria-label={readLabel}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={read}
+              >
+                {reading && playback.state === "loading" ? <Loader2 className="animate-spin" /> : reading ? <Square className="fill-current" /> : <Volume2 />}
+                {readLabel}
+              </Button>
+            ) : null}
+            {translationMode ? (
+              <Button
+                role="menuitem"
+                variant="ghost"
+                size="sm"
+                aria-busy={translation?.status === "loading"}
+                disabled={translation?.status === "loading"}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={translate}
+              >
+                {translation?.status === "loading" ? <Loader2 className="animate-spin" /> : <Languages />}
+                {t("selection.translate")}
+              </Button>
+            ) : null}
+          </div>
+          {translation ? (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-label={t("selection.translation")}
+              className="max-h-[min(45vh,26rem)] w-md min-w-full max-w-full overflow-auto overscroll-contain border-t border-border px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere"
+            >
+              {translation.status === "loading" ? t("selection.translating")
+                : translation.status === "error" ? <span className="text-destructive">{translation.error}</span>
+                : translation.text}
+            </div>
+          ) : null}
+        </>
+      )}
     </div>
   )
 }

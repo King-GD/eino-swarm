@@ -51,6 +51,8 @@ describe("queued steering pin", () => {
         onEdit={() => {}}
       />,
     )
+    expect(screen.getByTestId("quoted-message-chip")).toHaveTextContent("1 annotation")
+    fireEvent.mouseEnter(screen.getByTestId("quoted-message"))
     expect(screen.getByTestId("quote-snippet")).toHaveTextContent("alpha beta")
     expect(screen.getByText("do this")).toBeInTheDocument()
     expect(screen.queryByText(/<selected_text>/)).not.toBeInTheDocument()

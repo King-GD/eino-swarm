@@ -8,7 +8,8 @@ import { applySlashPick, type PhoneSlashCommand } from "@/lib/composer-commands"
 import { t } from "@/lib/i18n"
 import { createPhoneDraft, PlanningDraftError } from "@/lib/planning-draft"
 import { normalizeReasoning, reasoningAllowed, reasoningEfforts } from "@/lib/openai-wire"
-import { formatQuotedMessage } from "@/lib/quote"
+import { MobileComposerQuotes, normalizeQuoteItem } from "@/components/composer-quotes"
+import { formatQuotedMessage, type QuoteInput } from "@/lib/quote"
 import type { ComposerPrediction } from "../../../frontend/src/lib/composer-prediction"
 import { emptyPredictionDraft } from "../../../frontend/src/lib/composer-prediction-policy"
 import {
@@ -87,8 +88,8 @@ export function Composer({
   threadDraft?: ReturnType<typeof createPhoneDraft>
   hint?: string
   above?: ReactNode
-  quotes?: string[]
-  onQuotesChange?: (quotes: string[]) => void
+  quotes?: QuoteInput[]
+  onQuotesChange?: (quotes: QuoteInput[]) => void
   onInsert?: (mode: InsertMode, text: string, extra?: ComposerExtra) => void | Promise<void>
   stopLabel?: string
   onStop?: () => void | Promise<void>
@@ -138,12 +139,12 @@ export function Composer({
   const pinCaret = useRef<number | null>(null)
   const images = attached.filter((file) => isVisionFile(file))
   const files = attached.filter((file) => !isVisionFile(file))
-  const hasDraft = text.trim().length > 0 || attached.length > 0 || quotes.some((quote) => quote.trim().length > 0)
+  const hasDraft = text.trim().length > 0 || attached.length > 0 || quotes.some((quote) => normalizeQuoteItem(quote).text.trim().length > 0)
   const suggestion = !blockedDraft && emptyPredictionDraft(text, quotes.length, attached.length) && !disabled && !pending && prediction?.turnId !== dismissedPrediction ? prediction : undefined
   const insertSuggestion = () => { if (suggestion) { setText(suggestion.text); box.current?.focus() } }
   const command = parseSlashSubmit(text)
   const imageCommand = command?.id === "image"
-  const hasQuotes = quotes.some((quote) => quote.trim())
+  const hasQuotes = quotes.some((quote) => normalizeQuoteItem(quote).text.trim())
   const textOnlyRefusal = imageCommand
     ? hasQuotes || attached.length > 0
     : hasQuotes && (command?.id === "goal" || command?.id === "plan")
@@ -402,31 +403,7 @@ export function Composer({
         <button type="button" className="line-clamp-2 min-w-0 flex-1 wrap-break-word rounded-lg px-2 py-1 text-left text-sm text-muted-foreground active:bg-accent" aria-label={`${t("prediction.insert")}: ${suggestion.text}`} onClick={insertSuggestion}>{suggestion.text}</button>
         <button type="button" className="flex size-9 shrink-0 items-center justify-center text-muted-foreground" aria-label={t("prediction.dismiss")} onClick={() => setDismissedPrediction(suggestion.turnId)}><X className="size-4" /></button>
       </div> : null}
-      {quotes.length > 0 ? (
-        <ul className="mb-2 flex flex-col gap-1" data-testid="quote-drafts">
-          {quotes.map((quote, i) => (
-            <li key={i} className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted px-3 py-1 text-xs">
-              <textarea
-                aria-label={t("quote.edit", { n: i + 1 })}
-                className="min-h-12 max-h-24 min-w-0 flex-1 resize-y overflow-auto bg-transparent text-base focus-visible:outline-hidden"
-                rows={2}
-                value={quote}
-                data-testid="quote-draft"
-                onFocus={startEditing}
-                onChange={(event) => onQuotesChange?.(quotes.map((current, j) => j === i ? event.target.value : current))}
-              />
-              <button
-                type="button"
-                aria-label={t("quote.remove", { n: i + 1 })}
-                className="text-muted-foreground"
-                onClick={() => onQuotesChange?.(quotes.filter((_, j) => j !== i))}
-              >
-                <X className="size-3.5" aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <MobileComposerQuotes quotes={quotes} onChange={onQuotesChange} />
       {attached.length > 0 ? (
         <ul className="mb-2 flex flex-col gap-1">
           {attached.map((file, i) => (

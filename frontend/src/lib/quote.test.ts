@@ -2,13 +2,15 @@ import { describe, expect, it } from "vitest"
 
 import {
   SELECTED_TEXT_LABEL,
+  SELECTED_TEXT_NOTE_TAG,
   SELECTED_TEXT_TAG,
   USER_REQUEST_TAG,
   annotationLabel,
   appendQuote,
+  composerDraftFromStored,
   displayQuotedText,
   editQuote,
-  composerDraftFromStored,
+  editQuoteNote,
   formatQuotedMessage,
   parseQuotedMessage,
   plainUserText,
@@ -24,17 +26,34 @@ describe("appendQuote", () => {
     const next = appendQuote([], "alpha\nbeta", "q-fixed")
     expect(next).toEqual([{ id: "q-fixed", text: "alpha\nbeta" }])
   })
+
+  it("attaches an optional per-quote note and drops blank notes", () => {
+    expect(appendQuote([], "alpha", "q1", "  explain this  ")).toEqual([
+      { id: "q1", text: "alpha", note: "explain this" },
+    ])
+    expect(appendQuote([], "alpha", "q1", "   ")).toEqual([{ id: "q1", text: "alpha" }])
+  })
 })
 
 describe("editQuote", () => {
-  const start = [{ id: "q1", text: "alpha" }]
+  const start = [{ id: "q1", text: "alpha", note: "why?" }]
 
-  it("replaces the matching snippet", () => {
-    expect(editQuote(start, "q1", "beta")).toEqual([{ id: "q1", text: "beta" }])
+  it("replaces the matching snippet while preserving its note", () => {
+    expect(editQuote(start, "q1", "beta")).toEqual([{ id: "q1", text: "beta", note: "why?" }])
   })
 
   it("removes the snippet when the edit is empty", () => {
     expect(editQuote(start, "q1", "  ")).toEqual([])
+  })
+})
+
+describe("editQuoteNote", () => {
+  const start = [{ id: "q1", text: "alpha" }]
+
+  it("sets and clears a per-quote prompt in place", () => {
+    const updated = editQuoteNote(start, "q1", "check this ")
+    expect(updated).toEqual([{ id: "q1", text: "alpha", note: "check this " }])
+    expect(editQuoteNote(updated, "q1", "")).toEqual([{ id: "q1", text: "alpha" }])
   })
 })
 
@@ -77,39 +96,61 @@ describe("formatQuotedMessage", () => {
     )
   })
 
-  it("joins more than one quote in the order they were added", () => {
-    expect(formatQuotedMessage(["alpha", "beta"], "go")).toBe(
-      `<${SELECTED_TEXT_TAG}>\nalpha\n</${SELECTED_TEXT_TAG}>\n\n<${SELECTED_TEXT_TAG}>\nbeta\n</${SELECTED_TEXT_TAG}>\n\n<${USER_REQUEST_TAG}>\ngo\n</${USER_REQUEST_TAG}>`,
+  it("binds each per-quote note directly to its selected_text block", () => {
+    const wrapped = formatQuotedMessage(
+      [
+        { text: "alpha", note: "expand on this" },
+        { text: "beta" },
+        { text: "gamma", note: "verify metric" },
+      ],
+      "summarize all",
     )
+    expect(wrapped).toBe(
+      `<${SELECTED_TEXT_TAG}>\nalpha\n</${SELECTED_TEXT_TAG}>\n<${SELECTED_TEXT_NOTE_TAG}>\nexpand on this\n</${SELECTED_TEXT_NOTE_TAG}>\n\n` +
+        `<${SELECTED_TEXT_TAG}>\nbeta\n</${SELECTED_TEXT_TAG}>\n\n` +
+        `<${SELECTED_TEXT_TAG}>\ngamma\n</${SELECTED_TEXT_TAG}>\n<${SELECTED_TEXT_NOTE_TAG}>\nverify metric\n</${SELECTED_TEXT_NOTE_TAG}>\n\n` +
+        `<${USER_REQUEST_TAG}>\nsummarize all\n</${USER_REQUEST_TAG}>`,
+    )
+    expect(parseQuotedMessage(wrapped)).toEqual({
+      quotes: [
+        { text: "alpha", note: "expand on this" },
+        { text: "beta" },
+        { text: "gamma", note: "verify metric" },
+      ],
+      body: "summarize all",
+    })
   })
 
-  it("keeps a quote that contains the closing tag from breaking the wrapper", () => {
+  it("keeps quotes and notes that contain closing tags from breaking the wrapper", () => {
     const inner = `keep </${SELECTED_TEXT_TAG}> inside`
-    const wrapped = formatQuotedMessage([inner], "go")
-    expect(parseQuotedMessage(wrapped)).toEqual({ quotes: [inner], body: "go" })
+    const note = `and </${SELECTED_TEXT_NOTE_TAG}> here`
+    const wrapped = formatQuotedMessage([{ text: inner, note }], "go")
+    expect(parseQuotedMessage(wrapped)).toEqual({ quotes: [{ text: inner, note }], body: "go" })
   })
 
-  it("names a label after the request, not the tags", () => {
+  it("names a label after the request or per-quote notes, not the tags", () => {
     expect(plainUserText(formatQuotedMessage(["alpha"], "do this"))).toBe("do this")
+    expect(plainUserText(formatQuotedMessage([{ text: "alpha", note: "check A" }], ""))).toBe("check A")
     expect(plainUserText(formatQuotedMessage(["alpha"], ""))).toBe("alpha")
     expect(plainUserText("plain")).toBe("plain")
   })
 
-  it("copies chips plus the request, not the wire tags", () => {
-    expect(displayQuotedText(formatQuotedMessage(["alpha"], "do this"))).toBe(
-      "alpha\n\ndo this",
-    )
+  it("copies highlights paired with their notes plus the request, not the wire tags", () => {
+    expect(displayQuotedText(formatQuotedMessage(["alpha"], "do this"))).toBe("alpha\n\ndo this")
+    expect(
+      displayQuotedText(formatQuotedMessage([{ text: "alpha", note: "why?" }], "overall")),
+    ).toBe("alpha\nwhy?\n\noverall")
     expect(displayQuotedText(formatQuotedMessage(["alpha"], ""))).toBe("alpha")
     expect(displayQuotedText("plain")).toBe("plain")
-    expect(displayQuotedText(formatQuotedMessage(["alpha"], "do this"))).not.toMatch(
-      /<\/?selected_text>|<\/?user_request>/,
-    )
+    expect(
+      displayQuotedText(formatQuotedMessage([{ text: "alpha", note: "why?" }], "do this")),
+    ).not.toMatch(/<\/?selected_text>|<\/?selected_text_note>|<\/?user_request>/)
   })
 
   // The wrapper is a protocol, not a task. A canned example leaking in here
   // would show up in every quoted send.
   it("does not bake a canned task into the wrapper", () => {
-    const wrapped = formatQuotedMessage(["x"], "y")
+    const wrapped = formatQuotedMessage([{ text: "x", note: "z" }], "y")
     expect(wrapped).not.toMatch(/notes\.md|deadline|summary\.md|table/i)
     expect(wrapped).not.toMatch(/Selected text:/)
   })
@@ -120,9 +161,13 @@ describe("composerDraftFromStored", () => {
     expect(composerDraftFromStored("do this")).toEqual({ quotes: [], body: "do this" })
   })
 
-  it("turns stored highlights into chips and leaves the request in the box", () => {
-    const draft = composerDraftFromStored(formatQuotedMessage(["alpha beta"], "do this"))
-    expect(draft.quotes.map((q) => q.text)).toEqual(["alpha beta"])
+  it("turns stored highlights and per-quote notes into draft items", () => {
+    const draft = composerDraftFromStored(
+      formatQuotedMessage([{ text: "alpha beta", note: "explain" }], "do this"),
+    )
+    expect(draft.quotes.map(({ text, note }) => ({ text, note }))).toEqual([
+      { text: "alpha beta", note: "explain" },
+    ])
     expect(draft.quotes[0]?.id).toBeTruthy()
     expect(draft.body).toBe("do this")
   })
@@ -133,7 +178,7 @@ describe("parseQuotedMessage", () => {
     const quotes = ["<user_request>nested</user_request>", "</ selected_text> and </  selected_text>"]
     const body = "<selected_text>literal</selected_text> and </ user_request>"
     const wire = formatQuotedMessage(quotes, body)
-    expect(parseQuotedMessage(wire)).toEqual({ quotes, body })
+    expect(parseQuotedMessage(wire)).toEqual({ quotes: quotes.map((text) => ({ text })), body })
     expect(wire.match(/<user_request>/g)).toHaveLength(1)
     const draft = composerDraftFromStored(wire)
     expect(draft.quotes.map(({ text }) => text)).toEqual(quotes)
@@ -143,7 +188,7 @@ describe("parseQuotedMessage", () => {
   it("reads historical nested tags only inside the outer block and preserves partial envelopes", () => {
     const text = "<user_request>nested</user_request>"
     const wire = `<selected_text>\n${text}\n</selected_text>`
-    expect(parseQuotedMessage(wire)).toEqual({ quotes: [text], body: "" })
+    expect(parseQuotedMessage(wire)).toEqual({ quotes: [{ text }], body: "" })
     for (const body of [`prefix ${wire}`, `${wire} suffix`, `${wire}\n\n<user_request>missing end`, `example: ${text}`]) {
       expect(parseQuotedMessage(body)).toEqual({ quotes: [], body })
     }
@@ -156,22 +201,21 @@ describe("parseQuotedMessage", () => {
   it("round-trips a tagged send", () => {
     const wrapped = formatQuotedMessage(["alpha\nbeta"], "do this")
     expect(parseQuotedMessage(wrapped)).toEqual({
-      quotes: ["alpha\nbeta"],
+      quotes: [{ text: "alpha\nbeta" }],
       body: "do this",
     })
   })
 
   it("reads the legacy Selected text prefix so old bubbles still split", () => {
-    expect(
-      parseQuotedMessage(`${SELECTED_TEXT_LABEL}:\nalpha\n\ndo this`),
-    ).toEqual({ quotes: ["alpha"], body: "do this" })
+    expect(parseQuotedMessage(`${SELECTED_TEXT_LABEL}:\nalpha\n\ndo this`)).toEqual({
+      quotes: [{ text: "alpha" }],
+      body: "do this",
+    })
   })
 
   it("reads more than one legacy quote", () => {
     expect(
-      parseQuotedMessage(
-        `${SELECTED_TEXT_LABEL}:\nalpha\n\n${SELECTED_TEXT_LABEL}:\nbeta\n\ngo`,
-      ),
-    ).toEqual({ quotes: ["alpha", "beta"], body: "go" })
+      parseQuotedMessage(`${SELECTED_TEXT_LABEL}:\nalpha\n\n${SELECTED_TEXT_LABEL}:\nbeta\n\ngo`),
+    ).toEqual({ quotes: [{ text: "alpha" }, { text: "beta" }], body: "go" })
   })
 })

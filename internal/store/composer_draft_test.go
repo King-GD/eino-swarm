@@ -18,7 +18,7 @@ func TestComposerDraftSurvivesReopenWithOriginalAttachments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := ComposerDraft{Key: "new:home", Text: "未发送\nkeep spaces  ", State: "editing", Quotes: []DraftQuote{{ID: "q1", Text: "source"}}, Files: []DraftFile{{ID: "f1", Name: "input.bin", MIME: "application/octet-stream", Kind: "file", Size: 4, LastModified: 123}}}
+	in := ComposerDraft{Key: "new:home", Text: "未发送\nkeep spaces  ", State: "editing", Quotes: []DraftQuote{{ID: "q1", Text: "source", Note: "check this"}}, Files: []DraftFile{{ID: "f1", Name: "input.bin", MIME: "application/octet-stream", Kind: "file", Size: 4, LastModified: 123}}}
 	in.Selection = &ComposerSelection{ProviderID: "fixture", Model: "alternate", ReasoningEffort: "high"}
 	saved, err := s.SaveComposerDraft(context.Background(), in, map[string][]byte{"f1": {0, 1, 2, 255}})
 	if err != nil {
@@ -331,6 +331,9 @@ func TestComposerDraftLimitsAndReadFailuresAreExplicit(t *testing.T) {
 		{"quote identity", func(d *ComposerDraft) { d.Quotes = []DraftQuote{{Text: "source"}} }},
 		{"large quotes", func(d *ComposerDraft) {
 			d.Quotes = []DraftQuote{{ID: "q", Text: strings.Repeat("a", MaxDraftTextBytes+1)}}
+		}},
+		{"large quote notes", func(d *ComposerDraft) {
+			d.Quotes = []DraftQuote{{ID: "q", Text: "source", Note: strings.Repeat("a", MaxDraftTextBytes)}}
 		}},
 		{"many files", func(d *ComposerDraft) { d.Files = make([]DraftFile, 33) }},
 		{"empty id", func(d *ComposerDraft) { d.Files[0].ID = "" }},

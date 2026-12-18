@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useState } from "react"
 import { readFileSync } from "node:fs"
 import { expect, it, vi } from "vitest"
+import type { QuoteInput } from "@/lib/quote"
 import { Composer } from "./composer"
 
 for (const command of ["/goal Inspect the assigned operation", "检查 assigned operation /goal", "／goal继续检查", "/plan Inspect the operation"]) {
@@ -20,7 +21,7 @@ for (const command of ["/goal Inspect the assigned operation", "检查 assigned 
       expect(steer).not.toHaveBeenCalled()
       expect(quotes).not.toHaveBeenCalled()
       expect(screen.getByLabelText("Message")).toHaveValue(command)
-      expect(screen.getByTestId("quote-draft")).toHaveValue("original selected context")
+      expect(screen.getByTestId("quote-chip")).toBeVisible()
       expect(screen.getByRole("alert")).toHaveTextContent(/text only|只接受纯文本/)
     })
   }
@@ -48,7 +49,7 @@ for (const row of fixture) {
 it("removes the refusal only after removing the quote, then sends the complete original goal once", async () => {
   const submit = vi.fn()
   function Draft() {
-    const [quotes, setQuotes] = useState(["original context"])
+    const [quotes, setQuotes] = useState<QuoteInput[]>(["original context"])
     return <Composer label="Message" sendLabel="Send" onSubmit={submit} quotes={quotes} onQuotesChange={setQuotes} />
   }
   render(<Draft />)
@@ -58,7 +59,7 @@ it("removes the refusal only after removing the quote, then sends the complete o
   fireEvent.submit(input.closest("form")!)
   expect(submit).not.toHaveBeenCalled()
   expect(screen.getByRole("alert")).toBeVisible()
-  fireEvent.click(screen.getByRole("button", { name: /Remove quote|移除引用/ }))
+  fireEvent.click(screen.getByTestId("quote-clear-all"))
   expect(screen.queryByRole("alert")).toBeNull()
   expect(input).toHaveValue(command)
   fireEvent.submit(input.closest("form")!)

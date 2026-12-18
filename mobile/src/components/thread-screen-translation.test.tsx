@@ -46,7 +46,10 @@ it("translates the highlighted occurrence, drops the old meaning and quotes only
   highlight(0)
   expect(screen.queryByRole("region", { name: "译文" })).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "加入对话" }))
-  expect(screen.getByTestId("quote-draft")).toHaveValue("seal")
+  expect(screen.getByTestId("quote-comment-sheet")).toHaveTextContent("seal")
+  fireEvent.click(screen.getByRole("button", { name: "保存" }))
+  fireEvent.click(screen.getByTestId("quote-chip"))
+  expect(screen.getByTestId("quote-details")).toHaveTextContent("seal")
 })
 
 it.each([

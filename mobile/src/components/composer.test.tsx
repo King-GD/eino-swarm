@@ -10,22 +10,22 @@ function modelButton() {
 }
 
 describe("Composer", () => {
-  it("restores the edited quote after choosing a thinking level without changing the message", () => {
+  it("preserves quotes and restores message focus after choosing a thinking level", () => {
     setLocale("en")
     const submit = vi.fn()
     render(<Composer label="Message" sendLabel="Send" onSubmit={submit} quotes={["first", "second"]}
       models={[{ provider_id: "a", model: "one", default: true }]} reasoningLevels={["low"]} />)
-    const message = screen.getByRole("textbox", { name: "Message" })
+    const message = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement
     fireEvent.change(message, { target: { value: "draft" } })
-    const quote = screen.getAllByTestId("quote-draft")[1] as HTMLTextAreaElement
-    act(() => quote.focus())
-    quote.setSelectionRange(1, 4)
+    act(() => message.focus())
+    message.setSelectionRange(1, 4)
+    expect(screen.getByTestId("quote-chip")).toHaveTextContent("2 annotations")
     fireEvent.click(screen.getByRole("button", { name: "Thinking level" }))
     fireEvent.click(screen.getByRole("radio", { name: "Low thinking" }))
-    expect(quote).toHaveFocus()
-    expect([quote.selectionStart, quote.selectionEnd]).toEqual([1, 4])
-    expect(quote).toHaveValue("second")
+    expect(message).toHaveFocus()
+    expect([message.selectionStart, message.selectionEnd]).toEqual([1, 4])
     expect(message).toHaveValue("draft")
+    expect(screen.getByTestId("quote-chip")).toHaveTextContent("2 annotations")
     expect(submit).not.toHaveBeenCalled()
   })
 
@@ -341,6 +341,7 @@ describe("Composer", () => {
       <Composer label="Message" sendLabel="Send" quotes={["alpha"]} onQuotesChange={onQuotesChange} onSubmit={onSubmit} />,
     )
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled()
+    fireEvent.click(screen.getByTestId("quote-chip"))
     fireEvent.click(screen.getByRole("button", { name: "Remove quote 1" }))
     expect(onQuotesChange).toHaveBeenCalledWith([])
     rerender(<Composer label="Message" sendLabel="Send" quotes={[]} onQuotesChange={onQuotesChange} onSubmit={onSubmit} />)
@@ -350,17 +351,20 @@ describe("Composer", () => {
     expect(onSubmit).toHaveBeenCalledWith("<selected_text>\nalpha\n</selected_text>")
   })
 
-  it("lets the user read and edit a selected quote before sending", () => {
+  it("lets the user read and edit a quote comment before sending", () => {
     const onSubmit = vi.fn()
     const onQuotesChange = vi.fn()
     const { rerender } = render(
       <Composer label="Message" sendLabel="Send" quotes={["long original quote"]} onQuotesChange={onQuotesChange} onSubmit={onSubmit} />,
     )
-    fireEvent.change(screen.getByRole("textbox", { name: "Edit quote 1" }), { target: { value: "corrected quote" } })
-    expect(onQuotesChange).toHaveBeenCalledWith(["corrected quote"])
-    rerender(<Composer label="Message" sendLabel="Send" quotes={["corrected quote"]} onQuotesChange={onQuotesChange} onSubmit={onSubmit} />)
+    fireEvent.click(screen.getByTestId("quote-chip"))
+    fireEvent.click(screen.getByRole("button", { name: "Edit comment for annotation 1" }))
+    fireEvent.change(screen.getByTestId("selection-note-input"), { target: { value: "check this detail" } })
+    fireEvent.click(screen.getByTestId("selection-note-confirm"))
+    expect(onQuotesChange).toHaveBeenCalledWith([{ text: "long original quote", note: "check this detail" }])
+    rerender(<Composer label="Message" sendLabel="Send" quotes={[{ text: "long original quote", note: "check this detail" }]} onQuotesChange={onQuotesChange} onSubmit={onSubmit} />)
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
-    expect(onSubmit).toHaveBeenCalledWith("<selected_text>\ncorrected quote\n</selected_text>")
+    expect(onSubmit).toHaveBeenCalledWith("<selected_text>\nlong original quote\n</selected_text>\n<selected_text_note>\ncheck this detail\n</selected_text_note>")
   })
 
   it("does not enable sending an emptied quote", () => {

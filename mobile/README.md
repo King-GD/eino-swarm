@@ -739,12 +739,14 @@ An insertion the manager did not read before finishing a planning answer
 also stays in this queue if planning ended in the meantime.
 
 Select text in the PC conversation and tap **Add to chat** near the selection,
-below the system Copy/Select menu when there is room, to attach it to
-the next message. The quote appears above the box and can be read, edited, or removed before
-sending. A quote can be sent by itself or with a typed request. The phone
-sends the same `<selected_text>` and `<user_request>` blocks as the desktop;
-the quote is not part of the editable message text. Direct model chat does
-not have a PC transcript to quote.
+below the system Copy/Select menu when there is room, to open a bottom sheet
+above the keyboard where you can add an optional comment for that quote. Added
+quotes collapse into a compact count chip above the composer (and on sent
+messages); tap the chip to inspect, edit comments via the sheet, or remove
+items before sending. A quote can be sent by itself or with a typed request.
+The phone sends the same `<selected_text>`, optional `<selected_text_note>`,
+and `<user_request>` blocks as the desktop; the quote is not part of the
+editable message text. Direct model chat does not have a PC transcript to quote.
 The command refusal above preserves the current phone draft; it does not add a
 cross-restart draft-storage guarantee or silently discard selected context.
 

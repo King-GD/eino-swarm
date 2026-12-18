@@ -6,6 +6,7 @@ import { useApp } from "@/store/app"
 import type { TranscriptState } from "@/lib/transcript"
 import { emptyTranscript } from "@/lib/transcript"
 import { formatQuotedMessage } from "@/lib/quote"
+import { readGraphTextSource } from "@/lib/graph/corrections"
 
 describe("user message actions", () => {
   afterEach(() => {
@@ -223,11 +224,47 @@ describe("user message actions", () => {
       />,
     )
     const row = screen.getByTestId("user-message")
+    expect(row).toHaveTextContent("1 annotation")
+    expect(row).toHaveTextContent("do this")
+    fireEvent.mouseEnter(screen.getByTestId("quoted-message"))
     expect(row).toHaveTextContent("Selected text:")
     expect(row).toHaveTextContent("alpha beta")
-    expect(row).toHaveTextContent("do this")
     expect(row).not.toHaveTextContent("<selected_text>")
     expect(row).not.toHaveTextContent("<user_request>")
+  })
+
+  it("keeps the message source when selecting an opened annotation without a body", () => {
+    const { activeId } = useApp.getState()
+    const state = quotedTurn()
+    state.agents.manager.blocks[0].text = formatQuotedMessage([{ text: "passage", note: "comment" }], "")
+    useApp.setState({ activeId: "source-thread" })
+    try {
+      render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      fireEvent.click(screen.getByTestId("quoted-message-chip"))
+      const range = document.createRange()
+      range.selectNodeContents(screen.getByText("comment"))
+      expect(readGraphTextSource(range, range.toString())).toMatchObject({
+        threadId: "source-thread", turnId: "tn_a", seq: 1, quote: "comment",
+      })
+    } finally {
+      act(() => useApp.setState({ activeId }))
+    }
+  })
+
+  it("renders Markdown inside a quoted user request while keeping the annotation chip separate", () => {
+    const body = "**check** [guide](https://example.com)\n\n| Item |\n| --- |\n| Value |"
+    const state = quotedTurn()
+    state.agents.manager.blocks[0].text = formatQuotedMessage(
+      [{ text: "**literal**", note: "review this" }],
+      body,
+    )
+    render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+    const message = screen.getByTestId("user-message")
+    expect(message.querySelector('[data-testid="quoted-message-chip"]')).toHaveTextContent("1 annotation")
+    expect(screen.getByRole("strong")).toHaveTextContent("check")
+    expect(screen.getByRole("link", { name: "guide" })).toHaveAttribute("href", "https://example.com")
+    expect(screen.getByRole("table")).toBeVisible()
+    expect(screen.getByRole("cell")).toHaveTextContent("Value")
   })
 
   it("edits the request without dumping the quote tags into the box", () => {

@@ -17,6 +17,7 @@ import { PhoneFileLinkContext } from "@/components/markdown"
 import { PhoneSideChat } from "@/components/phone-side-chat"
 import { GoalBanner, ScheduleBanner } from "@/components/status-banners"
 import { SelectionActions } from "@/components/selection-actions"
+import { QuoteCommentSheet } from "@/components/quote-comment-sheet"
 import { ThreadLog, type FailureRetry } from "@/components/thread-blocks"
 import { pairedTurnDestinations, scrollToTranscriptRow, TurnNavigation } from "@/components/turn-navigation"
 import { PhoneTaskPanelButton, PhoneTaskPanelSheet, usePhoneTaskPanelView } from "@/components/task-panels"
@@ -29,7 +30,7 @@ import { createPhoneDraft } from "@/lib/planning-draft"
 import { pairedSlashCommands } from "@/lib/composer-commands"
 import { t } from "@/lib/i18n"
 import { continuePauseTarget, pendingIterationLimit, type ContinuePauseDecision } from "@/lib/iteration-limit"
-import { normalizeSelectedText } from "@/lib/quote"
+import { normalizeSelectedText, type QuoteInput } from "@/lib/quote"
 import type { CompactBlock } from "@/lib/transcript"
 import { managerBlocks, pendingAsk, phoneAgents } from "@/lib/transcript"
 import { hasPhoneHistoryContent, hasPhoneTurnStart } from "@/lib/phone-history"
@@ -186,7 +187,8 @@ export function ThreadScreen({
   const [selectedGraphSource, setSelectedGraphSource] = useState<ReturnType<typeof readGraphTextSource>>()
   const [quoteActionTop, setQuoteActionTop] = useState<number | null>(null)
   const quoteActionDocked = quoteActionTop === null
-  const [quotes, setQuotes] = useState<string[]>([])
+  const [pendingQuote, setPendingQuote] = useState<{ text: string; returnToChat: boolean } | null>(null)
+  const [quotes, setQuotes] = useState<QuoteInput[]>([])
   const [threadDraft] = useState(createPhoneDraft)
   const stick = useRef(true)
   const pinHeight = useRef<number | null>(null)
@@ -644,10 +646,11 @@ export function ThreadScreen({
               onExpand={() => setQuoteActionTop(null)}
               onDismiss={() => { resetSelectionAction(); window.getSelection()?.removeAllRanges() }}
               onAdd={() => {
-                setQuotes((current) => [...current, selectedText])
+                const text = selectedText
+                const returnToChat = Boolean(selectedAgent)
                 window.getSelection()?.removeAllRanges()
-                if (selectedAgent) changePage("chat")
-                else resetSelectionAction()
+                resetSelectionAction()
+                setPendingQuote({ text, returnToChat })
               }} />
           </div>
         ) : null}
@@ -724,6 +727,22 @@ export function ThreadScreen({
           return extra ? onSend(text, extra) : onSend(text)
         } : onSend}
       /> : null}
+      {pendingQuote ? (
+        <QuoteCommentSheet
+          text={pendingQuote.text}
+          onSave={(note) => {
+            const clean = note.trim()
+            setQuotes((current) => [
+              ...current,
+              clean ? { text: pendingQuote.text, note: clean } : { text: pendingQuote.text },
+            ])
+            const goChat = pendingQuote.returnToChat
+            setPendingQuote(null)
+            if (goChat) changePage("chat")
+          }}
+          onCancel={() => setPendingQuote(null)}
+        />
+      ) : null}
     </main>
     {quickPath && fileLink ? <div className="absolute inset-0" inert={taskPanels.open} aria-hidden={taskPanels.open}>
       <FileBrowser key={quickPath} link={fileLink} threadId={detail.id} quickPath={quickPath} onClose={closeLinkedFile} covered={taskPanels.open} />
