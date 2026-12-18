@@ -3696,8 +3696,8 @@ during preparation. Return to the original mode to retry that turn.
 `400` when `turn_id` is missing or blank. `409 no_failed_turn` when that id
 is not the latest failed human turn, including an approved plan
 implementation, a goal or schedule turn, a
-cancelled turn, a turn with no stored user message, or a gateway safety
-refusal (`model_request_blocked` or its legacy error text). `409 busy` while a
+cancelled turn, a turn with no stored user message, or a safety
+refusal (`model_request_blocked` or a prior guard or filter message). `409 busy` while a
 turn is running. `409 restoring` while startup recovery is in progress.
 
 ```json
@@ -3869,10 +3869,13 @@ also preserves the optional field; clients that do not use it remain compatible.
 Generation interruption `reason` is `engine_restart`, `process_exit`,
 `output_limit`, `model_error`, `model_request_blocked`, `timeout`, `cancelled`
 or `unknown`. `detail` contains the recorded cause when available. A process
-exit alone does not prove its trigger. A gateway safety refusal has empty
-`detail`, with the original HTTP failure available in Trace model calls.
-An incomplete Responses result uses `output_limit` when the upstream reason
-is `max_output_tokens`. Other incomplete results use `model_error`. The model
+exit alone does not prove its trigger. A safety refusal uses `model_request_blocked` and empty
+`detail`. This covers the gateway's explicit HTTP 403 guard refusal, a
+Responses `incomplete_details.reason` of `content_filter` and a stream
+`error` or `response.failed` with code `server_error` and the exact message
+`the model response was stopped by content filtering`. Trace retains the cause.
+An incomplete Responses result uses `output_limit` for `max_output_tokens`.
+Other incomplete results use `model_error`. The model
 call in Trace retains the recognized reason and the Gateway request ID when
 available on the stream.
 `recovery` is `pending` (recovery is arranged), `recovered` (execution resumed)
@@ -3955,7 +3958,7 @@ shortening only the bounded detail text.
 | `schedule_report` | the scheduled check reported. `text` is JSON `{findings,quiet}`. Empty findings mean the run can finish without an unread schedule result. Report receipts leave the running transcript visible |
 | `schedule_cancelled` | a wait was cancelled. `text` is the schedule id. `role: "human"` on the wake target records an explicit human cancellation and denies further manager waits until later human permission. The transcript shows a short chip, not the raw id |
 | `done` | the turn finished. `text` is the final answer. Scheduled checks carry a stored boolean `schedule_quiet`. True hides a successful unattended check with no findings. False keeps it visible, including manual and watched checks with an empty report. Legacy terminals without the field use the recorded schedule report or an empty final as the fallback |
-| `error` | the turn failed; `err` explains. A gateway safety refusal on the manager call uses `model_request_blocked` here and in `turn.error` |
+| `error` | the turn failed; `err` explains. A guard refusal or content filter on the manager call uses `model_request_blocked` here and in `turn.error` |
 | `ready` | replay is complete (no `seq`, not stored) |
 
 When `tools.enabled` includes `exec_session`, eligible ordinary manager

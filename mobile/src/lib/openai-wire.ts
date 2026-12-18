@@ -1,4 +1,4 @@
-import { MODEL_REQUEST_BLOCKED } from "../../../frontend/src/lib/model-request-blocked"
+import { FILTERED_RESPONSE_MESSAGE, MODEL_REQUEST_BLOCKED } from "../../../frontend/src/lib/model-request-blocked"
 
 /** OpenAI-compatible request and stream shapes for a phone that calls the
  *  endpoint itself. Two wires: chat/completions and responses. An empty
@@ -479,6 +479,17 @@ function assertNoError(json: unknown, event = "") {
   else if (type === "response.failed") status = "failed"
   else if (root?.object !== "response" && !Array.isArray(root?.output)) status = undefined
 
+  // Classify only terminal frames. Keep non-filtering failures and token
+  // limits distinct and prevent a refused call from falling back to Chat.
+  const response = asRecord(root?.response) ?? root
+  const failure = asRecord(response?.error) ?? response
+  if (status === "incomplete" && asRecord(response?.incomplete_details)?.reason === "content_filter") {
+    throw new ResponsesTerminalError("incomplete", MODEL_REQUEST_BLOCKED)
+  }
+  if ((type === "error" || status === "failed") &&
+      failure?.code === "server_error" && failure.message === FILTERED_RESPONSE_MESSAGE) {
+    throw new ResponsesTerminalError("failed", MODEL_REQUEST_BLOCKED)
+  }
   const message = errorMessage(json)
   if (status === "incomplete" || status === "failed") {
     throw new ResponsesTerminalError(status, clip(message || errorMessage(root?.response)))

@@ -29,19 +29,28 @@ const publicHostedToolTimeout = "a hosted tool did not finish before its deadlin
 
 const modelRequestBlocked = "model_request_blocked"
 
+const filteredResponseMessage = "the model response was stopped by content filtering"
+
 func gatewayGuardMessage(message string) bool {
 	return strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(message), "."), "request blocked by the integration security guard")
 }
 
-// Only the gateway's explicit policy rejection qualifies. Other 403s can
-// represent credentials or provider access the user can repair.
+// Only explicit refusals qualify. An error inside an accepted Responses
+// stream has no HTTP error status. Never classify bare server errors or
+// arbitrary 403s as a policy decision.
 func isModelRequestBlocked(err error) bool {
+	var incomplete *provider.ResponsesIncompleteError
 	var api *einoopenai.APIError
 	var sdk *openai.APIError
 	switch {
+	case errors.As(err, &incomplete) && incomplete != nil:
+		return incomplete.Reason == provider.ResponsesContentFilter
 	case errors.As(err, &api) && api != nil:
 		return api.HTTPStatusCode == http.StatusForbidden && gatewayGuardMessage(api.Message)
 	case errors.As(err, &sdk) && sdk != nil:
+		if sdk.HTTPStatusCode == 0 && sdk.Code == "server_error" {
+			return sdk.Message == filteredResponseMessage
+		}
 		return sdk.HTTPStatusCode == http.StatusForbidden && gatewayGuardMessage(sdk.Message)
 	}
 	return false
@@ -64,6 +73,9 @@ func publicTurnError(err error) string {
 	if err == nil {
 		return ""
 	}
+	if isModelRequestBlocked(err) {
+		return modelRequestBlocked
+	}
 	if provider.IsHostedToolTimeout(err) {
 		return publicHostedToolTimeout
 	}
@@ -82,8 +94,6 @@ func publicTurnError(err error) string {
 			return swarm.ErrOutputBudget.Error()
 		case incomplete.Reason == "":
 			return "the model service returned an incomplete response without giving a reason"
-		case incomplete.Reason == provider.ResponsesContentFilter:
-			return "the model service stopped the response because of content filtering"
 		default:
 			return "the model service returned an incomplete response"
 		}

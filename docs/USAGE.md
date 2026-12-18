@@ -532,7 +532,8 @@ If an approved implementation fails, its approval cannot be reused by
 **Retry**. Check any work already done, reopen planning, and confirm the
 remaining work with **Implement**.
 
-If the gateway blocks a request for safety reasons, chat shows one notice.
+If a safety check blocks a request or stops a response while it streams,
+chat shows one notice, even when you reopen the conversation.
 You can adjust the request or ask something else. The failed turn has no
 **Retry** action, and Trace retains the original model call error.
 
