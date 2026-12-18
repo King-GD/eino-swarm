@@ -260,6 +260,18 @@ describe("openai wire", () => {
     expect(redact("bearer secret-value refused", "")).toBe("bearer secret-value refused")
   })
 
+  it("normalizes only confirmed filtered Responses terminals", () => {
+    const error = { code: "server_error", message: "the model response was stopped by content filtering" }
+    const details = { reason: "content_filter" }
+    for (const frame of [
+      { type: "error", ...error },
+      { type: "response.failed", response: { error } },
+      { type: "response.incomplete", response: { incomplete_details: details } },
+    ]) expect(() => pieceFromData(JSON.stringify(frame), false)).toThrow("model_request_blocked")
+    expect(() => replyFromJSON({ object: "response", status: "incomplete", incomplete_details: details })).toThrow("model_request_blocked")
+    expect(() => pieceFromData(JSON.stringify({ type: "error", ...error, code: "other" }), false)).toThrow(error.message)
+  })
+
   it("rejects a named incomplete event and a failed Responses snapshot", () => {
     const body = { response: { status: "incomplete", incomplete_details: { reason: "unspecified" } } }
     expect(() => pieceFromData(JSON.stringify(body), false, "response.incomplete")).toThrow("responses_incomplete")

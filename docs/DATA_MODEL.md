@@ -1176,7 +1176,9 @@ while conversations are still running can omit those conversations and their
 `inputs/`, `plans/` and `workspaces/` directories; the manifest lists them in
 `omitted_threads`. The live rows and files stay. A symbolic link inside a
 copied tree is left out of the archive and is not followed; the manifest
-counts those links in `skipped_symlinks`. See `C-044`.
+counts those links in `skipped_symlinks`. It counts named pipes, sockets and
+device nodes separately in `skipped_special_files`. Both counts are omitted
+when zero. See [Backup archive](#backup-archive) and `C-044`.
 
 `engine.lock` is an `flock` held by the one process that may open
 `zwai.db`. `engine.json` is rewritten atomically when that process starts
@@ -1617,3 +1619,24 @@ preference/default route and its local receipt state; it is neither persisted
 account authority nor proof of live server grants. Direct tool transcripts keep
 bounded previews rather than complete fetched pages; model continuation retains
 its bounded working tool output in memory.
+
+## Backup archive
+
+The ZIP contains `manifest.json`, `database.db`, optional `config.yaml` and
+the managed trees under `files/`. The manifest maps each non-directory ZIP
+entry except itself to its SHA-256. The writer selects format 1 for up to
+100,000 entries and 64 GiB uncompressed including the manifest, unless
+a path requires encoding or an unreadable file was explicitly omitted.
+The optional `skipped_unreadable` list stores those relative paths. It does
+not create placeholders or authorize any restore writes. Format 2 permits up to 4,000,000 entries and
+512 GiB uncompressed. Both formats cap the manifest at 1 GiB and the
+configuration at 64 MiB. The writer checks the completed ZIP headers before
+replacing the destination. Highly compressible files that would exceed the
+reader's ratio limit are stored uncompressed.
+
+In format 2, a relative path containing a literal colon or backslash uses
+`encoded-files/` followed by the unpadded URL-safe Base64 encoding of the
+whole slash-delimited relative path. Only that canonical representation is
+accepted for such paths. Raw ZIP names still reject colons, backslashes and
+traversal. The decoded path must be local and representable on the target
+system. Unsupported systems refuse the archive before replacing any data.

@@ -27,12 +27,13 @@ func runBackup(args []string) error {
 	output := fs.String("output", "", "backup file to write")
 	projectID := fs.String("project", "", "back up one project instead of all data")
 	omit := fs.Bool("omit-secrets", false, "leave API keys and remote credentials out of the backup")
+	skipUnreadable := fs.Bool("skip-unreadable", false, "leave out workspace files that deny read access")
 	skipActive := fs.Bool("skip-active", false, "leave conversations that are still running out of this backup")
 	if err := fs.Parse(reorderFlags(args, map[string]bool{"data-dir": true, "output": true, "project": true})); err != nil {
 		return usageError{err.Error()}
 	}
 	if strings.TrimSpace(*output) == "" {
-		return usageError{"usage: zwai backup --output FILE [--project ID] [--omit-secrets] [--skip-active] [--data-dir DIR]"}
+		return usageError{"usage: zwai backup --output FILE [--project ID] [--omit-secrets] [--skip-active] [--skip-unreadable] [--data-dir DIR]"}
 	}
 	dir, err := backupDataPath(*dataDir)
 	if err != nil {
@@ -46,13 +47,16 @@ func runBackup(args []string) error {
 	if strings.TrimSpace(*projectID) != "" {
 		kind = backup.KindProject
 	}
-	body := map[string]any{"kind": string(kind), "project_id": *projectID, "omit_secrets": *omit, "skip_active": *skipActive, "output": out}
+	body := map[string]any{"kind": string(kind), "project_id": *projectID, "omit_secrets": *omit, "skip_active": *skipActive, "skip_unreadable": *skipUnreadable, "output": out}
 	return attachOrRun(dir, func(url string) error {
 		written, err := postEngine(url, "/api/backup", body)
 		if err != nil {
 			return err
 		}
-		reportSkippedLinks(skippedLinksOf(written))
+		links, _ := written["skipped_symlinks"].(float64)
+		special, _ := written["skipped_special_files"].(float64)
+		unreadable, _ := written["skipped_unreadable"].([]any)
+		reportSkippedFiles(os.Stderr, int(links), int(special), len(unreadable))
 		fmt.Println(out)
 		return nil
 	}, func() error {
@@ -62,12 +66,12 @@ func runBackup(args []string) error {
 		}
 		defer closeDB()
 		manifest, err := backup.Create(context.Background(), backup.Options{
-			DataDir: dir, DB: db, Kind: kind, ProjectID: *projectID, OmitSecrets: *omit, Output: out,
+			DataDir: dir, DB: db, Kind: kind, ProjectID: *projectID, OmitSecrets: *omit, Output: out, SkipUnreadable: *skipUnreadable,
 		})
 		if err != nil {
 			return err
 		}
-		reportSkippedLinks(manifest.SkippedSymlinks)
+		reportSkippedFiles(os.Stderr, manifest.SkippedSymlinks, manifest.SkippedSpecialFiles, len(manifest.SkippedUnreadable))
 		fmt.Println(out)
 		return nil
 	})
@@ -219,18 +223,16 @@ func discoverEngine(dataDir string) (lease.Record, error) {
 	return rec, err
 }
 
-func reportSkippedLinks(n int) {
-	if n > 0 {
-		fmt.Fprintf(os.Stderr, "left out %d symbolic links\n", n)
+func reportSkippedFiles(w io.Writer, links, special, unreadable int) {
+	if links > 0 {
+		fmt.Fprintf(w, "left out %d symbolic links\n", links)
 	}
-}
-
-func skippedLinksOf(body map[string]any) int {
-	n, ok := body["skipped_symlinks"].(float64)
-	if !ok || n <= 0 {
-		return 0
+	if unreadable > 0 {
+		fmt.Fprintf(w, "left out %d unreadable workspace files. See skipped_unreadable in the manifest.\n", unreadable)
 	}
-	return int(n)
+	if special > 0 {
+		fmt.Fprintf(w, "left out %d special files (pipes, sockets or devices)\n", special)
+	}
 }
 
 func openLocalDB(dataDir string) (*sql.DB, func(), error) {
@@ -251,7 +253,7 @@ func postEngine(base, path string, body map[string]any) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(base, "/")+path, bytes.NewReader(raw))
+	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(base, "/")+path+"?summary=1", bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
 	}

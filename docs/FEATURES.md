@@ -194,7 +194,7 @@ This is the current user-facing capability map. The code and tests named below a
 - 已答提问的交接恢复：按检查点的原 call 身份确认已回答问题，历史上参数错误或结果未知的其他提问不阻断续跑；当前身份缺失或冲突时仍拒绝。关联契约：`C-027`；验证：`internal/engine/restart_answered_ask_test.go`、`internal/server/restart_answered_ask_http_test.go`。
 
 - 生成中断：桌面、Web 和配对手机按模型输出身份保留中断原因及恢复状态，旧思考结束流式动画，新生成使用独立身份；恢复中的 worker 保留原 ID，不冒充失败或任务完成。明确区分交接重启、进程退出、取消、超时、模型错误与输出额度；未记录的具体原因保持未知。实时、重开与历史重放保留说明，原 turn 的 Trace 可查。关联契约：`C-035`、`C-003`、`C-027`；实现证据：`signal.go`、`internal/engine`、`frontend/src/lib/transcript.ts`、`mobile/src/lib/transcript.ts`。
-- 网关安全拒绝在桌面、Web 和配对手机聊天中显示一条本地化提示。用户可调整请求或换一个问题。实时、重开和旧记录回放均无同轮重试入口，原始模型错误在 Trace 可查。关联 `C-035`。验证见 `internal/engine/api_error_integration_test.go`、`frontend/e2e/api-error.spec.ts`、`mobile/e2e/api-error.spec.ts`。
+- 网关入口安全拒绝和 Responses 流式内容过滤在桌面、Web 和配对手机聊天中都显示一条本地化提示。用户可调整请求或换一个问题。实时、重开和旧记录回放均无同轮重试入口，原始模型错误在 Trace 可查。关联 `C-035`。验证见 `internal/engine/api_error_integration_test.go`、`internal/engine/responses_incomplete_http_test.go`、`frontend/e2e/api-error.spec.ts`、`mobile/e2e/api-error.spec.ts`。
 - 可选思考额度续接：`swarm.recover_reasoning_output_limit` 默认关闭。普通 Chat Completions 主管的某次输出仅有思考且被额度截断时，同一 turn 可持久认领一次续接；已执行工具、原 call ID、系统约束顺序及同进程 worker／后台 exec 所有者保留，额度和显式思考等级不重置。Stop、存储证据不足或已知配额为零时不续接；跨 engine 后旧后台 PID 不宣称仍可用。该能力不把中断变成任务成功，旧 worker 事件缺失代际仍保持未知。关联契约：`C-035`、`C-009`；验证：`internal/engine/output_limit_midturn_http_test.go`、`internal/engine/output_limit_midturn_boundary_http_test.go`、`output_recovery_run_join_http_test.go`。
 
 - 巡检失败后的 Agent 状态：按 `F-150` 的有效任务归属回执保留指定 worker 的 running、思考流和待完成工具；父巡检错误仍可见，不派生为这些 worker 的失败原因，也不把内部归属 JSON 显示为正文。实时、完整历史和 roster 重放保持一致，实际完成／Stop／cleanup 仍生效。关联契约：`C-009`、`C-012`、`C-003`；实现证据：`frontend/src/lib/transcript-worker-ownership.ts`、`internal/engine/worker_ownership.go`；测试：`frontend/src/lib/transcript-worker-ownership.test.ts`、`frontend/e2e/schedule-worker-ownership.spec.ts`。
@@ -782,7 +782,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - 入口：设置 → 备份；`zwai backup` / `zwai restore`；`POST /api/backup`、`GET /api/backup/progress`、`/api/backup/preview`、`/api/backup/restore`。整库备份可整份还原。项目备份可加入现有数据，或在明确确认后替换同一个项目。关联契约：`C-044`。
 - 升级过的数据库中，跳过对话也会排除仍关联该对话的旧项目工作记录。无法确认旧记录和相关复盘回执已清除时，备份失败，不生成可还原的文件（`C-064`）。
-- 有对话还在进行时，备份会先询问：可以不备份，也可以跳过这些对话继续。跳过的对话不进入这份文件，整库还原也带不回它们；本机上的对话继续运行。还原、重启或另一次备份／还原仍要等待。备份和还原进行时，设置页显示进度：复制数据库、已读取的文件数、归档已写入的比例。进度接口只读，不开始或结束传输。目录中的符号链接不进入归档，页面会说明留下了多少个；被复制的类别目录本身是符号链接时，这次备份失败。还原失败回到还原前的库和文件。成功还原后 `data_generation` 加一，桌面／Web 重新加载，手机清空已加载对话列表再拉第一页。
+- 有对话还在进行时，备份会先询问：可以不备份，也可以跳过这些对话继续。跳过的对话不进入这份文件，整库还原也带不回它们；本机上的对话继续运行。还原、重启或另一次备份／还原仍要等待。备份和还原进行时，设置页显示进度：复制数据库、已读取的文件数、归档已写入的比例。进度接口只读，不开始或结束传输。目录中的符号链接、命名管道、套接字和设备文件保留在本机。保存和预览时分别显示跳过的符号链接数和特殊文件数。复制根目录是链接或其他非目录条目时，备份失败。大型归档及文件名含冒号或反斜杠的 Unix 目录树自动使用格式 2。用户可单次开启「跳过无权读取的工作区文件」。实际跳过时使用格式 2，预览会列出无法还原的路径。还原失败回到还原前的库和文件。成功还原后 `data_generation` 加一，桌面／Web 重新加载，手机清空已加载对话列表再拉第一页。
 - 实现证据：`internal/backup`、`internal/engine/backup.go`、`internal/server/backup.go`、`cmd/zwai/backup.go`、`frontend/src/components/app/settings-backup.tsx`、`internal/backup/backup_test.go`、`internal/engine/backup_test.go`、`internal/server/backup_http_test.go`、`cmd/zwai/backup_test.go`、`frontend/e2e/backup.spec.ts`、`models/backup/DataBackup.tla`。来源：GitHub Issue #164。
 
 ### F-421 External Agent Skills packages

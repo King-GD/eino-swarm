@@ -32,11 +32,14 @@ func TestBackupCommandUsesTheRunningEngine(t *testing.T) {
 		case "/api/meta":
 			_ = json.NewEncoder(w).Encode(map[string]any{"data_dir": abs, "mock": true})
 		case "/api/backup":
+			if r.URL.Query().Get("summary") != "1" {
+				t.Error("command requested the whole checksum index")
+			}
 			if err := json.NewDecoder(r.Body).Decode(&seen); err != nil {
 				t.Error(err)
 			}
 			w.WriteHeader(http.StatusOK)
-			_ = json.NewEncoder(w).Encode(map[string]any{"kind": "full"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"kind": "full", "skipped_special_files": 2})
 		default:
 			http.NotFound(w, r)
 		}
@@ -47,10 +50,10 @@ func TestBackupCommandUsesTheRunningEngine(t *testing.T) {
 	}
 	out := filepath.Join(t.TempDir(), "out.zwai-backup")
 	var stdout, stderr bytes.Buffer
-	if code := dispatch([]string{"backup", "--data-dir", abs, "--output", out, "--omit-secrets", "--skip-active"}, &stdout, &stderr); code != 0 {
+	if code := dispatch([]string{"backup", "--data-dir", abs, "--output", out, "--omit-secrets", "--skip-active", "--skip-unreadable"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("code %d stderr %s", code, stderr.String())
 	}
-	if seen["output"] != out || seen["omit_secrets"] != true || seen["skip_active"] != true {
+	if seen["output"] != out || seen["omit_secrets"] != true || seen["skip_active"] != true || seen["skip_unreadable"] != true {
 		t.Fatalf("request = %v", seen)
 	}
 	if _, err := os.Stat(filepath.Join(abs, "zwai.db")); !os.IsNotExist(err) {
@@ -120,5 +123,17 @@ func TestRestoreWithoutReplacePrintsThePreview(t *testing.T) {
 	}
 	if got.Name != "kept" {
 		t.Fatalf("name = %q", got.Name)
+	}
+}
+
+func TestBackupOmissionCounts(t *testing.T) {
+	var w bytes.Buffer
+	reportSkippedFiles(&w, 0, 0, 0)
+	if w.Len() != 0 {
+		t.Fatalf("unexpected warning: %q", w.String())
+	}
+	reportSkippedFiles(&w, 3, 2, 4)
+	if got := w.String(); !strings.Contains(got, "3 symbolic links") || !strings.Contains(got, "2 special files") || !strings.Contains(got, "4 unreadable workspace files") {
+		t.Fatalf("warnings: %q", got)
 	}
 }

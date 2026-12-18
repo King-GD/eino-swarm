@@ -8,7 +8,7 @@ zwai host-supervise --data-dir DIR --addr HOST:PORT --unit NAME.service
 zwai tui  [--task "..."] [--goal "..."] [--plan "..."] [--model NAME] [--reasoning LEVEL] [--workspace DIR] [--data-dir DIR] [--mock]
 zwai trace <turn-id|conversation-id> [--full] [--data-dir DIR]
 zwai config [path|init|show] [--data-dir DIR]
-zwai backup --output FILE [--project ID] [--omit-secrets] [--skip-active] [--data-dir DIR]
+zwai backup --output FILE [--project ID] [--omit-secrets] [--skip-active] [--skip-unreadable] [--data-dir DIR]
 zwai restore FILE [--replace | --replace-project] [--data-dir DIR]
 zwai version | help
 ```
@@ -484,7 +484,7 @@ raw response bodies and graph paths, masks credentials, and bounds the cause.
 ## `zwai backup` and `zwai restore`
 
 ```
-zwai backup --output FILE [--project ID] [--omit-secrets] [--skip-active] [--data-dir DIR]
+zwai backup --output FILE [--project ID] [--omit-secrets] [--skip-active] [--skip-unreadable] [--data-dir DIR]
 zwai restore FILE [--replace | --replace-project] [--data-dir DIR]
 ```
 
@@ -497,8 +497,16 @@ on this machine. A later full restore of that file does not bring them back.
 A symbolic link inside the copied directories is left out. The command does
 not follow the link and does not store it. `skipped_symlinks` in the manifest
 is the count. When that count is greater than zero, the command prints it on
-stderr. If one of the copied category directories is itself a symbolic link,
-the backup stops.
+stderr. Named pipes, sockets and device nodes inside a copied directory
+are counted separately in `skipped_special_files` and reported on stderr.
+An existing category root must be a directory.
+
+By default a permission failure stops the backup. With `--skip-unreadable`,
+only workspace files that deny access on open may be omitted. The command
+reports the count on stderr. The format 2 manifest lists each relative path
+in `skipped_unreadable`. This flag cannot bypass directory, database, config,
+memory or mid-read failures. For [large backups](USAGE.md#backups) or Unix
+names containing a colon or backslash, also use a format 2 reader.
 
 The output has to be an absolute path outside the data directory. The file
 mode is `0600`.

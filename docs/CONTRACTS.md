@@ -183,7 +183,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 项目还原默认加入：备份中的项目、对话和日程身份在本机都不存在时整包插入。目标项目已存在时，只有显式替换才先删除该项目由 zwai 创建的库行和目录，再写入备份；用户自选的外部工作目录不删除，也不在目录缺失时改指向另一个目录。任一身份属于别的项目或独立对话时整次拒绝，代码 `backup_conflict`，不改写这些身份，也不合并 `MEMORY.md`。数据库和该项目的文件一起成功或一起退回。
 - `--omit-secrets` 或不勾选凭据时，备份里的 API key、MCP 秘密写空，并且不含 `remote/`。还原这种备份时，用目标机器上已有的非空 API key、MCP 秘密覆盖备份里的空值，并保留目标机器的 `remote/`。目标机器从未保存过配置时，空配置是成功，不是错误。
 - 成功还原把数据目录外的单调 `data-generation` 加一。该文件不进入备份，旧备份不能把它倒拨。`GET /api/meta` 返回 `data_generation`。桌面和 Web 看到变化后重新加载。手机在同一次连接的轮询里发现代际变化后清空已加载对话列表再拉第一页；第一次读到的数字只作为基线。
-- 不进入备份：`engine.lock`、`engine.json`、`engine.log`、`diagnostics/`、`releases/`、`ios-signing/`、WAL／SHM、`data-generation`。用户自选的外部 `workdir` 只记录路径。被复制目录里的符号链接不跟随、不写入归档，清单用 `skipped_symlinks` 计数；链接仍留在本机。被复制的类别目录本身如果是符号链接，这次备份失败，不写文件。无项目的独立对话只随整库备份迁移。
+- 不进入备份：`engine.lock`、`engine.json`、`engine.log`、`diagnostics/`、`releases/`、`ios-signing/`、WAL／SHM、`data-generation`。用户自选的外部 `workdir` 只记录路径。被复制目录里的符号链接不跟随、不写入归档，清单用 `skipped_symlinks` 计数；链接仍留在本机。目录内的命名管道、套接字和设备节点不读取、不归档，由 `skipped_special_files` 单独计数。复制根必须是目录。普通文件读取失败时不替换旧备份。只有显式启用 `skip_unreadable`，才允许跳过工作区中打开时权限不足的普通文件，并在格式 2 清单的 `skipped_unreadable` 中记录相对路径。目录枚举失败、文件消失和打开后读取失败仍然中止。还原前的回滚快照仍须完整复制现有条目，遇到无法复制的特殊文件时拒绝替换。无项目的独立对话只随整库备份迁移。
+- 超过格式 1 容量或需要编码 Unix 文件名时，备份使用[格式 2](DATA_MODEL.md#backup-archive)。读取时验证归档路径、解码后的本地路径、条目类型、数量、大小、压缩比及文件校验和。预览流式校验工作区，只有检查项目冲突时才解出项目数据库。
 - 隔离任务的托管文件依据任务绑定与当前成员关系收集，而非根据物理父目录归属；跳过的任务不复制其任务目录。项目替换保留其他项目或独立对话仍持有的托管目录。见 `C-052`。
 - 实现 `internal/backup`。验证 `internal/backup/backup_test.go`、`internal/engine/backup_test.go`、`internal/server/backup_http_test.go`、`frontend/src/components/app/settings-backup.test.tsx`、`models/backup/DataBackup.tla`。有界模型只检查这个状态机：还原不能在有活跃工作时进入；备份只有在把这些工作标成已跳过时才能在它们仍活跃时进入，否则违反 `RestoringImpliesIdle`。整库失败不改变代际且快照已恢复。项目还原不能写入另一个项目持有的身份。来源：GitHub Issue #164。
 
@@ -1041,7 +1042,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
   - 手机直连 Gateway Responses 以完整且状态为 `completed` 的响应确认完成并释放流；缺少该终态的 EOF 或单独 `[DONE]` 保留为不完整。完成快照按正文和推理各自补齐未收到的增量。切换到 Chat Completions 需要明确的端点或参数兼容拒绝，响应头丢失无法确认服务端是否已经接收 POST。
   - 网关委托的 `agent` 生命周期标识与 `parent_call_id` 在实时流和重放中保留。子智能体观察按 `(request_id, call_id)` 归属，按 `event_index` 接收 `agent_reasoning.v2` 与 `agent_output.v2` 片段。思考、工具和 Markdown 回答按各子智能体的执行顺序展示，思考可独立折叠。主智能体的正文和思考仍来自标准流；子智能体回执不进入主智能体的显示正文或模型续接历史。接入只公开阶段时，卡片显示该阶段与可见工具。旧回执按已有字段降级。
   - 回答文本保持流式；URL 引用保留为可点击 Markdown 来源。无 billed usage 的历史预算取可见消息与实际 Responses 回放 JSON 估算的较大值，纳入云端输出及 encrypted reasoning，不计被剔除的调用。协议错误保留原始模型调用错误类别，不能归咎于本地工具 JSON。
-  - Responses 的 `incomplete` 是服务端终态。只有明确返回 `max_output_tokens` 才记为 `output_limit`，并沿用「单次输出上限」入口。`content_filter` 单独说明，缺失原因时明确提示服务端未提供。网关明确返回 `hosted_tool_timeout` 时，桌面和配对手机显示托管工具未在时限内完成，已收到的同轮工具状态保留在会话中。这些终态不提交最终正文、不执行该次生成的本地调用，也不触发自动重试。流式模型调用 Trace 保留已识别的原因和可用的 Gateway 请求 ID。验证见 `internal/provider/responses_stream_test.go`、`internal/engine/responses_incomplete_http_test.go`、`internal/engine/gateway_mcp_http_test.go`。
+  - Responses 的 `incomplete` 是服务端终态。只有明确返回 `max_output_tokens` 才记为 `output_limit`，并沿用「单次输出上限」入口。`content_filter` 显示统一安全提示（`C-035`），缺失原因时明确提示服务端未提供。网关明确返回 `hosted_tool_timeout` 时，桌面和配对手机显示托管工具未在时限内完成，已收到的同轮工具状态保留在会话中。这些终态不提交最终正文、不执行该次生成的本地调用，也不触发自动重试。流式模型调用 Trace 保留已识别的原因和可用的 Gateway 请求 ID。验证见 `internal/provider/responses_stream_test.go`、`internal/engine/responses_incomplete_http_test.go`、`internal/engine/gateway_mcp_http_test.go`。
   - PC 主管使用网关协商的原生 Responses 与 `responses_developer_history: 1` 时，通过开头的 `developer` 消息提交固定指令，使用 `store:true` 建立可续接状态。客户端仅在当前会话进程内保留同时确认 native 模式与固定指令协议版本的最新响应 ID 和前缀摘要。实际模型、来源、凭据、请求选项相同且本地线上输入严格追加时，续接只发送新增的 `input`。普通 assistant 文本重建可等价匹配。固定指令编辑、删改工具调用、不再回放的推理、压缩或上下文变化使用完整本地输入。已知的续接准入拒绝只重建一次，状态库在准入时不可用则降为完整 `store:false`。已进入成功 HTTP 流的请求保留原失败语义。旧网关以及辅助调用、子 Agent、个人 Provider、手机直连使用完整历史。证据：`internal/provider/responses_continuation_test.go`、`internal/engine/gateway_responses_continuation_test.go`。
 - 允许行为：模型自行选择不调用已声明工具；由服务商验证更具体的参数或模型支持情况。
 - 禁止行为：静默启用工具、将云端回执本地再执行、把任意需客户端审批/执行的类型透传为已支持功能。
@@ -1142,7 +1143,7 @@ multimodal System messages and a second refusal do not authorize another retry.
 - 契约内容：每个被中断的模型输出保留独立身份、已记录原因和实际恢复状态；旧思考与不再运行的流式参数必须停止动画。中断原因不能被下一次生成或当前 worker 状态覆盖；恢复说明表示已重新进入生成，不代表任务完成或重试副作用安全。
 - 允许行为：交接重启与异常进程退出后恢复同一 worker；用户显式续办更新恢复状态。禁止行为：为中断输出伪造普通 `finished`、将恢复中的 worker 标为失败、把 manager 巡检结束当成 worker 中断、按文字相似度合并不同输出。
 - 失败语义：区分交接重启、进程退出、取消、超时、模型错误及输出额度；无法证明具体退出原因时明确未记录。没有已安排恢复的错误不得宣称正在恢复；开始新生成不能宣称任务已经成功。
-- 网关安全拒绝以模型 API 的 HTTP 403 和明确的安全拒绝消息共同确认。其生成原因和主管回合错误使用 `model_request_blocked`，原始 API 错误留在模型调用 Trace。主管回合没有自动重试，显式同轮重试返回 `409 no_failed_turn`。旧版保存的完整拒绝消息具有同等重试语义。普通权限 403 沿既有流程处理。聊天合并同轮的中断和失败提示，生成与终态回执继续独立保存。
+- 安全拒绝可由 HTTP 403 与网关固定安全拒绝消息、Responses 未完成原因 `content_filter`，或流内 `error` / `response.failed` 的 `server_error` 与固定过滤消息共同确认。普通服务错误和超时不归入此类。其生成原因和主管回合错误使用 `model_request_blocked`，原始 API 错误留在模型调用 Trace。主管回合没有自动重试，显式同轮重试返回 `409 no_failed_turn`。旧版保存的完整拒绝消息具有同等重试语义。普通权限 403 沿既有流程处理。聊天合并同轮的中断和失败提示，生成与终态回执继续独立保存。
 - 原因来源：已观察到的模型错误或 finish reason 优先于迟到的 Stop／Shutdown；Stop 只能取消恢复安排，不能改写此前原因。运行时放弃标记不等于计划交接；冷启动使用的交接 checkpoint 必须晚于该次生成开始。配对推送裁剪只缩短 detail，不破坏原因及恢复状态。
 - 不变量：生命周期证据进入原 turn 的 Trace，跨 manager 检查的同一输出仍使用相同身份；实时、冷启动、分页及按需代理日志按持久事件身份幂等，恢复不抹除历史中断。
 - 删除边界：生成缓存仅来自持久事件；删除对话或项目与迟到的生成回调按同一所有权顺序执行。已删除的对话不得被回调重新缓存或写入孤立生成事件。

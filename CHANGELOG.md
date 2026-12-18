@@ -16,6 +16,18 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop, Web and phone chat show one safety notice when a Responses stream
+  stops for content filtering. Affected turns no longer offer **Retry**,
+  including when reopening a paired conversation saved by an older client.
+
+- Full and project backups skip named pipes, sockets and device nodes and
+  report their count separately from symbolic links. A new one-time choice
+  skips workspace files that deny read access and lists their paths in the
+  format 2 preview. The CLI accepts `--skip-unreadable`. Large trees and Unix
+  names containing a colon or backslash use backup format 2. Restoring these
+  archives requires a version that supports format 2. Highly compressible
+  files can round-trip without relaxing the archive's compression checks.
+
 - With translation enabled, the English selection menu on desktop, Web and
   paired phones now offers **Translate**. Chinese text translates into English.
   English words, phrases and sentences get an English explanation and a Chinese

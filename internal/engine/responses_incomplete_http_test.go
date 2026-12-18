@@ -19,13 +19,16 @@ import (
 )
 
 func TestResponsesIncompleteTurnKeepsUpstreamCauseAndDoesNotExecuteTools(t *testing.T) {
+	const filterMessage = "the model response was stopped by content filtering"
 	const requestID = "0123456789abcdef0123456789abcdef"
 	for _, tc := range []struct {
 		name, details, publicError, traceReason, generationReason string
 	}{
 		{"missing reason", `null`, "the model service returned an incomplete response without giving a reason", "upstream did not provide a reason", "model_error"},
 		{"output limit", `{"reason":"max_output_tokens"}`, "the model used its whole output budget before it produced an answer", "max_output_tokens", "output_limit"},
-		{"content filter", `{"reason":"content_filter"}`, "the model service stopped the response because of content filtering", "content_filter", "model_error"},
+		{"content filter", `{"reason":"content_filter"}`, modelRequestBlocked, "content_filter", modelRequestBlocked},
+		{"stream error", "error", modelRequestBlocked, filterMessage, modelRequestBlocked},
+		{"failed response", "failed", modelRequestBlocked, filterMessage, modelRequestBlocked},
 		{"message limit", `{"reason":"max_messages"}`, "the model service returned an incomplete response", "max_messages", "model_error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -47,6 +50,13 @@ func TestResponsesIncompleteTurnKeepsUpstreamCauseAndDoesNotExecuteTools(t *test
 				w.Header().Set("X-Request-ID", requestID)
 				fmt.Fprint(w, `data: {"type":"response.reasoning_summary_text.delta","delta":"Checking the destination."}`+"\n\n")
 				fmt.Fprint(w, `data: {"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"pending-write","name":"write","arguments":"{\"file_path\":\"receipt.txt\",\"content\":\"verified\"}"}}`+"\n\n")
+				if tc.details == "error" || tc.details == "failed" {
+					if tc.details == "error" {
+						fmt.Fprintf(w, `data: {"type":"error","code":"server_error","message":%q}`+"\n\n", filterMessage)
+					}
+					fmt.Fprintf(w, `data: {"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":%q}}}`+"\n\n", filterMessage)
+					return
+				}
 				fmt.Fprintf(w, "data: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":%s}}\n\n", tc.details)
 			}))
 			t.Cleanup(upstream.Close)
@@ -82,7 +92,7 @@ func TestResponsesIncompleteTurnKeepsUpstreamCauseAndDoesNotExecuteTools(t *test
 				case swarm.NotifyGenerationInterrupted.String():
 					interrupted++
 					var body swarm.GenerationInterruption
-					if err := json.Unmarshal([]byte(ev.Text), &body); err != nil || body.Reason != tc.generationReason || body.Recovery != "none" || ev.MessageID == "" {
+					if err := json.Unmarshal([]byte(ev.Text), &body); err != nil || body.Reason != tc.generationReason || body.Recovery != "none" || ev.MessageID == "" || (tc.generationReason == modelRequestBlocked && body.Detail != "") {
 						t.Errorf("unconfirmed interruption: %+v, err=%v", ev, err)
 					}
 				case swarm.NotifyToolResult.String(), swarm.NotifyGenerationCompleted.String(), swarm.NotifyGenerationRecovered.String(), KindModelRetry, KindModelBackoff:

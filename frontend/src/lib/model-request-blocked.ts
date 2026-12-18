@@ -1,9 +1,15 @@
 export const MODEL_REQUEST_BLOCKED = "model_request_blocked"
 
-const legacyBlock = "model api request failed: http 403 forbidden: request blocked by the integration security guard"
+export const FILTERED_RESPONSE_MESSAGE = "the model response was stopped by content filtering"
+
+const legacyBlocks = new Set([
+  "model api request failed: http 403 forbidden: request blocked by the integration security guard",
+  `model api request failed: ${FILTERED_RESPONSE_MESSAGE}`,
+  "the model service stopped the response because of content filtering",
+])
 
 export function isModelRequestBlocked(text?: string): boolean {
-  return text === MODEL_REQUEST_BLOCKED || text?.trim().toLowerCase().replace(/\.$/, "") === legacyBlock
+  return text === MODEL_REQUEST_BLOCKED || legacyBlocks.has((text ?? "").trim().toLowerCase().replace(/\.$/, ""))
 }
 
 type TranscriptBlock = { kind: string; turnId?: string; text: string; generation?: { reason: string } }

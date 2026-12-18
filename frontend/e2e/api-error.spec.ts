@@ -241,59 +241,77 @@ test("a Responses storage failure that may follow execution is traced once witho
   }
 })
 
-test("a gateway safety refusal shows one notice and cannot be retried live or after reload", async ({ page, request }, info) => {
-  test.skip(process.env.ZWAI_E2E_MODEL_API_ERROR !== "1", "requires the opt-in keyless loopback model endpoint")
-  const guardMessage = "Request blocked by the integration security guard."
-  let attempts = 0
-  const endpoint = createServer((incoming, response) => {
-    attempts++
-    incoming.resume()
-    response.writeHead(403, { "Content-Type": "application/json" })
-    response.end(JSON.stringify({ error: { message: guardMessage, type: "invalid_request_error" } }))
-  })
-  await new Promise<void>((resolve) => endpoint.listen(0, "127.0.0.1", resolve))
-  try {
-    const address = endpoint.address()
-    if (!address || typeof address === "string") throw new Error("loopback model endpoint did not listen")
-    const { settings } = await (await request.get("/api/settings")).json()
-    expect((await request.put("/api/settings", { data: {
-      models: { default: "fixture-provider", providers: [{
-        id: "fixture-provider", label: "Offline API regression", base_url: `http://127.0.0.1:${address.port}`,
-        model: "fixture-model", api_key: "", context_window: 128000,
-      }] },
-      swarm: { ...settings.swarm, auto_title: false },
-      memory: { ...settings.memory, auto_review: false },
-    } })).ok()).toBe(true)
+for (const mode of ["guard", "failed", "incomplete"]) {
+  test(`a gateway safety refusal (${mode}) shows one notice and cannot be retried live or after reload`, async ({ page, request }, info) => {
+    test.skip(process.env.ZWAI_E2E_MODEL_API_ERROR !== "1", "requires the opt-in keyless loopback model endpoint")
+    const guardMessage = mode === "guard" ? "Request blocked by the integration security guard." : "the model response was stopped by content filtering"
+    let attempts = 0
+    const endpoint = createServer((incoming, response) => {
+      attempts++
+      incoming.resume()
+      if (mode !== "guard") {
+        response.writeHead(200, { "Content-Type": "text/event-stream" })
+        const frame = (data: object) => response.write(`data: ${JSON.stringify(data)}\n\n`)
+        frame({ type: "response.reasoning_summary_text.delta", delta: "Checking availability." })
+        if (mode === "failed") {
+          const error = { code: "server_error", message: guardMessage }
+          frame({ type: "error", ...error })
+          frame({ type: "response.failed", response: { status: "failed", error } })
+        } else {
+          frame({ type: "response.incomplete", response: { status: "incomplete", incomplete_details: { reason: "content_filter" } } })
+        }
+        response.end()
+        return
+      }
+      response.writeHead(403, { "Content-Type": "application/json" })
+      response.end(JSON.stringify({ error: { message: guardMessage, type: "invalid_request_error" } }))
+    })
+    await new Promise<void>((resolve) => endpoint.listen(0, "127.0.0.1", resolve))
+    try {
+      const address = endpoint.address()
+      if (!address || typeof address === "string") throw new Error("loopback model endpoint did not listen")
+      const { settings } = await (await request.get("/api/settings")).json()
+      expect((await request.put("/api/settings", { data: {
+        models: { default: "fixture-provider", providers: [{
+          id: "fixture-provider", label: "Offline API regression", base_url: `http://127.0.0.1:${address.port}`,
+          model: "fixture-model", api_key: "", context_window: 128000,
+          ...(mode === "guard" ? {} : { api_mode: "responses" }),
+        }] },
+        swarm: { ...settings.swarm, auto_title: false, composer_predictions: false },
+        memory: { ...settings.memory, auto_review: false },
+      } })).ok()).toBe(true)
 
-    await freshConversation(page)
-    const threadId = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
-    const accepted = page.waitForResponse((response) => response.request().method() === "POST"
-      && new URL(response.url()).pathname === `/api/threads/${threadId}/deliver`)
-    await composer(page).fill("Perform the requested check")
-    await composer(page).press("Enter")
-    const started = await accepted
-    expect(started.status()).toBe(202)
-    const { turn } = await started.json()
-    const transcript = page.getByTestId("transcript")
-    for (const phase of ["live", "reloaded"]) {
-      await waitForIdle(page)
-      const notice = transcript.getByRole("status").filter({ hasText: "This request couldn’t be processed due to safety restrictions. You can rephrase it or ask something else." })
-      await expect(notice).toHaveCount(1)
-      await expect(notice).toBeVisible()
-      await expect(transcript.getByTestId("transcript-error-retry")).toHaveCount(0)
-      await expect(transcript).not.toContainText(guardMessage)
-      await expect(composer(page)).toBeEnabled()
-      await writeFile(info.outputPath(`request-blocked-${phase}.png`), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
-      if (phase === "live") await reloadOpenConversation(page)
+      await freshConversation(page)
+      const threadId = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
+      const accepted = page.waitForResponse((response) => response.request().method() === "POST"
+        && new URL(response.url()).pathname === `/api/threads/${threadId}/deliver`)
+      await composer(page).fill("Perform the requested check")
+      await composer(page).press("Enter")
+      const started = await accepted
+      expect(started.status()).toBe(202)
+      const { turn } = await started.json()
+      const transcript = page.getByTestId("transcript")
+      for (const phase of ["live", "reloaded"]) {
+        await waitForIdle(page)
+        const notice = transcript.getByRole("status").filter({ hasText: "This request couldn’t be processed due to safety restrictions. You can rephrase it or ask something else." })
+        await expect(notice).toHaveCount(1)
+        await expect(notice).toBeVisible()
+        await expect(transcript.getByTestId("transcript-error-retry")).toHaveCount(0)
+        await expect(transcript).not.toContainText(guardMessage)
+        await expect(transcript).not.toContainText(/content filtering|model_request_blocked|model API request failed/)
+        await expect(composer(page)).toBeEnabled()
+        await writeFile(info.outputPath(`request-blocked-${phase}.png`), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+        if (phase === "live") await reloadOpenConversation(page)
+      }
+      const retry = await request.post(`/api/threads/${threadId}/retry`, { data: { turn_id: turn.id } })
+      expect(retry.status()).toBe(409)
+      expect(await retry.json()).toMatchObject({ code: "no_failed_turn" })
+      expect(attempts).toBe(1)
+    } finally {
+      await new Promise<void>((resolve) => { endpoint.close(() => resolve()); endpoint.closeAllConnections() })
     }
-    const retry = await request.post(`/api/threads/${threadId}/retry`, { data: { turn_id: turn.id } })
-    expect(retry.status()).toBe(409)
-    expect(await retry.json()).toMatchObject({ code: "no_failed_turn" })
-    expect(attempts).toBe(1)
-  } finally {
-    await new Promise<void>((resolve) => { endpoint.close(() => resolve()); endpoint.closeAllConnections() })
-  }
-})
+  })
+}
 
 test("a first-byte timeout guides configuration and a longer wait reaches the model response", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_MODEL_API_ERROR !== "1", "requires the opt-in keyless loopback model endpoint")

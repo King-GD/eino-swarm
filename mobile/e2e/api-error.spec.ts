@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises"
 
 const API_ERROR = "model API request failed: HTTP 502 Bad Gateway: unexpected end of JSON input"
 
-for (const history of ["model-request-blocked", "legacy-model-request-blocked"]) {
+for (const history of ["model-request-blocked", "legacy-model-request-blocked", "filtered-error", "filtered-incomplete"]) {
   test(`phone shows one safety notice for ${history} after reopening`, async ({ page }, info) => {
     await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "zh"))
     await page.goto(`/?mock=1&tick=0&history=${history}`)
@@ -15,7 +15,7 @@ for (const history of ["model-request-blocked", "legacy-model-request-blocked"])
       await expect(notice).toHaveCount(1)
       await expect(notice).toBeVisible()
       await expect(transcript.getByRole("button", { name: "重试", exact: true })).toHaveCount(0)
-      await expect(transcript).not.toContainText(/integration security guard|model_request_blocked/)
+      await expect(transcript).not.toContainText(/integration security guard|model_request_blocked|content filtering/)
       await writeFile(info.outputPath(`request-blocked-${phase}.png`), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
       if (phase === "initial") await page.reload()
     }

@@ -12,6 +12,7 @@ import (
 )
 
 func TestGatewaySafetyRefusalRequiresTheModelStatusAndGuardMessage(t *testing.T) {
+	const filter = "the model response was stopped by content filtering"
 	const message = "Request blocked by the integration security guard."
 	for _, tc := range []struct {
 		name string
@@ -23,6 +24,11 @@ func TestGatewaySafetyRefusalRequiresTheModelStatusAndGuardMessage(t *testing.T)
 		{"provider permission", &einoopenai.APIError{HTTPStatusCode: http.StatusForbidden, Message: "model access denied"}, false},
 		{"server failure", &openai.APIError{HTTPStatusCode: http.StatusBadGateway, Message: message}, false},
 		{"untyped error", errors.New(message), false},
+		{"exact stream refusal", &openai.APIError{Code: "server_error", Message: filter}, true},
+		{"untyped refusal", errors.New(filter), false},
+		{"different code", &openai.APIError{Code: "rate_limit_exceeded", Message: filter}, false},
+		{"different message", &openai.APIError{Code: "server_error", Message: filter + " endpoint timed out"}, false},
+		{"bad gateway", &openai.APIError{HTTPStatusCode: http.StatusBadGateway, Code: "server_error", Message: filter}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := isModelRequestBlocked(fmt.Errorf("model request: %w", tc.err)); got != tc.want {
