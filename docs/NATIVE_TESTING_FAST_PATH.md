@@ -39,6 +39,16 @@ make native-smoke-batch PROFILE="$EXISTING_PROFILE" ASSET="$FROZEN_ZIP" \
 - `timing.json` 记录排队及各阶段，`summary.json` 汇总验收，`results.tar` 和请求目录保留原件。失联只轮询原请求。业务失败计入批次且不补跑，清理不明立即停。若有 `~/.zwai-native-leases/<uuid>.pending`，先在其指定目录检查原请求、进程及清理回执。仅核实原请求已结束、无存活子进程、数据已清理并取回证据后，在持有同一宿主锁时归档该文件。永不删除来宾 case 锁。
 - 同一 VM 上绕过新入口的其他脚本仍受原来宾 case 锁保护，不自动进入宿主队列。普通 `make release` 不会自动开始此批次。文件、渲染器、升级等专项仍按下表执行。
 
+### 发布时批量跑专项
+
+按 [发布计划](RELEASE.md#utm-desktop-gate) 固定 ZIP、工具和证据目录。
+先跑 `make release-native VERSION="$VERSION" PLATFORM=macos NATIVE_PLAN="$PLAN"`。
+短期专项可选 `baseline renderer gpu exhaustion`。每轮重新核对来宾、屏幕、候选和资源，
+只复用已验证的静态输入。每项使用独立 case，完整清理后继续。睡眠唤醒和长测仍走下方独立入口。
+Windows 换为 `PLATFORM=windows`，每轮在同一台隔离的 ARM64 来宾依次验收 ARM64 和 AMD64。
+同一平台一次提交所有轮次。失败批次保留，先排查原请求和清理状态，禁止补跑覆盖。
+正式发布继续传相同的 `NATIVE_PLAN`，发布脚本逐平台复核证据与文件。
+
 ## 1. 在 host 冻结输入，先挡住廉价失败
 
 开发可以使用 worktree；`release-verify` 要求 `.git` 为目录的**干净 standalone Git 副本**，拒绝 linked worktree 和缺 VCS 身份的拷贝。以本轮已核对的完整候选为准，不把无关任务或用户主目录当临时验收副本。

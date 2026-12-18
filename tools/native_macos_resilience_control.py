@@ -16,7 +16,7 @@ import time
 import uuid
 
 PHASES = ("baseline", "renderer", "gpu", "exhaustion", "sleepwake", "soak")
-DEPENDENCIES = ("native_macos_resilience_background.py", "native_macos_resilience_worker.py",
+DEPENDENCIES = ("native_macos_resilience_case.py", "native_macos_resilience_background.py", "native_macos_resilience_worker.py",
                 "native_macos_resilience_fault.py", "native_macos_resilience_phases.py", "native_macos_resilience_soak.py",
                 "native_macos_input_evidence.py")
 

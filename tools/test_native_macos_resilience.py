@@ -121,11 +121,11 @@ class ResilienceTests(unittest.TestCase):
         self.assertEqual(resilience.read_json(claim / "claim.json"), dict(identity="original"))
 
     def test_background_and_worker_sources_are_frozen_and_missing_or_mutated_dependencies_refuse_resume(self):
-        for name in ("native_macos_resilience_background.py", "native_macos_resilience_worker.py", "native_macos_resilience_fault.py", "native_macos_resilience_phases.py", "native_macos_resilience_soak.py", "native_macos_input_evidence.py"):
+        for name in ("native_macos_resilience_background.py", "native_macos_resilience_worker.py", "native_macos_resilience_fault.py", "native_macos_resilience_phases.py", "native_macos_resilience_soak.py", "native_macos_input_evidence.py", "native_macos_resilience_case.py"):
             (self.root / name).write_text("identified helper " + name)
         with mock.patch.object(resilience, "HERE", self.root):
             dependencies = resilience.dependency_hashes()
-            self.assertEqual(set(dependencies), {"native_macos_resilience_background.py", "native_macos_resilience_worker.py", "native_macos_resilience_fault.py", "native_macos_resilience_phases.py", "native_macos_resilience_soak.py", "native_macos_input_evidence.py"})
+            self.assertEqual(set(dependencies), {"native_macos_resilience_background.py", "native_macos_resilience_worker.py", "native_macos_resilience_fault.py", "native_macos_resilience_phases.py", "native_macos_resilience_soak.py", "native_macos_input_evidence.py", "native_macos_resilience_case.py"})
             resilience.validate_dependencies(dict(dependencies=dependencies))
             with self.assertRaisesRegex(RuntimeError, "dependencies"):
                 resilience.validate_dependencies({})
@@ -175,7 +175,7 @@ class ResilienceTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(resilience.soak,"begin_tick",return_value={}))
                 ticks=stack.enter_context(mock.patch.object(resilience.soak,"record_tick",side_effect=[dict(seq=1),dict(seq=2)]))
                 finish=stack.enter_context(mock.patch.object(resilience.soak,"finish"))
-                stack.enter_context(mock.patch.object(resilience.time,"monotonic",side_effect=[0,1,64801]))
+                stack.enter_context(mock.patch.object(resilience.time,"monotonic",side_effect=[0,0,0,1,64801]))
                 sleep=stack.enter_context(mock.patch.object(resilience.time,"sleep"))
                 (directory/"engine.json").write_text(json.dumps(dict(pid=9)))
                 self.assertEqual(resilience.scenario(argparse.Namespace(campaign=campaign,phase=phase,timeout=180)),0)
@@ -259,14 +259,24 @@ class ResilienceTests(unittest.TestCase):
         self.assertEqual(failure["case_id"], "case-a")
         self.assertIn("public ready missing", failure["error"])
 
+    def test_trimmed_opening_requires_the_same_complete_trace(self):
+        row = dict(id="new", thread_id="thread", seq=2, status="done", user_text="input", final="", model="offline")
+        full = dict(row, final="complete")
+        self.assertEqual(resilience.complete_turn(row, {"turn": full}), full)
+        for key in ("id", "thread_id", "user_text", "status", "model", "seq", "error"):
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                resilience.complete_turn(row, {"turn": dict(full, **{key: "other"})})
+        with self.assertRaises(RuntimeError):
+            resilience.complete_turn(dict(row, final="different"), {"turn": full})
+
     def test_explicit_send_checks_the_existing_trimmed_transport_body_after_exact_draft_input(self):
         text = "  native draft 中文  "
         context = dict(evidence=self.root, origin="http://127.0.0.1:12345")
-        turn = dict(id="turn-new", thread_id="thread-a", status="done", user_text=text.strip(), final="Completed", error="")
+        turn = dict(id="turn-new", thread_id="thread-a", seq=1, model="mock", status="done", user_text=text.strip(), final="Completed", error="")
         result = dict(turn_ids=[])
         with mock.patch.object(resilience, "native", return_value=dict(values=[text], text="Completed")), \
                 mock.patch.object(resilience, "turn_rows", side_effect=[[], [turn]]), \
-                mock.patch.object(resilience, "api", return_value=dict(llm_calls=[dict(model="mock")])):
+                mock.patch.object(resilience, "api", return_value=dict(turn=turn, llm_calls=[dict(model="mock")])):
             self.assertEqual(resilience.submit(context, text, 1, result), turn)
         self.assertEqual(result["turn_ids"], ["turn-new"])
 

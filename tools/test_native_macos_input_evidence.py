@@ -35,7 +35,7 @@ class InputEvidenceTests(unittest.TestCase):
             self.draft_path: (json.dumps(dict(draft=self.draft)).encode(), "application/json"),
             self.draft_path + "/files/file-a": (self.binary, "application/octet-stream"),
             self.draft_path + "/files/image-a": (self.image, "image/png"),
-            "/api/threads/thread-a/files": (json.dumps(dict(files=[dict(path="uploads/input.bin", name="input.bin",
+            "/api/threads/thread-a/files?dir=uploads": (json.dumps(dict(files=[dict(path="uploads/input.bin", name="input.bin",
                 size=len(self.binary), uploaded=True, dir=False)])).encode(), "application/json"),
             "/api/threads/thread-a/download/uploads/input.bin": (self.binary, "application/octet-stream"),
             "/api/threads/thread-a/input-images/img-a": (self.image, "image/png"),
