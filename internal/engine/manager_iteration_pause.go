@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -35,15 +36,23 @@ func pauseReason(reason string) string {
 	return "iterations"
 }
 
+type iterationPause struct {
+	Limit   int    `json:"limit"`
+	Extend  int    `json:"extend_by"`
+	Reason  string `json:"reason"`
+	PauseID string `json:"continue_pause_id"`
+	Detail  string `json:"detail,omitempty"`
+}
+
 // waitToExtend pauses the turn at the tool-round cap until the human
 // extends it, declines, or interrupts. The channel is installed before the
 // event is recorded so a client that reacts to the event cannot land on
 // ContinueTurn before anyone is listening.
 func (rt *runtime) waitToExtend(ctx context.Context, turn *store.Turn, used, extend int, steered ...*swarm.Registry) bool {
-	return rt.waitToExtendReason(ctx, turn, used, extend, "iterations", steered...)
+	return rt.waitToExtendReason(ctx, turn, used, extend, "iterations", "", steered...)
 }
 
-func (rt *runtime) waitToExtendReason(ctx context.Context, turn *store.Turn, used, extend int, reason string, steered ...*swarm.Registry) bool {
+func (rt *runtime) waitToExtendReason(ctx context.Context, turn *store.Turn, used, extend int, reason, detail string, steered ...*swarm.Registry) bool {
 	ch := make(chan bool, 1)
 	pauseID := store.NewID("pause")
 	rt.mu.Lock()
@@ -62,11 +71,15 @@ func (rt *runtime) waitToExtendReason(ctx context.Context, turn *store.Turn, use
 		rt.mu.Unlock()
 	}()
 
-	body := fmt.Sprintf(`{"limit":%d,"extend_by":%d,"reason":%q,"continue_pause_id":%q}`, used, extend, pauseReason(reason), pauseID)
+	pause := iterationPause{Limit: used, Extend: extend, Reason: pauseReason(reason), PauseID: pauseID}
+	if pause.Reason == "classification_deferred" && (blockedAnswerDetail(detail) || detail == "unavailable" || detail == "attempts") {
+		pause.Detail = detail
+	}
+	body, _ := json.Marshal(pause)
 	rt.engine.record(store.Event{
 		ThreadID: rt.threadID, TurnID: turn.ID,
 		Kind: KindMaxIterations, AgentID: swarm.DefaultManagerID,
-		Text: body,
+		Text: string(body),
 	})
 
 	select {

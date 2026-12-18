@@ -119,19 +119,32 @@ func TestScheduleAnswerRecoveryWaitIsCappedAndCancellable(t *testing.T) {
 }
 
 func TestScheduleAnswerRecoveryCannotInventADurableRetryOnStorageFailure(t *testing.T) {
-	e, _, _ := newScheduleAnswerTimingFixture(t, 40, 1, func(w http.ResponseWriter, _ *http.Request, _ int32) { w.WriteHeader(http.StatusServiceUnavailable) })
-	th, _ := e.CreateThread("retry storage failure", "", "")
-	turn := mustStoredTurn(t, e, th.ID, store.Turn{})
-	row := &store.PendingScheduleAnswer{ID: "retry-storage", ThreadID: th.ID, TurnID: turn.ID, Kind: "answer", Payload: `{}`}
-	if err := e.store.SavePendingScheduleAnswer(row); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.store.DB().Exec("CREATE TRIGGER refuse_private_retry BEFORE UPDATE ON pending_schedule_answers BEGIN SELECT RAISE(ABORT, 'retry persistence unavailable'); END").Error; err != nil {
-		t.Fatal(err)
-	}
-	_, failure := e.runtimeFor(th.ID).verifyPendingScheduleAnswer(context.Background(), turn, row, &pendingScheduleAnswer{Text: []string{timingFixtureAnswer}})
-	if failure == nil || failure.Code != "answer_storage_failed" {
-		t.Fatalf("unwritten recovery attempt became durable: %+v", failure)
+	for _, status := range []int{http.StatusServiceUnavailable, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			e, _, _ := newScheduleAnswerTimingFixture(t, 40, 1, func(w http.ResponseWriter, _ *http.Request, _ int32) { w.WriteHeader(status) })
+			th, _ := e.CreateThread("retry storage failure", "", "")
+			turn := mustStoredTurn(t, e, th.ID, store.Turn{})
+			row := &store.PendingScheduleAnswer{ID: "retry-storage", ThreadID: th.ID, TurnID: turn.ID, Kind: "answer", Payload: `{}`}
+			if err := e.store.SavePendingScheduleAnswer(row); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.store.DB().Exec("CREATE TRIGGER refuse_private_retry BEFORE UPDATE ON pending_schedule_answers BEGIN SELECT RAISE(ABORT, 'retry persistence unavailable'); END").Error; err != nil {
+				t.Fatal(err)
+			}
+			_, failure := e.runtimeFor(th.ID).verifyPendingScheduleAnswer(context.Background(), turn, row, &pendingScheduleAnswer{Text: []string{timingFixtureAnswer}})
+			if failure == nil || failure.Code != "answer_storage_failed" {
+				t.Fatalf("unwritten recovery attempt became durable: %+v", failure)
+			}
+			events, err := e.store.ListTurnEvents(turn.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, event := range events {
+				if event.Kind == KindModelBackoff || event.Kind == KindMaxIterations {
+					t.Fatal("recorded an uncommitted decision")
+				}
+			}
+		})
 	}
 }
 

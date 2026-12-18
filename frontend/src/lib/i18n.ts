@@ -45,6 +45,7 @@ const NOTICE_EXACT: Record<string, MessageKey> = {
   "Continuing from the failed step.": "notice.failureContinued",
   "Waiting before retrying the model request.": "notice.modelBackoffUnknown",
   "Waiting to check the unpublished answer again.": "notice.scheduleAnswerBackoffUnknown",
+  "Verification was blocked. The answer was not published.": "notice.scheduleAnswerBlocked",
   "Answer verification was deferred. The unpublished answer is retained.": "notice.scheduleAnswerDeferred",
   "The verification response was invalid. The unpublished answer is retained.": "notice.scheduleAnswerDeferredInvalid",
   "The verification request failed. The unpublished answer is retained.": "notice.scheduleAnswerDeferredUnavailable",

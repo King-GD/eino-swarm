@@ -18,11 +18,12 @@ type Input = {
 
 // An actor/step protocol, independent of the human task. The correction waits
 // at the fixture boundary until the browser has observed its live SSE notice.
-export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, secondPolicyFailures = [], unavailable = false, uncorrected = false, invalid }: {
+export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, secondPolicyFailures = [], unavailable = false, forbidden = false, uncorrected = false, invalid }: {
   secondPolicyDelayMS?: number
   secondPolicyFailures?: number[]
   invalid?: "original" | "both"
   unavailable?: boolean
+  forbidden?: boolean
   uncorrected?: boolean
 } = {}) {
   const errors: string[] = []
@@ -50,6 +51,13 @@ export async function startScheduleAnswerFixture({ secondPolicyDelayMS = 0, seco
         if (system.startsWith("## Schedule answer claims")) {
           if (input.stream || input.tools?.length || input.tool_choice !== "none" || input.messages.length !== 2 || input.messages[0].role !== "system" || input.messages[1].role !== "user") throw new Error("Claim policy must remain a separate read-only request")
           checks += 1
+          if (forbidden) {
+            const candidate = JSON.parse(input.messages[1].content ?? "").messages
+            if (candidate?.length !== 1 || candidate[0] !== unsupportedScheduleAnswer) throw new Error("Unexpected forbidden candidate")
+            res.writeHead(403, { "Content-Type": "application/json" })
+            res.end(JSON.stringify({ error: { message: "Request blocked by the integration security guard.", type: "private-diagnostic" } }))
+            return
+          }
           if (invalid) {
             const request = JSON.parse(input.messages[1].content ?? "") as {
               messages?: string[]

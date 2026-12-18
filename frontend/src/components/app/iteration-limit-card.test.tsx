@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { emptyTranscript, type Block } from "@/lib/transcript"
+import { parseIterationLimit } from "@/lib/transcript-pulse"
 import { useApp } from "@/store/app"
 import { useSettingsSheet } from "@/store/settings-sheet"
 import { IterationLimitCard } from "./iteration-limit-card"
@@ -101,12 +102,11 @@ it("does not call a deferred answer check the manager round cap", () => {
   const { rerender } = render(<IterationLimitCard block={deferred} />)
   const card = screen.getByTestId("iteration-limit")
   expect(card).toHaveTextContent("答复核对已暂缓")
-  expect(card).toHaveTextContent("主管工具回合上限仍是 2000")
-  expect(card).toHaveTextContent("这一轮已用 80 轮")
-  expect(card).not.toHaveTextContent("已到主管工具回合上限")
+  expect(card).not.toHaveTextContent(/80|2000|主管工具回合|上限/)
   expect(screen.queryByRole("button", { name: "主管工具回合" })).not.toBeInTheDocument()
   rerender(<IterationLimitCard block={{ ...deferred, confirm: { ...deferred.confirm!, pending: false } }} />)
-  expect(screen.getByTestId("iteration-limit")).toHaveTextContent("已停止")
+  expect(card).toHaveTextContent("已停止")
+  expect(card).not.toHaveTextContent(/80|2000|主管工具回合|上限/)
   expect(screen.queryByRole("button", { name: "主管工具回合" })).not.toBeInTheDocument()
 })
 
@@ -116,4 +116,28 @@ it("keeps the setting link after stopping at the cap", () => {
   expect(screen.getByTestId("iteration-limit")).toHaveTextContent("下次暂停前可在这里改")
   fireEvent.click(screen.getByRole("button", { name: "主管工具回合" }))
   expect(useSettingsSheet.getState()).toMatchObject({ open: true, section: "swarm", focus: "manager_max_iterations" })
+})
+
+it.each([
+  ["security_guard", "上游安全策略拦截，HTTP 403"],
+  ["forbidden", "上游拒绝请求，HTTP 403"],
+  ["content_filter", "上游内容过滤"],
+  ["unavailable", "核对请求连续失败"],
+  ["attempts", "多次核对未成功"],
+  ["private-fragment", "答复核对已暂缓"],
+])("restores and settles a deferred verification card for %s", (detail, reason) => {
+  useApp.setState({ status: { running: true, awaiting_continue: true, turn_id: "turn", continue_pause_id: "pause" }, locale: "zh" })
+  const pause = parseIterationLimit({ kind: "max_iterations", agent_id: "manager", thread_id: "thread", turn_id: "turn", seq: 1, created_at: block.at,
+    text: JSON.stringify({ limit: 80, extend_by: 2000, reason: "classification_deferred", detail, continue_pause_id: "pause" }) })!
+  const card = (pending: boolean, continued = false) =>
+    <IterationLimitCard block={{ ...rounds, confirm: { ...pause, pending, continued } }} />
+  const { rerender } = render(card(true))
+  expect(screen.getByRole("button", { name: "核对暂缓后停止这一轮" })).toBeEnabled()
+  for (const [node, label] of [[card(true), "继续本轮，还是停止？"], [card(false), "已停止"], [card(false, true), "已继续"]] as const) {
+    rerender(node)
+    const text = screen.getByTestId("iteration-limit")
+    expect(text).toHaveTextContent(reason)
+    expect(text).toHaveTextContent(label)
+    expect(text).not.toHaveTextContent(/80|2000|主管工具回合|上限|设置|private-fragment/)
+  }
 })

@@ -160,7 +160,7 @@ func TestDeferredOrdinaryAnswerRequiresHumanContinuation(t *testing.T) {
 			}
 			result := make(chan outcome, 1)
 			go func() {
-				messages, budget, err := rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, []adk.Message{schema.UserMessage("Inspect current state.")}, 20, 900, action == "already-approved")
+				messages, budget, err := rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, []adk.Message{schema.UserMessage("Inspect current state.")}, 20, 900, action == "already-approved", "unavailable")
 				result <- outcome{messages, budget, err}
 			}()
 			if action != "already-stopped" && action != "already-approved" && action != "already-steered" {

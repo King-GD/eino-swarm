@@ -78,3 +78,28 @@ test("the live pause stays actionable when its cap event is outside the snapshot
   await expect(page.getByTestId("transcript")).toContainText("The paused turn resumed.")
   await expect(card.getByRole("button")).toHaveCount(0)
 })
+
+for (const locale of ["en", "zh"]) {
+  test(`blocked verification keeps its reason after reopening and stopping: ${locale}`, async ({ page }, info) => {
+    const zh = locale === "zh"
+    await page.addInitScript((lang) => localStorage.setItem("zwai.phone.locale", lang), locale)
+    await page.goto("/?mock=1&tick=0&history=iteration-limit&verification=blocked")
+    const card = page.getByTestId("iteration-limit")
+    const reason = zh ? /上游安全策略拦截，HTTP 403/ : /upstream security policy \(HTTP 403\)/
+    await expect(card).toContainText(reason)
+    const title = await page.getByRole("heading", { level: 1 }).textContent()
+    await page.getByRole("button", { name: zh ? "返回" : "Back", exact: true }).click()
+    await page.getByRole("button", { name: `${zh ? "打开" : "Open"} ${title}`, exact: true }).first().click()
+    await expect(card).toContainText(reason)
+    await expect(card).not.toContainText(/2000|主管工具回合|rounds|Settings|设置|上限/)
+    const notice = page.getByTestId("backoff-notice")
+    await notice.getByRole("button", { name: zh ? "重试说明" : "Retry details" }).click()
+    await expect(notice.getByRole("region")).toContainText(zh ? /HTTP 403.*不会自动重试/ : /HTTP 403.*not be retried automatically/)
+    await capture(page, info, "blocked-verification.png")
+    await card.getByRole("button", { name: zh ? "核对暂缓后停止这一轮" : "Stop after deferred answer verification" }).click()
+    await expect(card).toContainText(zh ? "已停止" : "was stopped")
+    await expect(card).toContainText(reason)
+    await expect(card).not.toContainText(/2000|主管工具回合|rounds|Settings|设置|上限/)
+    await expect(card.getByRole("button")).toHaveCount(0)
+  })
+}

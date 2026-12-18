@@ -10,6 +10,7 @@ import (
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/timing"
 	"github.com/cloudwego/eino/schema"
@@ -32,7 +33,9 @@ type pendingScheduleAnswer struct {
 	HistoryReport  *pendingHistoryReport  `json:"history_report,omitempty"`
 }
 
-const scheduleAnswerDeferredCue = "The runtime deferred read-only verification of an unpublished answer after its verification budget was exhausted. That candidate remains private and is not a delivered answer or evidence. Continue the authorized task in this same turn from actual tool receipts and existing workers. Do not rerun completed tools, recreate workers, or repeat scheduling changes to reconstruct the withheld answer. This is not a finding that its claims were false."
+const scheduleAnswerDeferredCue = "The runtime deferred read-only verification of an unpublished answer after its verification budget was exhausted." + deferredAnswerInstructions
+const scheduleAnswerBlockedCue = "The upstream service refused read-only verification of an unpublished answer." + deferredAnswerInstructions
+const deferredAnswerInstructions = " That candidate remains private and is not a delivered answer or evidence. Continue the authorized task in this same turn from actual tool receipts and existing workers. Do not rerun completed tools, recreate workers, or repeat scheduling changes to reconstruct the withheld answer. This is not a finding that its claims were false."
 
 func (e *Engine) savePendingScheduleAnswer(turn *store.Turn, kind, id string, payload pendingScheduleAnswer) (*store.PendingScheduleAnswer, *scheduleAnswerError) {
 	payload.Version = 1
@@ -131,20 +134,35 @@ func (rt *runtime) verifyPendingScheduleAnswer(ctx context.Context, turn *store.
 		if ctx.Err() != nil {
 			return nil, interruptedScheduleAnswer(ctx)
 		}
-		if failure == nil && row.Attempts > 0 {
-			e.recordScheduleAnswerBackoff(turn, row, "classification_recovered", "", 0, nil)
+		if failure == nil {
+			if row.Attempts > 0 {
+				e.recordScheduleAnswerBackoff(turn, row, "classification_recovered", "", 0, nil)
+			}
+			return evidence, nil
 		}
-		if failure == nil || (failure.Code != "classification_unavailable" && failure.Code != "classification_invalid") {
+		switch failure.Code {
+		case "classification_blocked":
+			// Count the observed request, but never manufacture an exhausted
+			// retry budget or schedule a timer for a refused candidate.
+			if err := e.store.SetScheduleAnswerRecovery(row.ID, row.Attempts+1, 0, 0, time.Time{}, true); err != nil {
+				return nil, &scheduleAnswerError{Code: "answer_storage_failed", Cause: err}
+			}
+			row.Attempts++
+			row.ClassificationFailures, row.ClassificationInvalids = 0, 0
+			row.State, row.RetryAt = "deferred", time.Time{}
+			last := &scheduleAnswerFailureReason{Code: failure.Code, HTTPStatus: provider.HTTPStatus(failure.Cause)}
+			e.recordScheduleAnswerBackoff(turn, row, "classification_deferred", failure.Detail, 0, last)
+			return nil, &scheduleAnswerError{Code: "classification_deferred", Detail: failure.Detail, Cause: failure}
+		case "classification_unavailable":
+			row.ClassificationFailures++
+			row.ClassificationInvalids = 0
+		case "classification_invalid":
+			row.ClassificationFailures = 0
+			row.ClassificationInvalids++
+		default:
 			return evidence, failure
 		}
 		row.Attempts++
-		if failure.Code == "classification_unavailable" {
-			row.ClassificationFailures++
-			row.ClassificationInvalids = 0
-		} else {
-			row.ClassificationFailures = 0
-			row.ClassificationInvalids++
-		}
 		delay := scheduleAnswerRecoveryDelay(row.Attempts)
 		row.RetryAt = clock.Now().UTC().Add(delay)
 		detail := scheduleAnswerDeferralDetail(row)

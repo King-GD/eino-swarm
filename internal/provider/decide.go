@@ -14,6 +14,12 @@ import (
 
 const decisionsPath = "/decisions"
 
+type decisionHTTPError int
+
+func (status decisionHTTPError) Error() string {
+	return fmt.Sprintf("provider: decisions failed (%d %s)", status, http.StatusText(int(status)))
+}
+
 type decisionQuestion struct {
 	Type         string `json:"type"`
 	Name         string `json:"name"`
@@ -79,7 +85,7 @@ func requestDecision(ctx context.Context, prov config.Provider, decision decisio
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("provider: decisions failed (%d %s)", resp.StatusCode, http.StatusText(resp.StatusCode))
+		return nil, decisionHTTPError(resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {

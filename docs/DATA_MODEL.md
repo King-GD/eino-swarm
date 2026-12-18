@@ -634,12 +634,16 @@ consecutive count or pause outcome. Raw policy output is never a receipt.
 | `ordinal` | int64, unique with `turn_id` | assigned as that turn's `MAX(ordinal)+1` inside the save transaction. Determines insertion/recovery order; caller values, clock rollback and equal timestamps cannot change it |
 | `kind` | text | `answer` or `report` |
 | `payload` | text | latest answer's private versioned JSON while the turn is running; contains original answer ID, candidate text/events, Final/Transcript and max-iteration state. Reports retain their distinct committed-rearm IDs and original tool-call/result receipt. Cleared by the successful terminal transaction |
-| `state` | text | `pending`, `deferred`, `accepted` or `rejected`; deferred releases candidate execution at either consecutive failure cap or the total-attempt cap while retaining unpublished bytes. Terminal turns retain lightweight receipts, with pending/deferred changed to rejected |
+| `state` | text | `pending`, `deferred`, `accepted` or `rejected`; deferred releases candidate execution on HTTP 403, explicit content filtering or an exhausted verification budget while retaining unpublished bytes. Terminal turns retain lightweight receipts, with pending/deferred changed to rejected |
 | `created_at` | time | immutable wall-clock diagnostic; does not decide candidate order |
 | `attempts` | int | persisted classifier recovery count, never decreased by a stale retry write |
 | `classification_failures` | int | consecutive `classification_unavailable` request failures; invalid output resets it. Saved atomically with the other count, retry time and deferred decision; local storage/configuration failures do not consume it |
 | `classification_invalids` | int | consecutive `classification_invalid` responses; a request failure resets it. Defaults to zero for existing rows; separate from the transport-failure budget |
 | `retry_at` | time | next pending-candidate retry time; restart waits out the remaining delay. A deferred candidate is not retried |
+
+A blocked check counts one attempt, resets both consecutive counts and clears
+`retry_at` atomically with deferral. The original turn's `model_backoff`
+receipt identifies the reason without copying the rejected request.
 
 Saving checks the owning thread, running turn and durable Stop receipt in the
 same transaction. Reusing an ID cannot replace its owner, kind or payload and
@@ -828,10 +832,12 @@ same candidate as its earlier waits and does not carry candidate prose. Invalid 
 is one of `missing_message`, `json`, `trailing`, `claim_list`, `claim_meaning`,
 `claim_shape`, `unspecified_scope_quote`, `scope_quote`, `schedule_id`,
 `quote_not_in_candidate`, `next_run_at`, `scheduled_result` or `decision_response`. Deferred
-`detail` identifies the limit as `unavailable`, `invalid` or `attempts`.
+`detail` identifies either the exhausted budget (`unavailable`, `invalid` or
+`attempts`) or the refusal (`security_guard`, `forbidden` or `content_filter`).
 `last_failure` carries the final attempt's code and optional allowlisted
-invalid detail on deferral. It remains absent when older recovery records
-lack evidence for that attempt. Candidate attempts are independent
+invalid detail on deferral. A refusal records `classification_blocked` and
+includes `http_status:403` only for an actual HTTP 403. Older recovery records
+may lack evidence for that attempt and omit `last_failure`. Candidate attempts are independent
 of origin generations. Classifier calls bypass the origin gate and implicit
 HTTP reconnect entirely. These events contain identity/decision metadata, never
 raw decoder errors, model response text, quotes or the private candidate payload.

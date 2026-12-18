@@ -16,6 +16,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Answer verification now defers immediately on HTTP 403 or an explicit
+  content filter. Trace omits upstream error bodies. Desktop, Web and paired
+  phones show the reason and keep round limits off verification pauses.
+
 - Desktop, Web and phone chat show one safety notice when a Responses stream
   stops for content filtering. Affected turns no longer offer **Retry**,
   including when reopening a paired conversation saved by an older client.

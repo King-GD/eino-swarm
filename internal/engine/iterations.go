@@ -27,6 +27,9 @@ type limitStopError struct {
 }
 
 func (e limitStopError) Error() string {
+	if e.Reason == "classification_deferred" {
+		return "interrupted"
+	}
 	if e.Reason == "workers_uncollected" {
 		return "stopped before collecting worker results"
 	}
@@ -123,7 +126,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		if paused.CapDecision != nil {
 			proceed = *paused.CapDecision
 		} else {
-			proceed = rt.waitToExtendReason(ctx, turn, paused.CapUsed, paused.CapExtend, pauseReason(paused.CapReason))
+			proceed = rt.waitToExtendReason(ctx, turn, paused.CapUsed, paused.CapExtend, paused.CapReason, paused.CapDetail)
 			// A new human continuation is later work, outside the startup
 			// snapshot. Read its durable allowance receipt from the live log.
 			snapshots = nil
@@ -142,6 +145,8 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 		reason := ""
 		if collectionPause != nil {
 			reason = "workers_uncollected"
+		} else if paused != nil {
+			reason = paused.CapReason
 		}
 		return swarm.RunResult{}, limitStopError{Used: used, Reason: reason}
 	}
@@ -198,7 +203,11 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	}
 	if pending != nil && pending.State == "deferred" {
 		if delivery == scheduleDeliveryNormal {
-			messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, messages, used, budget, paused != nil && proceed)
+			detail := restoredAnswerDetail(pending, firstRestore(snapshots))
+			if paused != nil && paused.CapReason == "classification_deferred" {
+				detail = paused.CapDetail
+			}
+			messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, messages, used, budget, paused != nil && proceed, detail)
 			if err != nil {
 				return res, err
 			}
@@ -533,7 +542,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 					runErr = adk.ErrExceedMaxIterations
 				}
 			default:
-				messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, res, messages, used, budget, false)
+				messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, res, messages, used, budget, false, failure.Detail)
 				if err != nil {
 					return res, err
 				}

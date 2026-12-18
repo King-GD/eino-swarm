@@ -1,3 +1,4 @@
+import { verificationPauseText } from "@/lib/answer-verification"
 import { Button } from "@/components/ui/button"
 import { MANAGER_ROUNDS_SETTINGS_KEY } from "@/lib/manager-rounds"
 import { useT } from "@/lib/use-t"
@@ -37,7 +38,7 @@ export function IterationLimitCard({ block }: { block: Block }) {
             : closing ? "transcript.collectionClosing"
             : "transcript.collectionStopped")
           : deferred
-            ? t(block.confirm?.pending ? "transcript.deferredAsk" : continued ? "transcript.deferredContinued" : "transcript.deferredStopped", { limit, extendBy })
+            ? verificationPauseText(t, block.confirm!)
             : t("transcript.limitAsk", { limit, extendBy })}
       </p>
       {open ? (
