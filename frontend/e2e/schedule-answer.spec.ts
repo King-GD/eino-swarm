@@ -441,7 +441,7 @@ test("repeated invalid scope quotes explain why the answer was withheld live and
   }
 })
 
-test("a forbidden verification pauses immediately and keeps its reason through reload and Stop", async ({ page, request }, info) => {
+test("a forbidden verification ends immediately with the shield notice and keeps its receipt in Trace", async ({ page, request }, info) => {
   test.skip(process.env.ZWAI_E2E_SCHEDULE_ANSWER !== "1", "requires the offline answer admission fixture")
   const fixture = await startScheduleAnswerFixture({ forbidden: true })
   let threadID = ""
@@ -456,26 +456,28 @@ test("a forbidden verification pauses immediately and keeps its reason through r
     threadID = (await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")) ?? ""
     await composer(page).fill("Inspect the task state.")
     await composer(page).press("Enter")
-    const card = page.getByTestId("iteration-limit")
-    const notice = page.getByTestId("backoff-notice")
-    const assertPaused = async () => {
-      await expect(card).toContainText("upstream security policy (HTTP 403)")
-      await expect(card).not.toContainText(/rounds|limit|Settings|2000/)
-      await expect(card.getByRole("button")).toHaveCount(2)
-      await expect(notice).toHaveCount(1)
-      await expect(notice).toContainText("Verification was blocked. The answer was not published.")
-      await expect(page.getByTestId("transcript")).not.toContainText(unsupportedScheduleAnswer)
+    const transcript = page.getByTestId("transcript")
+    const shield = transcript.getByRole("status").filter({ hasText: "This request couldn’t be processed due to safety restrictions." })
+    const assertBlocked = async () => {
+      await expect(shield).toHaveCount(1)
+      await expect(shield.locator("svg")).toHaveCount(1)
+      await expect(page.getByTestId("iteration-limit")).toHaveCount(0)
+      await expect(page.getByTestId("backoff-notice")).toHaveCount(0)
+      await expect(transcript.getByRole("button", { name: "Retry" })).toHaveCount(0)
+      await expect(transcript).not.toContainText(/HTTP 403|Verification was blocked|rounds|limit|Settings|2000/)
+      await expect(transcript).not.toContainText(unsupportedScheduleAnswer)
       expect(fixture.state()).toEqual({ managerRequests: 1, checks: 1 })
     }
-    await assertPaused()
-    await notice.getByRole("button", { name: "Retry details" }).click()
-    await expect(notice.getByRole("region")).toContainText(/HTTP 403.*not be retried automatically/)
+    await assertBlocked()
     await writeFile(info.outputPath("blocked-verification.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
     await reloadOpenConversation(page)
-    await assertPaused()
+    await assertBlocked()
     const { status } = await (await request.get(`/api/threads/${threadID}`)).json()
-    expect(status.awaiting_continue).toBe(true)
-    const trace: Trace = await (await request.get(`/api/trace/${status.turn_id}`)).json()
+    expect(status.running).toBe(false)
+    expect(status.awaiting_continue).toBeFalsy()
+    const { turns } = await (await request.get(`/api/threads/${threadID}/turns`)).json()
+    const turnID = turns.at(-1).id as string
+    const trace: Trace = await (await request.get(`/api/trace/${turnID}`)).json()
     expect(JSON.stringify(trace)).not.toContain(unsupportedScheduleAnswer)
     expect(JSON.stringify(trace)).not.toMatch(/private-diagnostic|## Schedule answer claims|integration security guard/)
     const checks = trace.llm_calls.filter((call) => call.agent_id === "schedule-answer-policy")
@@ -485,14 +487,6 @@ test("a forbidden verification pauses immediately and keeps its reason through r
     expect(backoffs).toHaveLength(1)
     expect(JSON.parse(backoffs[0].text!)).toMatchObject({ code: "classification_deferred", detail: "security_guard", wait_ms: 0,
       last_failure: { code: "classification_blocked", http_status: 403 } })
-    await card.getByRole("button", { name: "Stop after deferred answer verification" }).click()
-    await expect(card).toContainText("was stopped")
-    await reloadOpenConversation(page)
-    await expect(card).toContainText("was stopped")
-    await expect(card).toContainText("HTTP 403")
-    await expect(card).not.toContainText(/rounds|limit|Settings|2000/)
-    await expect(card.getByRole("button")).toHaveCount(0)
-    expect(fixture.state()).toEqual({ managerRequests: 1, checks: 1 })
     expect(fixture.errors).toEqual([])
   } finally {
     if (threadID) await request.post(`/api/threads/${threadID}/interrupt`, { timeout: 5000 }).catch(() => undefined)

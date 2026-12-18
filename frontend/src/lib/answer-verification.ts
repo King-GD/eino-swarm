@@ -9,11 +9,15 @@ export function verificationDetail(value: unknown): VerificationDetail | undefin
   return blockedDetails.find((detail) => detail === value)
 }
 
+export function isBlockedVerificationDetail(detail?: VerificationDetail): detail is BlockedDetail {
+  return detail !== undefined && blockedDetails.some((item) => item === detail)
+}
+
 export const verificationEn = {
   "verification.deferred": "Answer verification was deferred.",
-  "verification.security_guard": "Answer verification was deferred by the upstream security policy (HTTP 403).",
-  "verification.forbidden": "Answer verification was deferred because the upstream service refused the request (HTTP 403).",
-  "verification.content_filter": "Answer verification was deferred by the upstream content filter.",
+  "verification.security_guard": "This reply couldn’t be sent due to safety restrictions.",
+  "verification.forbidden": "This reply couldn’t be sent due to safety restrictions.",
+  "verification.content_filter": "This reply couldn’t be sent due to safety restrictions.",
   "verification.unavailable": "Answer verification was deferred after repeated request failures.",
   "verification.attempts": "Answer verification was deferred after several unsuccessful attempts.",
   "verification.ask": "{reason} Continue this turn or stop?",
@@ -27,9 +31,9 @@ export const verificationEn = {
 
 export const verificationZh: Record<keyof typeof verificationEn, string> = {
   "verification.deferred": "答复核对已暂缓。",
-  "verification.security_guard": "答复核对已暂缓（上游安全策略拦截，HTTP 403）。",
-  "verification.forbidden": "答复核对已暂缓（上游拒绝请求，HTTP 403）。",
-  "verification.content_filter": "答复核对已暂缓（上游内容过滤）。",
+  "verification.security_guard": "这条答复因安全限制未能发出。",
+  "verification.forbidden": "这条答复因安全限制未能发出。",
+  "verification.content_filter": "这条答复因安全限制未能发出。",
   "verification.unavailable": "核对请求连续失败，答复核对已暂缓。",
   "verification.attempts": "多次核对未成功，答复核对已暂缓。",
   "verification.ask": "{reason}继续本轮，还是停止？",

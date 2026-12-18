@@ -29,6 +29,8 @@ const publicHostedToolTimeout = "a hosted tool did not finish before its deadlin
 
 const modelRequestBlocked = "model_request_blocked"
 
+var errAnswerVerificationBlocked = errors.New(modelRequestBlocked)
+
 const filteredResponseMessage = "the model response was stopped by content filtering"
 
 func gatewayGuardMessage(message string) bool {
@@ -43,6 +45,8 @@ func isModelRequestBlocked(err error) bool {
 	var api *einoopenai.APIError
 	var sdk *openai.APIError
 	switch {
+	case errors.Is(err, errAnswerVerificationBlocked):
+		return true
 	case errors.As(err, &incomplete) && incomplete != nil:
 		return incomplete.Reason == provider.ResponsesContentFilter
 	case errors.As(err, &api) && api != nil:

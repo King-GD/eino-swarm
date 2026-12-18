@@ -85,9 +85,9 @@ it("accepts a legacy limit but keeps malformed metadata out of the transcript", 
 })
 
 it.each([
-  ["security_guard", "上游安全策略拦截，HTTP 403"],
-  ["forbidden", "上游拒绝请求，HTTP 403"],
-  ["content_filter", "上游内容过滤"],
+  ["security_guard", "这条答复因安全限制未能发出。"],
+  ["forbidden", "这条答复因安全限制未能发出。"],
+  ["content_filter", "这条答复因安全限制未能发出。"],
   ["unavailable", "核对请求连续失败"],
   ["attempts", "多次核对未成功"],
   ["private-fragment", "答复核对已暂缓"],

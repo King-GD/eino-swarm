@@ -16,6 +16,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Blocked answer verification (HTTP 403 / content filter) now uses the unified
+  friendly shield safety notice instead of technical verification wording or
+  exposing `HTTP 403` in chat. Ordinary turns without pending sub-agents end
+  directly with `model_request_blocked` and no **Continue**/**Stop** card;
+  turns with retained sub-agents keep the pause card with the shield notice.
+  Full blocked-verification receipts remain in Trace and are skipped by phone
+  history paging.
+
 - Answer verification now defers immediately on HTTP 403 or an explicit
   content filter. Trace omits upstream error bodies. Desktop, Web and paired
   phones show the reason and keep round limits off verification pauses.

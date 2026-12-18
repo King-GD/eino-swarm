@@ -1,4 +1,4 @@
-import { blockedDetails, verificationEn } from "./answer-verification"
+import { blockedDetails } from "./answer-verification"
 
 type ModelBackoffNotice =
   | { text: string; cooldownId?: string }
@@ -19,7 +19,13 @@ export function modelBackoffNotice(text?: string): ModelBackoffNotice | undefine
         }
       }
       if (body?.code === "classification_deferred") {
-        if (blockedDetails.some((detail) => detail === body.detail)) return { text: verificationEn["notice.scheduleAnswerBlocked"] }
+        if (blockedDetails.some((detail) => detail === body.detail)) {
+          return {
+            traceOnly: true,
+            candidateId: typeof body.candidate_id === "string" ? body.candidate_id : undefined,
+            waitMs: typeof body.wait_ms === "number" && Number.isFinite(body.wait_ms) ? body.wait_ms : undefined,
+          }
+        }
         const failure = classificationFailureCode(body.last_failure?.code)
           ?? (body.detail === "unavailable" ? "classification_unavailable" : undefined)
         if (failure === "classification_invalid") {
