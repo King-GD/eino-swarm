@@ -13,6 +13,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Keep the composer toolbar on a single row with model-name truncation on narrow
+  panes, and move overflowing inspector tabs into an accessible `More` menu
+  instead of showing a horizontal scrollbar.
 - With translation enabled, the English selection menu on desktop, Web and
   paired phones now offers **Translate**. Chinese text translates into English.
   English words, phrases and sentences get an English explanation and a Chinese

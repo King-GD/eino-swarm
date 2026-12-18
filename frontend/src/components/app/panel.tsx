@@ -1,6 +1,6 @@
 import { toolDisplayName } from "@/lib/i18n"
 import { useTaskPanels } from "@/store/task-panels"
-import { Bot, ArrowDownNarrowWide, ArrowLeft, ArrowUpNarrowWide, ChevronDown } from "lucide-react"
+import { Bot, ArrowDownNarrowWide, ArrowLeft, ArrowUpNarrowWide, ChevronDown, MoreHorizontal } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { AgentPromptButton } from "@/components/app/agent-prompt"
@@ -25,6 +25,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useTranscriptFollow } from "@/lib/follow-scroll"
 import { MANAGER_ID, type AgentState, type TranscriptState } from "@/lib/transcript"
 import type { FileEntry, FileLocation, FileScope, FileView, Meta, Project, Turn, UsageSnapshot } from "@/lib/types"
@@ -55,6 +61,7 @@ import {
 import { useT, type Translate } from "@/lib/use-t"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import { builtinInspectorScopes } from "@/lib/inspector-scopes"
+import { overflowTabs } from "@/lib/overflow-tabs"
 import { cn } from "@/lib/utils"
 import { useTraceFocus } from "@/store/trace-focus"
 import { useApp } from "@/store/app"
@@ -158,6 +165,14 @@ export function RightPanel({
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === "undefined" ? 1280 : window.innerWidth,
   )
+  const [overflowTabIds, setOverflowTabIds] = useState<string[]>([])
+  const tabStripRef = useRef<HTMLDivElement>(null)
+  const measureRowRef = useRef<HTMLDivElement>(null)
+  const moreMeasureRef = useRef<HTMLSpanElement>(null)
+  const tabMeasureRefs = useRef(new Map<string, HTMLSpanElement | null>())
+  const tabTriggerRefs = useRef(new Map<string, HTMLButtonElement | null>())
+  const pendingFocusTab = useRef<string | null>(null)
+  const skipMenuCloseFocus = useRef(false)
   useLayoutEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth)
     onResize()
@@ -211,6 +226,82 @@ export function RightPanel({
       : undefined
   const running = countRunning(transcript)
   const [rosterSort, setRosterSort] = useState<AgentRosterSort>(defaultAgentRosterSort)
+  const tabContentSignature = [
+    ...tabs.map(({ id, label }) => `${id}:${label}`),
+    `running:${running}`,
+    `files:${threadFileTabs.length}`,
+    `mem:${memory?.unread ? t("panel.memoryNew") : ""}`,
+  ].join("\0")
+  useLayoutEffect(() => {
+    const strip = tabStripRef.current
+    const measureRow = measureRowRef.current
+    if (!strip || !measureRow) return
+    const fitTabs = () => {
+      const stripStyle = getComputedStyle(strip)
+      const paddingX = (parseFloat(stripStyle.paddingLeft) || 0) + (parseFloat(stripStyle.paddingRight) || 0)
+      const available = strip.clientWidth - paddingX
+      if (available <= 0) return
+      const widths = tabs.map(({ id }) => {
+        const el = tabMeasureRefs.current.get(id)
+        return el ? Math.ceil(el.getBoundingClientRect().width) : 0
+      })
+      if (widths.some((w) => w <= 0)) return
+      const rowStyle = getComputedStyle(measureRow)
+      const gap = parseFloat(rowStyle.columnGap || rowStyle.gap) || 4
+      const moreWidth = Math.ceil(moreMeasureRef.current?.getBoundingClientRect().width ?? 0) || 32
+      const next = overflowTabs(tabs, widths, available, visibleTab, { gap, moreWidth })
+      setOverflowTabIds((current) => (current.join("\0") === next.join("\0") ? current : next))
+    }
+    fitTabs()
+    const observer = new ResizeObserver(fitTabs)
+    observer.observe(strip)
+    observer.observe(measureRow)
+    for (const { id } of tabs) {
+      const el = tabMeasureRefs.current.get(id)
+      if (el) observer.observe(el)
+    }
+    return () => observer.disconnect()
+  }, [tabContentSignature, visibleTab])
+  useLayoutEffect(() => {
+    const targetId = pendingFocusTab.current
+    if (!targetId || overflowTabIds.includes(targetId)) return
+    const trigger = tabTriggerRefs.current.get(targetId)
+    if (!trigger) return
+    pendingFocusTab.current = null
+    trigger.focus()
+  }, [visibleTab, overflowTabIds])
+  const selectTab = (next: PanelTab) => {
+    if (next === "trace") useTraceFocus.getState().clear()
+    onTabChange(next)
+  }
+  const scopeTitle = (scope: string) =>
+    scope === "thread" ? t("panel.scopeThread") : scopeProject?.name ?? t("panel.scopeShared")
+  const renderTabBadges = (id: string, live = true) => (
+    <>
+      {id === "agents" && running > 0 ? (
+        <Badge variant="warning" className="px-1 py-0">{running}</Badge>
+      ) : null}
+      {id === "files" && threadFileTabs.length > 0 ? (
+        <Badge
+          variant="default"
+          aria-hidden="true"
+          data-testid={live ? "panel-files-count" : undefined}
+          className="px-1 py-0"
+        >
+          {threadFileTabs.length}
+        </Badge>
+      ) : null}
+      {id === "memory" && memory?.unread ? (
+        <Badge variant="warning" className="px-1 py-0">{t("panel.memoryNew")}</Badge>
+      ) : null}
+    </>
+  )
+  const visibleTabs = tabs.filter(({ id }) => !overflowTabIds.includes(id))
+  const hiddenTabs = tabs.filter(({ id }) => overflowTabIds.includes(id))
+  const hiddenHasAlert = hiddenTabs.some(
+    ({ id }) => (id === "memory" && Boolean(memory?.unread)) || (id === "agents" && running > 0),
+  )
+  const singleVisibleTab = visibleTabs.length === 1 && hiddenTabs.length > 0
   return (
     // No overflow clip here: the resize strip hangs 4px over the transcript,
     // and clipping it left a drag there selecting transcript text instead.
@@ -243,42 +334,110 @@ export function RightPanel({
       <ConversationSchedules key={threadId ?? ""} threadId={threadId} />
       <Tabs
         value={visibleTab}
-        onValueChange={(v) => {
-          if (v === "trace") useTraceFocus.getState().clear()
-          onTabChange(v as PanelTab)
-        }}
+        onValueChange={(v) => selectTab(v as PanelTab)}
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >
-        <div className="thin-scrollbar overflow-x-auto border-b border-border px-2 py-1.5">
-          <TabsList className="h-auto min-w-full justify-start gap-1 bg-transparent p-0">
-            {tabs.map(({ id, scope, label }) => (
+        <div ref={tabStripRef} className="relative overflow-hidden border-b border-border px-2 py-1.5">
+          {/* Off-flow measurement mirror keeps widths current for all tabs, badges, fonts and locales. */}
+          <div
+            ref={measureRowRef}
+            aria-hidden="true"
+            className="pointer-events-none invisible absolute left-0 top-0 -z-10 flex w-max items-center gap-1 whitespace-nowrap"
+          >
+            {tabs.map(({ id, label }) => (
+              <span
+                key={id}
+                ref={(el) => {
+                  tabMeasureRefs.current.set(id, el)
+                }}
+                className={cn(
+                  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-tabs,0.25rem)] px-2.5 py-1 text-xs font-medium",
+                  chromeTypeClass,
+                  "px-1.5",
+                )}
+              >
+                <span>{label}</span>
+                {renderTabBadges(id, false)}
+              </span>
+            ))}
+            <span
+              ref={moreMeasureRef}
+              className="inline-flex size-8 shrink-0 items-center justify-center"
+            />
+          </div>
+          <div className="flex min-w-0 items-center gap-1">
+            <TabsList className="h-auto min-w-0 flex-1 justify-start gap-1 overflow-hidden bg-transparent p-0">
+            {visibleTabs.map(({ id, scope, label }) => (
               <TabsTrigger
                 key={id}
                 value={id}
                 data-scope={scope}
-                title={scope === "thread" ? t("panel.scopeThread") :
-                  scopeProject?.name ?? t("panel.scopeShared")}
+                ref={(element) => {
+                  tabTriggerRefs.current.set(id, element)
+                }}
+                title={scopeTitle(scope)}
                 className={cn(
-                  chromeTypeClass, "px-1.5",
+                  chromeTypeClass,
+                  singleVisibleTab ? "min-w-0 max-w-full overflow-hidden px-1.5" : "shrink-0 px-1.5",
                   scope === "thread" ? "bg-muted/55 data-[state=active]:bg-muted" :
                     "bg-primary/5 data-[state=active]:bg-primary/12",
                 )}
               >
-                {label}
-                {id === "agents" && running > 0 ? (
-                  <Badge variant="warning" className="px-1 py-0">{running}</Badge>
-                ) : null}
-                {id === "files" && threadFileTabs.length > 0 ? (
-                  <Badge variant="default" aria-hidden="true" data-testid="panel-files-count" className="px-1 py-0">
-                    {threadFileTabs.length}
-                  </Badge>
-                ) : null}
-                {id === "memory" && memory?.unread ? (
-                  <Badge variant="warning" className="px-1 py-0">{t("panel.memoryNew")}</Badge>
-                ) : null}
+                <span className={cn(singleVisibleTab && "truncate")}>{label}</span>
+                {renderTabBadges(id, true)}
               </TabsTrigger>
             ))}
-          </TabsList>
+            </TabsList>
+            {hiddenTabs.length > 0 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="relative size-8 shrink-0"
+                    aria-label={t("panel.moreTabs")}
+                    title={t("panel.moreTabs")}
+                    data-testid="panel-more-tabs"
+                  >
+                    <MoreHorizontal aria-hidden="true" />
+                    {hiddenHasAlert ? (
+                      <span
+                        aria-hidden="true"
+                        data-testid="panel-more-indicator"
+                        className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-amber-500"
+                      />
+                    ) : null}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  onCloseAutoFocus={(event) => {
+                    if (!skipMenuCloseFocus.current) return
+                    skipMenuCloseFocus.current = false
+                    event.preventDefault()
+                    tabTriggerRefs.current.get(visibleTab)?.focus()
+                  }}
+                >
+                  {hiddenTabs.map(({ id, scope, label }) => (
+                    <DropdownMenuItem
+                      key={id}
+                      title={scopeTitle(scope)}
+                      data-scope={scope}
+                      className="flex items-center justify-between gap-2"
+                      onSelect={() => {
+                        pendingFocusTab.current = id
+                        skipMenuCloseFocus.current = true
+                        selectTab(id as PanelTab)
+                      }}
+                    >
+                      <span>{label}</span>
+                      <span className="inline-flex items-center gap-1">{renderTabBadges(id, true)}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </div>
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

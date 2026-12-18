@@ -334,6 +334,7 @@ export const en = {
   "panel.files": "Files",
   "panel.trace": "Trace",
   "panel.memory": "Memory",
+  "panel.moreTabs": "More tabs",
   "panel.memoryNew": "new",
   "panel.back": "Back to agents",
   "panel.prompt": "View system prompt",
