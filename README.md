@@ -188,8 +188,8 @@ project workdir. Open **Files** to see deliverables first, or switch to
 The desktop and web project editor saves only the settings you change.
 
 Settings → Backup and `zwai backup` / `zwai restore` write a `.zwai-backup`
-file. The page shows progress while the copy is running. Symbolic links
-inside the copied directories are left out, and the page says how many.
+file. The page shows progress and reports how many symbolic links and special
+files it skipped. See [large backups and compatibility](docs/USAGE.md#backups).
 If a conversation is still running, you can cancel or leave it out of this file
 (`zwai backup --skip-active`). Restore waits until nothing is running.
 Use these commands while the app is running. Copying the directory still works

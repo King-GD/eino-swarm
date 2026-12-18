@@ -145,6 +145,35 @@ and saved draft. Repeated failures stop with a native error. A system WebKit
 fault can still occur after a successful recovery. Diagnostics are in
 [desktop recovery](API.md#desktop-recovery-diagnostics).
 
+## Backups
+
+In **Settings → Backup**, choose **Back up all data** or select a project
+and choose **Back up this project**. Check the counts when the copy finishes
+or when you preview the file. Named pipes, sockets, device nodes and symbolic
+links stay on the source machine. The archive cannot recreate them. If a
+restore would replace a directory containing special files that cannot be
+copied for rollback, it stops before replacing that data.
+
+If you see a permission error on a workspace file, you can leave the file
+in place and enable **Skip workspace files without read permission** for
+this backup. This is off by default. Check the count on completion and
+choose **View omitted paths** in the preview before restoring. The missing
+files cannot be recovered from this archive. The option resets after a
+successful backup. A directory that cannot be listed, a missing file or a
+read failure after opening a file still stops the backup.
+
+For large backups, use the desktop save dialog or the [CLI](CLI.md#zwai-backup-and-zwai-restore)
+to choose a drive with enough room. Keep space on the system drive for a
+database snapshot. Restore also needs temporary space for extracted files
+and a rollback copy of the data being replaced. Browser uploads are limited
+to 64 GiB.
+
+Ordinary backups keep format 1. A backup with more than 100,000 entries,
+more than 64 GiB uncompressed, Unix names containing a colon or backslash,
+or omitted unreadable files uses format 2. Open it with a version that supports format 2 on a system
+that supports the original filenames. Use **Preview a backup** before
+replacing local data.
+
 ## Export and share
 
 Open a saved conversation and choose **Export & share** in the header. You can

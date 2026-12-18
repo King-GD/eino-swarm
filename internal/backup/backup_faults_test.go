@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
@@ -456,13 +457,14 @@ func TestFileSnapshotRestoreAndRejectedTrees(t *testing.T) {
 	if err != nil || len(rels) != 4 {
 		t.Fatalf("rels %+v %v", rels, err)
 	}
-	if err := extractRel(t.TempDir(), "notes.txt", []byte("note"), false); err != nil {
+	target := filepath.Join(t.TempDir(), "subdir", "notes.txt")
+	if err := extractFile(target, strings.NewReader("note")); err != nil {
 		t.Fatal(err)
 	}
-	if err := extractRel(t.TempDir(), "dir", nil, true); err != nil {
-		t.Fatal(err)
+	if err := extractFile(target, strings.NewReader("overwrite")); !os.IsExist(err) {
+		t.Fatalf("duplicate target: %v", err)
 	}
-	if err := extractRel(t.TempDir(), "../escape", []byte("x"), false); !errors.Is(err, ErrInvalid) {
+	if _, err := archiveFilePath("files/../escape"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("escape: %v", err)
 	}
 }
@@ -495,19 +497,19 @@ func TestReadOnlyDirectoryAndCancelledOpenStopBeforeWriting(t *testing.T) {
 		t.Fatal("read a directory as the generation")
 	}
 
-	manifest, err := writeArchive(context.Background(), filepath.Join(ro, "out.zwai-backup"), nil, Manifest{})
+	manifest, err := writeArchive(context.Background(), filepath.Join(ro, "out.zwai-backup"), nil, Manifest{}, false)
 	if err == nil {
 		t.Fatalf("wrote into a read-only directory: %+v", manifest)
 	}
 	missing := filepath.Join(t.TempDir(), "missing-src.zwai-backup")
-	if _, err := writeArchive(context.Background(), missing, []zipItem{{name: "database.db", path: filepath.Join(t.TempDir(), "absent")}}, Manifest{Kind: KindFull}); err == nil {
+	if _, err := writeArchive(context.Background(), missing, []zipItem{{name: "database.db", path: filepath.Join(t.TempDir(), "absent")}}, Manifest{Kind: KindFull}, false); err == nil {
 		t.Fatal("archived a missing file")
 	}
 	blocked := filepath.Join(t.TempDir(), "blocked")
 	if err := os.Mkdir(blocked, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeArchive(context.Background(), blocked, []zipItem{{name: "database.db", body: []byte("db")}}, Manifest{Kind: KindFull}); err == nil {
+	if _, err := writeArchive(context.Background(), blocked, []zipItem{{name: "database.db", body: []byte("db")}}, Manifest{Kind: KindFull}, false); err == nil {
 		t.Fatal("renamed a backup onto a directory")
 	}
 }

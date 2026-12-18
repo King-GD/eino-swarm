@@ -221,3 +221,22 @@ func TestBackupProgressIsIdleWhenNothingIsTransferring(t *testing.T) {
 		t.Fatalf("progress = %v", body)
 	}
 }
+
+func TestBackupSummaryLeavesTheArchiveChecksumsIntact(t *testing.T) {
+	h := newHarness(t)
+	out := filepath.Join(t.TempDir(), "saved.zwai-backup")
+	saved := h.json(http.MethodPost, "/api/backup?summary=1", map[string]any{"output": out}, http.StatusOK)
+	query := map[string]any{"path": out}
+	preview := h.json(http.MethodPost, "/api/backup/preview?summary=1", query, http.StatusOK)
+	full := h.json(http.MethodPost, "/api/backup/preview", query, http.StatusOK)
+	if full["manifest"].(map[string]any)["sha256"].(map[string]any)["database.db"] == nil {
+		t.Fatal("archive lost its checksum index")
+	}
+	query["confirm"], query["replace"] = true, true
+	restored := h.json(http.MethodPost, "/api/backup/restore?summary=1", query, http.StatusOK)
+	for _, m := range []map[string]any{saved, preview["manifest"].(map[string]any), restored} {
+		if m["kind"] != "full" || m["sha256"] != nil {
+			t.Fatalf("unexpected summary: %v", m)
+		}
+	}
+}

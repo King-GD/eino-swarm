@@ -638,6 +638,11 @@ from the authenticated management API.
 
 A backup is a zip named `*.zwai-backup` with `manifest.json`. The same package
 serves the settings page, these routes, and `zwai backup` / `zwai restore`.
+The create, preview and restore POST routes accept `?summary=1` to return
+`sha256: null` in the JSON manifest while retaining all checksums in the
+archive. The UI and CLI use this for large indexes. [Format 2](DATA_MODEL.md#backup-archive)
+supports large or specially named trees. Raw preview and restore uploads
+remain limited to 64 GiB. Use a local path for larger files.
 
 ### `POST /api/backup`
 
@@ -657,11 +662,21 @@ copied directory is left out of the archive. The request does not follow the
 link and does not store it. `skipped_symlinks` in the manifest is the number
 left out, and the field is omitted when that number is zero. A streamed
 response also sends `X-Zwai-Skipped-Symlinks` when the number is greater than
-zero. If a copied category directory (`inputs`, `plans`, `workspaces`,
-`library`, `projects`, or `remote`) is itself a symbolic link, the request
+zero. Named pipes, sockets and device nodes inside the tree are skipped
+separately. A positive count appears in `skipped_special_files` and on
+downloads in `X-Zwai-Skipped-Special-Files`. If a copied category directory
+(`inputs`, `plans`, `workspaces`, `library`, `projects`, or `remote`) is itself
+a link or another non-directory, the request
 fails with `400` `backup_invalid` and writes nothing. An empty `output` streams
 the zip as `attachment; filename="zwai.zwai-backup"`. A path is written by the
 engine, mode `0600`, and must be an absolute file outside the data directory.
+
+`skip_unreadable` defaults to false. When true, an open denied for a regular
+file under `workspaces/<thread>/` or `projects/<project>/workspace/` records
+its relative path in `skipped_unreadable` and continues. A nonempty list
+selects format 2 and adds a count in `X-Zwai-Skipped-Unreadable` on downloads.
+Errors listing directories, opening other inputs or reading any opened file
+remain fatal.
 
 Without `skip_active`, a running or finalizing conversation returns `409` `backup_busy`
 with `skippable: true` and `active` (the same `id`, `title`, `reason` fields).

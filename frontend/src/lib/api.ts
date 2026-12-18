@@ -76,6 +76,7 @@ export interface BackupRequest {
   omit_secrets?: boolean
   output?: string
   skip_active?: boolean
+  skip_unreadable?: boolean
 }
 
 export interface BackupManifest {
@@ -83,6 +84,8 @@ export interface BackupManifest {
   project_id?: string
   includes_secrets?: boolean
   skipped_symlinks?: number
+  skipped_special_files?: number
+  skipped_unreadable?: string[]
   counts?: { projects?: number; threads?: number }
   omitted_threads?: { id: string; title: string }[]
 }
@@ -425,35 +428,39 @@ export const api = {
   meta: () => request<Meta>("/api/meta"),
 
   backupCreate: (body: BackupRequest) =>
-    request<BackupManifest>("/api/backup", { method: "POST", body: JSON.stringify(body) }),
+    request<BackupManifest>("/api/backup?summary=1", { method: "POST", body: JSON.stringify(body) }),
 
   backupProgress: () => request<BackupProgress>("/api/backup/progress"),
 
   backupDownload: async (body: BackupRequest) => {
     const res = await requestResponse("/api/backup", { method: "POST", body: JSON.stringify(body) })
-    const raw = res.headers.get("X-Zwai-Skipped-Symlinks")
-    const parsed = raw ? Number(raw) : 0
+    const count = (name: string) => {
+      const n = Number(res.headers.get(name))
+      return Number.isSafeInteger(n) && n > 0 ? n : 0
+    }
     return {
       blob: await res.blob(),
-      skippedSymlinks: Number.isInteger(parsed) && parsed > 0 ? parsed : 0,
+      skippedSymlinks: count("X-Zwai-Skipped-Symlinks"),
+      skippedSpecialFiles: count("X-Zwai-Skipped-Special-Files"),
+      skippedUnreadable: count("X-Zwai-Skipped-Unreadable"),
     }
   },
 
   backupPreview: (body: { path: string }) =>
-    request<BackupReport>("/api/backup/preview", { method: "POST", body: JSON.stringify(body) }),
+    request<BackupReport>("/api/backup/preview?summary=1", { method: "POST", body: JSON.stringify(body) }),
 
   backupPreviewFile: (file: Blob) =>
-    request<BackupReport>("/api/backup/preview", {
+    request<BackupReport>("/api/backup/preview?summary=1", {
       method: "POST",
       body: file,
       headers: { "Content-Type": "application/octet-stream" },
     }),
 
   backupRestore: (body: BackupRestoreRequest) =>
-    request<BackupManifest>("/api/backup/restore", { method: "POST", body: JSON.stringify(body) }),
+    request<BackupManifest>("/api/backup/restore?summary=1", { method: "POST", body: JSON.stringify(body) }),
 
   backupRestoreFile: (file: Blob, flags: { replace?: boolean; replace_project?: boolean }) => {
-    const query = new URLSearchParams({ confirm: "1" })
+    const query = new URLSearchParams({ confirm: "1", summary: "1" })
     if (flags.replace) query.set("replace", "1")
     if (flags.replace_project) query.set("replace_project", "1")
     return request<BackupManifest>("/api/backup/restore?" + query.toString(), {

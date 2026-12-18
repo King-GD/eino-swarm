@@ -183,7 +183,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 项目还原默认加入：备份中的项目、对话和日程身份在本机都不存在时整包插入。目标项目已存在时，只有显式替换才先删除该项目由 zwai 创建的库行和目录，再写入备份；用户自选的外部工作目录不删除，也不在目录缺失时改指向另一个目录。任一身份属于别的项目或独立对话时整次拒绝，代码 `backup_conflict`，不改写这些身份，也不合并 `MEMORY.md`。数据库和该项目的文件一起成功或一起退回。
 - `--omit-secrets` 或不勾选凭据时，备份里的 API key、MCP 秘密写空，并且不含 `remote/`。还原这种备份时，用目标机器上已有的非空 API key、MCP 秘密覆盖备份里的空值，并保留目标机器的 `remote/`。目标机器从未保存过配置时，空配置是成功，不是错误。
 - 成功还原把数据目录外的单调 `data-generation` 加一。该文件不进入备份，旧备份不能把它倒拨。`GET /api/meta` 返回 `data_generation`。桌面和 Web 看到变化后重新加载。手机在同一次连接的轮询里发现代际变化后清空已加载对话列表再拉第一页；第一次读到的数字只作为基线。
-- 不进入备份：`engine.lock`、`engine.json`、`engine.log`、`diagnostics/`、`releases/`、`ios-signing/`、WAL／SHM、`data-generation`。用户自选的外部 `workdir` 只记录路径。被复制目录里的符号链接不跟随、不写入归档，清单用 `skipped_symlinks` 计数；链接仍留在本机。被复制的类别目录本身如果是符号链接，这次备份失败，不写文件。无项目的独立对话只随整库备份迁移。
+- 不进入备份：`engine.lock`、`engine.json`、`engine.log`、`diagnostics/`、`releases/`、`ios-signing/`、WAL／SHM、`data-generation`。用户自选的外部 `workdir` 只记录路径。被复制目录里的符号链接不跟随、不写入归档，清单用 `skipped_symlinks` 计数；链接仍留在本机。目录内的命名管道、套接字和设备节点不读取、不归档，由 `skipped_special_files` 单独计数。复制根必须是目录。普通文件读取失败时不替换旧备份。只有显式启用 `skip_unreadable`，才允许跳过工作区中打开时权限不足的普通文件，并在格式 2 清单的 `skipped_unreadable` 中记录相对路径。目录枚举失败、文件消失和打开后读取失败仍然中止。还原前的回滚快照仍须完整复制现有条目，遇到无法复制的特殊文件时拒绝替换。无项目的独立对话只随整库备份迁移。
+- 超过格式 1 容量或需要编码 Unix 文件名时，备份使用[格式 2](DATA_MODEL.md#backup-archive)。读取时验证归档路径、解码后的本地路径、条目类型、数量、大小、压缩比及文件校验和。预览流式校验工作区，只有检查项目冲突时才解出项目数据库。
 - 隔离任务的托管文件依据任务绑定与当前成员关系收集，而非根据物理父目录归属；跳过的任务不复制其任务目录。项目替换保留其他项目或独立对话仍持有的托管目录。见 `C-052`。
 - 实现 `internal/backup`。验证 `internal/backup/backup_test.go`、`internal/engine/backup_test.go`、`internal/server/backup_http_test.go`、`frontend/src/components/app/settings-backup.test.tsx`、`models/backup/DataBackup.tla`。有界模型只检查这个状态机：还原不能在有活跃工作时进入；备份只有在把这些工作标成已跳过时才能在它们仍活跃时进入，否则违反 `RestoringImpliesIdle`。整库失败不改变代际且快照已恢复。项目还原不能写入另一个项目持有的身份。来源：GitHub Issue #164。
 

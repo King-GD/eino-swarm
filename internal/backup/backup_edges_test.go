@@ -237,7 +237,7 @@ func TestArchiveRejectionsAndGenerationFile(t *testing.T) {
 	if _, err := openArchive(badJSON); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("bad manifest: %v", err)
 	}
-	wrongVer := manifestZip(t, mustJSON(t, Manifest{Format: 2, Kind: KindFull}), nil)
+	wrongVer := manifestZip(t, mustJSON(t, Manifest{Format: extendedFormat + 1, Kind: KindFull}), nil)
 	if _, err := openArchive(wrongVer); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("version: %v", err)
 	}

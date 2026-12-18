@@ -3,13 +3,14 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError, api } from "@/lib/api"
+import { chooseBackupFile, nativeBackupFileAvailable } from "@/lib/backup-file"
 import { useProjects } from "@/store/projects"
 import { useToasts } from "@/store/toasts"
 
 import { BackupTab } from "./settings-backup"
 
 vi.mock("@/lib/backup-file", () => ({
-  nativeBackupFileAvailable: () => false,
+  nativeBackupFileAvailable: vi.fn(() => false),
   chooseBackupFile: vi.fn(),
 }))
 
@@ -20,9 +21,9 @@ describe("backup settings", () => {
     // real browser's bytes in backup.spec.ts.
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
     useProjects.setState({ projects: [{ id: "pj_one", name: "One" } as never], selectedId: "pj_one" })
-    vi.spyOn(api, "backupDownload").mockResolvedValue({ blob: new Blob(["PK"]), skippedSymlinks: 0 })
+    vi.spyOn(api, "backupDownload").mockResolvedValue({ blob: new Blob(["PK"]), skippedSymlinks: 0, skippedSpecialFiles: 0, skippedUnreadable: 0 })
     vi.spyOn(api, "backupPreviewFile").mockResolvedValue({
-      manifest: { kind: "project", includes_secrets: false, counts: { projects: 1, threads: 2 }, skipped_symlinks: 2 },
+      manifest: { kind: "project", includes_secrets: false, counts: { projects: 1, threads: 2 }, skipped_symlinks: 2, skipped_special_files: 1 },
       conflicts: [],
       action: "add-project",
     })
@@ -34,6 +35,7 @@ describe("backup settings", () => {
   })
 
   afterEach(() => {
+    vi.mocked(nativeBackupFileAvailable).mockReset()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -56,6 +58,7 @@ describe("backup settings", () => {
     const file = new File(["PK"], "project.zwai-backup", { type: "application/octet-stream" })
     await user.upload(input, file)
     expect(await screen.findByText("Symbolic links were left out: 2.")).toBeInTheDocument()
+    expect(screen.getByText(/Special files skipped.*1/)).toBeInTheDocument()
     await user.click(await screen.findByRole("button", { name: "Add project from backup" }))
     expect(api.backupRestoreFile).toHaveBeenCalledWith(file, { replace: false, replace_project: false })
   })
@@ -101,7 +104,7 @@ describe("backup settings", () => {
         skippable: true,
         active: [{ id: "th_busy", title: "Busy task" }],
       }))
-      .mockResolvedValue({ blob: new Blob(["PK"]), skippedSymlinks: 0 })
+      .mockResolvedValue({ blob: new Blob(["PK"]), skippedSymlinks: 0, skippedSpecialFiles: 0, skippedUnreadable: 0 })
     render(<BackupTab query="" />)
     await user.click(screen.getByRole("button", { name: "Back up all data" }))
     await user.click(await screen.findByRole("button", { name: "Skip these tasks and back up" }))
@@ -116,7 +119,7 @@ describe("backup settings", () => {
 
   it("shows progress while the backup is still being written", async () => {
     const user = userEvent.setup()
-    let resolveDownload: (value: { blob: Blob; skippedSymlinks: number }) => void = () => {}
+    let resolveDownload: (value: { blob: Blob; skippedSymlinks: number; skippedSpecialFiles: number; skippedUnreadable: number }) => void = () => {}
     let resolveProgress: (progress: { running: boolean; phase: "archive"; done: number; total: number }) => void = () => {}
     vi.mocked(api.backupDownload).mockReset()
     vi.mocked(api.backupDownload).mockReturnValue(new Promise((resolve) => {
@@ -133,17 +136,46 @@ describe("backup settings", () => {
     resolveProgress({ running: true, phase: "archive", done: 1, total: 2 })
     expect(await screen.findByRole("status")).toHaveTextContent("Writing the backup · 50%")
     expect(screen.getByRole("progressbar", { name: "Backup progress" })).toHaveAttribute("aria-valuenow", "50")
-    resolveDownload({ blob: new Blob(["PK"]), skippedSymlinks: 0 })
+    resolveDownload({ blob: new Blob(["PK"]), skippedSymlinks: 0, skippedSpecialFiles: 0, skippedUnreadable: 0 })
     await waitFor(() => expect(screen.queryByRole("progressbar", { name: "Backup progress" })).not.toBeInTheDocument())
   })
 
-  it("says when symbolic links were left out of the backup", async () => {
+  it("requires an explicit choice for an unreadable workspace file on each backup", async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.backupDownload).mockResolvedValueOnce({
+      blob: new Blob(["PK"]), skippedSymlinks: 0, skippedSpecialFiles: 0, skippedUnreadable: 2,
+    })
+    render(<BackupTab query="" />)
+    const toggle = screen.getByRole("switch", { name: /Skip workspace files/ })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    await user.click(screen.getByRole("button", { name: "Back up this project" }))
+    expect(api.backupDownload).toHaveBeenCalledWith(expect.objectContaining({ skip_unreadable: true }))
+    expect(await screen.findByRole("status")).toHaveTextContent(/read permission: 2/)
+    expect(toggle).not.toBeChecked()
+  })
+
+  it("shows the saved archive's special file count on desktop", async () => {
+    vi.mocked(nativeBackupFileAvailable).mockReturnValue(true)
+    vi.mocked(chooseBackupFile).mockResolvedValueOnce("saved.zwai-backup")
+    vi.spyOn(api, "backupCreate").mockResolvedValue({ kind: "full", skipped_special_files: 4 })
+    const user = userEvent.setup()
+    render(<BackupTab query="" />)
+    await user.click(screen.getByRole("button", { name: "Back up all data" }))
+    const status = await screen.findByRole("status")
+    expect(status).toHaveTextContent(/Backup written.*Special files skipped.*4/)
+    expect(status).not.toHaveTextContent("symbolic links")
+    expect(api.backupDownload).not.toHaveBeenCalled()
+  })
+
+  it("reports links separately from special files on download", async () => {
     const user = userEvent.setup()
     vi.mocked(api.backupDownload).mockReset()
-    vi.mocked(api.backupDownload).mockResolvedValue({ blob: new Blob(["PK"]), skippedSymlinks: 3 })
+    vi.mocked(api.backupDownload).mockResolvedValue({ blob: new Blob(["PK"]), skippedSymlinks: 3, skippedSpecialFiles: 2, skippedUnreadable: 0 })
     render(<BackupTab query="" />)
     await user.click(screen.getByRole("button", { name: "Back up all data" }))
     expect(await screen.findByRole("status")).toHaveTextContent("Backup written. 3 symbolic links were left out.")
+    expect(screen.getByRole("status")).toHaveTextContent(/Special files skipped.*2/)
   })
 
   it("does not offer to skip a backup that is already running", async () => {

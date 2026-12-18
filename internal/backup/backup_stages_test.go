@@ -194,7 +194,7 @@ func TestStageFailuresStayOnTheFailingStep(t *testing.T) {
 	t.Run("archive writes refuse a file used as a directory", func(t *testing.T) {
 		parent := filepath.Join(t.TempDir(), "file")
 		writeText(t, parent, "x")
-		if _, err := writeArchive(context.Background(), filepath.Join(parent, "out.zwai-backup"), nil, Manifest{}); err == nil {
+		if _, err := writeArchive(context.Background(), filepath.Join(parent, "out.zwai-backup"), nil, Manifest{}, false); err == nil {
 			t.Fatal("created a directory through a file")
 		}
 		if _, err := openArchive(parent); !errors.Is(err, ErrInvalid) {
@@ -282,46 +282,48 @@ func TestCallersReturnAnInjectedFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full := filepath.Join(t.TempDir(), "full.zwai-backup")
-	one := filepath.Join(t.TempDir(), "one.zwai-backup")
-	ctx := context.Background()
-	for n := 1; n <= 320; n++ {
-		failAfter = n
-		err := exerciseBackup(t, ctx, dir, db, project.ID, full, one)
-		failAfter = 0
-		if err == nil {
-			return
+	// Sweep each operation independently. The number of storage calls grows
+	// with the schema, so stop only after an untriggered successful run.
+	sweep := func(label string, run func() error) {
+		t.Helper()
+		for n := 1; ; n++ {
+			failAfter = n
+			err := run()
+			remaining := failAfter
+			failAfter = 0
+			if remaining > 0 && err == nil {
+				t.Logf("%s: checked %d failure sites", label, n-1)
+				return
+			}
+			if remaining != 0 || err == nil || !strings.Contains(err.Error(), "injected failure") {
+				t.Fatalf("%s step %d (remaining %d): %v", label, n, remaining, err)
+			}
 		}
-		if !strings.Contains(err.Error(), "injected failure") {
-			t.Fatalf("step %d: %v", n, err)
+	}
+	ctx := t.Context()
+	for _, opt := range []Options{
+		{Kind: KindFull},
+		{Kind: KindFull, OmitSecrets: true},
+		{Kind: KindProject, ProjectID: project.ID},
+	} {
+		opt.DataDir, opt.DB = dir, db
+		opt.Output = filepath.Join(t.TempDir(), "copy"+Extension)
+		sweep("create "+string(opt.Kind), func() error {
+			_, err := Create(ctx, opt)
+			return err
+		})
+		restore := RestoreOptions{Path: opt.Output, Confirm: true, Replace: opt.Kind == KindFull}
+		tryRestore := func() error {
+			restore.DataDir = t.TempDir()
+			_, err := Restore(ctx, restore)
+			return err
+		}
+		sweep("restore "+string(opt.Kind), tryRestore)
+		if opt.Kind == KindProject {
+			restore.ReplaceProject = true
+			sweep("restore project with replace", tryRestore)
 		}
 	}
-	t.Fatal("injected failures never ran out")
-}
-
-func exerciseBackup(t *testing.T, ctx context.Context, dir string, db *sql.DB, projectID, full, one string) error {
-	t.Helper()
-	if _, err := Create(ctx, Options{DataDir: dir, DB: db, Kind: KindFull, Output: full}); err != nil {
-		return err
-	}
-	if _, err := Restore(ctx, RestoreOptions{DataDir: t.TempDir(), Path: full, Confirm: true, Replace: true}); err != nil {
-		return err
-	}
-	omit := full + ".omit"
-	if _, err := Create(ctx, Options{DataDir: dir, DB: db, Kind: KindFull, OmitSecrets: true, Output: omit}); err != nil {
-		return err
-	}
-	if _, err := Restore(ctx, RestoreOptions{DataDir: t.TempDir(), Path: omit, Confirm: true, Replace: true}); err != nil {
-		return err
-	}
-	if _, err := Create(ctx, Options{DataDir: dir, DB: db, Kind: KindProject, ProjectID: projectID, Output: one}); err != nil {
-		return err
-	}
-	if _, err := Restore(ctx, RestoreOptions{DataDir: t.TempDir(), Path: one, Confirm: true}); err != nil {
-		return err
-	}
-	_, err := Restore(ctx, RestoreOptions{DataDir: t.TempDir(), Path: one, Confirm: true, ReplaceProject: true})
-	return err
 }
 
 func opened(t *testing.T) (string, *store.Store, *sql.Conn) {

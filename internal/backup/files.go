@@ -15,7 +15,7 @@ import (
 // counter; those stay put so a restore cannot rewind them or drop the lease.
 var fullTrees = []string{"inputs", "plans", "workspaces", "library", "projects"}
 
-func collectTree(ctx context.Context, dataDir, rel string, skip map[string]struct{}, seen *int64, skippedLinks *int, taskAllow ...map[string]struct{}) ([]zipItem, error) {
+func collectTree(ctx context.Context, dataDir, rel string, skip map[string]struct{}, seen *int64, manifest *Manifest, taskAllow ...map[string]struct{}) ([]zipItem, error) {
 	if err := failNext(); err != nil {
 		return nil, err
 	}
@@ -37,9 +37,18 @@ func collectTree(ctx context.Context, dataDir, rel string, skip map[string]struc
 	if info.Mode()&os.ModeSymlink != 0 {
 		return nil, invalidf("symlink %s", rel)
 	}
+	if !info.IsDir() {
+		return nil, invalidf("not a directory %s", rel)
+	}
+	if manifest == nil {
+		manifest = &Manifest{}
+	}
 	var items []zipItem
 	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		itemRel, err := filepath.Rel(dataDir, path)
@@ -73,21 +82,28 @@ func collectTree(ctx context.Context, dataDir, rel string, skip map[string]struc
 		// A link inside the tree stays on disk and out of the archive.
 		// Following it can copy a file from outside this data directory.
 		// Storing it would let a later restore write through the link.
-		if info.Mode()&os.ModeSymlink != 0 {
-			if skippedLinks != nil {
-				*skippedLinks++
-			}
+		switch info.Mode().Type() {
+		case os.ModeSymlink:
+			manifest.SkippedSymlinks++
 			return nil
-		}
-		if !info.IsDir() && !info.Mode().IsRegular() {
+		case os.ModeNamedPipe, os.ModeSocket, os.ModeDevice, os.ModeDevice | os.ModeCharDevice:
+			// These have no regular file body. Opening a FIFO can block
+			// indefinitely, and reading a device can have side effects.
+			manifest.SkippedSpecialFiles++
+			return nil
+		case 0, os.ModeDir:
+		default:
 			return invalidf("unsupported file %s", path)
 		}
-		name := filesPrefix + itemRel
+		name := archiveFileName(itemRel)
+		if strings.HasPrefix(name, encodedFilesPrefix) {
+			manifest.Format = extendedFormat
+		}
 		if info.IsDir() {
 			items = append(items, zipItem{name: name, dir: true})
 			return nil
 		}
-		items = append(items, zipItem{name: name, path: path})
+		items = append(items, zipItem{name: name, path: path, size: info.Size(), checkFirst: info.Mode().Perm()&0o400 == 0})
 		if seen != nil {
 			*seen++
 			reportProgress(ctx, Progress{Phase: PhaseFiles, Done: *seen})

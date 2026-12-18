@@ -7028,6 +7028,20 @@ python3 tools/model_check.py --fetch ios-startup-current ios-startup-sync-prompt
 
 ## Backup protocol model (opt-in, `C-044`)
 
+Run `go test -race -count=1 -timeout 5m ./internal/backup` and filter the
+engine, server, desktop bridge and command tests by `Backup|RestoreWithoutReplace|PreviewCannotApplyAnApprovedRestore`.
+Run the backup settings and file-picker unit tests and `frontend/e2e/backup.spec.ts`.
+Verify separate omission counts on download, save and preview, plus
+regular-file bytes on restore. `large_archive_test.go` lowers the v1 limits
+to exercise v2, checks encoded paths, checksum failures, the absolute caps
+and a highly compressible file. Keep raw traversal and ZIP bomb refusal
+checks for untrusted input. Check a mode-000 workspace file with and
+without `skip_unreadable`, including the preview warning, an untouched
+previous backup and refusal to skip project memory.
+Run `go test -count=1 -timeout 8m ./internal/backup -run TestCallersReturnAnInjectedFailure`
+separately. It injects failures at every step of each operation until a
+successful run leaves the counter untriggered.
+
 `internal/server/backup_preview_permission_test.go` checks full and
 project previews through both JSON paths and streamed uploads. Even
 with all replacement flags they must leave the project and data
@@ -11824,8 +11838,10 @@ check for the window, Explorer icon and manual update offer.
 For the Windows desktop, run `GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go vet ./...`
 and repeat with `GOARCH=amd64`. The startup polling helper is shared across
 platforms. Managed-session wake fixtures run where sessions are supported.
-`TestBackupRejectsNamedPipes` keeps the copy, snapshot and collection checks
-together on Unix, where filesystem FIFOs are available.
+On Unix, `TestBackupOmitsOnlySpecialEntries` and
+`TestRollbackAndBackupRootsRejectNamedPipes` separate export omissions
+from strict root and rollback checks. Also cover a file replaced by a pipe
+between enumeration and copy.
 
 ### Windows lease replacement
 
