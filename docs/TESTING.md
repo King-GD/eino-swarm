@@ -3709,6 +3709,13 @@ python3 tools/native_macos_case.py \
 
 ### Daily native round: 60 seconds including cleanup
 
+For one or more rounds on the same frozen ZIP, prefer the
+[host batch workflow](NATIVE_TESTING_FAST_PATH.md#mac-日常冒烟批量入口).
+The guest service runs the same case command serially. Count only separate
+case IDs with matching executable, screenshot, Trace, successful assertion
+and cleanup receipts. Count admission failures and time spent waiting for
+resources separately. A failed batch cannot accept a release.
+
 Measured acceptance: [2026-10-22 three serial native rounds](diagnostics/native-minute-20261022.md),
 14.50 / 12.30 / 12.06 seconds including cleanup and independent checks, bound to
 the recorded application and harness inputs.
@@ -3815,8 +3822,11 @@ guest returned an empty AX list or accept its native window.
 
 Initial readiness additionally exercises `wait_initial_ready` → `wait_window` →
 `native_snapshot` → `observed_command` through the real Python caller. Only an
-empty initial snapshot with a completed, fully recorded `-25204` `api_error`
-refusal of `AXRole` or `AXWindows` may be reacquired in the same deadline.
+empty initial snapshot with a completed, fully recorded `api_error` for
+`AXRole` or `AXWindows` at `-25204`, or an invalid `AXTitle` reference at
+`-25202`, may be reacquired in the same deadline. Any scroll evidence
+refuses reacquisition. Discard the entire incomplete tree before reading a
+new one. Never reuse a stale title or a partial graph.
 The pending reason and retained incomplete-observation receipt identify the
 failed attribute; neither the helper's activation policy nor the deadline changes.
 A failed partial graph is never
@@ -3827,6 +3837,15 @@ inventory/evidence failures, noninitial/result snapshots and input failures in
 and clock seams and do not compile helpers or accept native UI. The new module
 uses an independent `unittest.TestCase`; importing the old TestCase class or
 inheriting its tests would duplicate SDK executions during discovery.
+
+After the durable offline Trace and workspace checks, the ordinary smoke
+samples the original case window before its first result AX traversal. Compare
+validated PNG image chunks across at most five samples, separated by 450 ms
+within the existing scenario deadline. This only paces observation during
+repaint. Matching frames cannot prove the answer, and a continuously animated
+window still requires the normal AX, geometry, content and final screenshot
+checks. An AX failure during the result check remains terminal. See
+`tools/test_native_macos_result_frames.py`.
 
 The actual Objective-C helper retains Role/Children read errors instead of
 treating an unknown subtree as an empty leaf. Explicit Children NoValue or

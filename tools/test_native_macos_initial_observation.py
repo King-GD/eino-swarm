@@ -48,6 +48,26 @@ class InitialObservationTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(smoke.readiness, "save_json", side_effect=writer))
             yield context, deadline, run, pause, pixels
 
+    def test_invalid_title_reference_before_input_needs_a_fresh_complete_window(self):
+        stale = dict(self.incomplete(), ax_attribute="AXTitle", ax_error=-25202)
+        with self.boundary([(2, stale), (0, dict(self.native_row(), ready=True))]) as (ctx, deadline, run, pause, pixels):
+            end = deadline.ends
+            smoke.wait_initial_ready(ctx, deadline)
+            self.assertEqual(deadline.ends, end)
+            self.assertEqual([(c.args[0][2], c.args[0][-1]) for c in run.call_args_list],
+                             [("snapshot", ""), ("snapshot", "")])
+            pixels.assert_called_once()
+            failed = json.loads((ctx["evidence"] / "smoke-incomplete-initial-0001.json").read_bytes())
+            self.assertEqual((failed["ax_attribute"], failed["ax_error"]), ("AXTitle", -25202))
+            self.assertFalse(failed["input_repeated"])
+        for refused in (dict(stale, ax_error=-25204), dict(stale, result_scroll_attempted=True),
+                        dict(stale, press_attempted=True), dict(stale, retryable=False)):
+            with self.boundary([(2, refused)]) as (ctx, deadline, run, pause, pixels):
+                with self.assertRaises(smoke.readiness.Failure):
+                    smoke.wait_initial_ready(ctx, deadline)
+                self.assertEqual(run.call_count, 1)
+                pixels.assert_not_called()
+
     def test_initial_windows_read_reacquires_fresh_observation_without_input_or_new_deadline(self):
         failed = dict(self.incomplete(), ax_attribute="AXWindows", retryable=True,
                       ready=False, truncated=False, filled=False, submitted=False, press_attempted=False)
