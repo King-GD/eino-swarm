@@ -292,7 +292,14 @@ test("FOFA home earth keeps a stable size while typing multiline text, attaching
   await expect(ideas).toBeVisible()
   await expect(earth).toHaveCSS("opacity", "1")
 
-  const snapshot = async () => {
+  const snapshot = async (expanded = true) => {
+    // The rail animates across the compact breakpoint. Measure the earth
+    // only after this viewport's sidebar state and width have settled.
+    const list = page.getByTestId("conversation-list")
+    await expect(list).toHaveAttribute("data-expanded", String(expanded))
+    await expect.poll(() => list.evaluate(el => el.getAnimations().some(animation =>
+      animation instanceof CSSTransition && animation.transitionProperty === "width",
+    ))).toBe(false)
     const titleBox = (await title.boundingBox())!
     const composerBox = (await box.boundingBox())!
     const earthBox = (await earth.boundingBox())!
@@ -372,7 +379,7 @@ test("FOFA home earth keeps a stable size while typing multiline text, attaching
     // On a short 820x480 window, the top anchor and bottom earth stay fixed
     // while overflow scrolls inside the stage rather than shrinking Row 1.
     await page.setViewportSize({ width: 820, height: 480 })
-    const shortCombined = await snapshot()
+    const shortCombined = await snapshot(false)
     const scroll = await stage.evaluate(element => {
       const composer = element.querySelector("[data-slot=composer]")!
       const bottom = composer.getBoundingClientRect().bottom - element.getBoundingClientRect().top + element.scrollTop
@@ -408,7 +415,7 @@ test("FOFA home earth keeps a stable size while typing multiline text, attaching
 
     // Compare short window empty vs heavy draft: Row 1 and earth stay fixed.
     await page.setViewportSize({ width: 820, height: 480 })
-    const shortEmpty = await snapshot()
+    const shortEmpty = await snapshot(false)
     expect(Math.abs(shortCombined.titleBox.y - shortEmpty.titleBox.y)).toBeLessThan(1)
     expect(Math.abs(shortCombined.composerBox.y - shortEmpty.composerBox.y)).toBeLessThan(1)
     expect(Math.abs(shortCombined.earthBox.width - shortEmpty.earthBox.width)).toBeLessThan(1)

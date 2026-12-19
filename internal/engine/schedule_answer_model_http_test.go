@@ -103,6 +103,12 @@ func TestScheduleAnswerDecisionErrorsUseTheExistingRetryBudget(t *testing.T) {
 				if got := waitForTurn(t, e, turn.ID); got.Status != store.TurnDone || strings.TrimSpace(got.Final) == "" || strings.Contains(got.Final, timingFixtureAnswer) {
 					t.Fatalf("invalid decision published unverified prose or failed to answer: %+v", got)
 				}
+			} else if tc.code == "classification_blocked" {
+				got := waitForTurn(t, e, turn.ID)
+				if status.Running || status.AwaitingContinue || got.Status != store.TurnError ||
+					got.Error != modelRequestBlocked || got.Final != "" || e.RetryableFailureID(th.ID, nil) != "" {
+					t.Fatalf("blocked decision must terminate without an answer or retry: %+v, %+v", status, got)
+				}
 			} else if !status.AwaitingContinue {
 				t.Fatalf("unavailable transport did not use its existing continuation: %+v", status)
 			}

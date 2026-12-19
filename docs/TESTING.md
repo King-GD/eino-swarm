@@ -2757,7 +2757,9 @@ reported live conversation, its credentials or its successful schedule.
 `internal/engine/schedule_answer_forbidden_http_test.go` checks chat and
 Responses refusals, including empty and HTML 403 bodies, explicit filtering,
 a 503 that echoes private input, retry timers, cold recovery and Continue.
-`schedule_answer_model_http_test.go` covers the decision route.
+`schedule_answer_model_http_test.go` checks that a decision HTTP 403 ends an
+ordinary turn without pending workers, a public answer or Retry. A 503
+still uses the transport retry budget and pauses for Continue.
 `frontend/e2e/schedule-answer.spec.ts` checks the live pause, Trace,
 reload and Stop against the offline engine and HTTP provider.
 
