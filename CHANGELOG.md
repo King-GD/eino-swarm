@@ -16,6 +16,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Home layout checks wait for the sidebar width transition to finish before
+  comparing short-window artwork with and without attachments.
+
+- The decision verification regression now checks the terminal safety notice
+  for HTTP 403 separately from transient service failures.
+
 - Paired phones recover a missing Retry button from the PC's read acknowledgement
   for the same failure. Retry clears the old error, generation interruptions,
   automatic retry notices and model waits on phone, desktop and Web.
