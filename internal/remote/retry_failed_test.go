@@ -117,6 +117,10 @@ func TestPhoneRetriesTheFailedTurnOverPairlink(t *testing.T) {
 		t.Fatalf("turn did not reach %s", status)
 	}
 	waitStatus(store.TurnError)
+	read := Request{ID: "read-error", Op: OpRead, ThreadID: th.ID, CompletedSeq: fail.Event.Seq}
+	if got := relay.rpc(t, read); !got.OK || got.Detail == nil || got.Detail.RetryableTurnID != user.TurnID {
+		t.Fatalf("read did not recover retry eligibility: %+v", got)
+	}
 	watch.ID = "reopen"
 	if got := relay.rpc(t, watch); !got.OK || got.Status == nil || got.Status.RetryableTurnID != user.TurnID {
 		t.Fatalf("reopened failed turn: %+v", got)
@@ -138,6 +142,10 @@ func TestPhoneRetriesTheFailedTurnOverPairlink(t *testing.T) {
 	}
 	event("done")
 	waitStatus(store.TurnDone)
+	read.ID = "late-read"
+	if got := relay.rpc(t, read); !got.OK || got.Detail == nil || got.Detail.RetryableTurnID != "" {
+		t.Fatalf("old read revived a completed retry: %+v", got)
+	}
 	retry.ID = "duplicate-retry"
 	if got := relay.rpc(t, retry); got.OK || got.Code != "no_failed_turn" {
 		t.Fatalf("completed turn was retried: %+v", got)

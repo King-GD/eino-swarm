@@ -42,7 +42,9 @@ reasoning content or reports nonzero reasoning tokens.
 
 In a paired PC conversation, tap **Retry** below the latest eligible failed
 turn. The PC resumes the original turn with its saved input, images and
-completed tool results. The paired PC must support failed-turn Retry.
+completed tool results. Once the PC accepts the retry, the previous error,
+generation interruptions, automatic retry messages and model waits disappear
+from that turn. Earlier turns stay visible. The paired PC must support failed-turn Retry.
 
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized

@@ -16,6 +16,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired phones recover a missing Retry button from the PC's read acknowledgement
+  for the same failure. Retry clears the old error, generation interruptions,
+  automatic retry notices and model waits on phone, desktop and Web.
+
 - Blocked answer verification (HTTP 403 / content filter) now uses the unified
   friendly shield safety notice instead of technical verification wording or
   exposing `HTTP 403` in chat. Ordinary turns without pending sub-agents end
