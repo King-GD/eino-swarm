@@ -10,6 +10,9 @@ export const mockFailedTurnHistory: Step[] = [
   { kind: "error", turnID: "older-check", agentID: "manager", err: "Earlier model failure." },
   { kind: "user_message", turnID: turnId, text: "Verify the latest observation." },
   { kind: "agent_message", turnID: turnId, agentID: "manager", text: "The inspection result was saved." },
+  { kind: "model_retry", turnID: turnId, agentID: "manager", text: JSON.stringify({ reason: "model_unavailable" }) },
+  { kind: "model_backoff", turnID: turnId, agentID: "manager", text: JSON.stringify({ scope: "origin", wait_ms: 5000 }) },
+  { kind: "generation_interrupted", turnID: turnId, agentID: "manager", messageID: "attempt", text: JSON.stringify({ reason: "model_error", detail: "HTTP 502 Bad Gateway" }) },
   { kind: "error", turnID: turnId, agentID: "manager", err: "The model connection closed." },
 ]
 

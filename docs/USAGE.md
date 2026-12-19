@@ -550,8 +550,9 @@ a task completed. Explicitly resuming a worker can run it again.
 
 When the latest human turn offers **Retry** on desktop or web, it continues from
 the context stored at that failure, including tool results already recorded.
-The same turn continues. The failed error segment is replaced for that turn so
-repeated retries do not leave a stack of earlier failure traces. Retry stays
+Once the retry starts, the old error, interruption notices, automatic retry
+messages and model waits disappear from that turn. Trace keeps the events.
+Retry stays
 disabled while Settings is open or the conversation is busy.
 A retry must stay in the mode where the request started. If you leave a
 failed plan, return to planning before retrying it. The original failure

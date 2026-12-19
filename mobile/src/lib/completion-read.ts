@@ -24,6 +24,22 @@ export function mergeCompletion<T extends Pick<ThreadDetail, "id" | "unread" | "
   return { ...current, unread: reply.unread, completed_seq: reply.completed_seq }
 }
 
+/** Only the exact error still on screen can recover a missing watch hint.
+ * A retry can fail again with the same turn ID but a different sequence. */
+export function applyCompletionRead(view: PhoneView, reply: ThreadDetail, baseline: number): PhoneView {
+  if (!view.detail || view.threadId !== reply.id) return view
+  const detail = mergeCompletion(view.detail, reply, baseline)
+  const turn = reply.retryable_turn_id
+  const seq = reply.completed_seq
+  if (!turn || !seq || detail === view.detail || view.retryableTurnId || detail.running || reply.running ||
+      !view.caughtUp || !view.blocks.some(b => b.sourceSeq === seq && b.kind === "error" && !b.agentId && b.turnId === turn) ||
+      view.events.some(e => e.seq > seq && (!e.agent_id || e.agent_id === "manager") &&
+        ["turn", "user_message", "failure_continued", "resumed", "restart_resumed", "done", "error"].includes(e.kind))) {
+    return { ...view, detail }
+  }
+  return { ...view, detail, retryableTurnId: turn }
+}
+
 export function readInbox(prev: InboxWindow, detail: ThreadDetail, view?: PhoneView, baseline = 0): InboxWindow {
   if (view?.detail?.id === detail.id && ((view.detail.completed_seq ?? 0) < baseline
     || (view.detail.completed_seq ?? 0) > (detail.completed_seq ?? 0))) return prev

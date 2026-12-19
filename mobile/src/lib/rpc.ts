@@ -346,6 +346,7 @@ export type RemoteEvent = {
 }
 
 export type ThreadDetail = {
+  retryable_turn_id?: string
   unread?: boolean
   completed_seq?: number
   id: string

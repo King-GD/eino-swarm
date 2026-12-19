@@ -75,7 +75,7 @@ import {
   saveLink,
   type SavedLink,
 } from "@/lib/store"
-import { mergeCompletion, readInbox, useCompletionRead } from "@/lib/completion-read"
+import { applyCompletionRead, readInbox, useCompletionRead } from "@/lib/completion-read"
 import { loadMoreInbox, useInboxRefresh } from "@/lib/inbox-refresh"
 import { usePhoneVisibility } from "@/lib/phone-visibility"
 import { useTranscriptVisibility, type TranscriptWatch } from "@/lib/use-transcript-visibility"
@@ -205,7 +205,7 @@ export function PhoneApp() {
       setAttention(next.attention)
       setThreads(inboxThreads(next))
       const current = viewRef.current
-      if (current.detail?.id === detail.id) commitView({ ...current, detail: mergeCompletion(current.detail, detail, baseline) })
+      if (current.detail?.id === detail.id) commitView(applyCompletionRead(current, detail, baseline))
     },
   })
 

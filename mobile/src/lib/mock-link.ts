@@ -521,7 +521,7 @@ export class MockHost {
       events: compact?.events ?? (iterationSnapshotOnly(th) ? [] : hiddenHistory ? th.events.slice(-2) : streamedAgents ? th.events.slice(1).filter((event) => event.seq > 0) : th.events),
       seq: th.events[th.events.length - 1]?.seq ?? 0,
       history_before: compact?.seq,
-      status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, ...mockContinueStatus(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
+      status: { running: th.running, retryable_turn_id: new URLSearchParams(location.search).has("omitRetryHint") ? undefined : mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, ...mockContinueStatus(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
     }
   }
 
@@ -877,7 +877,7 @@ export class MockLink {
         const th = thread()
         if (!th) return this.missing(id)
         if (!this.host.read(th, req.completed_seq ?? 0)) return this.ok({ id, ok: false, error: "Read acknowledgement unavailable" })
-        return this.ok({ id, detail: this.host.detail(th) })
+        return this.ok({ id, detail: { ...this.host.detail(th), retryable_turn_id: mockRetryableTurn(th) } })
       }
       case OpWatch: {
         if (req.include_detail && mockPauseOpenMs()) {

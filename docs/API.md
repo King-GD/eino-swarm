@@ -1780,7 +1780,10 @@ Success returns the original `turn_id`. The watch delivers `failure_continued`.
 A mode change returns `plan_changed`. An ineligible or newer turn returns
 `no_failed_turn`. The watch-ready status
 and live manager error status include `retryable_turn_id` when the PC can
-offer Retry. Older PCs omit it.
+offer Retry. For an idle thread, the `read` reply can also include
+`detail.retryable_turn_id` when the acknowledged sequence still matches
+`detail.completed_seq`. The phone can recover a missing hint only for the
+matching manager error and turn, before a later attempt. Older PCs omit it.
 
 `edit_input {thread_id, from_event_seq}` reads one stored `user_message` into
 `event` with its full `text` and `has_images`. The sequence must be positive.

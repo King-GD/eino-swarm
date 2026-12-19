@@ -98,6 +98,7 @@ export interface Block {
   compacted?: boolean
   /** Shared service cooldown identity, independent of the waiting role/turn. */
   cooldownId?: string
+  retryNotice?: boolean
   backoff?: BackoffContext
   /** One model output can span several manager turns and durable checkpoints. */
   messageId?: string
@@ -425,7 +426,7 @@ export function reduceEvent(
     return next
   }
   if (ev.kind === "model_retry") {
-    append(touchAgent(next, MANAGER_ID), block(ev, "notice", modelRetryNotice(ev.text)))
+    append(touchAgent(next, MANAGER_ID), { ...block(ev, "notice", modelRetryNotice(ev.text)), retryNotice: true })
     return next
   }
   if (ev.kind === "model_backoff") {
@@ -944,23 +945,22 @@ function isFailureContinuedNotice(block: Block): boolean {
 export function dropFailedTurnChatTraces(
   blocks: Block[],
   turnId: string,
-  opts?: { keepContinueNotices?: boolean },
 ): Block[] {
   return blocks.filter((block) => {
     if (block.turnId !== turnId) return true
     if (block.kind === "error") return false
-    if (block.generation) return false
-    if (!opts?.keepContinueNotices && isFailureContinuedNotice(block)) return false
+    if (block.generation || block.retryNotice) return false
+    if (block.kind === "notice" && block.backoff && block.backoff.scope !== "schedule_answer") return false
+    if (isFailureContinuedNotice(block)) return false
     return true
   })
 }
 
-/** Optimistic Retry ack: clear the failed segment immediately. Keep a
- *  continue notice only when failure_continued already marked the turn running. */
+/** Once the stream has continued, new diagnostics belong to the new attempt. */
 export function resumeFailedTurnTranscript(state: TranscriptState, turnId: string): TranscriptState {
   const manager = state.agents[MANAGER_ID]
   if (!manager) return { ...state, running: true }
-  const alreadyContinued = state.turns.some((turn) => turn.id === turnId && turn.status === "running")
+  if (state.turns.some((turn) => turn.id === turnId && turn.status === "running")) return state
   return {
     ...state,
     running: true,
@@ -974,7 +974,7 @@ export function resumeFailedTurnTranscript(state: TranscriptState, turnId: strin
       [MANAGER_ID]: {
         ...manager,
         status: "running",
-        blocks: dropFailedTurnChatTraces(manager.blocks, turnId, { keepContinueNotices: alreadyContinued }),
+        blocks: dropFailedTurnChatTraces(manager.blocks, turnId),
       },
     },
   }

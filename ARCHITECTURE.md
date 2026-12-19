@@ -137,7 +137,9 @@ steer and selected queue claim commit together.
 
 Failed-turn Retry on desktop, Web and paired phones enters the same engine
 admission path. Pairlink advertises the eligible turn on watch ready and live
-failure status. The phone sends the displayed turn ID back to the PC and
+failure status. The read acknowledgement rechecks eligibility for the current
+completion. The phone accepts this fallback only for a matching visible error
+sequence and turn with no newer attempt. The phone sends the displayed turn ID back to the PC and
 updates its transcript on the stored `failure_continued` event.
 The desktop Retry acknowledgement preserves any newer pause, terminal or
 replacement turn it has received. Phone history replay tracks manager
