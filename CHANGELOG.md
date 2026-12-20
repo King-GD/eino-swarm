@@ -16,6 +16,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- An active Gateway conversation can now survive a brief authorization refresh
+  outage. The engine rechecks access before continuing the same turn with the
+  tool results it already has. Stop and revoked access still block the next call.
+
 - Home layout checks wait for the sidebar width transition to finish before
   comparing short-window artwork with and without attachments.
 

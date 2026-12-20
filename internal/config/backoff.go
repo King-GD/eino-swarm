@@ -7,6 +7,9 @@ import "time"
 const (
 	DefaultModelBackoffInitial = 5 * time.Second
 	DefaultModelBackoffMax     = 30 * time.Second
+	// An opened chat can renew an interrupted grant without replaying a
+	// model request. The first discovery read is immediate.
+	DefaultDiscoveryRefreshAttempts = 3
 	// Confirmed "no healthy provider" refusals stop one logical model call.
 	// Ordinary 408/429/5xx retries keep their own budget.
 	DefaultRouteRecoveryAttempts = 3

@@ -1102,10 +1102,14 @@ Debug mode switching persists while turns and workers keep the model client they
 already opened. The write lock excludes new source admission during the save.
 The PC refreshes model policy and choices together after the switch. An in-flight
 sidebar poll can still update its listing while keeping the newer mode.
-Chat rechecks policy after a cooldown and releases its read hold before HTTP.
-If account discovery was interrupted while waiting, the recheck requests one
-refresh from the discovery owner and validates the renewed grant against the
-bound client. A valid grant lets the same model retry proceed over HTTP.
+An active chat checks its original grant before and after the origin cooldown
+and before a permitted HTTP reconnect. It releases its read hold before HTTP.
+If discovery was interrupted, the chat requests an immediate refresh from the
+existing owner. If the interruption persists, it waits 5 seconds before a second
+attempt and 10 more before a third. These waits respect cancellation and
+hold no policy lock. Admission rechecks the original binding after each
+refresh and wait. Revocation, changed credentials or an
+unavailable refresh owner stop recovery. Discovery never replays a model call.
 An admitted reply can finish on its bound source while new work picks up the
 saved mode. Embeddings hold admission only while resolving a source. Audio,
 decisions and legacy fixed-role requests keep their existing holds. Backup,
@@ -2786,8 +2790,8 @@ the turn, and tool results report the live write outcome. Regression coverage:
 
    When account discovery loses a previously negotiated conversation grant
    after a transient refresh failure, the rolling briefing and reviewer can
-   wait for one refresh before building the model. A chat client already
-   opened by a turn can do the same before its next model request. The account
+   wait for one refresh before building the model. Already opened chat clients
+   use the bounded admission retries described above. The account
    discovery loop coalesces concurrent requests, and each caller can cancel its
    own wait. A request needs fresh authorization for the same source and model
    and an allowed wire adapter. An unresolved failure reaches the original

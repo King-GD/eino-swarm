@@ -767,6 +767,13 @@ the JSON fence.
 
 ### When the model service fails
 
+If the engine temporarily loses access to Gateway authorization information
+during a turn, it checks again immediately. If that fails, it waits 5 seconds
+before the next check and 10 more seconds before the last one. Network requests
+can add to these waits. When the original model is authorized again, the same
+turn continues with its completed tool results. **Stop** cancels the wait.
+If access is revoked or the checks run out, the turn stops.
+
 After a chat service fails, manager and sub-agents on that same service share
 a 5 → 10 → 20 → 30-second capped recovery backoff, including new turns and
 provider aliases. One probe tests recovery at a time. Stop cancels waiting and
