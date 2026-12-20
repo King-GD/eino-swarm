@@ -1896,9 +1896,15 @@ confirmation. Windows amd64 and arm64 builds are separate downloads,
 `zwai.exe` with the app icon to open the desktop without an extra console.
 The window needs the WebView2 runtime.
 
-If a Mac still offers an update after a phone upgrade, check which copy
-you opened. An older version may show a read-only filesystem error mentioning
-`AppTranslocation`. Quit the app and open the copy in **Applications**.
+When you confirm an update on a paired phone, the Mac reopens the app
+automatically. If an old window still has an update icon, opening it
+checks whether the restart is already underway. Wait for the phone to
+confirm completion before starting another update.
+
+A read-only filesystem error mentioning `AppTranslocation` means the
+running app is in a temporary location. This can happen on launch without
+any manual file changes. If you need to recover from this error, quit
+the app and open the installed copy in **Applications**.
 If it's missing, use Finder to drag the extracted app into **Applications**
 before opening it. Keep any newer installed copy. Then use **Menu → Check
 for updates** again. Temporary copies skip automatic checks and explain

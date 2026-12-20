@@ -90,6 +90,10 @@ export class DesktopUpdateController {
       (result) => {
         if (this.disposed || id !== this.sequence) return
         this.active = null
+        if (result.status === "restarting") {
+          this.paint({ kind: "restarting" })
+          return
+        }
         const version = result.status === "available" ? result.offer?.version : undefined
         let downloadURL: string | undefined
         const offer = result.offer
@@ -133,6 +137,29 @@ export class DesktopUpdateController {
     )
   }
 
+  // A paired phone may have started a restart since the offer was painted.
+  // Read only local progress and never promote an observation to completion.
+  async observeRestart() {
+    const phase = this.phase
+    const canInstall = phase.kind === "available" && !phase.downloadURL
+    const canRetry = phase.kind === "error" && phase.version
+    if (this.disposed || (!canInstall && !canRetry)) return
+    const request = new AbortController()
+    const timeout = setTimeout(() => request.abort(), 5000)
+    try {
+      const progress = await this.client.progress(request.signal)
+      if (!this.disposed && this.phase === phase && progress.stage === "restarting") {
+        this.sequence++
+        this.active = null
+        this.paint({ kind: "restarting" })
+      }
+    } catch {
+      // An unavailable observation leaves the original offer or error intact.
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+
   install() {
     if (this.disposed || this.phase.kind !== "available" || this.phase.downloadURL) return
     this.installVersion(this.phase.version)
@@ -162,7 +189,10 @@ export class DesktopUpdateController {
           this.stopProgress()
           if (error instanceof ApiError && error.code === "temporary_mac_app") {
             this.paint({ kind: "unsupported", reason: error.code, message: error.message })
-          } else this.paint({ kind: "error", message: errorMessage(error), version })
+          } else {
+            this.paint({ kind: "error", message: errorMessage(error), version })
+            if (error instanceof ApiError && error.code === "update_busy") void this.observeRestart()
+          }
         }
       },
     )

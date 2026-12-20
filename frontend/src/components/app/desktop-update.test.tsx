@@ -98,6 +98,16 @@ describe("DesktopUpdateControl", () => {
     expect(screen.queryByTestId("desktop-update")).toBeNull()
   })
 
+  it("checks for a phone restart when opening a previously offered Mac update", async () => {
+    desktopUpdate.mockResolvedValue({ status: "available", offer: { version: "1.2.4" } })
+    desktopUpdateProgress.mockResolvedValue({ stage: "restarting", version: "1.2.4" })
+    render(<DesktopUpdateControl />)
+    fireEvent.click(await screen.findByTestId("desktop-update-trigger"))
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Installing the update"))
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull()
+    expect(installDesktopUpdate).not.toHaveBeenCalled()
+  })
+
   it("explains temporary Mac copies only on a manual check", async () => {
     desktopUpdate.mockResolvedValue({ status: "unsupported", reason: "temporary_mac_app" })
     render(<DesktopUpdateControl />)

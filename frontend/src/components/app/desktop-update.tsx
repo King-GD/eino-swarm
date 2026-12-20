@@ -97,7 +97,10 @@ export function DesktopUpdateControl() {
       <Popover
         open={open}
         onOpenChange={(next) => {
-          if (next) autoOpened.current = false
+          if (next) {
+            autoOpened.current = false
+            void controller.current?.observeRestart()
+          }
           setOpen(next)
         }}
       >

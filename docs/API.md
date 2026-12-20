@@ -297,7 +297,10 @@ closable neutral notice. Other systems, and a build whose version is not
 }
 ```
 
-`status` is `available`, `current`, `unsupported`, or `error`. `reason` is set
+`status` is `available`, `current`, `restarting`, `unsupported`, or `error`.
+After an accepted launch, the outgoing Mac engine returns `restarting`
+with its running version and no offer. This includes an update started
+from a phone. Only the successor can confirm completion. `reason` is set
 to `development` when an unversioned desktop build returns `unsupported`.
 A temporary macOS bundle returns `unsupported` with reason `temporary_mac_app`,
 the running version and no offer, before reading the release cache or feed.
@@ -343,8 +346,10 @@ is not JSON.
 ### `GET /api/update/progress`
 
 Reads this engine's current installation snapshot without starting an update
-check or installation. While `POST /api/update` is pending, the desktop polls it
-to display progress:
+check or installation. When opening a cached Mac offer or resolving a busy
+install response, the desktop reads this snapshot to check for a restart
+initiated elsewhere. While `POST /api/update` is pending, the desktop polls
+the snapshot to display progress.
 
 ```json
 {

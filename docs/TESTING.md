@@ -6261,6 +6261,13 @@ In a separate launch-refusal case verify that the old app, engine and data
 remain usable. Retain the archive digest, case evidence and cleanup receipts.
 A launch acknowledgement or a phone fixture alone cannot prove replacement.
 
+`internal/update/mac_host_test.go` checks that an accepted phone-initiated
+restart supersedes fresh and cached desktop offers. A delayed desktop
+feed response spans an actual paired installer job in
+`internal/update/mac_location_test.go`, with a stubbed native launcher.
+The desktop UI tests check progress on opening a previously visible offer,
+including a delayed observation and a busy lock without a local restart.
+
 The update controller tests use fake time and delayed responses. They prove that
 six hours is measured after a successful check, foreground/network events are
 throttled, background failures stay quiet, an older response cannot restore an

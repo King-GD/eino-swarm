@@ -381,7 +381,7 @@ export interface DesktopUpdateOffer {
 }
 
 export interface DesktopUpdate {
-  status: "current" | "available" | "unsupported" | "error"
+  status: "current" | "available" | "restarting" | "unsupported" | "error"
   reason?: string
   current?: string
   message?: string
