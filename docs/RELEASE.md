@@ -420,6 +420,14 @@ batches still need the live qualification audit and complete finalized workset.
 
 ## Private iOS setup
 
+Register the share extension `com.lubyruffy.zwai.share` alongside
+`com.lubyruffy.zwai`. Enable the `group.com.lubyruffy.zwai.share` App Group
+for both identifiers. Use separate App Store distribution profiles with that
+entitlement and include both bundle IDs in the private export options'
+`provisioningProfiles` dictionary. Archive assigns the matching profile to
+each target. Check the embedded ShareExtension.appex and the signed group
+entitlements on both targets before distribution.
+
 Use the documented existing signing and App Manager CLI; browser login is unnecessary.
 Set `IOS_RELEASE_CONFIG` or create `~/.zwai-swarm/ios-signing/release-config.json`
 (0600). The configuration references private files; it contains no key contents:

@@ -327,14 +327,18 @@ class IOSRelease:
         settings = plistlib.loads(options.read_bytes())
         if settings.get('method') != 'app-store-connect':
             raise ValueError('iOS export must use app-store-connect')
-        _, profile = next(iter(settings['provisioningProfiles'].items()))
+        profiles = settings.get('provisioningProfiles', {})
+        app_profile = profiles.get('com.lubyruffy.zwai')
+        share_profile = profiles.get('com.lubyruffy.zwai.share')
+        if not app_profile or not share_profile or app_profile == share_profile:
+            raise ValueError('Provide separate distribution profiles for zwai and its share extension')
         run(['make', 'mobile-sync'], cwd=self.root)
         args = ['xcodebuild', '-project', 'mobile/ios/App/App.xcodeproj', '-scheme', 'App',
                 '-configuration', 'Release', '-destination', 'generic/platform=iOS',
                 '-archivePath', str(archive), 'archive', f'MARKETING_VERSION={self.marketing_version}',
                 f'CURRENT_PROJECT_VERSION={self.number}', 'CODE_SIGN_STYLE=Manual',
                 f'DEVELOPMENT_TEAM={settings["teamID"]}',
-                f'PROVISIONING_PROFILE_SPECIFIER={profile}',
+                f'ZWAI_APP_PROFILE={app_profile}', f'ZWAI_SHARE_PROFILE={share_profile}',
                 f'CODE_SIGN_IDENTITY={settings["signingCertificate"]}']
         keychain = self.config.get('keychain')
         if keychain:

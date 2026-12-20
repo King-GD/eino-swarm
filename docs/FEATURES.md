@@ -564,6 +564,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-220 Read and control PC conversations
 
+- 从 Android 或 iOS 系统分享面板将文字和链接交给 zwai，选择电脑和项目，默认沿用上次分享的选择。iOS 先在扩展里保存草稿。用户在应用内确认发送后才创建新对话。关联 `C-006`。验证见 `mobile/e2e/incoming-share.spec.ts`、`mobile/android/app/src/androidTest/java/com/lubyruffy/zwai/IncomingShareTest.java` 和 `mobile/ios/App/AppUITests/BindFlowTests.swift`。
+
 - 代码高亮改变原文时按行回退，复制提示只反映最近一次点击。关联 `C-032`；验证：`mobile/src/components/markdown-highlight.test.tsx`。
 
 - 手机刷新收件箱时核对已展开列表里的会话。PC 删除或归档的会话消失，移动的会话归到当前项目，仍存在的其他会话继续可见。关联 `C-006`。证据：`internal/remote/inbox_members_test.go`、`mobile/e2e/conversation-open.spec.ts`。

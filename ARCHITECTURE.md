@@ -1559,6 +1559,20 @@ cancellation and failed writes return separately without changing the PC file.
 
 ## Phone navigation
 
+System shares arrive as text or links. Android delivers both launch and
+singleTask SEND intents through Capacitor to a process-local queue. The iOS
+share extension writes one protected draft per delivery to the shared App
+Group. Only display names, scoped host identifiers, project summaries and
+selections are mirrored for destination picking. Pairing credentials stay
+in the main app. The main app reads the queue on launch and foreground,
+and acknowledges the specific draft on discard or successful start.
+
+The share dialog borrows an authorized retained connection without moving
+the visible conversation. The selected PC supplies its own project list.
+Explicit Send checks readiness, project membership and connection ownership
+before issuing one standard Pairlink start. The resulting turn follows the
+existing Trace path. No share-sheet action runs a turn automatically.
+
 Phone PC selection retains established transports by complete saved authority,
 with one selected transport feeding the visible roster and conversation. All
 authorized saved PCs reported online are connected in the background; pending

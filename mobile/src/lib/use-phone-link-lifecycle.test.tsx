@@ -88,3 +88,22 @@ it("releases retained PCs after account access is revoked", async () => {
   expect(b.close).not.toHaveBeenCalled()
   view.unmount()
 })
+
+it("sharing borrows the authorized connection without moving the visible thread", async () => {
+  const { first, second, options } = fixture(), a = transport(), b = transport()
+  vi.mocked(openLink).mockResolvedValueOnce(a).mockResolvedValueOnce(b)
+  const view = renderHook(() => usePhoneLinkLifecycle(options))
+  await waitFor(() => expect(options.link.current).toBe(a))
+  expect(await view.result.current.borrow(first)).toBe(a)
+  expect(await view.result.current.borrow(second)).toBe(b)
+  expect(options.link.current).toBe(a)
+  expect(openLink).toHaveBeenCalledTimes(2)
+  options.allowsLink = saved => saved.fingerprint === first.fingerprint
+  view.rerender()
+  await expect(view.result.current.borrow(second)).rejects.toThrow()
+  expect(options.link.current).toBe(a)
+  const borrow = view.result.current.borrow
+  view.unmount()
+  await expect(borrow(first)).rejects.toThrow()
+  expect(openLink).toHaveBeenCalledTimes(2)
+})
