@@ -11795,6 +11795,19 @@ Tool tests cover observation cancellation and deadline ownership.
 
 ### Phone project management
 
+System sharing uses the same paired project list. In `mobile`, run
+`npm test -- src/lib/incoming-share.test.ts src/lib/use-phone-link-lifecycle.test.tsx`
+and `npm run e2e -- incoming-share.spec.ts project-management.spec.ts` with
+a dedicated port and output path. For native tests use disposable English
+simulators with the walkthrough package (Local mode, `?mock=1&tick=0`).
+Run Android instrumentation `com.lubyruffy.zwai.IncomingShareTest` for
+SEND resolution, cold and warm intents and remembered project. On iOS,
+open a local HTTP fixture in Safari and run
+`AppUITests/BindFlowTests/testShareFromSafari`. Inspect both attachments.
+The case selects the extension twice and checks the URL in the opened
+conversation and the next share's selected project. These packages exercise
+native intake with a scripted PC. Keep the fixture out of distribution builds.
+
 `internal/remote/project_settings_test.go` covers actual LinkPump dispatch,
 project create/read/partial update, an older phone's removed Nuwa fields being
 ignored, startup write refusal, working-directory identity and frame limits. The phone editor regressions are

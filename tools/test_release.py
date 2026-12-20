@@ -215,7 +215,8 @@ class IosTests(unittest.TestCase):
         self.run = self.runner.start(); self.addCleanup(self.runner.stop)
         release.write_json(self.root / 'exportOptions.plist.json', {})
         (self.root / 'exportOptions.plist').write_bytes(plistlib.dumps({'method': 'app-store-connect', 'teamID': 'TEAM',
-            'provisioningProfiles': {'com.example.app': 'profile'}, 'signingCertificate': 'Apple Distribution'}))
+            'provisioningProfiles': {'com.lubyruffy.zwai.share': 'share profile', 'com.lubyruffy.zwai': 'app profile'},
+            'signingCertificate': 'Apple Distribution'}))
         (self.root / 'AppStoreConnectAPI.credentials').write_text('APP_STORE_CONNECT_KEY_ID=key\nAPP_STORE_CONNECT_ISSUER_ID=issuer\n')
         self.state = {'version': '0.1.20', 'source_sha': 'sha'}
 

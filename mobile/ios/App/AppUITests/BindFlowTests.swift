@@ -143,3 +143,62 @@ final class BindFlowTests: XCTestCase {
     XCTAssertTrue(action.waitForExistence(timeout: 12), "thread actions missing after start")
   }
 }
+
+// Disposable English simulator with the packaged walkthrough host and a
+// test page open in Safari. Exercise the real system sheet and shared group.
+extension BindFlowTests {
+  func testShareFromSafari() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launch()
+    XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 15))
+    let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    func chooseZwai() {
+      safari.activate()
+      let share = safari.buttons["Share"].firstMatch
+      XCTAssertTrue(share.waitForExistence(timeout: 10))
+      share.tap()
+      let target = safari.descendants(matching: .any)["zwai"].firstMatch
+      if !target.waitForExistence(timeout: 3) {
+        let more = safari.buttons["More"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 4), safari.debugDescription)
+        more.tap()
+      }
+      XCTAssertTrue(target.waitForExistence(timeout: 5), safari.debugDescription)
+      target.tap()
+    }
+    chooseZwai()
+    let save = safari.buttons["Save draft"].firstMatch
+    XCTAssertTrue(save.waitForExistence(timeout: 8), safari.debugDescription)
+    let project = safari.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Project,'")).firstMatch
+    XCTAssertTrue(project.waitForExistence(timeout: 5), safari.debugDescription)
+    let choice = project.label.contains("Field notes") ? "Platform" : "Field notes"
+    project.tap()
+    safari.descendants(matching: .any)[choice].firstMatch.tap()
+    if !save.isHittable { safari.navigationBars.buttons.firstMatch.tap() }
+    XCTAssertTrue(save.isEnabled)
+    let url = try XCTUnwrap(safari.textViews["Message"].value as? String)
+    XCTAssertTrue(url.hasPrefix("http"))
+    let sheet = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    sheet.name = "Share destination"
+    sheet.lifetime = .keepAlways
+    add(sheet)
+    save.tap()
+    XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+    app.activate()
+    XCTAssertTrue(app.buttons["Discard"].waitForExistence(timeout: 8), app.debugDescription)
+    let draft = XCTAttachment(screenshot: app.screenshot())
+    draft.name = "Received draft"
+    draft.lifetime = .keepAlways
+    add(draft)
+    app.buttons["Send"].firstMatch.tap()
+    XCTAssertTrue(app.buttons["Open conversation"].waitForExistence(timeout: 8))
+    let result = app.descendants(matching: .any)
+    XCTAssertTrue(result.matching(NSPredicate(format: "label CONTAINS %@", choice)).firstMatch.exists, app.debugDescription)
+    app.buttons["Open conversation"].tap()
+    XCTAssertTrue(app.staticTexts[url].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+    chooseZwai()
+    XCTAssertTrue(safari.buttons["Project, " + choice].waitForExistence(timeout: 5))
+    safari.buttons["Cancel"].firstMatch.tap()
+  }
+}

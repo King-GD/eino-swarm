@@ -26,6 +26,7 @@ export function usePhoneLinkLifecycle(options: Options) {
   const opening = useRef<{ generation: number } | null>(null)
   const attempts = useRef(0)
   const retained = useRef(new RetainedPhoneLinks())
+  const mounted = useRef(false)
   const permitted = useCallback((saved: SavedLink) => latest.current.allowsLink?.(saved) !== false
     && !gatewayUpgradePending(saved) && loadSavedLinks().some(row => sameLinkAuthority(row, saved)), [])
   const detach = useCallback(() => {
@@ -126,8 +127,10 @@ export function usePhoneLinkLifecycle(options: Options) {
     }
   }, [permitted])
   useEffect(() => {
+    mounted.current = true
     void boot()
     return () => {
+      mounted.current = false
       const o = latest.current
       o.generation.current++
       window.clearTimeout(o.retryTimer.current)
@@ -138,5 +141,12 @@ export function usePhoneLinkLifecycle(options: Options) {
       retained.current.close()
     }
   }, [boot])
-  return { boot, recover, close, detach }
+  // A share can target another PC without detaching the visible conversation.
+  const borrow = useCallback(async (saved: SavedLink) => {
+    const o = latest.current
+    if (!mounted.current || !permitted(saved) || o.onlineLink?.(saved) === false) throw new Error("offline")
+    if (sameLinkAuthority(saved, o.authority.current) && o.link.current?.alive()) return o.link.current
+    return retained.current.connect(saved, openLink, () => permitted(saved))
+  }, [permitted])
+  return { boot, recover, close, detach, borrow }
 }

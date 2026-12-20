@@ -29,6 +29,22 @@ conversation models, including when no PC is online. Background PC connections
 leave Chat in place. A disconnect on the PC page preserves its mounted draft
 and history for reconnection.
 
+**Share to zwai** accepts text and links from the system share sheet.
+On Android, choose zwai, select a paired computer and project, edit the message
+if needed and tap **Send**. On iOS, open zwai once to sync paired computers
+and projects. Choose zwai in the share sheet, select the destination and tap
+**Save draft**. Open zwai to review the live choices and tap **Send**.
+The iOS extension lists the most recently synced projects. The app checks
+the selection again before sending.
+
+The next share uses the last destination. Changing computers resets the
+project to **Default**. If the project disappeared, choose another one.
+Each send starts a separate conversation. **Close** returns to the previous
+screen with its draft intact. **Open conversation** navigates to the result.
+If you have no paired computer, connect one first. Pending Android shares
+last for the current app process. Saved iOS drafts remain on this device
+until sent or discarded.
+
 The thinking menu follows the selected model in both PC conversations and
 direct Chat. Older catalogs and routes with unknown support keep the legacy
 levels and label **Thinking off** as unverified. When a refresh removes the

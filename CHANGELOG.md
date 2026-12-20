@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Android and iOS accept shared text and links in zwai. Select a paired
+  computer and project, review the message and start a new conversation.
+  Subsequent shares remember the destination.
+
 - Desktop release plans can run selected macOS resilience tests and Windows
   ARM64/AMD64 native checks in UTM, then reuse the verified archives at upload.
 

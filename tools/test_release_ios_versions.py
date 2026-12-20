@@ -1,4 +1,5 @@
 """TestFlight trains keep their marketing version across release batches."""
+import plistlib
 import unittest
 from unittest.mock import patch
 
@@ -31,7 +32,21 @@ class TestFlightVersionTests(unittest.TestCase):
         args = next(c.args[0] for c in self.run.call_args_list if 'archive' in c.args[0])
         self.assertIn('MARKETING_VERSION=0.1.18', args)
         self.assertIn('CURRENT_PROJECT_VERSION=120', args)
+        self.assertIn('ZWAI_APP_PROFILE=app profile', args)
+        self.assertIn('ZWAI_SHARE_PROFILE=share profile', args)
+        self.assertFalse(any(a.startswith('PROVISIONING_PROFILE_SPECIFIER=') for a in args))
         self.assertEqual(ios.state['ios']['marketing_version'], '0.1.18')
+
+    def test_share_extension_requires_its_own_profile_before_building(self):
+        ios = self.ios()
+        path = self.root / 'exportOptions.plist'
+        settings = plistlib.loads(path.read_bytes())
+        for share in ['', 'app profile']:
+            settings['provisioningProfiles']['com.lubyruffy.zwai.share'] = share
+            path.write_bytes(plistlib.dumps(settings))
+            with self.assertRaisesRegex(ValueError, 'separate distribution profiles'):
+                ios.build_ipa()
+        self.run.assert_not_called()
 
     def test_explicit_train_only_applies_to_new_candidate(self):
         self.config['marketing_version'] = '1.0.0'; self.save_config()
