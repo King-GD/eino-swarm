@@ -87,7 +87,7 @@ func (r *recordingModel) admitBackoff(ctx context.Context) (context.Context, fun
 		if err != nil {
 			return err
 		}
-		if err := r.checkPolicy(); err != nil {
+		if err := r.checkPolicyWithDiscovery(ctx); err != nil {
 			ticket.finish(backoffCanceled)
 			return err
 		}

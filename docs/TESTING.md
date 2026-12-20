@@ -11335,6 +11335,16 @@ isolated classification HTTP fixtures retain timeout coverage with no origin
 The opt-in `frontend/e2e/api-error.spec.ts` measures actual HTTP arrival gaps on
 502 (at least 5s then 10s), and checks the original turn, Chat, Full log and reload.
 
+`TestGatewayTurnRenewsDiscoveryAfterSettledTool` interrupts bootstrap twice
+during a real engine turn against a loopback Responses server. After advancing
+the discovery clock, verify a single stored write result, one continuation
+carrying that result, no model retry and a completed original turn. A 403
+on renewal or Stop during the wait must preserve the receipt and send no
+continuation.
+`internal/provider/discovery_retry_test.go` covers the 5s and 10s waits,
+recovery by a concurrent refresh, exhaustion, cancellation, revocation during
+renewal or a wait, and discovery interrupted before an HTTP reconnect.
+
 `internal/remote/account_scheduled_retry_test.go` truncates a real account
 catalog response during a scheduled check's origin cooldown. The manual clock
 releases the wait after the failed refresh is published. The test checks that
