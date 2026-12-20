@@ -130,6 +130,36 @@ test("online retries an initial failure and later background errors preserve the
   expect(checks).toBe(4)
 })
 
+test("temporary Mac copies withdraw stale installs and explain where to reopen", async ({ page }) => {
+  const requests: string[] = []
+  await page.route("**/api/update**", async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.pathname.endsWith("/progress")) {
+      await route.fulfill({ json: { stage: "idle" } })
+      return
+    }
+    requests.push(req.method() + url.search)
+    if (req.method() === "POST") {
+      await route.fulfill({ status: 409, json: { code: "temporary_mac_app", error: "temporary" } })
+    } else {
+      await route.fulfill({ json: requests.length === 1 ? offer : { status: "unsupported", reason: "temporary_mac_app" } })
+    }
+  })
+  await page.goto("/?shell=desktop")
+  await page.getByTestId("desktop-update-trigger").click()
+  const notice = page.getByTestId("desktop-update-popover")
+  await notice.getByRole("button", { name: "Update", exact: true }).click()
+  for (const manual of [false, true]) {
+    if (manual) await manualCheck(page)
+    await expect(notice.getByRole("status")).toContainText(/temporary copy.*Applications/)
+    await expect(notice.getByRole("button", { name: /Retry|^Update$/ })).toHaveCount(0)
+    await notice.getByRole("button", { name: "Close update notice" }).click()
+    await expect(page.getByTestId("desktop-update")).toHaveCount(0)
+  }
+  expect(requests).toEqual(["GET", "POST", "GET?fresh=1"])
+})
+
 test("manual checks explain unsupported builds and let the user retry and close errors", async ({ page }) => {
   const fresh: boolean[] = []
   await page.route("**/api/update**", async (route) => {

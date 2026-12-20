@@ -1896,6 +1896,14 @@ confirmation. Windows amd64 and arm64 builds are separate downloads,
 `zwai.exe` with the app icon to open the desktop without an extra console.
 The window needs the WebView2 runtime.
 
+If a Mac still offers an update after a phone upgrade, check which copy
+you opened. An older version may show a read-only filesystem error mentioning
+`AppTranslocation`. Quit the app and open the copy in **Applications**.
+If it's missing, use Finder to drag the extracted app into **Applications**
+before opening it. Keep any newer installed copy. Then use **Menu → Check
+for updates** again. Temporary copies skip automatic checks and explain
+these steps on a manual check.
+
 You can use the desktop app menu to check for updates before signing in,
 even when the conversation list is collapsed. Chat still requires sign-in in
 gateway mode.

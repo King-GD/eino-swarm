@@ -102,6 +102,18 @@ describe("desktop update checks", () => {
     expect(controller.phase.kind).toBe("available")
   })
 
+  it("withdraws a stale offer when the Mac is running a temporary copy", async () => {
+    const { controller, advance, check, install } = setup()
+    check.mockResolvedValueOnce(available)
+    await controller.autoCheck()
+    advance(DESKTOP_UPDATE_INTERVAL_MS)
+    check.mockResolvedValue({ status: "unsupported", reason: "temporary_mac_app" })
+    await controller.autoCheck()
+    expect(controller.phase.kind).toBe("hidden")
+    controller.install()
+    expect(install).not.toHaveBeenCalled()
+  })
+
   it("preserves an existing offer when a later background request fails", async () => {
     const { controller, check, advance } = setup()
     check.mockResolvedValueOnce(available)

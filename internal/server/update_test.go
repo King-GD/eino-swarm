@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,37 @@ func TestUpdateCheckAndInstall(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"update_busy"`) {
 		t.Fatalf("concurrent install %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUpdateAPITemporaryMacApp(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "AppTranslocation", "session", "d", "zwai.app", "Contents", "MacOS", "zwai")
+	feed := &update.Service{
+		Current: "1.2.3", OS: "darwin", Arch: "arm64",
+		Exe: func() (string, error) { return exe, nil },
+		Fetch: func(context.Context, string) (*http.Response, error) {
+			t.Fatal("unexpected network request")
+			return nil, nil
+		},
+	}
+	s := &Server{presence: newPresence(), updater: feed}
+	r := gin.New()
+	r.GET("/api/update", s.getUpdate)
+	r.POST("/api/update", s.postUpdate)
+	for _, path := range []string{"/api/update", "/api/update?fresh=1"} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		var result update.Result
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK ||
+			result.Status != "unsupported" || result.Reason != "temporary_mac_app" || result.Offer != nil {
+			t.Fatalf("check %s: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/update", strings.NewReader(`{"version":"1.2.4"}`)))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"temporary_mac_app"`) ||
+		!strings.Contains(rec.Body.String(), "Applications") || strings.Contains(rec.Body.String(), "AppTranslocation") {
+		t.Fatalf("stale install: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

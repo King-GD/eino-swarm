@@ -134,6 +134,16 @@ func (s *Service) Check(ctx context.Context, fresh bool) Result {
 	if current == "" {
 		return Result{Status: "unsupported", Reason: "development", Current: s.Current, Message: "development build"}
 	}
+	// A cached offer belongs to the installed copy, never a temporary one.
+	if s.os() == "darwin" {
+		_, err := s.macUpdateBundle()
+		if errors.Is(err, ErrTemporaryMacApp) {
+			return Result{Status: "unsupported", Reason: TemporaryMacApp, Current: current, Message: err.Error()}
+		}
+		if err != nil && !errors.Is(err, errNotInstalled) {
+			return Result{Status: "error", Current: current, Message: "Could not locate the running Mac app."}
+		}
+	}
 	if !fresh {
 		if hit, ok := s.freshCache(current); ok {
 			return hit

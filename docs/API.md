@@ -299,6 +299,8 @@ closable neutral notice. Other systems, and a build whose version is not
 
 `status` is `available`, `current`, `unsupported`, or `error`. `reason` is set
 to `development` when an unversioned desktop build returns `unsupported`.
+A temporary macOS bundle returns `unsupported` with reason `temporary_mac_app`,
+the running version and no offer, before reading the release cache or feed.
 `message` can explain an error or unsupported build. A newer latest release
 without a matching package triggers a search of public, stable releases for the
 newest compatible version. `current` means there is no newer matching package.
@@ -318,7 +320,10 @@ encrypted connection and their own confirmation and status operations.
 ```
 
 Windows rejects this operation with `409` before network access or any install
-state change. On macOS it downloads the asset, replaces `zwai.app`, opens the new app,
+state change. Temporary Mac copies reject even a previously confirmed offer
+with `409` and `code: "temporary_mac_app"` before taking the bundle lock.
+The client shows reopening instructions and removes the install retry.
+On an installed Mac it downloads the asset, replaces `zwai.app`, opens the new app,
 and asks registered old desktop windows to quit. The launch command creates
 a new instance with the same absolute data directory and offline mode. If
 that command fails, the previous app is restored and old windows stay open.

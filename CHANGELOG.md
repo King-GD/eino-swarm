@@ -20,6 +20,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- macOS no longer offers an in-place update from a temporary app copy.
+  Check for updates explains how to reopen the installed app, including
+  when a paired phone has already updated a different copy.
+
 - An active Gateway conversation can now survive a brief authorization refresh
   outage. The engine rechecks access before continuing the same turn with the
   tool results it already has. Stop and revoked access still block the next call.
