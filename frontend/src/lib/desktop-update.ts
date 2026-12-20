@@ -1,4 +1,4 @@
-import type { DesktopUpdate, DesktopUpdateOffer, DesktopUpdateProgress } from "./api"
+import { ApiError, type DesktopUpdate, type DesktopUpdateOffer, type DesktopUpdateProgress } from "./api"
 
 // Match the existing release cache so a long-lived window notices new builds
 // without repeatedly reaching GitHub when the user switches applications.
@@ -117,7 +117,9 @@ export class DesktopUpdateController {
               message: result.message ?? "",
               ...(result.reason ? { reason: result.reason } : {}),
             })
-          } else if (this.phase.kind === "error") this.paint({ kind: "hidden" })
+          } else if (this.phase.kind === "error" || result.reason === "temporary_mac_app") {
+            this.paint({ kind: "hidden" })
+          }
         } else if (manual) {
           this.paint({ kind: "error", message: result.message ?? "" })
         }
@@ -158,7 +160,9 @@ export class DesktopUpdateController {
       (error: unknown) => {
         if (!this.disposed && id === this.sequence) {
           this.stopProgress()
-          this.paint({ kind: "error", message: errorMessage(error), version })
+          if (error instanceof ApiError && error.code === "temporary_mac_app") {
+            this.paint({ kind: "unsupported", reason: error.code, message: error.message })
+          } else this.paint({ kind: "error", message: errorMessage(error), version })
         }
       },
     )

@@ -12,6 +12,12 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/lease"
 )
 
+// TemporaryMacApp is the check reason and install error code for a copy
+// that cannot be updated in place.
+const TemporaryMacApp = "temporary_mac_app"
+
+var ErrTemporaryMacApp = errors.New("This temporary copy cannot be updated. Quit and open the app from Applications. If it is missing, drag the downloaded app there first.")
+
 // Capture the running build once. After a swap, statting os.Executable again
 // would identify the replacement even in the process that is still exiting.
 type macHost struct {
@@ -40,16 +46,8 @@ func (s *Service) MacHostOptions(ready func() bool, windows func() []int) (HostU
 	if s.os() != "darwin" || archFor("darwin", s.arch()) == "" || current == "" || !filepath.IsAbs(s.DataDir) {
 		return HostUpdateOptions{}, false
 	}
-	exe, err := s.executable()
+	app, err := s.macUpdateBundle()
 	if err != nil {
-		return HostUpdateOptions{}, false
-	}
-	app, err := InstalledApp(exe)
-	if err != nil || !filepath.IsAbs(exe) || macBinary(app) != exe {
-		return HostUpdateOptions{}, false
-	}
-	app, err = bundlePath(app)
-	if err != nil || temporaryMacApp(app) {
 		return HostUpdateOptions{}, false
 	}
 	m := &macHost{service: s, app: app, running: lease.BuildAt(macBinary(app), current), ready: ready, windows: windows}
@@ -62,6 +60,18 @@ func (s *Service) MacHostOptions(ready func() bool, windows func() []int) (HostU
 		Install:   m.install,
 		reconcile: m.reconcile,
 	}, true
+}
+
+func (s *Service) macUpdateBundle() (string, error) {
+	exe, err := s.executable()
+	if err != nil {
+		return "", err
+	}
+	app, err := InstalledApp(exe)
+	if err != nil || !filepath.IsAbs(exe) || macBinary(app) != exe {
+		return "", errNotInstalled
+	}
+	return bundlePath(app)
 }
 
 func macBinary(app string) string {

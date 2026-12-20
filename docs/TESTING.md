@@ -6265,7 +6265,12 @@ The update controller tests use fake time and delayed responses. They prove that
 six hours is measured after a successful check, foreground/network events are
 throttled, background failures stay quiet, an older response cannot restore an
 install button while installation is running, and a later automatic unsupported
-result clears a stale manual-check error without hiding an offered version. The UI
+result clears a stale manual-check error without hiding an offered version.
+A definite `temporary_mac_app` response also withdraws an existing offer.
+`internal/update/mac_location_test.go` checks direct paths, aliases, cached
+offers and a bundle redirected during the feed request. No temporary
+installation may acquire a lock or start a download. The API and desktop
+E2E tests cover a stale confirmation and the manual reopening instructions. The UI
 tests also retain the confirmed version after install failure so Retry installs
 it directly, keep a progress-query failure separate from the pending install
 result, ignore stale progress, and render actual byte counts with a percentage

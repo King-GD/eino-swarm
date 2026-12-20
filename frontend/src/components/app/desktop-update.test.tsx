@@ -98,6 +98,17 @@ describe("DesktopUpdateControl", () => {
     expect(screen.queryByTestId("desktop-update")).toBeNull()
   })
 
+  it("explains temporary Mac copies only on a manual check", async () => {
+    desktopUpdate.mockResolvedValue({ status: "unsupported", reason: "temporary_mac_app" })
+    render(<DesktopUpdateControl />)
+    await act(async () => { await Promise.resolve() })
+    expect(screen.queryByTestId("desktop-update")).toBeNull()
+    await act(async () => { requestDesktopUpdateCheck() })
+    expect(await screen.findByRole("status")).toHaveTextContent(/temporary copy.*Applications/)
+    expect(screen.queryByRole("button", { name: /Retry|^Update$/ })).toBeNull()
+    expect(installDesktopUpdate).not.toHaveBeenCalled()
+  })
+
   it("explains why this app cannot update after a manual check", async () => {
     desktopUpdate.mockResolvedValue({ status: "unsupported", message: "Use the packaged Mac app" })
     render(<DesktopUpdateControl />)

@@ -45,7 +45,7 @@ export function DesktopUpdateControl() {
       onChange: (next) => {
         setPhase(next)
         if (next.kind === "hidden") setOpen(false)
-        else if (next.kind === "error" && !hasBlockingOverlay(container.current)) {
+        else if ((next.kind === "error" || next.kind === "unsupported") && !hasBlockingOverlay(container.current)) {
           autoOpened.current = true
           setOpen(true)
         }
@@ -390,6 +390,7 @@ function phaseText(phase: DesktopUpdatePhase, t: Translate): string {
     case "restarting": return t("update.restarting")
     case "unsupported":
       if (phase.reason === "development") return t("update.unsupportedDev")
+      if (phase.reason === "temporary_mac_app") return t("update.temporaryMacApp")
       return phase.message || t("update.unsupported")
     case "error": return phase.message || t("update.failed")
   }

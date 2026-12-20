@@ -25,6 +25,12 @@ func lockBundle(app string) (string, *lease.Hold, error) {
 }
 
 func bundlePath(app string) (string, error) {
+	// Apply resolves the path again after fetching the release. Reject a
+	// temporary Mac source or destination before creating the sibling lock.
+	mac := filepath.Ext(app) == ".app"
+	if mac && temporaryMacApp(app) {
+		return "", ErrTemporaryMacApp
+	}
 	app, err := filepath.Abs(app)
 	if err != nil {
 		return "", err
@@ -39,6 +45,9 @@ func bundlePath(app string) (string, error) {
 		app = filepath.Join(parent, filepath.Base(app))
 		info, err := os.Lstat(app)
 		if errors.Is(err, os.ErrNotExist) || (err == nil && info.Mode()&os.ModeSymlink == 0) {
+			if mac && temporaryMacApp(app) {
+				return "", ErrTemporaryMacApp
+			}
 			return app, nil
 		}
 		if err != nil {

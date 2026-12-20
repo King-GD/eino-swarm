@@ -53,6 +53,9 @@ func (s *Service) apply(ctx context.Context, version string, windows func() []in
 	}
 	defer func() { s.finishInstall(err) }()
 	result := s.Check(ctx, true)
+	if result.Reason == TemporaryMacApp {
+		return ErrTemporaryMacApp
+	}
 	if result.Status != "available" || result.Offer == nil || result.Offer.Version != want {
 		if result.Message != "" {
 			return errors.New(result.Message)

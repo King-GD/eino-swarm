@@ -333,6 +333,12 @@ identity changes, even when the replacement reuses the URL. The launcher keeps
 the validated record through the handshake, then repeats the complete identity/lease
 check within a bounded wait; it never kills an unhealthy holder.
 
+Mac update checks on the desktop and paired phone exclude translocated,
+development-cache and renderer recovery copies. The desktop checks before
+consulting its offer cache. After reading release metadata, the installer
+checks the bundle path and its resolved destination again before creating
+a lock. A temporary copy never selects another installation to replace.
+
 Desktop update installation is also locked by the actual app bundle across
 engines with different data directories. The stable filesystem lock covers
 download, replacement and native launch/rollback; a successful installation
