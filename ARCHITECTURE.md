@@ -349,6 +349,13 @@ the installation result; while it is pending, the frontend polls the read-only
 An unavailable progress read leaves the installation running. A failed install
 retains its confirmed version for a direct retry.
 
+A Mac update can start from a paired phone while a local window has
+an outstanding release request or a visible offer. Once LaunchServices
+accepts the restart, the old engine reports `restarting` on both cached
+and fresh checks, including checks that were already in flight. Opening
+an existing Mac offer reads local progress. A busy response alone does
+not establish a restart because a different engine can hold the lock.
+
 The installed Mac engine shares one `internal/update.Service` between the
 desktop HTTP handlers and the paired phone's `HostService`. The latter owns
 the confirmed job across phone disconnects and holds the engine against idle

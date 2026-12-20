@@ -20,6 +20,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- A Mac window now checks for a restart requested from a phone when
+  opening an existing update offer. Once the launch is accepted, the
+  outgoing engine stops offering the same update.
+
 - macOS no longer offers an in-place update from a temporary app copy.
   Check for updates explains how to reopen the installed app, including
   when a paired phone has already updated a different copy.

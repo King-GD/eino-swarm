@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMacUpdateRefusesTemporaryCopiesBeforeCacheAndLock(t *testing.T) {
@@ -85,4 +86,40 @@ func TestMacUpdateRechecksLocationAtLockAfterFeed(t *testing.T) {
 		t.Fatalf("created lock beside temporary app: %v", err)
 	}
 	assertInstalledBytes(t, bin, "old")
+}
+
+func TestMacUpdateLateCheckCannotRestoreOfferAfterPhoneRestart(t *testing.T) {
+	s, _, _, _ := macFixture(t)
+	host := macService(t, s, authorizedMac, noMacWindows)
+	if got := host.Check(t.Context(), true); got.Status != "available" {
+		t.Fatal(got)
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fetch := s.Fetch
+	s.Fetch = func(call context.Context, url string) (*http.Response, error) {
+		if call == ctx {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return fetch(call, url)
+	}
+	done := make(chan Result, 1)
+	go func() { done <- s.Check(ctx, true) }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("desktop check did not reach the feed")
+	}
+	startMac(t, host, firstHostOperation)
+	waitMac(t, host, firstHostOperation, "restarting")
+	close(release)
+	if result := <-done; result.Status != "restarting" || result.Offer != nil {
+		t.Fatalf("late check: %+v", result)
+	}
 }
