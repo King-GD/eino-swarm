@@ -1,6 +1,7 @@
 import io
 from pathlib import Path
 import re
+import subprocess
 import unittest
 from unittest import mock
 
@@ -16,10 +17,18 @@ class QualityScopeTests(unittest.TestCase):
             selected = scope({path})
             self.assertTrue(selected["go"] and selected["go_inputs"], path)
         for path in ("evals/tasks/example/task.json", "tools/native_macos_ax.m",
-                     "tools/native_macos_prepare_login.swift", "tools/native_macos_recovery_writer_test.go.txt"):
+                     "tools/native_macos_prepare_login.swift", "tools/native_macos_recovery_writer_test.go.txt",
+                     "tools/native_windows_batch.ps1", "tools/native_windows_case.ps1", "tools/native_windows_task.ps1"):
             selected = scope({path})
             self.assertTrue(selected["tools"] and selected["offline_inputs"], path)
         self.assertFalse(scope({"docs/TESTING.md"})["offline_inputs"])
+
+    def test_tracked_repository_paths_all_map_to_checks(self):
+        tracked = subprocess.check_output(["git", "ls-files", "--cached", "-z"], cwd=ROOT)
+        with mock.patch("quality_scope.subprocess.check_output", return_value=tracked):
+            report = audit_paths()
+        self.assertEqual(report["paths_without_checks"], [])
+        self.assertEqual(report["groups_without_source"], [])
 
     def test_audit_distinguishes_implementation_from_tests_specs_and_infrastructure(self):
         files = b"tools/model_check.py\0models/speech/SpeechEventDispatch.tla\0frontend/src/lib/speech-stream.test.ts\0"
@@ -47,6 +56,20 @@ class QualityScopeTests(unittest.TestCase):
         self.assertEqual(failed.exception.code, 1)
         self.assertIn("new/module.asset", output.getvalue())
         self.assertIn("new/module.asset", diagnostic.getvalue())
+
+    def test_every_tracked_file_selects_a_check_or_model_group(self):
+        report = audit_paths(tracked_only=True)
+        self.assertEqual(report["paths_without_checks"], [])
+        self.assertEqual(report["groups_without_source"], [])
+
+    def test_windows_guest_drivers_start_the_publisher_harness_tests(self):
+        # test_release_native.py renders and validates these drivers; no other
+        # job exercises them.
+        for path in ("tools/native_windows_batch.ps1", "tools/native_windows_case.ps1",
+                     "tools/native_windows_task.ps1", "tools/native_windows_pool.py",
+                     "tools/native_windows_bridge.m"):
+            with self.subTest(path=path):
+                self.assertTrue(scope({path})["release"])
 
     def test_quality_checks_the_inventory_even_if_no_other_job_was_selected(self):
         workflow = (ROOT / ".github/workflows/quality.yml").read_text()

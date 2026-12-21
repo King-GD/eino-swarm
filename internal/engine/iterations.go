@@ -92,6 +92,20 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 			paused = nil
 		}
 	}
+	var deferredDetail string
+	if pending != nil && pending.State == "deferred" && delivery == scheduleDeliveryNormal {
+		deferredDetail = restoredAnswerDetail(pending, firstRestore(snapshots))
+		if paused != nil && paused.CapReason == "classification_deferred" && paused.CapDetail != "" {
+			deferredDetail = paused.CapDetail
+		}
+		drop, err := rt.restoreBlockedAnswerPause(turn, paused, deferredDetail, reg)
+		if err != nil {
+			return swarm.RunResult{}, &scheduleAnswerError{Code: "scheduled_result_unavailable", Cause: err}
+		}
+		if drop {
+			paused = nil
+		}
+	}
 	proceed := true
 	collectionPause, _, stateErr := e.workerCollectionWaitState(turn, snapshots...)
 	if stateErr != nil {
@@ -203,11 +217,7 @@ func (rt *runtime) runManager(ctx context.Context, turn *store.Turn, reg *swarm.
 	}
 	if pending != nil && pending.State == "deferred" {
 		if delivery == scheduleDeliveryNormal {
-			detail := restoredAnswerDetail(pending, firstRestore(snapshots))
-			if paused != nil && paused.CapReason == "classification_deferred" {
-				detail = paused.CapDetail
-			}
-			messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, messages, used, budget, paused != nil && proceed, detail)
+			messages, budget, err = rt.continueAfterDeferredAnswer(ctx, turn, reg, swarm.RunResult{}, messages, used, budget, paused != nil && proceed, deferredDetail)
 			if err != nil {
 				return res, err
 			}
