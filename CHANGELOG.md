@@ -25,10 +25,20 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   In-progress local and cloud tool rows both show a spinning indicator in the
   theme's running color.
 
+- Quality scope auditing now maps `tools/native_*.ps1` to the offline tools
+  checks so tracked native Windows helper scripts do not fail unrelated CI runs.
+
 - Desktop, Web and phone now draw a labeled bar chart and table from
   visible rows when a redaction removed the chart header. This works on
   saved answers without changing the conversation. Phone charts also keep
   the first and last bar groups within the plot.
+
+- After a restart, blocked answer checks no longer prompt you to continue
+  an ordinary turn when all worker results have been collected or closed.
+  The engine remembers the block even if it stopped before saving the notice.
+
+- Changes to Windows guest drivers now run the release harness tests. The
+  Quality workflow can finish its file audit and run the selected checks.
 
 - A Mac window now checks for a restart requested from a phone when
   opening an existing update offer. Once the launch is accepted, the
