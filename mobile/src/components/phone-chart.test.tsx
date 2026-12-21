@@ -34,6 +34,21 @@ describe("PhoneChart", () => {
     expect(screen.getByText("4")).toBeInTheDocument()
   })
 
+  it("keeps both outer bar groups and the last label inside the plotting area", () => {
+    const data = Array.from({ length: 7 }, (_, i) => ({ label: "category-" + i, a: i, b: i + 1 }))
+    render(<PhoneChart spec={spec({ type: "bar", data })} />)
+    const plot = screen.getByTestId("phone-chart-plot")
+    const grid = plot.querySelector("line")!
+    const bars = plot.querySelectorAll("rect[y]")
+    expect(bars).toHaveLength(14)
+    for (const bar of bars) {
+      const left = Number(bar.getAttribute("x"))
+      expect(left).toBeGreaterThanOrEqual(Number(grid.getAttribute("x1")))
+      expect(left + Number(bar.getAttribute("width"))).toBeLessThanOrEqual(Number(grid.getAttribute("x2")))
+    }
+    expect(screen.getByText(data[6].label)).toHaveAttribute("text-anchor", "end")
+  })
+
   it("draws area, grouped bars, and stacked bars", () => {
     const { rerender } = render(
       <PhoneChart

@@ -9217,6 +9217,10 @@ Several things are tested here, some as pure logic and some in jsdom:
   literal keys `x` and `y`) still parse; a single row, an unknown type, and
   junk do not; a truncated
   object is incomplete so a live fence can wait; rows and series are capped.
+  The phone reuses this parser. A redacted prefix can yield labeled bars
+  from complete visible rows. Test incomplete streams, further redactions,
+  ambiguous axes, mismatched rows and both size limits. A recovered view
+  differs from an otherwise identical chart with an intact header.
   Two parses of the same fence compare equal so a live answer does not treat
   a new object as a new chart.
 - **`src/components/app/transcript-chart.tsx`**: a valid spec is a figure with

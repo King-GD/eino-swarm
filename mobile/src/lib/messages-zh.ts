@@ -478,6 +478,7 @@ export const zh: Record<MessageKey, string> = {
   "markdown.copied": "已复制",
 
   "chart.untitled": "图表",
+  "chart.redactedHeader": "图表头已脱敏，按可见数据绘制柱状图。",
   "chart.pending": "正在绘制图表",
   "chart.tabPlot": "图表",
   "chart.tabTable": "表格",

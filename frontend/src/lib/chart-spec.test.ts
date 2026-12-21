@@ -328,3 +328,44 @@ describe("chartSpecsEqual", () => {
     expect(chartSpecsEqual(left.spec, right.spec)).toBe(false)
   })
 })
+
+describe("a redacted chart header", () => {
+  const rows = [
+    { label: "2025-01-01", low: 0, high: 5 },
+    { label: "2025-01-03", low: -1, high: 8 },
+  ]
+  const body = (data: unknown[]) => "[REDACTED]" + JSON.stringify(data).slice(1) + "}"
+
+  it("plots only intact public rows and distinguishes the inferred view", () => {
+    const result = parseChartSpec(body(rows))
+    expect(result).toEqual({ ok: true, spec: {
+      type: "bar", title: "", unit: "", x: "label", y: ["low", "high"],
+      stacked: false, data: rows, redactedHeader: true,
+    } })
+    const normal = parseChartSpec(JSON.stringify({ type: "bar", data: rows }))
+    if (result.ok && normal.ok) expect(chartSpecsEqual(result.spec, normal.spec)).toBe(false)
+  })
+
+  it("waits for the end of the data and outer object", () => {
+    for (const suffix of ["", '{"label":', '{"label":"a","n":1},', '{"label":"a","n":1}]']) {
+      expect(parseChartSpec("[REDACTED]" + suffix)).toEqual({ ok: false, incomplete: true })
+    }
+  })
+
+  it("does not repair additional redactions, ambiguous columns or partial data", () => {
+    const extra = Array.from({ length: CHART_MAX_SERIES }, (_, i) => ["s" + i, i])
+    for (const input of [
+      body([rows[0]]), body([rows[0], rows[1], {}]),
+      body(rows.map(row => ({ ...row, note: "extra" }))),
+      body(rows.map(row => ({ ...row, label: "[REDACTED]" }))),
+      body(rows.map(row => ({ ...row, low: null }))),
+      body(rows.map(row => ({ ...row, ...Object.fromEntries(extra) }))),
+      body(Array(CHART_MAX_ROWS + 1).fill(rows[0])),
+      body(rows).replace('"high":5', '"high":[REDACTED]'),
+      body(rows).replace("]}", '],"type":"pie"}'),
+      body(rows).slice(10), "junk" + body(rows), "[REDACTED]bad]}",
+    ]) {
+      expect(parseChartSpec(input), input).toEqual({ ok: false, incomplete: false })
+    }
+  })
+})

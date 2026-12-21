@@ -761,7 +761,11 @@ Mermaid as a fit-to-width diagram under that same budget. See the
 
 When numbers are easier to see as a comparison, the manager can emit a `chart`
 fence (bar, line, area, pie). The transcript paints the plot. A Table tab
-shows the same rows. The phone paints that same fence. A truncated fence
+shows the same rows. The phone paints that same fence. If the chart header
+was redacted but the visible rows have one label and consistent numeric
+columns, the app displays those rows as bars and marks the missing header.
+The original chart type, title and unit remain unknown. Reopening a saved
+answer uses the same display without changing the message. A truncated fence
 waits, and a finished invalid body stays a code block. `zwai tui` still has
 the JSON fence.
 

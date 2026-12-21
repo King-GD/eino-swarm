@@ -14,6 +14,7 @@ export type ChartSpec = {
   unit: string
   x: string
   y: string[]
+  redactedHeader?: true
   stacked: boolean
   data: ChartRow[]
 }
@@ -33,6 +34,7 @@ export function chartSpecsEqual(a: ChartSpec, b: ChartSpec): boolean {
   if (a === b) return true
   if (
     a.type !== b.type ||
+    a.redactedHeader !== b.redactedHeader ||
     a.title !== b.title ||
     a.unit !== b.unit ||
     a.x !== b.x ||
@@ -59,6 +61,7 @@ export function chartSpecsEqual(a: ChartSpec, b: ChartSpec): boolean {
 export function parseChartSpec(raw: string): ChartParseResult {
   const text = raw.trim()
   if (!text) return { ok: false, incomplete: true }
+  if (text.startsWith(REDACTED)) return parseVisibleRows(text.slice(REDACTED.length).trimStart())
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -69,6 +72,48 @@ export function parseChartSpec(raw: string): ChartParseResult {
   const spec = normalizeChart(value)
   if (!spec) return { ok: false, incomplete: false }
   return { ok: true, spec }
+}
+
+const REDACTED = "[REDACTED]"
+
+// Only a missing prefix through the opening data bracket is recoverable.
+// Parse the remaining array on its own so extra chart options cannot be
+// mistaken for rows. Never guess a title, unit, missing point or series.
+function parseVisibleRows(tail: string): ChartParseResult {
+  const invalid = { ok: false, incomplete: false } as const
+  if (tail.includes(REDACTED)) return invalid
+  if (!/\]\s*}$/.test(tail)) {
+    return { ok: false, incomplete: !tail || (tail.startsWith("{") && looksIncomplete("{" + tail)) }
+  }
+  let rows: Record<string, unknown>[] | null
+  try {
+    rows = asObjectArray(JSON.parse("[" + tail.slice(0, -1)))
+  } catch {
+    return invalid
+  }
+  if (!rows || rows.length < CHART_MIN_ROWS || rows.length > CHART_MAX_ROWS) return invalid
+  const keys = Object.keys(rows[0])
+  if (keys.length < 2 || keys.length > CHART_MAX_SERIES + 1) return invalid
+  if (keys.some(key => !key.trim() || key.includes(REDACTED) || key === "__proto__")) return invalid
+  const x = keys.find(key => typeof rows[0][key] === "string")
+  if (!x) return invalid
+  const y = keys.filter(key => key !== x)
+  const data: ChartRow[] = []
+  for (const row of rows) {
+    const label = row[x]
+    if (Object.keys(row).length !== keys.length ||
+        typeof label !== "string" || !label.trim() || label.includes(REDACTED)) return invalid
+    const point: ChartRow = { [x]: label }
+    for (const key of y) {
+      const n = row[key]
+      if (typeof n !== "number" || !Number.isFinite(n)) return invalid
+      point[key] = n
+    }
+    data.push(point)
+  }
+  return { ok: true, spec: {
+    type: "bar", x, y, data, stacked: false, title: "", unit: "", redactedHeader: true,
+  } }
 }
 
 function looksIncomplete(text: string): boolean {
