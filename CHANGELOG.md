@@ -20,6 +20,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Cloud tool activity now uses distinct icons for in-progress, completed,
+  failed and cancelled requests while keeping the theme status colors.
+  In-progress local and cloud tool rows both show a spinning indicator in the
+  theme's running color.
+
 - Desktop, Web and phone now draw a labeled bar chart and table from
   visible rows when a redaction removed the chart header. This works on
   saved answers without changing the conversation. Phone charts also keep
