@@ -53,15 +53,16 @@ export const TranscriptChart = memo(function TranscriptChart({
   spec: ChartSpec
 }) {
   const t = useT()
-  const label = spec.title || t("chart.untitled")
+  const caption = spec.redactedHeader ? t("chart.redactedHeader") : spec.title
+  const label = caption || t("chart.untitled")
   const [view, setView] = useState("plot")
   return (
     <figure data-testid="transcript-chart" aria-label={label} className="min-w-0">
       <Tabs value={view} onValueChange={setView} className="min-w-0">
         <div className="mb-2 flex items-end justify-end gap-2">
-          {spec.title ? (
+          {caption ? (
             <figcaption className="mr-auto min-w-0 text-sm text-muted-foreground">
-              {spec.title}
+              {caption}
             </figcaption>
           ) : null}
           <TabsList aria-label={t("chart.views")}>

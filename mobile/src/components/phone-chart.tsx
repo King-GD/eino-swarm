@@ -20,14 +20,15 @@ const GRID = "hsl(var(--border))"
 /** A closed `chart` fence. Same rows as the PC plot, drawn in the webview
  *  without pulling the desktop chart library into the phone bundle. */
 export const PhoneChart = memo(function PhoneChart({ spec }: { spec: ChartSpec }) {
-  const label = spec.title || t("chart.untitled")
+  const caption = spec.redactedHeader ? t("chart.redactedHeader") : spec.title
+  const label = caption || t("chart.untitled")
   const [view, setView] = useState<"plot" | "table">("plot")
   return (
     <figure data-testid="phone-chart" aria-label={label} className="my-2 min-w-0">
       <div className="mb-2 flex items-end gap-2">
-        {spec.title ? (
+        {caption ? (
           <figcaption className="mr-auto min-w-0 text-sm text-muted-foreground">
-            {spec.title}
+            {caption}
           </figcaption>
         ) : (
           <span className="mr-auto" />
@@ -104,8 +105,11 @@ function CartesianPlot({ spec }: { spec: ChartSpec }) {
   const innerH = VB_H - top - PAD_B
   const ticks = 4
   const yAt = (v: number) => top + (1 - (v - lo) / (hi - lo || 1)) * innerH
-  const xAt = (i: number) =>
-    PAD_L + (spec.data.length <= 1 ? innerW / 2 : (i / (spec.data.length - 1)) * innerW)
+  // A bar group needs a full slot, including at both ends of the axis.
+  const slot = innerW / spec.data.length
+  const xAt = (i: number) => spec.type === "bar"
+    ? PAD_L + (i + 0.5) * slot
+    : PAD_L + (spec.data.length <= 1 ? innerW / 2 : (i / (spec.data.length - 1)) * innerW)
   const baseline = yAt(Math.min(Math.max(lo, 0), hi))
   const xLabels = labelIndexes(spec.data.length)
 
@@ -136,7 +140,7 @@ function CartesianPlot({ spec }: { spec: ChartSpec }) {
         )
       })}
       {spec.type === "bar" ? (
-        <Bars spec={spec} xAt={xAt} yAt={yAt} baseline={baseline} innerW={innerW} />
+        <Bars spec={spec} xAt={xAt} yAt={yAt} baseline={baseline} slot={slot} />
       ) : (
         spec.y.map((key, series) => (
           <SeriesMark
@@ -150,18 +154,22 @@ function CartesianPlot({ spec }: { spec: ChartSpec }) {
           />
         ))
       )}
-      {xLabels.map((i) => (
-        <text
-          key={i}
-          x={xAt(i)}
-          y={VB_H - 8}
-          textAnchor="middle"
-          fill={AXIS}
-          fontSize="10"
-        >
-          {String(spec.data[i][spec.x])}
-        </text>
-      ))}
+      {xLabels.map((i) => {
+        const label = String(spec.data[i][spec.x])
+        const alignEnd = spec.type === "bar" && i === spec.data.length - 1 && label.length * 6 > slot
+        return (
+          <text
+            key={i}
+            x={alignEnd ? VB_W - PAD_R : xAt(i)}
+            y={VB_H - 8}
+            textAnchor={alignEnd ? "end" : "middle"}
+            fill={AXIS}
+            fontSize="10"
+          >
+            {label}
+          </text>
+        )
+      })}
       {spec.y.length > 1 ? <SeriesLegend keys={spec.y} /> : null}
     </svg>
   )
@@ -202,15 +210,14 @@ function Bars({
   xAt,
   yAt,
   baseline,
-  innerW,
+  slot,
 }: {
   spec: ChartSpec
   xAt: (i: number) => number
   yAt: (v: number) => number
   baseline: number
-  innerW: number
+  slot: number
 }) {
-  const slot = spec.data.length <= 1 ? innerW : innerW / (spec.data.length - 1)
   const group = Math.min(28, slot * 0.55)
   return (
     <>
@@ -245,7 +252,7 @@ function Bars({
               key={key}
               x={xAt(i) - group / 2 + series * each}
               y={top}
-              width={Math.max(2, each - 1)}
+              width={each - Math.min(1, each * 0.2)}
               height={Math.max(1, Math.abs(baseline - y))}
               fill={PAINT[series % PAINT.length]}
               rx={2}
