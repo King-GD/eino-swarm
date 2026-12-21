@@ -20,6 +20,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- After a restart, blocked answer checks no longer prompt you to continue
+  an ordinary turn when all worker results have been collected or closed.
+  The engine remembers the block even if it stopped before saving the notice.
+
 - Changes to Windows guest drivers now run the release harness tests. The
   Quality workflow can finish its file audit and run the selected checks.
 

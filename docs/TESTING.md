@@ -2757,6 +2757,12 @@ reported live conversation, its credentials or its successful schedule.
 `internal/engine/schedule_answer_forbidden_http_test.go` checks chat and
 Responses refusals, including empty and HTML 403 bodies, explicit filtering,
 a 503 that echoes private input, retry timers, cold recovery and Continue.
+`internal/engine/schedule_answer_blocked_crash_test.go` drops the backoff
+receipt after the deferred row is saved, including a handoff checkpoint whose
+pause label is empty. It covers a refusal on the last attempt and verifies
+that collected or closed workers allow a blocked turn to end. A pending
+worker, an exhausted request budget or a checkpointed scheduled check
+with execution evidence still permits Continue.
 `schedule_answer_model_http_test.go` checks that a decision HTTP 403 ends an
 ordinary turn without pending workers, a public answer or Retry. A 503
 still uses the transport retry budget and pauses for Continue.
