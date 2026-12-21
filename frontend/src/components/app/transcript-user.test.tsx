@@ -269,7 +269,7 @@ describe("user message actions", () => {
       const range = document.createRange()
       range.selectNodeContents(screen.getByRole("strong"))
       expect(readGraphTextSource(range, range.toString())).toMatchObject({
-        threadId: "source-thread", turnId: "tn_a", seq: 1, quote: "check",
+        threadId: "source-thread", turnId: "tn_a", seq: 1, quote: "check", rawText: state.agents.manager.blocks[0].text,
       })
     } finally {
       act(() => useApp.setState({ activeId }))

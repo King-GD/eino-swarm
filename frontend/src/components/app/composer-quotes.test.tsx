@@ -90,4 +90,15 @@ describe("ComposerQuotes", () => {
     fireEvent.click(screen.getByTestId("quote-clear-all"))
     expect(onChange).toHaveBeenLastCalledWith([])
   })
+
+  it("restores the note from before editing when Escape cancels", () => {
+    const onChange = vi.fn()
+    render(<ComposerQuotes quotes={[{ ...quotes[0], note: "original" }]} onChange={onChange} />)
+    reveal()
+    fireEvent.click(screen.getByRole("button", { name: "Edit comment for annotation 1" }))
+    const input = screen.getByTestId("quote-note-input")
+    fireEvent.change(input, { target: { value: "partial" } })
+    fireEvent.keyDown(input, { key: "Escape" })
+    expect(onChange).toHaveBeenLastCalledWith([{ id: "q1", text: "alpha beta", note: "original" }])
+  })
 })

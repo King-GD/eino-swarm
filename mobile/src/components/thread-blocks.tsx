@@ -67,7 +67,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     const steer = b.kind === "steer"
     if (!text && !b.hasImages && !images?.length) return null
     const parsed = parseQuotedMessage(text)
-    const bodySource = graphSource && parsed.body ? { ...graphSource, rawText: parsed.body } : undefined
+    const bodySource = graphSource && parsed.body ? graphSource : undefined
     return (
       // A bubble as wide as the screen for three words reads as a banner.
       // What you said hugs its own text and sits on the side you typed from.

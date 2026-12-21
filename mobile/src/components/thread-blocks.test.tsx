@@ -176,7 +176,7 @@ describe("thread blocks", () => {
     const bodyRange = document.createRange()
     bodyRange.selectNodeContents(body)
     expect(readGraphTextSource(bodyRange, bodyRange.toString())).toMatchObject({
-      threadId: "thread", turnId: "turn", seq: 1, quote: "overall request",
+      threadId: "thread", turnId: "turn", seq: 1, quote: "overall request", rawText: text,
     })
   })
 

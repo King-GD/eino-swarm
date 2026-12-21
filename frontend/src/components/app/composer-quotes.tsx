@@ -154,6 +154,8 @@ function FloatingQuoteRow({
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const composingRef = useRef(false)
   const cancelIme = useRef<(() => void) | null>(null)
+  const initialNote = useRef(quote.note ?? "")
+  const [draft, setDraft] = useState(quote.note ?? "")
   const trimmedNote = quote.note?.trim()
 
   useEffect(() => () => cancelIme.current?.(), [])
@@ -162,6 +164,8 @@ function FloatingQuoteRow({
     if (!editing) return
     const el = inputRef.current
     if (!el) return
+    initialNote.current = quote.note ?? ""
+    setDraft(initialNote.current)
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
   }, [editing])
@@ -200,9 +204,12 @@ function FloatingQuoteRow({
               data-testid="quote-note-input"
               aria-label={t("quote.noteLabel", { n })}
               placeholder={t("quote.notePlaceholder")}
-              value={quote.note ?? ""}
+              value={draft}
               className="mt-1 max-h-24 min-h-7 w-full resize-none rounded-lg border border-border bg-background px-2.5 py-1 text-xs leading-5 text-foreground placeholder:text-muted-foreground/70 focus:border-ring focus:outline-hidden"
-              onChange={(e) => onChangeNote(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                onChangeNote(e.target.value)
+              }}
               onCompositionStart={() => {
                 cancelIme.current?.()
                 composingRef.current = true
@@ -218,6 +225,7 @@ function FloatingQuoteRow({
                 if (e.key === "Escape") {
                   e.preventDefault()
                   e.stopPropagation()
+                  if (draft !== initialNote.current) onChangeNote(initialNote.current)
                   onEndEdit()
                   onFocusMain?.()
                   return
