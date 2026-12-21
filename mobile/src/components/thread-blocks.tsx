@@ -12,7 +12,7 @@ import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
 import { getLocale, localizeModelFailure, t } from "@/lib/i18n"
 import { continuePauseTarget, type ContinuePauseDecision } from "@/lib/iteration-limit"
-import { parseQuotedMessage, type QuotedPayload } from "@/lib/quote"
+import { parseQuotedMessage, quotedBodyOffset, type QuotedPayload } from "@/lib/quote"
 import {
   foldPhoneItems,
   formatPhoneTicker,
@@ -67,7 +67,10 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     const steer = b.kind === "steer"
     if (!text && !b.hasImages && !images?.length) return null
     const parsed = parseQuotedMessage(text)
-    const bodySource = graphSource && parsed.body ? graphSource : undefined
+    const bodyOffset = quotedBodyOffset(text)
+    const bodySource = graphSource && parsed.body && bodyOffset !== undefined
+      ? { ...graphSource, displayText: parsed.body, displayStart: bodyOffset }
+      : graphSource
     return (
       // A bubble as wide as the screen for three words reads as a banner.
       // What you said hugs its own text and sits on the side you typed from.

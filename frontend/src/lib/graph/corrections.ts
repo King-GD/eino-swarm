@@ -55,6 +55,8 @@ export interface GraphCorrectionDraft {
 
 interface BoundMessage extends Omit<GraphCorrectionSourceDraft, "quote" | "offsets"> {
   threadId: string
+  displayText?: string
+  displayStart?: number
 }
 
 const messageSources = new WeakMap<Element, BoundMessage>()
@@ -81,7 +83,18 @@ export function readGraphTextSource(range: Range, quote: string): (GraphCorrecti
   const start = bound(range.startContainer)
   const end = bound(range.endContainer)
   if (!start || start.element !== end?.element || !quote.trim()) return undefined
-  const draft = { ...start.source, quote }
+  const { displayText, displayStart, ...source } = start.source
+  const draft = { ...source, quote }
+  if (displayText !== undefined && displayStart !== undefined && start.element.textContent === displayText) {
+    const prefix = range.cloneRange()
+    prefix.selectNodeContents(start.element)
+    prefix.setEnd(range.startContainer, range.startOffset)
+    const offset = prefix.toString().length
+    const rawStart = displayStart + offset
+    if (displayText.slice(offset, offset + quote.length) === quote && source.rawText.slice(rawStart, rawStart + quote.length) === quote) {
+      return { ...draft, offsets: { start: rawStart, end: rawStart + quote.length } }
+    }
+  }
   if (start.element.textContent !== draft.rawText) return draft
 
   // Plain transcript bodies retain the exact saved text. Their DOM range

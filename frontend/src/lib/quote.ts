@@ -11,6 +11,7 @@ export {
   normalizeQuoteItem,
   normalizeSelectedText,
   parseQuotedMessage,
+  quotedBodyOffset,
   type QuoteInput,
   type QuotedItem,
   type QuotedPayload,

@@ -35,7 +35,7 @@ function sameRange(a?: Range, b?: Range): boolean {
     a.endContainer === b.endContainer && a.endOffset === b.endOffset
 }
 
-const ACTIVE_HIGHLIGHT_KEY = "zwai-quote-active"
+export const ACTIVE_HIGHLIGHT_KEY = "zwai-quote-active"
 
 type SelectionTranslation = { status: "loading" | "done" | "error"; text: string; error?: string }
 

@@ -45,6 +45,21 @@ describe("work-record quote selection", () => {
     })
   })
 
+  it("maps a plain quoted request body back into the full wire event", () => {
+    const rawText = "<selected_text>\nalpha\n</selected_text>\n\n<user_request>\nalpha\n</user_request>"
+    const message = document.createElement("div")
+    message.textContent = "alpha"
+    const displayStart = rawText.lastIndexOf("alpha")
+    bindGraphTextSource(message, { ...first, rawText, displayText: "alpha", displayStart })
+    const range = document.createRange()
+    range.selectNodeContents(message)
+    const source = readGraphTextSource(range, "alpha")
+    expect(source).toMatchObject({ offsets: { start: displayStart, end: displayStart + 5 } })
+    expect(resolveGraphSource(source!)).toMatchObject({
+      start_byte: new TextEncoder().encode(rawText.slice(0, displayStart)).length,
+    })
+  })
+
   it("does not treat a selection spanning multiple saved messages as evidence", () => {
     const container = document.createElement("div")
     const head = body("first")

@@ -8,7 +8,7 @@ import { speechPlayback } from "@/lib/speech-media"
 import { TERMINAL_SELECTION_EVENT, type TerminalSelection } from "@/lib/terminal"
 import type { Meta, Thread } from "@/lib/types"
 import { useApp } from "@/store/app"
-import { SelectionMenu, selectionSpeechKey } from "./selection-menu"
+import { ACTIVE_HIGHLIGHT_KEY, SelectionMenu, selectionSpeechKey } from "./selection-menu"
 
 function selectAll(el: HTMLElement) {
   const range = document.createRange()
@@ -29,6 +29,10 @@ function speechReady(): SpeechSnapshot {
 }
 
 describe("SelectionMenu", () => {
+  it("uses the highlight name styled for the retained selection", () => {
+    expect(ACTIVE_HIGHLIGHT_KEY).toBe("zwai-quote-active")
+  })
+
   beforeEach(() => {
     useApp.setState({ locale: "en", meta: { product_mode: "local", model_policy: { mode: "local", configurable: true, ready: true, scope: "local" } } as Meta })
   })

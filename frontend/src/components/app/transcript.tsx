@@ -63,7 +63,7 @@ import { useTurnJump } from "@/lib/use-turn-jump"
 import { cn, formatDuration, formatMessageTime } from "@/lib/utils"
 import { contentTypeClass } from "@/lib/chrome-type"
 import { afterImeSettles, enterSendsMessage } from "@/lib/ime"
-import { displayQuotedText, formatQuotedMessage, parseQuotedMessage } from "@/lib/quote"
+import { displayQuotedText, formatQuotedMessage, parseQuotedMessage, quotedBodyOffset } from "@/lib/quote"
 import { agentRosterLabel, agentRosterText } from "@/lib/agent-label"
 import { useRetryInput } from "@/lib/use-retry-input"
 import { useT, type Translate } from "@/lib/use-t"
@@ -584,9 +584,9 @@ function MessageMeta({
   )
 }
 
-function graphEvidenceBody(node: Element | null, threadId: string | undefined, block: Block, rawText = block.text) {
+function graphEvidenceBody(node: Element | null, threadId: string | undefined, block: Block, display?: { text: string; start: number }) {
   bindGraphTextSource(node, threadId && block.turnId && !block.streaming && !block.quiet
-    ? { threadId, turnId: block.turnId, seq: block.seq, rawText }
+    ? { threadId, turnId: block.turnId, seq: block.seq, rawText: block.text, displayText: display?.text, displayStart: display?.start }
     : undefined)
 }
 
@@ -949,7 +949,10 @@ function UserMessage({
                 {quoted.body || (block.images && block.images.length > 0) ? (
                   <div className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
                     <InputThumbs threadId={threadId} images={block.images} className={quoted.body ? "mb-2" : undefined} />
-                    {quoted.body ? <div ref={(node) => graphEvidenceBody(node, threadId, block)} className="md wrap-anywhere [&_p]:whitespace-pre-wrap"><MemoMarkdown text={quoted.body} /></div> : null}
+                    {quoted.body ? <div ref={(node) => {
+                      const start = quotedBodyOffset(block.text)
+                      graphEvidenceBody(node, threadId, block, start === undefined ? undefined : { text: quoted.body, start })
+                    }} className="md wrap-anywhere [&_p]:whitespace-pre-wrap"><MemoMarkdown text={quoted.body} /></div> : null}
                   </div>
                 ) : null}
               </div>

@@ -104,6 +104,16 @@ export function parseQuotedMessage(text: string): QuotedPayload {
   return plain
 }
 
+export function quotedBodyOffset(text: string): number | undefined {
+  const trimmed = text.trim()
+  const open = `<${USER_REQUEST_TAG}>\n`
+  const at = trimmed.lastIndexOf(open)
+  if (!trimmed || at < 0) return undefined
+  const start = at + open.length
+  if (trimmed.indexOf(`\n</${USER_REQUEST_TAG}>`, start) < start) return undefined
+  return text.length - trimmed.length + start
+}
+
 export function displayQuotedText(text: string): string {
   const { quotes, body } = parseQuotedMessage(text)
   if (!quotes.length) return text ?? ""
