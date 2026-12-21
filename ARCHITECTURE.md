@@ -3745,6 +3745,12 @@ bounds the optional graph lookup. A failed lookup omits that input. The
 manager and worker prompt builders share the selection, which requires no
 extra model call. Reconstruction uses the stored turn request.
 
+Eligible project links carry their original predicate separately in memory.
+If the first selection yields no complete record, `internal/memory` matches
+Chinese and English aliases against that field and packs links under the
+same budget. The predicate field is excluded from JSON. Recall never parses
+arrows in display text or rewrites link identities or evidence.
+
 On overflow, project recall preserves the first fitting match and breaks
 remaining score ties by serialized character cost. Selection and presentation
 are separate. The renderer checks the selected records against normalized
