@@ -405,7 +405,8 @@ def scope(paths: set[str], *, full: bool = False) -> dict[str, bool | str]:
                               "tools/native_windows_*")
     go_inputs = full or infra or matches("internal/*/testdata/*", "internal/desktop/*.icns", "internal/desktop/*.png",
                                                "internal/conversationdoc/fonts/*")
-    offline_inputs = full or infra or matches("evals/*", "tools/native_*.m", "tools/native_*.swift", "tools/native_*.go.txt")
+    offline_inputs = full or infra or matches("evals/*", "tools/native_*.m", "tools/native_*.swift",
+                                              "tools/native_*.go.txt", "tools/native_*.ps1")
     go = full or infra or release or go_inputs or matches("*.go", "go.mod", "go.sum", "Makefile")
     pc = full or infra or matches("frontend/*", "internal/server/*", "internal/engine/*plan*.go",
                                   "internal/engine/start_turn*.go")
