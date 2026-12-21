@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +33,8 @@ var ErrTurnNotFailed = errors.New("store: the turn is not failed")
 // desktop app), so that is both correct and far cheaper than a MAX(seq) query
 // per event — and events arrive once per streamed token.
 type Store struct {
-	db *gorm.DB
+	db          *gorm.DB
+	graphReader *sql.DB
 
 	mu          sync.Mutex
 	evtSeq      map[string]int64
@@ -68,7 +71,7 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: sql db: %w", err)
 	}
-	// One connection. SQLite serializes writers; a GORM pool of N turns a
+	// One writer connection. SQLite serializes writers; a GORM pool of N turns a
 	// turn still flushing events into SQLITE_BUSY on rewind/truncate. This
 	// process is the only client of the file.
 	sqlDB.SetMaxOpenConns(1)
@@ -114,18 +117,48 @@ func Open(path string) (*Store, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("store: initialize startup recovery index: %w", err)
 	}
+	if !inMemory {
+		// URI mode=ro also prevents a late reader from creating a missing database.
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			_ = sqlDB.Close()
+			return nil, err
+		}
+		file := &url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(absolute), "/"), RawQuery: "mode=ro&_pragma=query_only(1)"}
+		s.graphReader, err = sql.Open(sqlite.DriverName, file.String())
+		if err != nil {
+			_ = sqlDB.Close()
+			return nil, err
+		}
+		s.graphReader.SetMaxOpenConns(1)
+	}
 	return s, nil
+}
+
+// graphRead keeps the Store's callbacks and schema metadata. The session owns
+// its statement and config, so changing the pool cannot redirect a writer.
+// A private in-memory database only exists on its original connection.
+func (s *Store) graphRead(ctx context.Context) *gorm.DB {
+	db := s.db.WithContext(ctx)
+	if s.graphReader != nil {
+		db.ConnPool = s.graphReader
+		db.Statement.ConnPool = s.graphReader
+	}
+	return db
 }
 
 // DB exposes the gorm handle for callers that need a query this API does not
 // cover (the trace command, mainly).
 func (s *Store) DB() *gorm.DB { return s.db }
 
-// Close releases the underlying connection.
+// Close releases both pools.
 func (s *Store) Close() error {
 	sqlDB, err := s.db.DB()
 	if err != nil {
 		return err
+	}
+	if s.graphReader != nil {
+		return errors.Join(s.graphReader.Close(), sqlDB.Close())
 	}
 	return sqlDB.Close()
 }

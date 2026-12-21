@@ -20,11 +20,13 @@ const (
 // A single worker drains durable pending turns. The notification coalesces
 // adjacent completions without tying their answer publication to graph I/O.
 type graphLocalProjection struct {
-	mu        sync.Mutex
-	cancel    context.CancelFunc
-	done      chan struct{}
-	requested bool
-	stopped   bool
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	done   chan struct{}
+	wake   chan struct{}
+	// Only the projection worker accesses retries. The pending bit stays durable.
+	retries map[string]projectionRetry
+	stopped bool
 }
 
 func (e *Engine) scheduleGraphLocalProjection() {
@@ -37,32 +39,59 @@ func (e *Engine) scheduleGraphLocalProjection() {
 	if p.stopped {
 		return
 	}
-	p.requested = true
 	if p.done != nil {
+		select {
+		case p.wake <- struct{}{}:
+		default:
+		}
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
 	p.done = make(chan struct{})
+	p.wake = make(chan struct{}, 1)
 	go e.runGraphLocalProjection(ctx)
+}
+
+type projectionRetry struct {
+	generation uint64
+	at         time.Time
+	delay      time.Duration
+}
+
+func (r projectionRetry) later(now time.Time, generation uint64) projectionRetry {
+	delay := min(5*time.Minute, max(15*time.Second, 2*r.delay))
+	return projectionRetry{generation: generation, at: now.Add(delay), delay: delay}
 }
 
 func (e *Engine) runGraphLocalProjection(ctx context.Context) {
 	p := &e.graphLocal
 	for {
-		p.mu.Lock()
-		p.requested = false
-		p.mu.Unlock()
-		e.drainGraphLocalProjection(ctx)
-		p.mu.Lock()
-		if !p.requested || p.stopped {
-			p.cancel()
-			close(p.done)
-			p.done, p.cancel = nil, nil
-			p.mu.Unlock()
-			return
+		next := e.drainGraphLocalProjection(ctx)
+		if !next.IsZero() {
+			// Do not hold an admission, transaction or writer lock while waiting.
+			timer := time.NewTimer(time.Until(next))
+			select {
+			case <-p.wake:
+			case <-timer.C:
+			case <-ctx.Done():
+			}
+			timer.Stop()
+			if ctx.Err() == nil {
+				continue
+			}
 		}
+		p.mu.Lock()
+		if !p.stopped && len(p.wake) > 0 {
+			<-p.wake
+			p.mu.Unlock()
+			continue
+		}
+		p.cancel()
+		close(p.done)
+		p.done, p.cancel, p.wake = nil, nil, nil
 		p.mu.Unlock()
+		return
 	}
 }
 
@@ -79,7 +108,14 @@ func (p *graphLocalProjection) stop() {
 	}
 }
 
-func (e *Engine) drainGraphLocalProjection(ctx context.Context) {
+func (e *Engine) drainGraphLocalProjection(ctx context.Context) (next time.Time) {
+	retries := e.graphLocal.retries
+	if retries == nil {
+		retries = make(map[string]projectionRetry)
+		e.graphLocal.retries = retries
+	}
+	// Rebuild from still-pending rows so cleared or deleted turns retire, too.
+	pending := make(map[string]projectionRetry)
 	var after store.GraphLocalSource
 	for context.Cause(ctx) == nil && e.cfg.SwarmSnapshot().Graph {
 		release, err := e.beginAdmission()
@@ -97,9 +133,30 @@ func (e *Engine) drainGraphLocalProjection(ctx context.Context) {
 			e.log.Warn("could not read pending graph receipts", "err", loadErr)
 		}
 		if source.TurnID == "" {
+			if loadErr == nil {
+				e.graphLocal.retries = pending
+			}
 			return
 		}
-		err = e.projectGraphLocalSource(ctx, source, generation)
+		retry := retries[source.TurnID]
+		if retry.generation != generation {
+			retry = projectionRetry{}
+		}
+		if !time.Now().Before(retry.at) {
+			err = e.projectGraphLocalSource(ctx, source, generation)
+			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+				retry = retry.later(time.Now(), generation)
+				retries[source.TurnID] = retry
+			} else {
+				retry = projectionRetry{}
+			}
+		}
+		if !retry.at.IsZero() {
+			pending[source.TurnID] = retry
+			if next.IsZero() || retry.at.Before(next) {
+				next = retry.at
+			}
+		}
 		if errors.Is(err, ErrBackupBusy) || errors.Is(err, ErrRestarting) || errors.Is(err, ErrRestoring) {
 			return
 		}
@@ -109,6 +166,7 @@ func (e *Engine) drainGraphLocalProjection(ctx context.Context) {
 		}
 		after = source
 	}
+	return
 }
 
 func (e *Engine) graphLocalDataGeneration() uint64 {

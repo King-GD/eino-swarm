@@ -230,7 +230,7 @@ func graphLinksWithHistory(tx *gorm.DB, includeHistory bool) *gorm.DB {
 // name before a local replay has recorded its task link.
 func (s *Store) EarliestGraphSubjectID(ctx context.Context, ownerID string) (string, error) {
 	var id string
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.graphRead(ctx).Transaction(func(tx *gorm.DB) error {
 		curation, err := curateGraph(tx, ownerID)
 		if err != nil {
 			return err
@@ -258,7 +258,7 @@ func earliestGraphSubjectID(tx *gorm.DB, ownerID string, c graphCuration) (strin
 // unknown key returns an empty id.
 func (s *Store) GraphSubjectID(ctx context.Context, ownerID, kind, key, value string) (string, error) {
 	var ids []string
-	err := graphSubjectKeyMatch(s.db.WithContext(ctx), ownerID, kind, key, value).
+	err := graphSubjectKeyMatch(s.graphRead(ctx), ownerID, kind, key, value).
 		Select("DISTINCT subject_id").Limit(2).Order("subject_id").Scan(&ids).Error
 	if err != nil {
 		return "", fmt.Errorf("store: read graph subject identity: %w", err)
