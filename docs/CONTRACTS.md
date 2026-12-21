@@ -733,7 +733,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-011 Quoted conversation payload
 
-- PC 可为单条引用发送紧随其后的 `<selected_text_note>`。手机保留原有内联引用编辑流程，对已发送的批注按对应引用展示，编辑整体请求时保留原批注。手机端含批注的消息暂不绑定工作记录证据，避免把显示文本误认作协议标签的原始字节。回归见 `mobile/src/components/thread-blocks.test.tsx` 和 `mobile/src/lib/quote.test.ts`。
+- PC 可为单条引用发送紧随其后的 `<selected_text_note>`。手机保留原有内联引用编辑流程，对已发送的批注按对应引用展示，编辑整体请求时保留原批注。手机端不把引用或评论的显示文本绑定为工作记录证据，但整体请求正文仍保留证据绑定，避免把协议标签误认作原始字节。回归见 `mobile/src/components/thread-blocks.test.tsx` 和 `mobile/src/lib/quote.test.ts`。
 - 侧聊的最新任务预览优先使用整体请求。只有逐条批注时，按引用顺序合并非空批注，保留转义并封装为完整的 `<user_request>`，含标签最多 4096 个字符。原始消息不变。回归见 `internal/store/side_chat_test.go`。
 - 结构与兼容：PC 与手机共用 `frontend/src/lib/quote-wire.ts`，顺序消费完整外层块，不在引用内部再次寻找请求，也不从普通正文中抽取局部标签。两种保留标签作为块内字面量时，在 `<` 或 `</` 后新增一个空格，读回仅移除一个；旧版自身关闭标签的单空格转义继续可读。既有数据中与转义完全相同的手写字面量，以及与完整封装完全相同的纯正文，没有额外身份位可区分。旧 `Selected text:` 仍为尽力解析。标题与侧聊从外层请求取正文，SQLite 有界预览须从请求开标签开始。`models/desktop/QuotedPayload.tla` 验证有限的块角色、评论紧随引用、前缀和空格数量；完整 Unicode、歧义旧文本和渲染引用仍由实现测试覆盖。
 - 状态：active；类型：data / compatibility；作用范围：desktop、phone、message wire；关联功能：`F-180`, `F-221`。
