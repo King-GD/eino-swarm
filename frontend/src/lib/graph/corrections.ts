@@ -1,4 +1,5 @@
 import type { GraphLink, GraphSubject } from "./types"
+import { escapeQuoteTags, quoteWireOffset } from "../quote-wire"
 
 export type GraphCorrectionAction = "add" | "edit" | "replace" | "withdraw"
 
@@ -90,9 +91,11 @@ export function readGraphTextSource(range: Range, quote: string): (GraphCorrecti
     prefix.selectNodeContents(start.element)
     prefix.setEnd(range.startContainer, range.startOffset)
     const offset = prefix.toString().length
-    const rawStart = displayStart + offset
-    if (displayText.slice(offset, offset + quote.length) === quote && source.rawText.slice(rawStart, rawStart + quote.length) === quote) {
-      return { ...draft, offsets: { start: rawStart, end: rawStart + quote.length } }
+    const rawStart = displayStart + quoteWireOffset(displayText, offset)
+    const rawEnd = displayStart + quoteWireOffset(displayText, offset + quote.length)
+    const rawQuote = escapeQuoteTags(quote)
+    if (displayText.slice(offset, offset + quote.length) === quote && source.rawText.slice(rawStart, rawEnd) === rawQuote) {
+      return { ...draft, offsets: { start: rawStart, end: rawEnd } }
     }
   }
   if (start.element.textContent !== draft.rawText) return draft

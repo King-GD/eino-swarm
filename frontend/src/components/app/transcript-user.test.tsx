@@ -196,6 +196,22 @@ describe("user message actions", () => {
     expect(screen.getByText("alpha")).toBeInTheDocument()
   })
 
+  it("leaves Escape to the IME while editing a user message", () => {
+    render(
+      <Transcript
+        state={quotedTurn()}
+        loaded
+        onSelectAgent={() => {}}
+        onResendUser={() => {}}
+      />,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }))
+    const box = screen.getByTestId("user-message-editor").querySelector("textarea")!
+    fireEvent.compositionStart(box)
+    fireEvent.keyDown(box, { key: "Escape", isComposing: true, keyCode: 229 })
+    expect(screen.getByTestId("user-message-editor")).toBeInTheDocument()
+  })
+
   it("copies chips plus the request, not the wire tags", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })

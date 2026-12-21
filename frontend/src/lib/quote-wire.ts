@@ -57,8 +57,18 @@ export function formatQuotedMessage(quotes: readonly QuoteInput[], draft: string
 }
 
 function wrapTag(tag: string, text: string): string {
-  const escaped = text.replace(/<(\/?)( *)(selected_text_note|selected_text|user_request)>/g, "<$1 $2$3>")
+  const escaped = escapeQuoteTags(text)
   return `<${tag}>\n${escaped}\n</${tag}>`
+}
+
+const RESERVED_TAG_RE = /<(\/?)((?: *)?)(selected_text_note|selected_text|user_request)>/g
+
+export function escapeQuoteTags(text: string): string {
+  return text.replace(RESERVED_TAG_RE, "<$1 $2$3>")
+}
+
+export function quoteWireOffset(text: string, displayedOffset: number): number {
+  return escapeQuoteTags(text.slice(0, displayedOffset)).length
 }
 
 function unescapeTag(text: string): string {

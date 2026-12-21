@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { afterImeSettles } from "@/lib/ime"
+import { afterImeSettles, imeOwnsKey } from "@/lib/ime"
 import { annotationLabelFor } from "@/lib/i18n"
 import { editQuoteNote, removeQuote, type Quote } from "@/lib/quote"
 import { useT } from "@/lib/use-t"
@@ -222,6 +222,7 @@ function FloatingQuoteRow({
                 })
               }}
               onKeyDown={(e) => {
+                if (imeOwnsKey(e.nativeEvent, composingRef.current)) return
                 if (e.key === "Escape") {
                   e.preventDefault()
                   e.stopPropagation()
@@ -230,7 +231,6 @@ function FloatingQuoteRow({
                   onFocusMain?.()
                   return
                 }
-                if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                   e.preventDefault()
                   onEndEdit()

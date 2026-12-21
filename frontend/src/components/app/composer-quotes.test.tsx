@@ -101,4 +101,17 @@ describe("ComposerQuotes", () => {
     fireEvent.keyDown(input, { key: "Escape" })
     expect(onChange).toHaveBeenLastCalledWith([{ id: "q1", text: "alpha beta", note: "original" }])
   })
+
+  it("leaves Escape to the IME while a comment is composing", () => {
+    const onChange = vi.fn()
+    render(<ComposerQuotes quotes={[{ ...quotes[0], note: "original" }]} onChange={onChange} />)
+    reveal()
+    fireEvent.click(screen.getByRole("button", { name: "Edit comment for annotation 1" }))
+    const input = screen.getByTestId("quote-note-input")
+    fireEvent.change(input, { target: { value: "partial" } })
+    fireEvent.compositionStart(input)
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true, keyCode: 229 })
+    expect(screen.getByTestId("quote-note-input")).toBeInTheDocument()
+    expect(onChange).toHaveBeenLastCalledWith([{ id: "q1", text: "alpha beta", note: "partial" }])
+  })
 })

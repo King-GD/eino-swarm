@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { bindGraphTextSource, graphTextareaSource, readGraphTextSource, resolveGraphSource } from "./corrections"
+import { escapeQuoteTags } from "../quote-wire"
 
 const turnId = "turn-review"
 const first = { threadId: "task-review", turnId, seq: 7 }
@@ -57,6 +58,28 @@ describe("work-record quote selection", () => {
     expect(source).toMatchObject({ offsets: { start: displayStart, end: displayStart + 5 } })
     expect(resolveGraphSource(source!)).toMatchObject({
       start_byte: new TextEncoder().encode(rawText.slice(0, displayStart)).length,
+    })
+  })
+
+  it("maps reserved tags through the escaped wire body", () => {
+    const display = "prefix <user_request> aaaa"
+    const rawBody = escapeQuoteTags(display)
+    const rawText = `<selected_text>\nsource\n</selected_text>\n\n<user_request>\n${rawBody}\n</user_request>`
+    const message = document.createElement("div")
+    message.textContent = display
+    const displayStart = rawText.indexOf(rawBody)
+    bindGraphTextSource(message, { ...first, rawText, displayText: display, displayStart })
+    const node = message.firstChild!
+    const range = document.createRange()
+    const start = display.lastIndexOf("aa")
+    range.setStart(node, start)
+    range.setEnd(node, start + 2)
+    const source = readGraphTextSource(range, "aa")
+    const rawStart = displayStart + rawBody.lastIndexOf("aa")
+    expect(source).toMatchObject({ offsets: { start: rawStart, end: rawStart + 2 } })
+    expect(resolveGraphSource(source!)).toMatchObject({
+      start_byte: new TextEncoder().encode(rawText.slice(0, rawStart)).length,
+      end_byte: new TextEncoder().encode(rawText.slice(0, rawStart + 2)).length,
     })
   })
 
