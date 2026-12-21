@@ -20,6 +20,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Changes to Windows guest drivers now run the release harness tests. The
+  Quality workflow can finish its file audit and run the selected checks.
+
 - A Mac window now checks for a restart requested from a phone when
   opening an existing update offer. Once the launch is accepted, the
   outgoing engine stops offering the same update.

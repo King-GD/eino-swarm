@@ -6400,7 +6400,9 @@ Every contract lists at least one group in the
 [contract coverage index](FORMAL_COVERAGE.md). Each group requires an
 implementation match. The unconditional Quality scope step runs
 `python3 -B tools/quality_scope.py --audit-paths` and fails on an unmatched
-group or a file with no checks. A file match schedules checks and cannot
+group or a file with no checks. The Windows guest drivers under
+`tools/native_windows_*` select the publisher harness tests. The `test_quality_scope` suite
+also checks the tracked files in the current checkout. A file match schedules checks and cannot
 establish coverage of all of its branches. A counterexample
 requires the named invariant and the pinned TLC invariant exit status (12);
 termination by signal or a zero exit cannot satisfy a negative case.
