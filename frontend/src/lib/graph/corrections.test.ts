@@ -83,6 +83,26 @@ describe("work-record quote selection", () => {
     })
   })
 
+  it("returns the escaped quote when selecting a literal protocol tag", () => {
+    const display = "prefix <selected_text_note> suffix"
+    const rawBody = escapeQuoteTags(display)
+    const rawText = `<selected_text>\nsource\n</selected_text>\n<selected_text_note>\ncomment\n</selected_text_note>\n\n<user_request>\n${rawBody}\n</user_request>`
+    const message = document.createElement("div")
+    message.textContent = display
+    const displayStart = rawText.indexOf(rawBody)
+    bindGraphTextSource(message, { ...first, rawText, displayText: display, displayStart })
+    const node = message.firstChild!
+    const quote = "<selected_text_note>"
+    const start = display.indexOf(quote)
+    const range = document.createRange()
+    range.setStart(node, start)
+    range.setEnd(node, start + quote.length)
+    const source = readGraphTextSource(range, quote)
+    const rawQuote = escapeQuoteTags(quote)
+    expect(source).toMatchObject({ quote: rawQuote })
+    expect(resolveGraphSource(source!)).toMatchObject({ quote: rawQuote })
+  })
+
   it("does not treat a selection spanning multiple saved messages as evidence", () => {
     const container = document.createElement("div")
     const head = body("first")

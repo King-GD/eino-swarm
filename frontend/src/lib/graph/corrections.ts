@@ -95,7 +95,7 @@ export function readGraphTextSource(range: Range, quote: string): (GraphCorrecti
     const rawEnd = displayStart + quoteWireOffset(displayText, offset + quote.length)
     const rawQuote = escapeQuoteTags(quote)
     if (displayText.slice(offset, offset + quote.length) === quote && source.rawText.slice(rawStart, rawEnd) === rawQuote) {
-      return { ...draft, offsets: { start: rawStart, end: rawEnd } }
+      return { ...draft, quote: rawQuote, offsets: { start: rawStart, end: rawEnd } }
     }
   }
   if (start.element.textContent !== draft.rawText) return draft
