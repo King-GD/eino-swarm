@@ -508,7 +508,11 @@ serves direct model chat. Empty or unknown language tags stay plain; no language
 is guessed. Copy code retains the original code text and whitespace as the
 stream grows. Lines that would lose characters during highlighting stay plain.
 Copy feedback follows the most recent tap. A `chart` fence paints as a plot with a table of the same rows;
-a truncated fence waits, and a finished invalid body stays code. Adjacent thoughts
+a truncated fence waits, and a finished invalid body stays code. When the
+chart header was redacted, a labeled bar chart and table can still show the
+visible rows if each has one text label and the same numeric columns.
+Bar groups sit inside the plot at both ends of the axis. The original
+message stays unchanged. Adjacent thoughts
 and tool calls fold into one process row. Opening it shows the individual entries;
 each thought has its own **Thought / 思考** control, initially closed, like tool
 details. A second tap reveals its complete original text. Each thought retains

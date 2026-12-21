@@ -92,6 +92,16 @@ describe("PhoneMarkdown", () => {
     expect(screen.getByTestId("markdown-code")).toBeInTheDocument()
   })
 
+  it("plots intact rows after a redacted header only inside a chart fence", () => {
+    const body = '[REDACTED]{"k":"a","n":1},{"k":"b","n":3}]}'
+    const { rerender } = render(<PhoneMarkdown text={"```chart\n" + body + "\n```"} />)
+    expect(screen.getByRole("figure", { name: /header redacted/i })).toHaveTextContent(/visible data/i)
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }))
+    expect(screen.getByRole("table")).toHaveTextContent("b3")
+    rerender(<PhoneMarkdown text={"```json\n" + body + "\n```"} />)
+    expect(screen.getByTestId("markdown-code")).toHaveTextContent(body)
+  })
+
   it("holds a truncated chart fence and leaves a finished invalid one as code", () => {
     const { rerender } = render(<PhoneMarkdown text={'```chart\n{"type":"bar","x":"item"'} />)
     expect(screen.getByTestId("phone-chart-pending")).toBeInTheDocument()

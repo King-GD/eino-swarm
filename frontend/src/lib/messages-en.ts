@@ -523,6 +523,7 @@ export const en = {
   "transcript.workingEllipsis": "working…",
   "transcript.started": "Started {role}",
   "chart.untitled": "Chart",
+  "chart.redactedHeader": "Chart header redacted. Bars show the visible data.",
   "chart.pending": "Drawing chart",
   "chart.tabPlot": "Chart",
   "chart.tabTable": "Table",
