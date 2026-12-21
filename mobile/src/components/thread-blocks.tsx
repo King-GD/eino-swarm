@@ -12,7 +12,7 @@ import { PhoneMarkdown } from "@/components/markdown"
 import { PhoneThought } from "@/components/thought"
 import { getLocale, localizeModelFailure, t } from "@/lib/i18n"
 import { continuePauseTarget, type ContinuePauseDecision } from "@/lib/iteration-limit"
-import { parseQuotedMessage } from "@/lib/quote"
+import { parseQuotedMessage, type QuotedPayload } from "@/lib/quote"
 import {
   foldPhoneItems,
   formatPhoneTicker,
@@ -66,10 +66,12 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     const images = imageOwner ? b.imageIDs : undefined
     const steer = b.kind === "steer"
     if (!text && !b.hasImages && !images?.length) return null
+    const parsed = parseQuotedMessage(text)
+    const source = parsed.quotes.some((quote) => quote.note) ? undefined : graphSource
     return (
       // A bubble as wide as the screen for three words reads as a banner.
       // What you said hugs its own text and sits on the side you typed from.
-      <div data-quote-text="" ref={(node) => bindGraphTextSource(node, graphSource)} className={cn("ml-auto w-fit min-w-0 max-w-[85%] wrap-break-word rounded-2xl px-3 py-2 text-sm",
+      <div data-quote-text="" ref={(node) => bindGraphTextSource(node, source)} className={cn("ml-auto w-fit min-w-0 max-w-[85%] wrap-break-word rounded-2xl px-3 py-2 text-sm",
         steer ? "bg-accent" : "bg-secondary text-secondary-foreground")}>
         {imageOwner && images?.length ? (
           <div className={cn("flex flex-col gap-2", text && "mb-2")}>
@@ -78,7 +80,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
         ) : b.hasImages ? (
           <p className="mt-1 text-xs text-muted-foreground">{t("thread.image")}</p>
         ) : null}
-        {text ? <QuotedPhoneText text={text} /> : null}
+        {text ? <QuotedPhoneText parsed={parsed} /> : null}
         {steer && b.pending !== undefined ? <p className="mt-1 text-xs text-muted-foreground">{t(b.pending ? "delivery.pending" : "delivery.consumed")}</p> : null}
       </div>
     )
@@ -150,20 +152,24 @@ function GatewayAgentActivity({ block, providerId }: { block: CompactBlock; prov
   )
 }
 
-function QuotedPhoneText({ text }: { text: string }) {
-  const parsed = parseQuotedMessage(text)
+function QuotedPhoneText({ parsed }: { parsed: QuotedPayload }) {
   if (parsed.quotes.length === 0) {
-    return <PhoneMarkdown text={text} />
+    return <PhoneMarkdown text={parsed.body} />
   }
   return (
     <div className="flex flex-col gap-2" data-testid="quoted-message">
-      {parsed.quotes.map((q, i) => (
-        <p
-          key={`${i}-${q.slice(0, 24)}`}
-          className="min-w-0 whitespace-pre-wrap wrap-break-word rounded-lg border border-border bg-muted/50 px-2 py-1 text-xs text-muted-foreground line-clamp-3"
-        >
-          {i + 1}. {t("quote.selected")}: {q}
-        </p>
+      {parsed.quotes.map((quote, index) => (
+        <div key={`${index}-${quote.text.slice(0, 24)}`}>
+          <p className="min-w-0 whitespace-pre-wrap wrap-break-word rounded-lg border border-border bg-muted/50 px-2 py-1 text-xs text-muted-foreground line-clamp-3">
+            {index + 1}. {t("quote.selected")}: {quote.text}
+          </p>
+          {quote.note ? (
+            <p className="mt-1 whitespace-pre-wrap wrap-break-word px-2 text-xs">
+              <span className="text-muted-foreground">{t("quote.userComment")}: </span>
+              <span>{quote.note}</span>
+            </p>
+          ) : null}
+        </div>
       ))}
       {parsed.body ? <PhoneMarkdown text={parsed.body} /> : null}
     </div>

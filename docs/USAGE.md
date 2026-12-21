@@ -412,12 +412,22 @@ asks before it deletes. Cancel leaves it. A chip on the composer that has not
 been sent yet drops immediately.
 
 Select text in the transcript, a sub-agent's log, or the terminal and **Add
-to chat**. It works while a turn is streaming. The snippet is a count chip —
-hover to read, edit, or drop it — and is sent in `<selected_text>` beside
-`<user_request>`. If a snippet mentions either tag, it stays inside that
-snippet when you reopen or edit the message. On the phone, the same action sits near a selection in the
-transcript or in expanded thinking text. The phone's selected text appears
-above the message box. Terminal selections
+to chat**. It works while a turn is streaming. On desktop, the selection bar
+turns into a compact floating pill above the highlight so you can add an
+optional per-quote comment (`Enter` commits, `Shift+Enter` adds a line, `Esc`
+cancels). While composing with an input method, `Esc` dismisses candidates
+without discarding the comment. Resizing the desktop window or switching
+providers in the same conversation keeps the unfinished comment. Find in
+conversation expands matching quotations and comments while you search.
+On desktop, added snippets stay collapsed into a count chip. Open the chip to
+read the snippets or, before sending, edit a comment or remove a quote.
+Each `<selected_text>` can carry an immediately following
+`<selected_text_note>` alongside any overall `<user_request>`.
+On paired phones, **Add to chat** keeps the original inline quote editor.
+Sent desktop comments are displayed alongside their quotations and preserved
+when the overall request is edited. If a
+snippet or comment mentions those tags, they stay escaped inside that block
+when you reopen or edit the message. Terminal selections
 include their source tab, conversation or project, initial directory and
 shell, and they go into the current composer even when the terminal belongs
 to another conversation. Only selected text is included. The initial directory

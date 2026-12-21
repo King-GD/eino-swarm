@@ -2,7 +2,9 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { setLocale } from "@/lib/i18n"
+import { formatQuotedMessage } from "@/lib/quote"
 import { applyEvent, phoneWorkTicker } from "@/lib/transcript"
+import { readGraphTextSource } from "../../../frontend/src/lib/graph/corrections"
 
 import { renderBlock, ThreadLog } from "./thread-blocks"
 
@@ -148,6 +150,28 @@ describe("thread blocks", () => {
     expect(screen.getByText(/Selected text:/)).toHaveClass("line-clamp-3")
     expect(screen.getByText("this").closest("strong")).toBeTruthy()
     expect(screen.queryByText(/<selected_text>/)).not.toBeInTheDocument()
+  })
+
+  it("displays desktop comments inline without treating escaped tags as work record evidence", () => {
+    setLocale("en")
+    const comment = "Keep <user_request> literal"
+    const text = formatQuotedMessage([{ text: "first quotation", note: comment }, "second quotation"], "**overall request**")
+    const graphSource = { threadId: "thread", turnId: "turn", seq: 1, rawText: text }
+    render(<>{renderBlock({ id: "quoted", kind: "user", text, graphSource })}</>)
+
+    const bubble = screen.getByTestId("quoted-message")
+    const commentText = screen.getByText(comment)
+    expect(commentText.closest("[data-quote-text]")).toBeVisible()
+    expect(commentText.closest("p")?.parentElement).toHaveTextContent("first quotation")
+    expect(bubble).toHaveTextContent("second quotation")
+    expect(screen.getByText("overall request").closest("strong")).toBeVisible()
+    expect(bubble).not.toHaveTextContent("<selected_text_note>")
+    const node = commentText.firstChild!
+    const range = document.createRange()
+    range.setStart(node, "Keep ".length)
+    range.setEnd(node, "Keep <user_request>".length)
+    expect(range.toString()).toBe("<user_request>")
+    expect(readGraphTextSource(range, range.toString())).toBeUndefined()
   })
 
   it("localizes an armed-wait notice instead of painting the schedule JSON", () => {

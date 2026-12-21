@@ -359,6 +359,7 @@ export const en = {
   "thread.rosterUndelivered": "{n} undelivered",
 
   "quote.selected": "Selected text",
+  "quote.userComment": "User comment",
   "quote.add": "Add to chat",
   "quote.edit": "Edit quote {n}",
   "quote.remove": "Remove quote {n}",

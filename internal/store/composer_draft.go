@@ -22,10 +22,11 @@ const (
 	MaxDraftTextBytes = 1 << 20
 )
 
-// DraftQuote preserves the quoted source separately from the human's text.
+// DraftQuote preserves the quoted source and optional per-quote prompt separately from the human's text.
 type DraftQuote struct {
 	ID   string `json:"id"`
 	Text string `json:"text"`
+	Note string `json:"note,omitempty"`
 }
 
 // DraftFile identifies immutable original bytes. Object URLs are never stored.
@@ -319,7 +320,7 @@ func validateComposerDraft(d ComposerDraft, uploads map[string][]byte) error {
 		totalText += len(choice.ProviderID) + len(choice.Model) + len(choice.ReasoningEffort)
 	}
 	for _, quote := range d.Quotes {
-		totalText += len(quote.Text)
+		totalText += len(quote.Text) + len(quote.Note)
 		if quote.ID == "" || len(quote.ID) > 128 {
 			return invalid("invalid quote identity")
 		}

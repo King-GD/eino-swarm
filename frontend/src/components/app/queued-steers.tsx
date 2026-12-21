@@ -15,12 +15,14 @@ import { useT } from "@/lib/use-t"
  *  queue, so it stays delete-only. */
 export function QueuedSteers({
   blocks,
+  revealIds,
   threadId,
   onPreempt,
   onRetract,
   onEdit,
 }: {
   blocks: Block[]
+  revealIds?: ReadonlySet<string>
   threadId?: string
   onPreempt: () => void
   onRetract: (seq: number) => void
@@ -53,6 +55,7 @@ export function QueuedSteers({
         <QueuedSteerRow
           key={block.id}
           block={block}
+          reveal={revealIds?.has(block.id)}
           threadId={threadId}
           onRetract={block.seq > 0 ? () => onRetract(block.seq) : undefined}
           onEdit={
@@ -68,11 +71,13 @@ export function QueuedSteers({
 
 function QueuedSteerRow({
   block,
+  reveal,
   threadId,
   onRetract,
   onEdit,
 }: {
   block: Block
+  reveal?: boolean
   threadId?: string
   onRetract?: () => void
   onEdit?: () => void
@@ -90,7 +95,7 @@ function QueuedSteerRow({
             images={block.images}
             className={block.text ? "mb-1" : undefined}
           />
-          {block.text ? <QuotedMessageBody text={block.text} /> : null}
+          {block.text ? <QuotedMessageBody text={block.text} reveal={reveal} /> : null}
         </div>
         {onEdit ? (
           <Button
