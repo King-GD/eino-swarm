@@ -46,7 +46,8 @@ import {
 } from "@/components/app/transcript-session"
 import { hasTurnProcess } from "@/components/app/work-fold"
 import { QueuedSteers } from "@/components/app/queued-steers"
-import { QuotedMessageBody, QuoteSnippet } from "@/components/app/quoted-message"
+import { QuotedMessageBody } from "@/components/app/quoted-message"
+import { UserMessageEditor } from "@/components/app/user-message-editor"
 import { TurnNav } from "@/components/app/turn-nav"
 import { CopyButton } from "@/components/app/copy-button"
 import { TranscriptError } from "@/components/app/transcript-error"
@@ -62,12 +63,10 @@ import { TURN_NAV_MIN, resolveTurnNavItems } from "@/lib/turn-nav"
 import { useTurnJump } from "@/lib/use-turn-jump"
 import { cn, formatDuration, formatMessageTime } from "@/lib/utils"
 import { contentTypeClass } from "@/lib/chrome-type"
-import { afterImeSettles, enterSendsMessage } from "@/lib/ime"
-import { displayQuotedText, formatQuotedMessage, parseQuotedMessage } from "@/lib/quote"
+import { displayQuotedText } from "@/lib/quote"
 import { agentRosterLabel, agentRosterText } from "@/lib/agent-label"
 import { useRetryInput } from "@/lib/use-retry-input"
 import { useT, type Translate } from "@/lib/use-t"
-import { Textarea } from "@/components/ui/textarea"
 import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
 import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
@@ -838,107 +837,23 @@ function UserMessage({
   onResend?: (text: string, seq: number, removeImageIds?: string[]) => void
 }) {
   const t = useT()
-  const quoted = parseQuotedMessage(block.text)
-  const [draft, setDraft] = useState(
-    quoted.quotes.length > 0 ? quoted.body : block.text,
-  )
-  const [removed, setRemoved] = useState<string[]>([])
-  const images = block.images?.filter((image) => !removed.includes(image.id))
-  const composingRef = useRef(false)
-  const cancelIme = useRef<(() => void) | null>(null)
-  useEffect(() => {
-    if (!editing) return
-    setRemoved(editDraft?.removeImageIds ?? [])
-    const text = editDraft?.text ?? block.text
-    const next = parseQuotedMessage(text)
-    setDraft(next.quotes.length > 0 ? next.body : text)
-  }, [editing, editDraft, block.text])
-  useEffect(() => () => cancelIme.current?.(), [])
-
-  const submit = () => {
-    const next = parseQuotedMessage(block.text)
-    const payload =
-      next.quotes.length > 0 ? formatQuotedMessage(next.quotes, draft) : draft
-    if (!payload.trim() && !images?.length) return
-    onCancelEdit?.()
-    if (removed.length) onResend?.(payload, block.seq, removed)
-    else onResend?.(payload, block.seq)
-  }
 
   return (
     <div className="mb-2 mt-6 flex w-full min-w-0 justify-end first:mt-0" data-turn-nav={block.turnId}>
-      <div className="group/msg flex min-w-0 max-w-[85%] flex-col items-end">
+      <div
+        className={cn(
+          "group/msg flex min-w-0 flex-col",
+          editing ? "w-full" : "max-w-[85%] items-end",
+        )}
+      >
         {editing ? (
-          <div
-            data-testid="user-message-editor"
-            className="w-[min(100%,28rem)] rounded-2xl border border-border bg-secondary px-3 py-2"
-          >
-            <InputThumbs
-              threadId={threadId}
-              images={images}
-              onRemove={(id) => setRemoved((ids) => [...ids, id])}
-              className={draft || quoted.quotes.length > 0 ? "mb-2" : undefined}
-            />
-            {quoted.quotes.length > 0 ? (
-              <ul className="mb-2 flex flex-col gap-1.5">
-                {quoted.quotes.map((q, i) => (
-                  <li key={`${i}-${q.slice(0, 24)}`}>
-                    <QuoteSnippet index={i} text={q} />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <Textarea
-              autoFocus
-              data-edit-draft="true"
-              aria-label={t("transcript.editMessage")}
-              value={draft}
-              rows={4}
-              className={cn(
-                contentTypeClass,
-                "min-h-18 border-0 bg-transparent px-1 py-1 text-secondary-foreground shadow-none focus-visible:ring-0",
-              )}
-              onChange={(e) => setDraft(e.target.value)}
-              onCompositionStart={() => {
-                cancelIme.current?.()
-                composingRef.current = true
-              }}
-              onCompositionEnd={() => {
-                cancelIme.current?.()
-                cancelIme.current = afterImeSettles(() => {
-                  composingRef.current = false
-                  cancelIme.current = null
-                })
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.preventDefault()
-                  onCancelEdit?.()
-                  return
-                }
-                if (!enterSendsMessage(e.nativeEvent, composingRef.current)) return
-                e.preventDefault()
-                submit()
-              }}
-            />
-            <div className="mt-2 flex justify-end gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={onCancelEdit}>
-                {t("transcript.cancelEdit")}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  !draft.trim() &&
-                  quoted.quotes.length === 0 &&
-                  !images?.length
-                }
-                onClick={submit}
-              >
-                {t("transcript.resend")}
-              </Button>
-            </div>
-          </div>
+          <UserMessageEditor
+            block={block}
+            threadId={threadId}
+            editDraft={editDraft}
+            onCancelEdit={onCancelEdit}
+            onResend={onResend}
+          />
         ) : (
           <>
             <div
