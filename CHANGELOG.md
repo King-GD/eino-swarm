@@ -153,6 +153,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- 项目上下文没有找到能放入提示的记录时，会用中英文关系别名补查已合并的图谱。补查保留原始关系和来源，不合并记录。
+
 - 小改动只做针对性测试，通过后提交并推送到 `main`。发版前对最终候选版本执行完整测试流程。
 
 - 桌面端与 Web 端工作区源码文件预览改为复用 `CodeBlock` 与 Shiki 语法高亮（补充 `jsonc`、`jsonl`、`ndjson` 等后缀映射，超长单行或超大文件保持完整纯文本），默认保留缩进并横向滚动，消除窄栏下折行导致的空行与缩进错位；共享 Shiki 高亮配色切换为 `one-light` / `one-dark-pro`，提升 JSON 键值与各类 token 的明暗区分度。
