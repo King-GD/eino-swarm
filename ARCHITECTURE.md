@@ -3508,6 +3508,21 @@ keys. The store uses the persisted task binding and paired file operations to
 omit agent-written process files from the graph and record their source keys as
 processed. The same check applies to model batches. Restore can continue pending
 work and clear retires it. The worker has no model or tool execution path.
+
+A file-backed store has a single writer and a separate read-only SQLite
+connection for the pending scan, receipt pages and replay anchor lookups.
+Private in-memory stores keep one connection. File classification groups
+paired tool receipts by conversation within each transaction, retains the
+ordered paths and checks human references once per source conversation.
+Each graph commit still checks ownership, pending state and evidence in the
+writer transaction. No file classification survives that transaction.
+
+After three page deadlines without progress, the worker defers that turn
+for 15 seconds. Repeated failures double the delay up to five minutes.
+New completions wake the worker for other turns. It waits without a database
+connection or admission, and shutdown cancels the wait. A fresh engine or
+a new backup generation starts from the durable pending rows.
+
 An explicit merge validates the selected project against current task
 membership and copies the curated task graph in one transaction. It reuses
 identity matching and additive writes and uses a project revision as its receipt.

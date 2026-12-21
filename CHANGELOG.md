@@ -28,6 +28,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   saved answers without changing the conversation. Phone charts also keep
   the first and last bar groups within the plot.
 
+- Sending a message could stall for seconds while background work records
+  repeatedly scanned a long conversation. File checks now share one pass,
+  graph reads use a separate connection and stalled turns wait before retrying.
+
 - After a restart, blocked answer checks no longer prompt you to continue
   an ordinary turn when all worker results have been collected or closed.
   The engine remembers the block even if it stopped before saving the notice.

@@ -17,13 +17,18 @@ import (
 // project move or backup restore. Today's files and modification times cannot
 // identify what a historical tool observed.
 type graphProcessFiles struct {
-	tx       *gorm.DB
-	bindings map[string]string
-	checked  map[[2]string]bool
+	tx           *gorm.DB
+	bindings     map[string]string
+	checked      map[[2]string]bool
+	observations map[string]map[string][]fileObservation
+	human        map[string][]string
 }
 
 func newGraphProcessFiles(tx *gorm.DB) *graphProcessFiles {
-	return &graphProcessFiles{tx: tx, bindings: map[string]string{}, checked: map[[2]string]bool{}}
+	return &graphProcessFiles{
+		tx: tx, bindings: map[string]string{}, checked: map[[2]string]bool{},
+		observations: make(map[string]map[string][]fileObservation), human: make(map[string][]string),
+	}
 }
 
 func (p *graphProcessFiles) contains(threadID, file string) (bool, error) {
@@ -85,55 +90,92 @@ func graphReceiptWorkDir(binding, threadID, file string) string {
 	return ""
 }
 
-// The first successful observation matters. A read or edit can establish
-// that a file was already material before the agent wrote it. A later read
-// of the agent's own output does not establish independent provenance.
+// Store only the paths from paired receipts for this transaction. A restored
+// managed task can have observations under different historical roots.
+type fileObservation struct {
+	tool, absolute, relative string
+}
+
 func (p *graphProcessFiles) firstFileTool(threadID, work, file string) (string, error) {
-	resultText := `CASE WHEN instr(r.text, char(10)) > 0 THEN substr(r.text, 1, instr(r.text,char(10))-1) ELSE r.text END`
-	rows, err := p.tx.Raw(`SELECT c.text, `+resultText+`
-		FROM events r JOIN events c ON `+graphPairedReceiptCall+`
-		WHERE r.thread_id = ? AND r.kind = 'tool_result' AND r.tool_call_id <> ''
-			AND COALESCE(r.err,'') = '' AND NOT r.work_record_payload AND NOT c.work_record_payload
-			AND substr(c.text, 1, instr(c.text, '(')-1) IN ?
-			AND instr(`+resultText+`, ?) > 0
-		GROUP BY r.id HAVING COUNT(*) = 1 AND c.seq < r.seq
-		AND NOT EXISTS (SELECT 1 FROM events peer
-			WHERE peer.thread_id = r.thread_id AND peer.turn_id = r.turn_id AND peer.kind = 'tool_result'
-				AND peer.tool_call_id = r.tool_call_id AND peer.id <> r.id AND NOT peer.work_record_payload
-				AND COALESCE(peer.agent_id,'') = COALESCE(r.agent_id,'')
-				AND COALESCE(peer.worker_generation,0) = COALESCE(r.worker_generation,0)
-				AND COALESCE(peer.tool_receipt_scope,'') = COALESCE(r.tool_receipt_scope,''))
-		ORDER BY r.seq`, threadID, []string{write.ToolName, read.ToolName, edit.ToolName}, path.Base(file)).Rows()
+	byName, ok := p.observations[threadID]
+	if !ok {
+		var err error
+		byName, err = p.fileObservations(threadID)
+		if err != nil {
+			return "", err
+		}
+		p.observations[threadID] = byName
+	}
+	// Reads and edits before the first write establish independent provenance.
+	for _, obs := range byName[path.Base(file)] {
+		if obs.absolute == file || (obs.relative != "" && path.Join(work, obs.relative) == file) {
+			return obs.tool, nil
+		}
+	}
+	return "", nil
+}
+
+func (p *graphProcessFiles) fileObservations(threadID string) (map[string][]fileObservation, error) {
+	// Count all result peers, including failures. Filter the result error only
+	// after pairing, so a reused id cannot make a write appear unambiguous.
+	rows, err := p.tx.Raw(`WITH pairs AS (
+			SELECT MAX(CASE WHEN kind = 'tool_call' THEN id END) AS call_id,
+				MAX(CASE WHEN kind = 'tool_result' THEN id END) AS result_id
+			FROM events WHERE thread_id = ? AND kind IN ('tool_result','tool_call')
+				AND turn_id IS NOT NULL AND tool_call_id <> '' AND NOT work_record_payload
+				AND (kind = 'tool_result' OR substr(text, 1, instr(text, '(')-1) IN ?)
+			GROUP BY turn_id, tool_call_id, COALESCE(agent_id,''), COALESCE(worker_generation,0), COALESCE(tool_receipt_scope,'')
+			HAVING COUNT(*) = 2
+		)
+		SELECT c.text, CASE WHEN instr(r.text, char(10)) > 0 THEN substr(r.text, 1, instr(r.text,char(10))-1) ELSE r.text END
+		FROM pairs p CROSS JOIN events c ON c.id = p.call_id CROSS JOIN events r ON r.id = p.result_id
+		WHERE c.seq < r.seq AND COALESCE(r.err,'') = '' AND r.text IS NOT NULL
+		ORDER BY r.seq`, threadID, []string{write.ToolName, read.ToolName, edit.ToolName}).Rows()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer rows.Close()
+	byName := make(map[string][]fileObservation)
 	for rows.Next() {
 		var call, result string
 		if err := rows.Scan(&call, &result); err != nil {
-			return "", err
+			return nil, err
 		}
 		tool, _, _ := strings.Cut(call, "(")
-		if tool == write.ToolName && graphWrittenPath(result) == file {
-			return tool, nil
-		}
 		locator := parseGraphFileLocator(call, result)
-		if locator.absolute == file || (locator.defaultBase && path.Join(work, locator.argument) == file) {
-			return tool, nil
+		// Cut returns a slice of call, which can contain the entire file.
+		obs := fileObservation{tool: strings.Clone(tool), absolute: locator.absolute}
+		if tool == write.ToolName {
+			obs.absolute = graphWrittenPath(result)
+		}
+		if locator.defaultBase {
+			obs.relative = locator.argument
+		}
+		name := path.Base(obs.absolute)
+		if obs.absolute == "" {
+			name = path.Base(obs.relative)
+		}
+		if (obs.absolute != "" || obs.relative != "") && strings.Contains(result, name) {
+			byName[name] = append(byName[name], obs)
 		}
 	}
-	return "", rows.Err()
+	return byName, rows.Err()
 }
 
 func (p *graphProcessFiles) humanNamedFile(threadID, file, taskPath string) (bool, error) {
-	var texts []string
-	if err := p.tx.Model(&Event{}).Where(`thread_id = ? AND kind IN ('user_message','steer')
-		AND NOT work_record_payload AND instr(replace(text, char(92), '/'), ?) > 0`, threadID, taskPath).
-		Pluck("text", &texts).Error; err != nil {
-		return false, err
+	texts, ok := p.human[threadID]
+	if !ok {
+		if err := p.tx.Model(&Event{}).Where(`thread_id = ? AND kind IN ('user_message','steer')
+			AND NOT work_record_payload AND instr(replace(text, char(92), '/'), ?) > 0`, threadID, config.TaskWork+"/").
+			Pluck("text", &texts).Error; err != nil {
+			return false, err
+		}
+		for i, text := range texts {
+			texts[i] = strings.ReplaceAll(text, "\\", "/")
+		}
+		p.human[threadID] = texts
 	}
 	for _, text := range texts {
-		text = strings.ReplaceAll(text, "\\", "/")
 		if graphNamesFile(text, file) || graphNamesFile(text, taskPath) {
 			return true, nil
 		}
