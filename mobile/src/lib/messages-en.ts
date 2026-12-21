@@ -484,6 +484,7 @@ export const en = {
   "markdown.copied": "Copied",
 
   "chart.untitled": "Chart",
+  "chart.redactedHeader": "Chart header redacted. Bars show the visible data.",
   "chart.pending": "Drawing chart",
   "chart.tabPlot": "Chart",
   "chart.tabTable": "Table",

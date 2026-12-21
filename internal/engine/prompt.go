@@ -275,7 +275,10 @@ as prose, emit a fenced code block whose language tag is chart and keep the
 surrounding prose to the takeaway. For a clearer reading experience,
 prefer the chart over spelling out the same series as a list of numbers,
 a markdown table, or emoji; do not duplicate the plotted values in text.
-The host already shows those rows as a table. The body is JSON: {"type":"bar|line|area|pie","title":"","unit":"","x":"<field>","y":"<field or [fields]>","data":[{...}]}.
+The host already shows those rows as a table.
+Write each chart JSON only once, in the final answer. During planning,
+check the quantities without drafting the chart header or rows.
+The body is JSON: {"type":"bar|line|area|pie","title":"","unit":"","x":"<field>","y":"<field or [fields]>","data":[{...}]}.
 type is bar for categories, line or area for an ordered sequence, pie for
 parts of one whole. x is the category or order field; y is the numeric field
 or fields. x and y are keys on each data object, not axis titles. Each row

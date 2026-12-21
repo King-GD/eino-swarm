@@ -710,6 +710,7 @@ func TestManagerPromptDescribesChartsWithoutASampleTask(t *testing.T) {
 		`"type":"bar|line|area|pie"`,
 		"Do not invent numbers",
 		"One chart per comparison",
+		"Write each chart JSON only once, in the final answer",
 		"prefer the chart over spelling out the same",
 		"clearer reading experience",
 		"do not duplicate the plotted values in text",

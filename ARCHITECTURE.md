@@ -2415,6 +2415,8 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    keep the prose to the takeaway, and not restate the same series as a
    list, a markdown table, or emoji (bar, line, area, pie JSON). The UI
    paints the plot and offers the same rows as a table behind a tab.
+   The manager is asked to compose chart JSON only in the final answer
+   to reduce overlap with private planning text.
    `ManagerPrompt` in `internal/engine/prompt.go` instructs proactive delegation
    when either time or quality benefits, with reassessment as work develops.
    One worker may provide independent review or a second approach even when
@@ -3215,6 +3217,13 @@ whose body is a comparison (bar, line, area, pie JSON) paints as a plot
 with a Table tab for the same rows. `x` and `y` are field names when those
 keys are on the rows; a caption in those slots, or a row that uses different
 keys, still binds the columns that are actually present.
+Desktop, Web and phone share the chart parser. When a leading
+`[REDACTED]` replaces the prefix through the opening data bracket, the
+parser reads only the visible array rows. It requires the closing bracket
+and brace, 2–48 rows with identical columns, one text label per row and
+1–8 finite numeric series. A second redaction or ambiguous shape prevents
+recovery. This display-only fallback marks the grouped bars as inferred
+and keeps the original message unchanged.
 The phone paints the same fence in the webview (plot and table); an unclosed
 or truncated fence is a placeholder, and a finished invalid body stays code. The markdown `pre` renderer is a stable module-level component
 so a closed chart is not remounted (and Recharts does not flash empty) when

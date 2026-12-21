@@ -37,6 +37,14 @@ const spec = (over: Partial<ChartSpec> = {}): ChartSpec => ({
 })
 
 describe("TranscriptChart", () => {
+  it("discloses when bars are inferred from visible data", async () => {
+    const user = userEvent.setup()
+    render(<TranscriptChart spec={spec({ title: "", unit: "", redactedHeader: true })} />)
+    expect(screen.getByRole("figure", { name: /header redacted/i })).toHaveTextContent(/visible data/i)
+    await user.click(screen.getByRole("tab", { name: "Table" }))
+    expect(screen.getByRole("table")).toHaveTextContent("b3")
+  })
+
   it("names the figure after the spec title", () => {
     render(<TranscriptChart spec={spec()} />)
     const figure = screen.getByTestId("transcript-chart")

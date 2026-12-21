@@ -23,6 +23,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Desktop quote comments keep keyboard focus styling and survive input method
   cancellation and provider changes. Selecting text in an opened annotation
   restores message actions on desktop.
+- Desktop, Web and phone now draw a labeled bar chart and table from
+  visible rows when a redaction removed the chart header. This works on
+  saved answers without changing the conversation. Phone charts also keep
+  the first and last bar groups within the plot.
 
 - A Mac window now checks for a restart requested from a phone when
   opening an existing update offer. Once the launch is accepted, the
