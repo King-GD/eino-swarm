@@ -24,6 +24,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   cancellation and provider changes. Selecting text in an opened annotation
   restores message actions on desktop.
 
+- The quote framing model check now verifies that placing a comment before its
+  quotation violates the required block order.
+
 - Quality scope auditing now maps `tools/native_*.ps1` to the offline tools
   checks so tracked native Windows helper scripts do not fail unrelated CI runs.
 

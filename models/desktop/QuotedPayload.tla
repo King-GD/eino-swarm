@@ -1,6 +1,6 @@
 --------------------------- MODULE QuotedPayload ---------------------------
 EXTENDS Naturals, Sequences
-CONSTANTS ScanInside, CollapseEscape, AcceptPartial
+CONSTANTS ScanInside, CollapseEscape, AcceptPartial, NoteBeforeQuote
 VARIABLES state
 vars == <<state>>
 
@@ -21,6 +21,8 @@ Read == /\ state.phase = "read"
         /\ state' = [state EXCEPT !.phase = "done", !.restored = state.encoded - 1,
                      !.parsed = IF state.prefix /\ ~AcceptPartial THEN <<>>
                                 ELSE IF state.legacy /\ ScanInside THEN Append(Outer, "nested")
+                                ELSE IF state.note /\ NoteBeforeQuote
+                                     THEN IF state.request THEN <<"note", "quote", "request">> ELSE <<"note", "quote">>
                                 ELSE Outer]
 Spec == Init /\ [][Encode \/ Read]_vars
 TypeOK == /\ state.phase \in {"encode", "read", "done"}
