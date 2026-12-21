@@ -103,6 +103,18 @@ describe("work-record quote selection", () => {
     expect(resolveGraphSource(source!)).toMatchObject({ quote: rawQuote })
   })
 
+  it("does not guess evidence when markdown changes the displayed text", () => {
+    const display = "`<selected_text_note>`"
+    const rawBody = escapeQuoteTags(display)
+    const rawText = `<selected_text>\nsource\n</selected_text>\n\n<user_request>\n${rawBody}\n</user_request>`
+    const message = document.createElement("div")
+    message.textContent = "<selected_text_note>"
+    bindGraphTextSource(message, { ...first, rawText, displayText: display, displayStart: rawText.indexOf(rawBody) })
+    const range = document.createRange()
+    range.selectNodeContents(message)
+    expect(readGraphTextSource(range, "<selected_text_note>")).toBeUndefined()
+  })
+
   it("does not treat a selection spanning multiple saved messages as evidence", () => {
     const container = document.createElement("div")
     const head = body("first")

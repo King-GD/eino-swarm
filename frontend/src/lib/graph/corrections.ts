@@ -86,7 +86,8 @@ export function readGraphTextSource(range: Range, quote: string): (GraphCorrecti
   if (!start || start.element !== end?.element || !quote.trim()) return undefined
   const { displayText, displayStart, ...source } = start.source
   const draft = { ...source, quote }
-  if (displayText !== undefined && displayStart !== undefined && start.element.textContent === displayText) {
+  if (displayText !== undefined) {
+    if (displayStart === undefined || start.element.textContent !== displayText) return undefined
     const prefix = range.cloneRange()
     prefix.selectNodeContents(start.element)
     prefix.setEnd(range.startContainer, range.startOffset)
@@ -97,6 +98,7 @@ export function readGraphTextSource(range: Range, quote: string): (GraphCorrecti
     if (displayText.slice(offset, offset + quote.length) === quote && source.rawText.slice(rawStart, rawEnd) === rawQuote) {
       return { ...draft, quote: rawQuote, offsets: { start: rawStart, end: rawEnd } }
     }
+    return undefined
   }
   if (start.element.textContent !== draft.rawText) return draft
 

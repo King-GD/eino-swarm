@@ -109,7 +109,7 @@ export function UserMessage({
                     <InputThumbs threadId={threadId} images={block.images} className={quoted.body ? "mb-2" : undefined} />
                     {quoted.body ? <div ref={(node) => {
                       const start = quotedBodyOffset(block.text)
-                      graphEvidenceBody(node, threadId, block, start === undefined ? undefined : { text: quoted.body, start })
+                      graphEvidenceBody(node, start === undefined ? undefined : threadId, block, start === undefined ? undefined : { text: quoted.body, start })
                     }} className="md wrap-anywhere [&_p]:whitespace-pre-wrap"><MemoMarkdown text={quoted.body} /></div> : null}
                   </div>
                 ) : null}

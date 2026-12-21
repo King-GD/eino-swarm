@@ -116,6 +116,7 @@ export function parseQuotedMessage(text: string): QuotedPayload {
 
 export function quotedBodyOffset(text: string): number | undefined {
   const trimmed = text.trim()
+  if (trimmed.startsWith(SELECTED_TEXT_LABEL + ":")) return undefined
   const open = `<${USER_REQUEST_TAG}>\n`
   const at = trimmed.lastIndexOf(open)
   if (!trimmed || at < 0) return undefined

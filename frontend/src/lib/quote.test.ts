@@ -14,6 +14,7 @@ import {
   formatQuotedMessage,
   parseQuotedMessage,
   plainUserText,
+  quotedBodyOffset,
   removeQuote,
 } from "./quote"
 
@@ -217,5 +218,9 @@ describe("parseQuotedMessage", () => {
     expect(
       parseQuotedMessage(`${SELECTED_TEXT_LABEL}:\nalpha\n\n${SELECTED_TEXT_LABEL}:\nbeta\n\ngo`),
     ).toEqual({ quotes: [{ text: "alpha" }, { text: "beta" }], body: "go" })
+  })
+
+  it("does not derive a body offset from a legacy quote excerpt", () => {
+    expect(quotedBodyOffset(SELECTED_TEXT_LABEL + ":\n<user_request>\nalpha\n</user_request>\n\nalpha")).toBeUndefined()
   })
 })

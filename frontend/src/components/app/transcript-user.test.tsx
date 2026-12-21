@@ -284,9 +284,24 @@ describe("user message actions", () => {
       expect(screen.getByRole("cell")).toHaveTextContent("Value")
       const range = document.createRange()
       range.selectNodeContents(screen.getByRole("strong"))
-      expect(readGraphTextSource(range, range.toString())).toMatchObject({
-        threadId: "source-thread", turnId: "tn_a", seq: 1, quote: "check", rawText: state.agents.manager.blocks[0].text,
-      })
+      expect(readGraphTextSource(range, range.toString())).toBeUndefined()
+    } finally {
+      act(() => useApp.setState({ activeId }))
+    }
+  })
+
+  it("does not bind graph evidence for legacy quoted messages", () => {
+    const state = quotedTurn()
+    state.agents.manager.blocks[0].text = "Selected text:\n<user_request>\nalpha\n</user_request>\n\nalpha"
+    const { activeId } = useApp.getState()
+    useApp.setState({ activeId: "source-thread" })
+    try {
+      render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      const body = screen.getByTestId("user-message").querySelector(".md")
+      expect(body).not.toBeNull()
+      const range = document.createRange()
+      range.selectNodeContents(body!)
+      expect(readGraphTextSource(range, "alpha")).toBeUndefined()
     } finally {
       act(() => useApp.setState({ activeId }))
     }
