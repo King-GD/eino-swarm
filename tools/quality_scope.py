@@ -365,8 +365,9 @@ def changed_paths(base: str) -> set[str]:
     return {path.decode("utf-8", errors="surrogateescape") for path in output.split(b"\0") if path}
 
 
-def audit_paths() -> dict[str, object]:
-    output = subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=ROOT)
+def audit_paths(*, tracked_only: bool = False) -> dict[str, object]:
+    extra = [] if tracked_only else ["--others", "--exclude-standard"]
+    output = subprocess.check_output(["git", "ls-files", "--cached", *extra, "-z"], cwd=ROOT)
     paths = {name.decode("utf-8", errors="surrogateescape") for name in output.split(b"\0") if name}
     cases = {case.name: case.model for case in CASES}
     inventory = {}
@@ -397,8 +398,11 @@ def scope(paths: set[str], *, full: bool = False) -> dict[str, bool | str]:
         return any(fnmatchcase(path, pattern) for path in paths for pattern in patterns)
 
     infra = matches(".github/workflows/quality.yml", "tools/quality_scope.py", "tools/test_quality_scope.py", "Makefile")
+    # The Windows guest drivers are rendered and validated only by the
+    # publisher's native harness tests.
     release = full or matches("tools/release*.py", "tools/test_release*.py", "internal/release/*",
-                              "tools/native_macos_case.py", "tools/test_native_macos_case.py")
+                              "tools/native_macos_case.py", "tools/test_native_macos_case.py",
+                              "tools/native_windows_*")
     go_inputs = full or infra or matches("internal/*/testdata/*", "internal/desktop/*.icns", "internal/desktop/*.png",
                                                "internal/conversationdoc/fonts/*")
     offline_inputs = full or infra or matches("evals/*", "tools/native_*.m", "tools/native_*.swift", "tools/native_*.go.txt")

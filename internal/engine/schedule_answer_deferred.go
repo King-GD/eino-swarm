@@ -130,18 +130,9 @@ func (rt *runtime) continueAfterDeferredAnswer(ctx context.Context, turn *store.
 	if ctx.Err() != nil {
 		return nil, budget, ctx.Err()
 	}
-	_, owner := rt.workerOwner()
-	// An active wake cannot renew an exhausted answer review indefinitely
-	// when this scheduled turn has produced no execution evidence. Check
-	// persisted receipts on both the live and restored paths.
-	if turn.ScheduleContinue && owner != "" {
-		executed, err := rt.engine.store.HasScheduledExecution(turn.ThreadID, turn.ID, modelRetryToolResult)
-		if err != nil {
-			return nil, budget, &scheduleAnswerError{Code: "scheduled_result_unavailable", Cause: err}
-		}
-		if !executed {
-			owner = ""
-		}
+	owner, err := rt.deferredAnswerOwner(turn)
+	if err != nil {
+		return nil, budget, &scheduleAnswerError{Code: "scheduled_result_unavailable", Cause: err}
 	}
 	if owner == "" {
 		if blockedAnswerDetail(detail) && !humanApproved && !rt.hasPendingWorkers(reg) {
@@ -172,7 +163,14 @@ func (rt *runtime) hasPendingWorkers(reg *swarm.Registry) bool {
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	return len(rt.restore) > 0 || len(rt.planted) > 0
+	// The restored roster also keeps settled results for later lookup.
+	// Only outstanding work should prevent a blocked turn from ending.
+	for _, worker := range rt.planted {
+		if !worker.Collected && !worker.CloseRequested {
+			return true
+		}
+	}
+	return len(rt.restore) > 0
 }
 
 func blockedAnswerDetail(detail string) bool {
@@ -198,5 +196,42 @@ func restoredAnswerDetail(row *store.PendingScheduleAnswer, snapshot *restoreSna
 			}
 		}
 	}
+	// A refusal clears both counters and the timer in the same write as
+	// deferral, even on the last attempt. A crash can lose the subsequent
+	// receipt, so recover only the generic refusal in that case.
+	if row.State == "deferred" && row.Attempts > 0 && row.ClassificationFailures == 0 && row.ClassificationInvalids == 0 && row.RetryAt.IsZero() {
+		return "forbidden"
+	}
 	return scheduleAnswerDeferralDetail(row)
+}
+
+// An earlier engine may have checkpointed a pause after losing the receipt.
+// Keep the refusal label, and do not ask again when an ordinary turn has
+// nothing left to collect.
+func (rt *runtime) restoreBlockedAnswerPause(turn *store.Turn, paused *restartCheckpoint, detail string, reg *swarm.Registry) (bool, error) {
+	if paused == nil || paused.CapDecision != nil || paused.CapReason != "classification_deferred" || !blockedAnswerDetail(detail) {
+		return false, nil
+	}
+	paused.CapDetail = detail
+	owner, err := rt.deferredAnswerOwner(turn)
+	if err != nil {
+		return false, err
+	}
+	return owner == "" && !rt.hasPendingWorkers(reg), nil
+}
+
+// An active wake cannot renew verification when this scheduled turn has no
+// execution evidence. Live deferral and checkpoint recovery share that rule.
+func (rt *runtime) deferredAnswerOwner(turn *store.Turn) (string, error) {
+	_, owner := rt.workerOwner()
+	if turn.ScheduleContinue && owner != "" {
+		executed, err := rt.engine.store.HasScheduledExecution(turn.ThreadID, turn.ID, modelRetryToolResult)
+		if err != nil {
+			return "", err
+		}
+		if !executed {
+			owner = ""
+		}
+	}
+	return owner, nil
 }
