@@ -20,6 +20,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Quality scope auditing now maps `tools/native_*.ps1` to the offline tools
+  checks so tracked native Windows helper scripts do not fail unrelated CI runs.
+
 - Desktop, Web and phone now draw a labeled bar chart and table from
   visible rows when a redaction removed the chart header. This works on
   saved answers without changing the conversation. Phone charts also keep
