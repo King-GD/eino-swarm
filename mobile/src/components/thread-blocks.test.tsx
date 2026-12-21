@@ -155,7 +155,7 @@ describe("thread blocks", () => {
   it("displays desktop comments inline without treating escaped tags as work record evidence", () => {
     setLocale("en")
     const comment = "Keep <user_request> literal"
-    const text = formatQuotedMessage([{ text: "first quotation", note: comment }, "second quotation"], "**overall request**")
+    const text = formatQuotedMessage([{ text: "first quotation", note: comment }, "second quotation"], "overall request")
     const graphSource = { threadId: "thread", turnId: "turn", seq: 1, rawText: text }
     render(<>{renderBlock({ id: "quoted", kind: "user", text, graphSource })}</>)
 
@@ -164,7 +164,7 @@ describe("thread blocks", () => {
     expect(commentText.closest("[data-quote-text]")).toBeVisible()
     expect(commentText.closest("p")?.parentElement).toHaveTextContent("first quotation")
     expect(bubble).toHaveTextContent("second quotation")
-    expect(screen.getByText("overall request").closest("strong")).toBeVisible()
+    expect(screen.getByText("overall request")).toBeVisible()
     expect(bubble).not.toHaveTextContent("<selected_text_note>")
     const node = commentText.firstChild!
     const range = document.createRange()
@@ -178,6 +178,17 @@ describe("thread blocks", () => {
     expect(readGraphTextSource(bodyRange, bodyRange.toString())).toMatchObject({
       threadId: "thread", turnId: "turn", seq: 1, quote: "overall request", rawText: text,
     })
+  })
+
+  it("refuses graph evidence when phone markdown changes the quoted body text", () => {
+    setLocale("en")
+    const text = formatQuotedMessage(["quotation"], "**overall request**")
+    const graphSource = { threadId: "thread", turnId: "turn", seq: 1, rawText: text }
+    render(<>{renderBlock({ id: "quoted-markdown", kind: "user", text, graphSource })}</>)
+    const body = screen.getByText("overall request")
+    const bodyRange = document.createRange()
+    bodyRange.selectNodeContents(body)
+    expect(readGraphTextSource(bodyRange, bodyRange.toString())).toBeUndefined()
   })
 
   it("localizes an armed-wait notice instead of painting the schedule JSON", () => {

@@ -88,6 +88,8 @@ export function readGraphTextSource(range: Range, quote: string): (GraphCorrecti
   const draft = { ...source, quote }
   if (displayText !== undefined) {
     if (displayStart === undefined || start.element.textContent !== displayText) return undefined
+    const encodedDisplay = escapeQuoteTags(displayText)
+    if (source.rawText.slice(displayStart, displayStart + encodedDisplay.length) !== encodedDisplay) return undefined
     const prefix = range.cloneRange()
     prefix.selectNodeContents(start.element)
     prefix.setEnd(range.startContainer, range.startOffset)

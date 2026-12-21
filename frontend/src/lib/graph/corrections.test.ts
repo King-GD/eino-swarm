@@ -115,6 +115,25 @@ describe("work-record quote selection", () => {
     expect(readGraphTextSource(range, "<selected_text_note>")).toBeUndefined()
   })
 
+  it("rejects historical unescaped protocol text before mapping offsets", () => {
+    const display = "<selected_text_note>aaaa"
+    const rawText = [
+      "<selected_text>\nsource\n</selected_text>",
+      "<selected_text_note>\ncomment\n</selected_text_note>",
+      "<user_request>\n" + display + "\n</user_request>",
+    ].join("\n\n")
+    const message = document.createElement("div")
+    message.textContent = display
+    const displayStart = rawText.lastIndexOf(display)
+    bindGraphTextSource(message, { ...first, rawText, displayText: display, displayStart })
+    const node = message.firstChild!
+    const range = document.createRange()
+    const start = display.indexOf("aa")
+    range.setStart(node, start)
+    range.setEnd(node, start + 2)
+    expect(readGraphTextSource(range, "aa")).toBeUndefined()
+  })
+
   it("does not treat a selection spanning multiple saved messages as evidence", () => {
     const container = document.createElement("div")
     const head = body("first")
