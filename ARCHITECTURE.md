@@ -555,7 +555,13 @@ defers that candidate with `last_failure.code:classification_blocked` and
 zero wait. The policy recorder removes untrusted error text before Trace
 persistence. The pause carries a closed detail through planned replacement.
 A cold start can recover it from the matching candidate and attempt in the
-startup snapshot. Other request failures (`classification_unavailable`)
+startup snapshot. If the engine exits before writing that receipt, a
+deferred candidate with a positive attempt count, both counters cleared
+and no retry timer still records a refusal. Recovery keeps any checkpoint
+refusal detail and otherwise uses the generic refusal. An ordinary turn
+with no outstanding workers ends blocked, even if a previous engine
+checkpointed a Continue prompt without a reason code.
+Other request failures (`classification_unavailable`)
 and malformed output (`classification_invalid`) retry only the original
 candidate with persistent 5/10/20/30-second capped delay. The private row keeps
 separate consecutive request-failure and invalid-output counters; each kind

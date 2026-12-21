@@ -643,7 +643,12 @@ consecutive count or pause outcome. Raw policy output is never a receipt.
 
 A blocked check counts one attempt, resets both consecutive counts and clears
 `retry_at` atomically with deferral. The original turn's `model_backoff`
-receipt identifies the reason without copying the rejected request.
+receipt identifies the reason without copying the rejected request. That
+receipt is written after the row. If it is missing, a deferred row with a positive
+attempt count, zero consecutive counts and no retry timer still identifies
+a blocked check, even at the attempt limit. Recovery preserves the refusal
+detail in a handoff checkpoint or uses the generic `forbidden` detail.
+An ordinary turn with no pending workers ends blocked.
 
 Saving checks the owning thread, running turn and durable Stop receipt in the
 same transaction. Reusing an ID cannot replace its owner, kind or payload and

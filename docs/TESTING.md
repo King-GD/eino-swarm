@@ -2757,6 +2757,12 @@ reported live conversation, its credentials or its successful schedule.
 `internal/engine/schedule_answer_forbidden_http_test.go` checks chat and
 Responses refusals, including empty and HTML 403 bodies, explicit filtering,
 a 503 that echoes private input, retry timers, cold recovery and Continue.
+`internal/engine/schedule_answer_blocked_crash_test.go` drops the backoff
+receipt after the deferred row is saved, including a handoff checkpoint whose
+pause label is empty. It covers a refusal on the last attempt and verifies
+that collected or closed workers allow a blocked turn to end. A pending
+worker, an exhausted request budget or a checkpointed scheduled check
+with execution evidence still permits Continue.
 `schedule_answer_model_http_test.go` checks that a decision HTTP 403 ends an
 ordinary turn without pending workers, a public answer or Retry. A 503
 still uses the transport retry budget and pauses for Continue.
@@ -6400,7 +6406,9 @@ Every contract lists at least one group in the
 [contract coverage index](FORMAL_COVERAGE.md). Each group requires an
 implementation match. The unconditional Quality scope step runs
 `python3 -B tools/quality_scope.py --audit-paths` and fails on an unmatched
-group or a file with no checks. A file match schedules checks and cannot
+group or a file with no checks. The Windows guest drivers under
+`tools/native_windows_*` select the publisher harness tests. The `test_quality_scope` suite
+also checks the tracked files in the current checkout. A file match schedules checks and cannot
 establish coverage of all of its branches. A counterexample
 requires the named invariant and the pinned TLC invariant exit status (12);
 termination by signal or a zero exit cannot satisfy a negative case.

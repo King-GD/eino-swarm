@@ -48,6 +48,20 @@ class QualityScopeTests(unittest.TestCase):
         self.assertIn("new/module.asset", output.getvalue())
         self.assertIn("new/module.asset", diagnostic.getvalue())
 
+    def test_every_tracked_file_selects_a_check_or_model_group(self):
+        report = audit_paths(tracked_only=True)
+        self.assertEqual(report["paths_without_checks"], [])
+        self.assertEqual(report["groups_without_source"], [])
+
+    def test_windows_guest_drivers_start_the_publisher_harness_tests(self):
+        # test_release_native.py renders and validates these drivers; no other
+        # job exercises them.
+        for path in ("tools/native_windows_batch.ps1", "tools/native_windows_case.ps1",
+                     "tools/native_windows_task.ps1", "tools/native_windows_pool.py",
+                     "tools/native_windows_bridge.m"):
+            with self.subTest(path=path):
+                self.assertTrue(scope({path})["release"])
+
     def test_quality_checks_the_inventory_even_if_no_other_job_was_selected(self):
         workflow = (ROOT / ".github/workflows/quality.yml").read_text()
         scope_job = workflow.split("\n  scope:\n", 1)[1].split("\n  go:\n", 1)[0]
