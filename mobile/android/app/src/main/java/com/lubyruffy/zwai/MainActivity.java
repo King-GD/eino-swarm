@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // Before the bridge starts, or the page's install() never finds it.
         registerPlugin(AppUpdatePlugin.class);
+        registerPlugin(IncomingSharePlugin.class);
         registerPlugin(StreamBodyPlugin.class);
         registerPlugin(PairlinkLANPlugin.class);
         registerPlugin(FileSavePlugin.class);

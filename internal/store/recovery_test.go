@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRecoveryReadsOnlyLatestCheckpointAndRelevantEventBodies(t *testing.T) {
@@ -143,5 +144,29 @@ func TestRecoveryRetainsCorrectionAndHumanContinuationReceiptsAcrossCheckpoint(t
 		if events[i].Seq != seq || events[i].ThreadID != "history" || events[i].TurnID != "original" {
 			t.Fatalf("receipt order or identity changed: %+v", events)
 		}
+	}
+}
+
+func TestRecoveryIncludesOnlyDeferredVerifierBackoffs(t *testing.T) {
+	s, thread, turn, _ := answerAdmissionFixture(t)
+	row := savedPendingAnswer(t, s, thread, turn, "")
+	for _, ev := range []Event{
+		{ThreadID: thread.ID, TurnID: turn.ID, AgentID: "schedule-answer-policy", Kind: "model_backoff", Text: "candidate receipt"},
+		{ThreadID: thread.ID, TurnID: turn.ID, AgentID: "manager", Kind: "model_backoff", Text: "origin wait"},
+		{ThreadID: thread.ID, TurnID: "other", AgentID: "schedule-answer-policy", Kind: "model_backoff", Text: "other turn"},
+	} {
+		if err := s.AppendEvent(&ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if events, err := s.ListRecoveryEvents(t.Context(), thread.ID, 10); err != nil || len(events) != 0 {
+		t.Fatalf("unexpected pending recovery data: %+v err=%v", events, err)
+	}
+	if err := s.SetScheduleAnswerRecovery(row.ID, 1, 0, 0, time.Time{}, true); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.ListRecoveryEvents(t.Context(), thread.ID, 10)
+	if err != nil || len(events) != 1 || events[0].Text != "candidate receipt" {
+		t.Fatalf("deferred recovery data: %+v err=%v", events, err)
 	}
 }

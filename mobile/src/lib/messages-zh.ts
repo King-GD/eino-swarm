@@ -1,3 +1,4 @@
+import { verificationZh } from "../../../frontend/src/lib/answer-verification"
 import { scheduledResultZh } from "../../../frontend/src/lib/scheduled-result-notice"
 import { accountZh } from "./messages-account"
 import { pcWaitZh } from "./messages-pc-wait"
@@ -11,6 +12,7 @@ export const zh: Record<MessageKey, string> = {
   "workRecords.correctionUnavailable": "配对电脑暂时无法保存这次纠正。",
   "workRecords.updatePC": "更新配对电脑后即可按回合写入图谱或使用语义补全。",
   ...pcWaitZh,
+  ...verificationZh,
   ...scheduledResultZh,
   ...speechZh,
   "account.capabilitiesUnknown": "暂时无法确认网关可用功能，已保留设置，请点击下方重试。",
@@ -48,9 +50,6 @@ export const zh: Record<MessageKey, string> = {
   "startup.restoring": "正在恢复未完成任务 {completed}/{total}",
   ...generationZh,
   "thread.limitAsk": "已到主管工具回合上限（{limit}）。再继续 {extendBy} 轮？",
-  "thread.deferredAsk": "答复核对已暂缓，先停下来。主管工具回合上限仍是 {extendBy}，这一轮已用 {limit} 轮。要继续工作吗？",
-  "thread.deferredContinued": "继续工作。下一片段最多 {extendBy} 轮。",
-  "thread.deferredStopped": "已停止。这一轮已用 {limit} 轮，主管工具回合上限仍是 {extendBy}。",
   "thread.deferredContinueAria": "核对暂缓后继续这一轮",
   "thread.deferredStopAria": "核对暂缓后停止这一轮",
   "thread.limitAskLegacy": "已到主管工具回合上限（{limit}）。继续本轮，还是停止？",
@@ -217,6 +216,16 @@ export const zh: Record<MessageKey, string> = {
   "home.searchHistoryFailed": "搜索 PC 历史对话失败。当前显示已加载对话中的匹配结果。",
   "home.open": "打开 {title}",
 
+  "share.pair": "连接一台电脑后，就能继续分享。",
+  "share.continue": "去连接",
+  "share.unavailable": "这台电脑还没准备好，请稍后重试。",
+  "share.title": "分享到新对话",
+  "share.sent": "已发送到新对话",
+  "share.open": "打开对话",
+  "share.discard": "丢弃",
+  "share.reselect": "上次选择的电脑或项目已不可用，请重新选择。",
+  "share.failed": "未确认发送成功。请先检查目标电脑的对话，再决定是否重发。",
+  "share.finishError": "未能清除本地分享，请重试关闭。",
   "compose.title": "新建对话",
   "compose.hint": "选好在哪台 PC、哪个项目里跑。",
   "compose.offline": "这台 PC 连不上。换一台，或在上面点重试。",

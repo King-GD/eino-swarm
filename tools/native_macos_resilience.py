@@ -145,7 +145,7 @@ def phase_budgets(phases, action_timeout):
 
 def native_command(manifest, phase, args, directory):
     budget = manifest["budgets"][phase["name"]]
-    command = [sys.executable, str(HERE / "native_macos_case.py"), "--app", manifest["package"]["app"],
+    command = [sys.executable, str(HERE / "native_macos_resilience_case.py"), "--app", manifest["package"]["app"],
                "--evidence", str(directory), "--timeout", str(budget["scenario_seconds"]),
                "--budget", str(budget["whole_case_seconds"]), "--", sys.executable,
                str(Path(__file__).resolve()), "scenario", "--campaign", str(args.campaign),
@@ -580,7 +580,7 @@ def context_for(manifest, timeout):
             context["activated_pid"] = context["app_pid"]
         journals = context["data"] / "diagnostics"
         ready = [json.loads(line) for path in journals.glob("desktop-*.jsonl") for line in path.read_text().splitlines() if line.strip()]
-        if not any(row.get("phase") == "ready" and row.get("shell_pid") == context["app_pid"] for row in ready):
+        if not any(row.get("phase") == "ready" and not row.get("reason") and row.get("shell_pid") == context["app_pid"] for row in ready):
             return None
         native(context)
         return context
@@ -616,6 +616,18 @@ def validate_sent_input(context, text, draft, row, trace):
     return input_evidence.validate_sent_input(context, text, draft, row, trace, sys.modules[__name__])
 
 
+def complete_turn(row, trace):
+    # The opening endpoint omits the final body. Bind the full record before
+    # checking attachment bytes, model output and rendered text.
+    full = trace["turn"]
+    for key in ("id", "thread_id", "user_text", "status", "model", "seq"):
+        if key not in row or row[key] != full.get(key):
+            raise RuntimeError("opening differs from trace: " + key)
+    if row.get("error") or full.get("error") or (row.get("final") and row["final"] != full.get("final")):
+        raise RuntimeError("inconsistent native turn result")
+    return full
+
+
 def submit(context, text, timeout, result, expected_draft=None):
     native(context, "fill", text)
     wait_for(lambda: native(context).get("values") == [text], Deadline(timeout))
@@ -631,6 +643,7 @@ def submit(context, text, timeout, result, expected_draft=None):
         trace = api(context["origin"], "/api/trace/" + row["id"])
         atomic_json(context["evidence"] / ("turn-" + row["id"] + ".json"), row)
         atomic_json(context["evidence"] / ("trace-" + row["id"] + ".json"), trace)
+        row = complete_turn(row, trace)
         # Explicit Send uses formatQuotedMessage's existing trim contract;
         # recovery itself must preserve the unsent snapshot byte-for-byte.
         if row.get("status") != "done" or not row.get("final") or row.get("error"):
@@ -851,9 +864,7 @@ def scenario(args):
         background.prepare(context, sys.modules[__name__], manifest, args.timeout)
         result["engine_pid_before"] = context["engine_pid"]
         result["snapshots"].append(snapshot(context, "initial"))
-        if native(context).get("textareas") != 1:
-            native(context, "press", "Conversations")
-            native(context, "press", "New conversation")
+        wait_for(lambda: native(context).get("textareas") == 1, Deadline(min(args.timeout, 25)))
         submit(context, "Perform an offline checkpoint " + context["case_id"], args.timeout, result)
         expected = collect_draft(context, args.timeout)
         if draft_snapshot(context, evidence_label="before") != expected:

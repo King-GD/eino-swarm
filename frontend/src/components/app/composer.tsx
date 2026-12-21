@@ -848,7 +848,7 @@ export function Composer({
             }}
           />
 
-          <div className="composer-toolbar flex flex-nowrap items-center gap-1 px-2 pb-2">
+          <div className="composer-toolbar flex flex-wrap items-center gap-1 px-2 pb-2">
             <input
               ref={fileRef}
               type="file"
@@ -910,7 +910,7 @@ export function Composer({
               </TooltipContent>
             </Tooltip>
 
-            <div className="wb-composer-actions ml-auto flex min-w-0 flex-[0_1_auto] flex-nowrap items-center justify-end gap-1">
+            <div className="wb-composer-actions flex flex-[1_1_min-content] items-center justify-end gap-1">
               {hideModels ? null : (
                 <ModelPicker
                   open={composerMenu === "model"}

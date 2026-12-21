@@ -44,3 +44,21 @@ export function modelFailureHistory(history: "model-read-timeout" | "model-respo
     { kind: "done" },
   ]
 }
+
+const blockedErrors = {
+  "model-request-blocked": "model_request_blocked",
+  "legacy-model-request-blocked": "model API request failed: HTTP 403 Forbidden: Request blocked by the integration security guard.",
+  "filtered-error": "model API request failed: the model response was stopped by content filtering",
+  "filtered-incomplete": "the model service stopped the response because of content filtering",
+}
+
+export function blockedHistory(history: keyof typeof blockedErrors): Step[] {
+  const error = blockedErrors[history]
+  const turnID = "blocked-turn"
+  const legacy = history !== "model-request-blocked"
+  return [
+    { kind: "user_message", turnID, text: "Perform the requested check" },
+    { kind: "generation_interrupted", turnID, agentID: "manager", messageID: "blocked", text: JSON.stringify({ reason: legacy ? "model_error" : error, detail: legacy ? error : "", recovery: "none" }) },
+    { kind: "error", turnID, agentID: "manager", err: error },
+  ]
+}

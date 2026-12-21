@@ -472,16 +472,20 @@ describe("DirectChatScreen", () => {
     expect(complete).not.toHaveBeenCalled()
   })
 
-  it("renders a model safety refusal without offering to repeat it", async () => {
+  it.each(["guard", "filtered"])("renders a %s safety refusal without offering to repeat it", async (mode) => {
     setLocale("en")
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      error: { code: "prompt_attack_blocked", message: "Private guard detail" },
-    }, { status: 403 })))
+    const fetchMock = vi.fn(async () => mode === "guard"
+      ? Response.json({ error: { code: "prompt_attack_blocked", message: "Private guard detail" } }, { status: 403 })
+      : new Response('data: {"type":"error","code":"server_error","message":"the model response was stopped by content filtering"}\n\n', {
+        headers: { "Content-Type": "text/event-stream" },
+      }))
+    vi.stubGlobal("fetch", fetchMock)
     try {
       harness(streamCompletion)
       fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Original request" } })
       fireEvent.click(screen.getByRole("button", { name: "Send" }))
       expect(await screen.findByRole("alert")).toHaveTextContent(t("generation.requestBlocked"))
+      expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Edit message" })).toBeEnabled()
     } finally {

@@ -75,6 +75,7 @@ export type CompactBlock = {
   planMarkdown?: boolean
   peerTask?: { threadId?: string; turnId?: string; body: string }
   generation?: GenerationInterruption
+  retryNotice?: boolean
   backoff?: ScheduleAnswerBackoff
   confirm?: IterationConfirmation
   goalProgress?: GoalProgress
@@ -94,6 +95,15 @@ export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBloc
       agentId: ev.agent_id && ev.agent_id !== "manager" ? ev.agent_id : undefined, imageGeneration: next,
     })
   }
+  // Filter in the combined list. The per-agent reducer writes back by
+  // position and cannot remove rows interleaved with another agent's work.
+  if (ev.kind === "failure_continued" && ev.turn_id && (!ev.agent_id || ev.agent_id === "manager")) {
+    const kept = blocks.filter(b => b.agentId || b.turnId !== ev.turn_id ||
+      !(b.kind === "error" || b.generation || b.retryNotice ||
+        b.kind === "notice" && b.text === "Continuing from the failed step."))
+    if (ev.text) kept.push({ id: blockId(ev), kind: "notice", text: ev.text, turnId: ev.turn_id, sourceSeq: ev.seq })
+    return kept
+  }
   if (ev.kind === "model_backoff") {
     const notice = modelBackoffNotice(ev.text)
     const backoff = scheduleAnswerBackoff(ev.text)
@@ -102,7 +112,7 @@ export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBloc
     if (blocks.some((block) => block.id === id)) return blocks
     const visible = notice && "text" in notice ? notice : undefined
     return applyAnswerBackoff(blocks, {
-      id, kind: "notice", text: visible?.text ?? "", cooldownId: visible?.cooldownId, backoff, turnId: ev.turn_id, sourceSeq: ev.seq,
+      id, kind: "notice", text: visible?.text ?? "", cooldownId: visible?.cooldownId, retryNotice: !backoff, backoff, turnId: ev.turn_id, sourceSeq: ev.seq,
     }, ev.seq, (block) => block.sourceSeq ?? 0)
   }
   if (ev.kind === "resumed" || ev.kind === "restart_resumed") {
@@ -567,7 +577,7 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     case "model_retry": {
       const notice = modelRetryNotice(ev.text)
       if (notice) {
-        next.push({ id: blockId(ev), kind: "notice", text: notice })
+        next.push({ id: blockId(ev), kind: "notice", text: notice, retryNotice: true })
       }
       return next
     }
@@ -601,19 +611,6 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
     case "schedule_cancelled":
       next.push({ id: blockId(ev), kind: "notice", text: "A wait was cancelled." })
       return next
-    case "failure_continued": {
-      // Retry replaces the failed chat segment. Prior error cards and continue
-      // notices for this turn are chat chrome; Trace keeps the stored events.
-      const kept = next.filter((block) => {
-        if (block.turnId !== ev.turn_id) return true
-        if (block.kind === "error") return false
-        if (block.generation) return false
-        if (block.kind === "notice" && block.text === "Continuing from the failed step.") return false
-        return true
-      })
-      if (ev.text) kept.push({ id: blockId(ev), kind: "notice", text: ev.text, turnId: ev.turn_id, sourceSeq: ev.seq })
-      return kept
-    }
     case "decision": {
       const text = ev.text.trim()
       if (text) next.push({ id: blockId(ev), kind: "notice", text, turnId: ev.turn_id })

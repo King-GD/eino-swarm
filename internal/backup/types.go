@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	FormatVersion = 1
-	Extension     = ".zwai-backup"
+	FormatVersion  = 1
+	extendedFormat = 2
+	Extension      = ".zwai-backup"
 
 	KindFull    = "full"
 	KindProject = "project"
@@ -58,14 +59,15 @@ type OmittedThread struct {
 // SkipActive is not read here. The engine turns that choice into OmitThreads
 // after it has seen which conversations are actually running.
 type Options struct {
-	DataDir     string
-	DB          *sql.DB
-	Kind        Kind
-	ProjectID   string
-	OmitSecrets bool
-	Output      string
-	SkipActive  bool
-	OmitThreads []OmittedThread
+	DataDir        string
+	DB             *sql.DB
+	Kind           Kind
+	ProjectID      string
+	OmitSecrets    bool
+	Output         string
+	SkipActive     bool
+	SkipUnreadable bool
+	OmitThreads    []OmittedThread
 }
 
 // ExternalWorkdir is a project path the archive records and does not copy.
@@ -86,16 +88,18 @@ type Counts struct {
 // Manifest is what a restore trusts. SHA256 covers every file except the
 // manifest itself.
 type Manifest struct {
-	Format           int               `json:"format"`
-	Kind             Kind              `json:"kind"`
-	CreatedAt        string            `json:"created_at"`
-	IncludesSecrets  bool              `json:"includes_secrets"`
-	ProjectID        string            `json:"project_id,omitempty"`
-	ExternalWorkdirs []ExternalWorkdir `json:"external_workdirs,omitempty"`
-	OmittedThreads   []OmittedThread   `json:"omitted_threads,omitempty"`
-	SkippedSymlinks  int               `json:"skipped_symlinks,omitempty"`
-	Counts           Counts            `json:"counts"`
-	SHA256           map[string]string `json:"sha256"`
+	Format              int               `json:"format"`
+	Kind                Kind              `json:"kind"`
+	CreatedAt           string            `json:"created_at"`
+	IncludesSecrets     bool              `json:"includes_secrets"`
+	ProjectID           string            `json:"project_id,omitempty"`
+	ExternalWorkdirs    []ExternalWorkdir `json:"external_workdirs,omitempty"`
+	OmittedThreads      []OmittedThread   `json:"omitted_threads,omitempty"`
+	SkippedSymlinks     int               `json:"skipped_symlinks,omitempty"`
+	SkippedSpecialFiles int               `json:"skipped_special_files,omitempty"`
+	SkippedUnreadable   []string          `json:"skipped_unreadable,omitempty"`
+	Counts              Counts            `json:"counts"`
+	SHA256              map[string]string `json:"sha256"`
 }
 
 // Conflict is one identity that already belongs to a different owner.

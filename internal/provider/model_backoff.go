@@ -87,7 +87,7 @@ func (r *recordingModel) admitBackoff(ctx context.Context) (context.Context, fun
 		if err != nil {
 			return err
 		}
-		if err := r.checkPolicy(); err != nil {
+		if err := r.checkPolicyWithDiscovery(ctx); err != nil {
 			ticket.finish(backoffCanceled)
 			return err
 		}
@@ -185,11 +185,12 @@ func modelAPIErrorCode(err error) string {
 }
 
 // HTTPStatus is the status of a rejected model request, or 0 when err did not
-// come from an HTTP response the SDKs report.
+// come from a reported HTTP response.
 func HTTPStatus(err error) int {
 	var api *einoopenai.APIError
 	var sdk *openai.APIError
 	var request *openai.RequestError
+	var decision decisionHTTPError
 	switch {
 	case errors.As(err, &api):
 		return api.HTTPStatusCode
@@ -197,6 +198,8 @@ func HTTPStatus(err error) int {
 		return sdk.HTTPStatusCode
 	case errors.As(err, &request):
 		return request.HTTPStatusCode
+	case errors.As(err, &decision):
+		return int(decision)
 	}
 	return 0
 }

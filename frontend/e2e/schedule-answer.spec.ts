@@ -440,3 +440,56 @@ test("repeated invalid scope quotes explain why the answer was withheld live and
     await fixture.close()
   }
 })
+
+test("a forbidden verification ends immediately with the shield notice and keeps its receipt in Trace", async ({ page, request }, info) => {
+  test.skip(process.env.ZWAI_E2E_SCHEDULE_ANSWER !== "1", "requires the offline answer admission fixture")
+  const fixture = await startScheduleAnswerFixture({ forbidden: true })
+  let threadID = ""
+  try {
+    const { settings } = await (await request.get("/api/settings")).json()
+    expect((await request.put("/api/settings", { data: {
+      models: { default: "answer-fixture", providers: [{ id: "answer-fixture", label: "Offline verification", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
+      swarm: { ...settings.swarm, auto_title: false, composer_predictions: false, schedule_answer_check: true },
+      memory: { ...settings.memory, auto_review: false },
+    } })).ok()).toBe(true)
+    await freshConversation(page)
+    threadID = (await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")) ?? ""
+    await composer(page).fill("Inspect the task state.")
+    await composer(page).press("Enter")
+    const transcript = page.getByTestId("transcript")
+    const shield = transcript.getByRole("status").filter({ hasText: "This request couldn’t be processed due to safety restrictions." })
+    const assertBlocked = async () => {
+      await expect(shield).toHaveCount(1)
+      await expect(shield.locator("svg")).toHaveCount(1)
+      await expect(page.getByTestId("iteration-limit")).toHaveCount(0)
+      await expect(page.getByTestId("backoff-notice")).toHaveCount(0)
+      await expect(transcript.getByRole("button", { name: "Retry" })).toHaveCount(0)
+      await expect(transcript).not.toContainText(/HTTP 403|Verification was blocked|rounds|limit|Settings|2000/)
+      await expect(transcript).not.toContainText(unsupportedScheduleAnswer)
+      expect(fixture.state()).toEqual({ managerRequests: 1, checks: 1 })
+    }
+    await assertBlocked()
+    await writeFile(info.outputPath("blocked-verification.png"), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
+    await reloadOpenConversation(page)
+    await assertBlocked()
+    const { status } = await (await request.get(`/api/threads/${threadID}`)).json()
+    expect(status.running).toBe(false)
+    expect(status.awaiting_continue).toBeFalsy()
+    const { turns } = await (await request.get(`/api/threads/${threadID}/turns`)).json()
+    const turnID = turns.at(-1).id as string
+    const trace: Trace = await (await request.get(`/api/trace/${turnID}`)).json()
+    expect(JSON.stringify(trace)).not.toContain(unsupportedScheduleAnswer)
+    expect(JSON.stringify(trace)).not.toMatch(/private-diagnostic|## Schedule answer claims|integration security guard/)
+    const checks = trace.llm_calls.filter((call) => call.agent_id === "schedule-answer-policy")
+    expect(checks).toHaveLength(1)
+    expect(checks[0].err).toContain("HTTP 403 Forbidden")
+    const backoffs = trace.events.filter((event) => event.kind === "model_backoff")
+    expect(backoffs).toHaveLength(1)
+    expect(JSON.parse(backoffs[0].text!)).toMatchObject({ code: "classification_deferred", detail: "security_guard", wait_ms: 0,
+      last_failure: { code: "classification_blocked", http_status: 403 } })
+    expect(fixture.errors).toEqual([])
+  } finally {
+    if (threadID) await request.post(`/api/threads/${threadID}/interrupt`, { timeout: 5000 }).catch(() => undefined)
+    await fixture.close()
+  }
+})

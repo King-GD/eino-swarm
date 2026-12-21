@@ -14,6 +14,7 @@ public class BridgeViewController: CAPBridgeViewController, UIGestureRecognizerD
     override public func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(StreamBodyPlugin())
+        bridge?.registerPluginInstance(IncomingSharePlugin())
         bridge?.registerPluginInstance(pairlinkLANPlugin)
         bridge?.registerPluginInstance(fileSavePlugin)
         bridge?.registerPluginInstance(loopbackMediaPlugin)

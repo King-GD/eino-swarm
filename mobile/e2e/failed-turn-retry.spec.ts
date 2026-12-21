@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
-test("retries the latest failed paired turn in place and keeps the earlier failure", async ({ page }, info) => {
-  await page.goto("/?mock=1&tick=0&history=failed-turn-retry")
+for (const source of ["watch", "read"]) test(`retries the latest failed paired turn via ${source} and keeps the earlier failure`, async ({ page }, info) => {
+  await page.goto("/?mock=1&tick=0&history=failed-turn-retry" + (source === "read" ? "&omitRetryHint" : ""))
   const back = page.getByRole("button", { name: "返回", exact: true })
   await back.click()
   const thread = page.getByTestId("project-stack").getByRole("button", { name: "打开 Sweep the unused exports", exact: true })
@@ -13,6 +13,8 @@ test("retries the latest failed paired turn in place and keeps the earlier failu
   const original = transcript.getByText("Verify the latest observation.", { exact: true })
   const result = transcript.getByText("The observation is confirmed.", { exact: true })
 
+  const diagnostics = transcript.getByText(/模型服务不可用|等待 5 秒后重试模型请求|HTTP 502/)
+  await expect(diagnostics).toHaveCount(3)
   await expect(retry).toHaveCount(1)
   const failedTurnRow = failure.locator("xpath=ancestor::*[@data-phone-turn][1]")
   await expect(failedTurnRow.getByRole("button", { name: "重试", exact: true })).toBeEnabled()
@@ -21,6 +23,7 @@ test("retries the latest failed paired turn in place and keeps the earlier failu
   await expect(result).toBeVisible()
   await expect(retry).toHaveCount(0)
   await expect(failure).toHaveCount(0)
+  await expect(diagnostics).toHaveCount(0)
   await expect(earlier).toHaveCount(1)
   await expect(original).toHaveCount(1)
   await expect(transcript.getByText("The inspection result was saved.", { exact: true })).toHaveCount(1)
@@ -32,6 +35,7 @@ test("retries the latest failed paired turn in place and keeps the earlier failu
   await thread.click()
   await expect(result).toBeVisible()
   await expect(failure).toHaveCount(0)
+  await expect(diagnostics).toHaveCount(0)
   await expect(earlier).toHaveCount(1)
   await expect(original).toHaveCount(1)
   await expect(retry).toHaveCount(0)

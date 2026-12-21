@@ -71,9 +71,7 @@ it("keeps a deferred answer check visible without calling the used rounds the ca
   setLocale("zh")
   const blocks = applyEvent([], event(2, "max_iterations", '{"reason":"classification_deferred","limit":80,"extend_by":2000}'))
   expect(blocks[0].text).toContain("答复核对已暂缓")
-  expect(blocks[0].text).toContain("2000")
-  expect(blocks[0].text).toContain("80")
-  expect(blocks[0].text).not.toContain("已到主管工具回合上限")
+  expect(blocks[0].text).not.toMatch(/80|2000|主管工具回合|上限|设置/)
   expect(blocks[0].confirm).toMatchObject({ reason: "classification_deferred", limit: 80, extendBy: 2000, pending: true })
 })
 
@@ -84,4 +82,27 @@ it("accepts a legacy limit but keeps malformed metadata out of the transcript", 
   }
   const blocks = [cap, event(3, "done")].reduce<CompactBlock[]>((all, ev) => applyEvent(all, ev), [])
   expect(blocks[0].text).not.toContain("extend_by")
+})
+
+it.each([
+  ["security_guard", "这条答复因安全限制未能发出。"],
+  ["forbidden", "这条答复因安全限制未能发出。"],
+  ["content_filter", "这条答复因安全限制未能发出。"],
+  ["unavailable", "核对请求连续失败"],
+  ["attempts", "多次核对未成功"],
+  ["private-fragment", "答复核对已暂缓"],
+])("restores the verification reason on a ready snapshot and after a decision for %s", (detail, reason) => {
+  setLocale("zh")
+  const pause = event(2, "max_iterations", JSON.stringify({ reason: "classification_deferred", detail, limit: 80, extend_by: 2000, continue_pause_id: "pause" }))
+  const view = applyPush(openView({ id: "thread", title: "Task" }), {
+    v: 1, id: "ready", ok: true, op: "ready", thread_id: "thread", events: [pause], seq: 2,
+    status: { running: true, turn_id: "turn", awaiting_continue: true, continue_pause_id: "pause" },
+  })
+  expect(view.blocks[0].confirm).toMatchObject({ pauseId: "pause", pending: true })
+  for (const [rows, label] of [[view.blocks, "继续本轮，还是停止？"], [applyEvent(view.blocks, event(3, "error")), "已停止"],
+    [applyEvent(view.blocks, event(3, "max_iterations_continued")), "已继续"]] as const) {
+    expect(rows[0].text).toContain(reason)
+    expect(rows[0].text).toContain(label)
+    expect(rows[0].text).not.toMatch(/80|2000|主管工具回合|上限|设置|private-fragment/)
+  }
 })

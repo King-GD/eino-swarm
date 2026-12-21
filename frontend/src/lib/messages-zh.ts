@@ -458,10 +458,6 @@ export const zh: { [K in keyof typeof en]: string } = {
     "已到主管工具回合上限（{limit}）。再继续 {extendBy} 轮？",
   "transcript.limitContinued": "再继续 {extendBy} 轮工具回合。",
   "transcript.limitStopped": "在 {limit} 轮工具回合后停下。",
-  "transcript.deferredAsk":
-    "答复核对已暂缓，先停下来。主管工具回合上限仍是 {extendBy}，这一轮已用 {limit} 轮。要继续工作吗？",
-  "transcript.deferredContinued": "继续工作。下一片段最多 {extendBy} 轮。",
-  "transcript.deferredStopped": "已停止。这一轮已用 {limit} 轮，主管工具回合上限仍是 {extendBy}。",
   "transcript.deferredContinueAria": "核对暂缓后继续这一轮",
   "transcript.deferredStopAria": "核对暂缓后停止这一轮",
   "transcript.limitSettingsHint": "这次继续仍加上面的轮数。之后的上限在这里改：",

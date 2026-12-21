@@ -145,6 +145,35 @@ and saved draft. Repeated failures stop with a native error. A system WebKit
 fault can still occur after a successful recovery. Diagnostics are in
 [desktop recovery](API.md#desktop-recovery-diagnostics).
 
+## Backups
+
+In **Settings → Backup**, choose **Back up all data** or select a project
+and choose **Back up this project**. Check the counts when the copy finishes
+or when you preview the file. Named pipes, sockets, device nodes and symbolic
+links stay on the source machine. The archive cannot recreate them. If a
+restore would replace a directory containing special files that cannot be
+copied for rollback, it stops before replacing that data.
+
+If you see a permission error on a workspace file, you can leave the file
+in place and enable **Skip workspace files without read permission** for
+this backup. This is off by default. Check the count on completion and
+choose **View omitted paths** in the preview before restoring. The missing
+files cannot be recovered from this archive. The option resets after a
+successful backup. A directory that cannot be listed, a missing file or a
+read failure after opening a file still stops the backup.
+
+For large backups, use the desktop save dialog or the [CLI](CLI.md#zwai-backup-and-zwai-restore)
+to choose a drive with enough room. Keep space on the system drive for a
+database snapshot. Restore also needs temporary space for extracted files
+and a rollback copy of the data being replaced. Browser uploads are limited
+to 64 GiB.
+
+Ordinary backups keep format 1. A backup with more than 100,000 entries,
+more than 64 GiB uncompressed, Unix names containing a colon or backslash,
+or omitted unreadable files uses format 2. Open it with a version that supports format 2 on a system
+that supports the original filenames. Use **Preview a backup** before
+replacing local data.
+
 ## Export and share
 
 Open a saved conversation and choose **Export & share** in the header. You can
@@ -521,8 +550,9 @@ a task completed. Explicitly resuming a worker can run it again.
 
 When the latest human turn offers **Retry** on desktop or web, it continues from
 the context stored at that failure, including tool results already recorded.
-The same turn continues. The failed error segment is replaced for that turn so
-repeated retries do not leave a stack of earlier failure traces. Retry stays
+Once the retry starts, the old error, interruption notices, automatic retry
+messages and model waits disappear from that turn. Trace keeps the events.
+Retry stays
 disabled while Settings is open or the conversation is busy.
 A retry must stay in the mode where the request started. If you leave a
 failed plan, return to planning before retrying it. The original failure
@@ -532,7 +562,8 @@ If an approved implementation fails, its approval cannot be reused by
 **Retry**. Check any work already done, reopen planning, and confirm the
 remaining work with **Implement**.
 
-If the gateway blocks a request for safety reasons, chat shows one notice.
+If a safety check blocks a request or stops a response while it streams,
+chat shows one notice, even when you reopen the conversation.
 You can adjust the request or ask something else. The failed turn has no
 **Retry** action, and Trace retains the original model call error.
 
@@ -544,11 +575,14 @@ saved limit. A paired phone shows the same prompt with **Continue** and
 controls. A refused action keeps the prompt and its error. Update both the
 phone and the PC to use these controls.
 
-When answer verification pauses, the notice identifies an invalid response
-or a failed request if the last attempt was recorded. **Retry details** shows
-the limit reached and any specific response error. The unpublished candidate
-stays private. **Continue** resumes work in the same turn. The pause card shows
-the manager rounds already used and the configured limit.
+If a service refuses answer verification with HTTP 403 or explicitly filters
+the response, the app keeps the draft private and stops retrying that draft.
+When no sub-agent needs to be retained, the turn ends with the same shield
+safety notice used for blocked model requests, keeping HTTP 403 and
+verification details in Trace. If a sub-agent is still pending, the pause card
+uses the same shield icon and safety wording with **Continue** and **Stop**,
+without round counts or a settings link. Temporary failures still retry
+automatically.
 
 ### Asking you, and side chat
 
@@ -732,6 +766,13 @@ waits, and a finished invalid body stays a code block. `zwai tui` still has
 the JSON fence.
 
 ### When the model service fails
+
+If the engine temporarily loses access to Gateway authorization information
+during a turn, it checks again immediately. If that fails, it waits 5 seconds
+before the next check and 10 more seconds before the last one. Network requests
+can add to these waits. When the original model is authorized again, the same
+turn continues with its completed tool results. **Stop** cancels the wait.
+If access is revoked or the checks run out, the turn stops.
 
 After a chat service fails, manager and sub-agents on that same service share
 a 5 → 10 → 20 → 30-second capped recovery backoff, including new turns and
@@ -1854,6 +1895,20 @@ confirmation. Windows amd64 and arm64 builds are separate downloads,
 `zwai-<version>-windows-<arch>.zip`. Extract the ZIP and double-click
 `zwai.exe` with the app icon to open the desktop without an extra console.
 The window needs the WebView2 runtime.
+
+When you confirm an update on a paired phone, the Mac reopens the app
+automatically. If an old window still has an update icon, opening it
+checks whether the restart is already underway. Wait for the phone to
+confirm completion before starting another update.
+
+A read-only filesystem error mentioning `AppTranslocation` means the
+running app is in a temporary location. This can happen on launch without
+any manual file changes. If you need to recover from this error, quit
+the app and open the installed copy in **Applications**.
+If it's missing, use Finder to drag the extracted app into **Applications**
+before opening it. Keep any newer installed copy. Then use **Menu → Check
+for updates** again. Temporary copies skip automatic checks and explain
+these steps on a manual check.
 
 You can use the desktop app menu to check for updates before signing in,
 even when the conversation list is collapsed. Chat still requires sign-in in

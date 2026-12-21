@@ -6,11 +6,70 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Added
+
+- Android and iOS accept shared text and links in zwai. Select a paired
+  computer and project, review the message and start a new conversation.
+  Subsequent shares remember the destination.
+
+- Desktop release plans can run selected macOS resilience tests and Windows
+  ARM64/AMD64 native checks in UTM, then reuse the verified archives at upload.
+
+- A macOS native smoke queue runs serial isolated cases on one verified
+  guest candidate and retains per-round readiness, timing and cleanup evidence.
+
 ### Fixed
 
-- Keep the composer toolbar on a single row with model-name truncation on narrow
-  panes, and move overflowing inspector tabs into an accessible `More` menu
-  instead of showing a horizontal scrollbar.
+- Long model names truncate before the composer controls wrap. When space
+  runs out, the actions wrap without overlapping other controls. Overflowing
+  inspector tabs move into a `More` menu that preserves status colors.
+
+- A Mac window now checks for a restart requested from a phone when
+  opening an existing update offer. Once the launch is accepted, the
+  outgoing engine stops offering the same update.
+
+- macOS no longer offers an in-place update from a temporary app copy.
+  Check for updates explains how to reopen the installed app, including
+  when a paired phone has already updated a different copy.
+
+- An active Gateway conversation can now survive a brief authorization refresh
+  outage. The engine rechecks access before continuing the same turn with the
+  tool results it already has. Stop and revoked access still block the next call.
+
+- Home layout checks wait for the sidebar width transition to finish before
+  comparing short-window artwork with and without attachments.
+
+- The decision verification regression now checks the terminal safety notice
+  for HTTP 403 separately from transient service failures.
+
+- Paired phones recover a missing Retry button from the PC's read acknowledgement
+  for the same failure. Retry clears the old error, generation interruptions,
+  automatic retry notices and model waits on phone, desktop and Web.
+
+- Blocked answer verification (HTTP 403 / content filter) now uses the unified
+  friendly shield safety notice instead of technical verification wording or
+  exposing `HTTP 403` in chat. Ordinary turns without pending sub-agents end
+  directly with `model_request_blocked` and no **Continue**/**Stop** card;
+  turns with retained sub-agents keep the pause card with the shield notice.
+  Full blocked-verification receipts remain in Trace and are skipped by phone
+  history paging.
+
+- Answer verification now defers immediately on HTTP 403 or an explicit
+  content filter. Trace omits upstream error bodies. Desktop, Web and paired
+  phones show the reason and keep round limits off verification pauses.
+
+- Desktop, Web and phone chat show one safety notice when a Responses stream
+  stops for content filtering. Affected turns no longer offer **Retry**,
+  including when reopening a paired conversation saved by an older client.
+
+- Full and project backups skip named pipes, sockets and device nodes and
+  report their count separately from symbolic links. A new one-time choice
+  skips workspace files that deny read access and lists their paths in the
+  format 2 preview. The CLI accepts `--skip-unreadable`. Large trees and Unix
+  names containing a colon or backslash use backup format 2. Restoring these
+  archives requires a version that supports format 2. Highly compressible
+  files can round-trip without relaxing the archive's compression checks.
+
 - With translation enabled, the English selection menu on desktop, Web and
   paired phones now offers **Translate**. Chinese text translates into English.
   English words, phrases and sentences get an English explanation and a Chinese

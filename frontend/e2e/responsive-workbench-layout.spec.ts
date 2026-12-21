@@ -54,6 +54,10 @@ test("keeps composer single-row at normal widths and keeps Send inside narrow pa
 
     // Extreme narrow viewport: fallback wrap keeps Send and Model completely inside the toolbar.
     await page.setViewportSize({ width: 400, height: 820 })
+    await expect(page.locator("[data-sidebar-toggle]")).toHaveAttribute("aria-expanded", "false")
+    await page.locator("[data-workspace-sidebar]").evaluate(async sidebar => {
+      await Promise.allSettled(sidebar.getAnimations().map(animation => animation.finished))
+    })
     const narrow = await toolbar.evaluate((el) => {
       const box = el.getBoundingClientRect()
       const model = el.querySelector('.wb-composer-actions button[aria-label="Model"]')?.getBoundingClientRect()
@@ -64,7 +68,31 @@ test("keeps composer single-row at normal widths and keeps Send inside narrow pa
     expect(narrow.model.left).toBeGreaterThanOrEqual(narrow.box.left - 1)
     expect(narrow.model.right).toBeLessThanOrEqual(narrow.box.right + 1)
     expect(narrow.send.left).toBeGreaterThanOrEqual(narrow.box.left - 1)
-    expect(narrow.send.right).toBeLessThanOrEqual(narrow.box.right + 1)
+    expect(narrow.send.right, JSON.stringify(narrow)).toBeLessThanOrEqual(narrow.box.right + 1)
+
+    await page.setViewportSize({ width: 1280, height: 820 })
+    const overlaps = await toolbar.evaluate((bar) => {
+      const box = bar.closest<HTMLElement>("[data-composer-box]")!
+      const actions = bar.querySelector<HTMLElement>(".wb-composer-actions")!
+      const controls = Array.from(bar.children).filter(child => child !== actions && child.clientWidth)
+      const failures: number[] = []
+      const original = box.style.width
+      try {
+        for (let width = 320; width <= 600; width += 8) {
+          box.style.width = `${width}px`
+          const bounds = bar.getBoundingClientRect()
+          const buttons = Array.from(actions.querySelectorAll("button")).filter(button => button.clientWidth)
+          const rects = [...controls, ...buttons].map(control => control.getBoundingClientRect())
+          if (rects.some((rect, index) => rect.left < bounds.left - 1 || rect.right > bounds.right + 1 ||
+            rects.slice(index + 1).some(other => rect.left < other.right && rect.right > other.left &&
+              rect.top < other.bottom && rect.bottom > other.top))) failures.push(width)
+        }
+      } finally {
+        box.style.width = original
+      }
+      return failures
+    })
+    expect(overlaps).toEqual([])
   } finally {
     await request.put("/api/settings", { data: { models: settings.models } })
   }

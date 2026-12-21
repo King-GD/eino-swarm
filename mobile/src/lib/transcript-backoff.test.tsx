@@ -101,3 +101,11 @@ it("removes a recovered candidate's waiting notice and leaves other waits visibl
   expect(screen.getByText("等待 10 秒后重试未发布答复的核对。")).toBeVisible()
   expect(applyEvent(blocks, { ...recovered, seq: 4, kind: "worker_progress", text: "[]" })).toBe(blocks)
 })
+
+it.each(["security_guard", "forbidden", "content_filter"] as const)("keeps blocked verification %s out of mobile chat", (detail) => {
+  const body = { scope: "schedule_answer", code: "classification_deferred", detail, attempt: 1, wait_ms: 0,
+    candidate_id: "private-answer", cause: "private-echo", last_failure: { code: "classification_blocked", detail: "private-detail" } }
+  setLocale("zh")
+  const blocks = applyEvent([], event(body, 1, "schedule-answer-policy"))
+  expect(blocks).toEqual([])
+})

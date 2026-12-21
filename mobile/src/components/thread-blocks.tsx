@@ -281,6 +281,8 @@ function localizeNotice(text: string): string {
       return t("notice.modelBackoffUnknown")
     case "Waiting to check the unpublished answer again.":
       return t("notice.scheduleAnswerBackoffUnknown")
+    case "Verification was blocked. The answer was not published.":
+      return t("notice.scheduleAnswerBlocked")
     case "Answer verification was deferred. The unpublished answer is retained.":
       return t("notice.scheduleAnswerDeferred")
     case "The verification response was invalid. The unpublished answer is retained.":

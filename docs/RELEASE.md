@@ -420,6 +420,14 @@ batches still need the live qualification audit and complete finalized workset.
 
 ## Private iOS setup
 
+Register the share extension `com.lubyruffy.zwai.share` alongside
+`com.lubyruffy.zwai`. Enable the `group.com.lubyruffy.zwai.share` App Group
+for both identifiers. Use separate App Store distribution profiles with that
+entitlement and include both bundle IDs in the private export options'
+`provisioningProfiles` dictionary. Archive assigns the matching profile to
+each target. Check the embedded ShareExtension.appex and the signed group
+entitlements on both targets before distribution.
+
 Use the documented existing signing and App Manager CLI; browser login is unnecessary.
 Set `IOS_RELEASE_CONFIG` or create `~/.zwai-swarm/ios-signing/release-config.json`
 (0600). The configuration references private files; it contains no key contents:
@@ -724,3 +732,94 @@ their exact frozen source/tooling, rather than adding new-source bytes to them.
 
 This distribution path provides downloadable archives for both NAS/VPS CPU
 families. It does not introduce a maintained container image or Dockerfile.
+
+## UTM desktop gate
+
+Use one private absolute plan path throughout the batch. Prepare the exact
+versioned archives under the candidate checkout's `bin`. The desktop gate
+runs against those files and refuses a digest change. An example plan with
+placeholders follows. Replace the sample identities with the measured values.
+Include each desktop platform selected for publication.
+
+```json
+{
+  "version": "1.2.3",
+  "source_sha": "<full clean Git revision>",
+  "evidence": "/private/new-batch",
+  "macos": {
+    "vm_id": "<ci-macOS UUID>",
+    "profile": "/private/access.json",
+    "session": "/private/session",
+    "ax": "/private/native-macos-ax",
+    "writer": "/private/recovery-identity-writer.test",
+    "binding": "/private/writer-binding.json",
+    "phases": ["baseline", "renderer"],
+    "rounds": 1,
+    "assets": {"zwai-1.2.3-darwin-arm64.zip": "<sha256>"}
+  },
+  "windows": {
+    "vm_id": "<isolated clone UUID>",
+    "computer": "CI-WINDOWS",
+    "user": "CI-WINDOWS\\ci",
+    "mac": "<uppercase hyphenated guest MAC>",
+    "host_ip": "<private bridge IPv4>",
+    "guest_ip": "<guest agent IPv4>",
+    "bridge": "/private/observe",
+    "bridge_sha256": "<sha256>",
+    "rounds": 1,
+    "assets": {
+      "zwai-1.2.3-windows-arm64.zip": "<sha256>",
+      "zwai-1.2.3-windows-amd64.zip": "<sha256>"
+    }
+  }
+}
+```
+
+Use the [Mac access profile and AX preparation](NATIVE_TESTING_FAST_PATH.md)
+and [recovery identity writer](TESTING.md) built from that revision. The
+session adapter is optional for an already available authorized console.
+Choose one or more of `baseline renderer gpu exhaustion`. Each phase keeps
+its own scenario and cleanup budgets. Run sleep/wake, long soak, installer
+Finder icon, upgrade and other affected cases separately. Selection success
+never accepts the entire six-stage campaign.
+
+For Windows prepare an unlocked disposable UTM ARM64 CI clone with a
+working guest agent, its own private bridge route and a limited interactive
+account. Run the following from the repository root to build the observer
+against the installed UTM dictionary. Keep all helper paths outside Git.
+
+```sh
+mkdir -m 700 "$PRIVATE"
+(cd "$PRIVATE" && sdp -fh --basename UTMScripting /Applications/UTM.app/Contents/Resources/UTM.sdef)
+clang -O2 -fobjc-arc -framework Foundation -framework AppKit -framework ScriptingBridge \
+  -I"$PRIVATE" tools/native_windows_bridge.m -o "$PRIVATE/observe"
+shasum -a 256 "$PRIVATE/observe"
+```
+
+The host's temporary HTTP endpoint accepts only the pinned guest IP and a
+single random batch path. Use an isolated network. Each executable runs
+in a fresh directory and kill-on-close Job. The gate checks actual
+foreground UI, keyboard readback, Send, completed offline trace, PNGs,
+process exit and data removal. AMD64 runs under Windows emulation on ARM64.
+Retire the owned disposable clone after collecting the receipts.
+
+```sh
+export NATIVE_PLAN="$PLAN"
+make release-native VERSION="$VERSION" PLATFORM=macos
+make release-native VERSION="$VERSION" PLATFORM=windows
+```
+
+The validation commands cannot publish. For a historical comparison only,
+pass `SOURCE_DIR` pointing to the exact old checkout with its archives.
+Set `rounds` to 30 for a stability run. Inspect the per-platform JSON,
+raw case files and total time. For an unresolved request, preserve the
+UUID's pending file and follow the [queue recovery procedure](NATIVE_TESTING_FAST_PATH.md)
+before starting another batch. Use a fresh evidence path for changed inputs.
+
+When authorized to publish, keep the same exported plan for
+`make release VERSION="$VERSION"`. Each selected desktop platform runs
+its gate or revalidates a matching completed receipt. Missing or changed
+evidence blocks upload. The Go publisher receives the exact digests.
+Existing pending issue gates, Mac installer acceptance, conflicting ledger
+receipts and full release checks remain in force. Without a plan the
+existing ledger workflow is unchanged.

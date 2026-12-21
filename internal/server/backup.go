@@ -17,11 +17,12 @@ import (
 const maxBackupBody = 64 << 30
 
 type backupRequest struct {
-	Kind        string `json:"kind"`
-	ProjectID   string `json:"project_id"`
-	OmitSecrets bool   `json:"omit_secrets"`
-	Output      string `json:"output"`
-	SkipActive  bool   `json:"skip_active"`
+	Kind           string `json:"kind"`
+	ProjectID      string `json:"project_id"`
+	OmitSecrets    bool   `json:"omit_secrets"`
+	Output         string `json:"output"`
+	SkipActive     bool   `json:"skip_active"`
+	SkipUnreadable bool   `json:"skip_unreadable"`
 }
 
 type restoreRequest struct {
@@ -57,23 +58,30 @@ func (s *Server) postBackup(c *gin.Context) {
 		output = path
 	}
 	manifest, err := s.engine.BackupData(c.Request.Context(), backup.Options{
-		Kind:        kind,
-		ProjectID:   req.ProjectID,
-		OmitSecrets: req.OmitSecrets,
-		Output:      output,
-		SkipActive:  req.SkipActive,
+		Kind:           kind,
+		ProjectID:      req.ProjectID,
+		OmitSecrets:    req.OmitSecrets,
+		Output:         output,
+		SkipActive:     req.SkipActive,
+		SkipUnreadable: req.SkipUnreadable,
 	})
 	if err != nil {
 		s.fail(c, err)
 		return
 	}
 	if !stream {
-		c.JSON(http.StatusOK, manifest)
+		c.JSON(http.StatusOK, backupResponse(c, manifest))
 		return
 	}
 	c.Header("Content-Disposition", `attachment; filename="zwai.zwai-backup"`)
 	if manifest.SkippedSymlinks > 0 {
 		c.Header("X-Zwai-Skipped-Symlinks", strconv.Itoa(manifest.SkippedSymlinks))
+	}
+	if manifest.SkippedSpecialFiles > 0 {
+		c.Header("X-Zwai-Skipped-Special-Files", strconv.Itoa(manifest.SkippedSpecialFiles))
+	}
+	if n := len(manifest.SkippedUnreadable); n > 0 {
+		c.Header("X-Zwai-Skipped-Unreadable", strconv.Itoa(n))
 	}
 	c.File(output)
 }
@@ -92,6 +100,7 @@ func (s *Server) postBackupPreview(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	report.Manifest = backupResponse(c, report.Manifest)
 	c.JSON(http.StatusOK, report)
 }
 
@@ -110,7 +119,16 @@ func (s *Server) postBackupRestore(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, manifest)
+	c.JSON(http.StatusOK, backupResponse(c, manifest))
+}
+
+// The checksum index for a large tree can be hundreds of MiB. The UI and
+// CLI need the summary only. Keep the full manifest inside the archive.
+func backupResponse(c *gin.Context, manifest backup.Manifest) backup.Manifest {
+	if truthy(c.Query("summary")) {
+		manifest.SHA256 = nil
+	}
+	return manifest
 }
 
 // backupSource is a path from JSON, or a streamed body saved outside the

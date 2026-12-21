@@ -1,4 +1,4 @@
-import type { DesktopUpdate, DesktopUpdateOffer, DesktopUpdateProgress } from "./api"
+import { ApiError, type DesktopUpdate, type DesktopUpdateOffer, type DesktopUpdateProgress } from "./api"
 
 // Match the existing release cache so a long-lived window notices new builds
 // without repeatedly reaching GitHub when the user switches applications.
@@ -90,6 +90,10 @@ export class DesktopUpdateController {
       (result) => {
         if (this.disposed || id !== this.sequence) return
         this.active = null
+        if (result.status === "restarting") {
+          this.paint({ kind: "restarting" })
+          return
+        }
         const version = result.status === "available" ? result.offer?.version : undefined
         let downloadURL: string | undefined
         const offer = result.offer
@@ -117,7 +121,9 @@ export class DesktopUpdateController {
               message: result.message ?? "",
               ...(result.reason ? { reason: result.reason } : {}),
             })
-          } else if (this.phase.kind === "error") this.paint({ kind: "hidden" })
+          } else if (this.phase.kind === "error" || result.reason === "temporary_mac_app") {
+            this.paint({ kind: "hidden" })
+          }
         } else if (manual) {
           this.paint({ kind: "error", message: result.message ?? "" })
         }
@@ -129,6 +135,29 @@ export class DesktopUpdateController {
         if (manual) this.paint({ kind: "error", message: errorMessage(error) })
       },
     )
+  }
+
+  // A paired phone may have started a restart since the offer was painted.
+  // Read only local progress and never promote an observation to completion.
+  async observeRestart() {
+    const phase = this.phase
+    const canInstall = phase.kind === "available" && !phase.downloadURL
+    const canRetry = phase.kind === "error" && phase.version
+    if (this.disposed || (!canInstall && !canRetry)) return
+    const request = new AbortController()
+    const timeout = setTimeout(() => request.abort(), 5000)
+    try {
+      const progress = await this.client.progress(request.signal)
+      if (!this.disposed && this.phase === phase && progress.stage === "restarting") {
+        this.sequence++
+        this.active = null
+        this.paint({ kind: "restarting" })
+      }
+    } catch {
+      // An unavailable observation leaves the original offer or error intact.
+    } finally {
+      clearTimeout(timeout)
+    }
   }
 
   install() {
@@ -158,7 +187,12 @@ export class DesktopUpdateController {
       (error: unknown) => {
         if (!this.disposed && id === this.sequence) {
           this.stopProgress()
-          this.paint({ kind: "error", message: errorMessage(error), version })
+          if (error instanceof ApiError && error.code === "temporary_mac_app") {
+            this.paint({ kind: "unsupported", reason: error.code, message: error.message })
+          } else {
+            this.paint({ kind: "error", message: errorMessage(error), version })
+            if (error instanceof ApiError && error.code === "update_busy") void this.observeRestart()
+          }
         }
       },
     )

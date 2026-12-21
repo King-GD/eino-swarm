@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/timing"
 	"github.com/cloudwego/eino/components/model"
 )
 
@@ -135,16 +136,40 @@ func (r *recordingModel) checkPolicy() error {
 }
 
 func (r *recordingModel) checkPolicyWithDiscovery(ctx context.Context) error {
-	err := r.checkPolicy()
-	if errors.Is(err, errCapabilityDiscoveryInterrupted) && r.refreshPolicy != nil {
-		if refreshErr := r.refreshPolicy(ctx); refreshErr == nil {
-			err = r.checkPolicy()
+	for attempt := 0; ; attempt++ {
+		// Another caller may have restored or revoked the grant during the wait.
+		if err := ctx.Err(); err != nil {
+			return err
 		}
+		err := r.checkPolicy()
+		if !errors.Is(err, errCapabilityDiscoveryInterrupted) || r.refreshPolicy == nil {
+			return err
+		}
+		// The owner reports completion even if the network is still down.
+		// Only a suspended grant after a completed refresh permits another read.
+		refreshErr := r.refreshPolicy(ctx)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if refreshErr != nil {
+			return err
+		}
+		err = r.checkPolicy()
+		if !errors.Is(err, errCapabilityDiscoveryInterrupted) || attempt+1 >= config.DefaultDiscoveryRefreshAttempts {
+			return err
+		}
+		var clock timing.Clock = timing.RealClock{}
+		if r.gate != nil {
+			clock = r.gate.clock
+		}
+		timer := clock.NewTimer(config.DefaultModelBackoffInitial << attempt)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C():
+		}
 	}
-	return err
 }
 
 func (r *recordingModel) admit(ctx context.Context) (context.Context, func(error), error) {

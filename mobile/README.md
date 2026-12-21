@@ -29,6 +29,22 @@ conversation models, including when no PC is online. Background PC connections
 leave Chat in place. A disconnect on the PC page preserves its mounted draft
 and history for reconnection.
 
+**Share to zwai** accepts text and links from the system share sheet.
+On Android, choose zwai, select a paired computer and project, edit the message
+if needed and tap **Send**. On iOS, open zwai once to sync paired computers
+and projects. Choose zwai in the share sheet, select the destination and tap
+**Save draft**. Open zwai to review the live choices and tap **Send**.
+The iOS extension lists the most recently synced projects. The app checks
+the selection again before sending.
+
+The next share uses the last destination. Changing computers resets the
+project to **Default**. If the project disappeared, choose another one.
+Each send starts a separate conversation. **Close** returns to the previous
+screen with its draft intact. **Open conversation** navigates to the result.
+If you have no paired computer, connect one first. Pending Android shares
+last for the current app process. Saved iOS drafts remain on this device
+until sent or discarded.
+
 The thinking menu follows the selected model in both PC conversations and
 direct Chat. Older catalogs and routes with unknown support keep the legacy
 levels and label **Thinking off** as unverified. When a refresh removes the
@@ -42,7 +58,9 @@ reasoning content or reports nonzero reasoning tokens.
 
 In a paired PC conversation, tap **Retry** below the latest eligible failed
 turn. The PC resumes the original turn with its saved input, images and
-completed tool results. The paired PC must support failed-turn Retry.
+completed tool results. Once the PC accepts the retry, the previous error,
+generation interruptions, automatic retry messages and model waits disappear
+from that turn. Earlier turns stay visible. The paired PC must support failed-turn Retry.
 
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized
@@ -462,8 +480,9 @@ an older answer body whenever the tail contains only a divider. The current
 turn, live sequence and streaming output remain current while pages arrive.
 A failed page keeps the ready conversation, reports the error once and does not
 retry automatically. **Earlier** jumps to the preceding assistant reply.
-When the paired computer's gateway blocks a chat request for safety reasons,
-the phone shows one notice and lets you compose a different request.
+When a safety check blocks a request or stops a response midstream, paired
+and direct chat show one notice. You can edit your request or ask another
+question. The phone offers no Retry action for that refusal.
 Current PCs send compact history for completed conversations and older pages.
 Expand **Thinking and tools** to request those steps, with further pages
 available inside the fold when needed. A running conversation retains its live
@@ -711,6 +730,12 @@ Steer action starts it as a new turn when the PC is idle; the other rows stay
 queued while that turn runs. A later completion or failure continues the FIFO, whereas
 a second Stop leaves the remaining rows waiting. This queue runs on the paired PC;
 completion/error recovery requires the updated PC engine, not a new phone app.
+When the paired PC pauses for answer verification, the card shows the reason
+and offers **Continue** or **Stop**. Open **Retry details** to see whether
+the upstream service refused verification with HTTP 403 or explicitly
+filtered it. The PC keeps the unpublished draft private and skips automatic
+retries for that draft. Only a tool-round pause names the PC round setting.
+
 A failed scheduled check keeps its failed result. A recurring check normally
 keeps its next wake. With answer verification enabled, three consecutive
 confirmed replies that only announce work pause that schedule. The phone

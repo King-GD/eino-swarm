@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import { mergeCompletion, primaryCompletion, readInbox, useCompletionRead } from "./completion-read"
+import { applyCompletionRead, mergeCompletion, primaryCompletion, readInbox, useCompletionRead } from "./completion-read"
 import { emptyInbox, reduceInbox } from "./inbox-window"
 import type { RemoteLink } from "./link"
 import type { RemoteResponse } from "./rpc"
@@ -13,6 +13,18 @@ const event = (changes: object = {}): RemoteResponse => ({ v: 1, id: "", ok: tru
   event: { thread_id: "t", seq: 13, kind: "done", agent_id: "manager", text: "", created_at: "", ...changes } })
 
 describe("completion read watermarks", () => {
+  it("recovers only a matching visible failure and ignores late read replies", () => {
+    const failed = applyPush(view(), event({ kind: "error", turn_id: "a", err: "HTTP 502" }))
+    const reply = { ...detail, completed_seq: 13, retryable_turn_id: "a", unread: false }
+    expect(applyCompletionRead(failed, reply, 12).retryableTurnId).toBe("a")
+    expect(applyCompletionRead(failed, { ...reply, retryable_turn_id: "b" }, 12).retryableTurnId).toBeUndefined()
+    expect(applyCompletionRead(failed, { ...reply, completed_seq: 12 }, 12).retryableTurnId).toBeUndefined()
+    const resumed = applyPush(failed, event({ kind: "failure_continued", turn_id: "a", seq: 14 }))
+    expect(applyCompletionRead(resumed, reply, 12).retryableTurnId).toBeUndefined()
+    const newer = applyPush(failed, event({ kind: "error", turn_id: "a", seq: 15, err: "HTTP 503" }))
+    expect(applyCompletionRead(newer, reply, 12).retryableTurnId).toBeUndefined()
+  })
+
   it("accepts only new primary terminal events after ready, never workers or replay", () => {
     expect(primaryCompletion(event(), view())).toBe(13)
     expect(primaryCompletion(event({ kind: "error", agent_id: undefined }), view())).toBe(13)

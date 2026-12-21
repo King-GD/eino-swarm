@@ -1,3 +1,5 @@
+import { blockedDetails } from "./answer-verification"
+
 type ModelBackoffNotice =
   | { text: string; cooldownId?: string }
   | { traceOnly: true; candidateId?: string; waitMs?: number }
@@ -17,6 +19,13 @@ export function modelBackoffNotice(text?: string): ModelBackoffNotice | undefine
         }
       }
       if (body?.code === "classification_deferred") {
+        if (blockedDetails.some((detail) => detail === body.detail)) {
+          return {
+            traceOnly: true,
+            candidateId: typeof body.candidate_id === "string" ? body.candidate_id : undefined,
+            waitMs: typeof body.wait_ms === "number" && Number.isFinite(body.wait_ms) ? body.wait_ms : undefined,
+          }
+        }
         const failure = classificationFailureCode(body.last_failure?.code)
           ?? (body.detail === "unavailable" ? "classification_unavailable" : undefined)
         if (failure === "classification_invalid") {
@@ -48,7 +57,7 @@ export function modelBackoffNotice(text?: string): ModelBackoffNotice | undefine
 }
 
 const invalidDetails = ["missing_message", "json", "trailing", "claim_list", "claim_meaning", "claim_shape", "unspecified_scope_quote", "scope_quote", "schedule_id", "quote_not_in_candidate", "next_run_at", "decision_response", "scheduled_result"] as const
-const deferredDetails = ["unavailable", "invalid", "attempts"] as const
+const deferredDetails = ["unavailable", "invalid", "attempts", ...blockedDetails] as const
 
 type InvalidDetail = typeof invalidDetails[number]
 type DeferredDetail = typeof deferredDetails[number]

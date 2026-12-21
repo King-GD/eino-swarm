@@ -63,6 +63,7 @@ export function BackupTab({ query }: { query: string }) {
   const t = useT()
   const selectedId = useProjects((s) => s.selectedId)
   const [secrets, setSecrets] = useState(true)
+  const [skipUnreadable, setSkipUnreadable] = useState(false)
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<BackupReport>()
   const [source, setSource] = useState<Source>()
@@ -122,15 +123,21 @@ export function BackupTab({ query }: { query: string }) {
     setActivity("backup")
     setProgress({ running: true, phase: "snapshot", done: 0, total: 0 })
     try {
-      let skipped = 0
+      let links = 0
+      let special = 0
+      let unreadable = 0
       try {
         if (desktop) {
           const written = await api.backupCreate(request)
-          skipped = written.skipped_symlinks ?? 0
+          links = written.skipped_symlinks ?? 0
+          special = written.skipped_special_files ?? 0
+          unreadable = written.skipped_unreadable?.length ?? 0
         } else {
           const downloaded = await api.backupDownload(request)
           downloadBlob(downloaded.blob, name)
-          skipped = downloaded.skippedSymlinks
+          links = downloaded.skippedSymlinks
+          special = downloaded.skippedSpecialFiles
+          unreadable = downloaded.skippedUnreadable
         }
       } catch (error) {
         const tasks = backupActiveTasks(error)
@@ -141,7 +148,12 @@ export function BackupTab({ query }: { query: string }) {
         throw error
       }
       setChoice(undefined)
-      setNote(skipped > 0 ? t("backup.doneLinks", { n: skipped }) : t("backup.done"))
+      const done = links > 0 ? t("backup.doneLinks", { n: links }) : t("backup.done")
+      const notes = [done]
+      if (special > 0) notes.push(t("backup.skippedSpecial", { n: special }))
+      if (unreadable > 0) notes.push(t("backup.unreadable", { n: unreadable }))
+      setNote(notes.join(" "))
+      setSkipUnreadable(false)
     } finally {
       setActivity("")
     }
@@ -181,6 +193,8 @@ export function BackupTab({ query }: { query: string }) {
     : report?.action === "replace-project"
       ? t("backup.confirmReplace")
       : t("backup.confirmAdd")
+  const options = { omit_secrets: !secrets, ...(skipUnreadable && { skip_unreadable: true }) }
+  const unreadable = report?.manifest.skipped_unreadable ?? []
   const paths = report?.manifest.external_workdirs?.map((row) => row.path).join(", ") ?? ""
   const omitted = report?.manifest.omitted_threads?.map((row) => row.title || row.id).join(", ") ?? ""
 
@@ -194,15 +208,23 @@ export function BackupTab({ query }: { query: string }) {
             aria-label={t("backup.includeSecrets")}
           />
         </Field>
+        <Field query={query} label={t("backup.skipUnreadable")} hint={t("backup.skipUnreadableHint")}>
+          <Switch
+            checked={skipUnreadable}
+            disabled={busy}
+            onCheckedChange={setSkipUnreadable}
+            aria-label={t("backup.skipUnreadable")}
+          />
+        </Field>
         <div className="settings-backup-actions flex flex-wrap gap-2 px-4 py-3">
-          <Button type="button" disabled={busy} onClick={() => writeBackup({ kind: "full", omit_secrets: !secrets }, "zwai.zwai-backup")}>
+          <Button type="button" disabled={busy} onClick={() => writeBackup({ kind: "full", ...options }, "zwai.zwai-backup")}>
             <Download aria-hidden="true" className="size-4" />{t("backup.all")}
           </Button>
           <Button
             type="button"
             variant="outline"
             disabled={busy || !selectedId}
-            onClick={() => writeBackup({ kind: "project", project_id: selectedId, omit_secrets: !secrets }, "project.zwai-backup")}
+            onClick={() => writeBackup({ kind: "project", project_id: selectedId, ...options }, "project.zwai-backup")}
           >
             <Folder aria-hidden="true" className="size-4" />{t("backup.project")}
           </Button>
@@ -255,6 +277,18 @@ export function BackupTab({ query }: { query: string }) {
             {paths ? <p>{t("backup.external", { paths })}</p> : null}
             {omitted ? <p>{t("backup.omitted", { titles: omitted })}</p> : null}
             {report.manifest.skipped_symlinks ? <p>{t("backup.skippedLinks", { n: report.manifest.skipped_symlinks })}</p> : null}
+            {report.manifest.skipped_special_files ? <p>{t("backup.skippedSpecial", { n: report.manifest.skipped_special_files })}</p> : null}
+            {unreadable.length > 0 ? (
+              <>
+                <p role="alert">{t("backup.unreadable", { n: unreadable.length })}</p>
+                <details>
+                  <summary>{t("backup.unreadablePaths")}</summary>
+                  <ul className="max-h-40 overflow-auto break-all">
+                    {unreadable.map((path, index) => <li key={index}>{path}</li>)}
+                  </ul>
+                </details>
+              </>
+            ) : null}
             {report.action === "blocked" ? <p role="alert">{t("backup.conflicts")}</p> : (
               <Button type="button" disabled={busy} onClick={confirm}>{confirmLabel}</Button>
             )}

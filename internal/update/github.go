@@ -46,7 +46,7 @@ func verifiedHostDigest(raw string) bool {
 }
 
 // Result is what GET /api/update returns. Status is current, available,
-// unsupported, or error. Message is for the person reading the menu.
+// restarting, unsupported, or error. Message is for the person reading the menu.
 type Result struct {
 	Status  string `json:"status"`
 	Reason  string `json:"reason,omitempty"`
@@ -127,12 +127,36 @@ func (s *Service) now() time.Time {
 // Check reads the newest release for this desktop platform. A fresh check ignores the
 // six-hour memory cache the automatic banner uses.
 func (s *Service) Check(ctx context.Context, fresh bool) Result {
+	// The phone and the window share an installer. Once the launch has
+	// been accepted this process can only report the pending restart,
+	// even if a check started before the phone confirmed the install.
+	if s.os() == "darwin" && s.Progress().Stage == "restarting" {
+		return Result{Status: "restarting", Current: Canonical(s.Current)}
+	}
+	result := s.checkRelease(ctx, fresh)
+	if s.os() == "darwin" && s.Progress().Stage == "restarting" {
+		return Result{Status: "restarting", Current: result.Current}
+	}
+	return result
+}
+
+func (s *Service) checkRelease(ctx context.Context, fresh bool) Result {
 	current := Canonical(s.Current)
 	if archFor(s.os(), s.arch()) == "" {
 		return Result{Status: "unsupported", Current: s.Current}
 	}
 	if current == "" {
 		return Result{Status: "unsupported", Reason: "development", Current: s.Current, Message: "development build"}
+	}
+	// A cached offer belongs to the installed copy, never a temporary one.
+	if s.os() == "darwin" {
+		_, err := s.macUpdateBundle()
+		if errors.Is(err, ErrTemporaryMacApp) {
+			return Result{Status: "unsupported", Reason: TemporaryMacApp, Current: current, Message: err.Error()}
+		}
+		if err != nil && !errors.Is(err, errNotInstalled) {
+			return Result{Status: "error", Current: current, Message: "Could not locate the running Mac app."}
+		}
 	}
 	if !fresh {
 		if hit, ok := s.freshCache(current); ok {

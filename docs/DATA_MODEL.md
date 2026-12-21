@@ -634,12 +634,16 @@ consecutive count or pause outcome. Raw policy output is never a receipt.
 | `ordinal` | int64, unique with `turn_id` | assigned as that turn's `MAX(ordinal)+1` inside the save transaction. Determines insertion/recovery order; caller values, clock rollback and equal timestamps cannot change it |
 | `kind` | text | `answer` or `report` |
 | `payload` | text | latest answer's private versioned JSON while the turn is running; contains original answer ID, candidate text/events, Final/Transcript and max-iteration state. Reports retain their distinct committed-rearm IDs and original tool-call/result receipt. Cleared by the successful terminal transaction |
-| `state` | text | `pending`, `deferred`, `accepted` or `rejected`; deferred releases candidate execution at either consecutive failure cap or the total-attempt cap while retaining unpublished bytes. Terminal turns retain lightweight receipts, with pending/deferred changed to rejected |
+| `state` | text | `pending`, `deferred`, `accepted` or `rejected`; deferred releases candidate execution on HTTP 403, explicit content filtering or an exhausted verification budget while retaining unpublished bytes. Terminal turns retain lightweight receipts, with pending/deferred changed to rejected |
 | `created_at` | time | immutable wall-clock diagnostic; does not decide candidate order |
 | `attempts` | int | persisted classifier recovery count, never decreased by a stale retry write |
 | `classification_failures` | int | consecutive `classification_unavailable` request failures; invalid output resets it. Saved atomically with the other count, retry time and deferred decision; local storage/configuration failures do not consume it |
 | `classification_invalids` | int | consecutive `classification_invalid` responses; a request failure resets it. Defaults to zero for existing rows; separate from the transport-failure budget |
 | `retry_at` | time | next pending-candidate retry time; restart waits out the remaining delay. A deferred candidate is not retried |
+
+A blocked check counts one attempt, resets both consecutive counts and clears
+`retry_at` atomically with deferral. The original turn's `model_backoff`
+receipt identifies the reason without copying the rejected request.
 
 Saving checks the owning thread, running turn and durable Stop receipt in the
 same transaction. Reusing an ID cannot replace its owner, kind or payload and
@@ -828,10 +832,12 @@ same candidate as its earlier waits and does not carry candidate prose. Invalid 
 is one of `missing_message`, `json`, `trailing`, `claim_list`, `claim_meaning`,
 `claim_shape`, `unspecified_scope_quote`, `scope_quote`, `schedule_id`,
 `quote_not_in_candidate`, `next_run_at`, `scheduled_result` or `decision_response`. Deferred
-`detail` identifies the limit as `unavailable`, `invalid` or `attempts`.
+`detail` identifies either the exhausted budget (`unavailable`, `invalid` or
+`attempts`) or the refusal (`security_guard`, `forbidden` or `content_filter`).
 `last_failure` carries the final attempt's code and optional allowlisted
-invalid detail on deferral. It remains absent when older recovery records
-lack evidence for that attempt. Candidate attempts are independent
+invalid detail on deferral. A refusal records `classification_blocked` and
+includes `http_status:403` only for an actual HTTP 403. Older recovery records
+may lack evidence for that attempt and omit `last_failure`. Candidate attempts are independent
 of origin generations. Classifier calls bypass the origin gate and implicit
 HTTP reconnect entirely. These events contain identity/decision metadata, never
 raw decoder errors, model response text, quotes or the private candidate payload.
@@ -1176,7 +1182,9 @@ while conversations are still running can omit those conversations and their
 `inputs/`, `plans/` and `workspaces/` directories; the manifest lists them in
 `omitted_threads`. The live rows and files stay. A symbolic link inside a
 copied tree is left out of the archive and is not followed; the manifest
-counts those links in `skipped_symlinks`. See `C-044`.
+counts those links in `skipped_symlinks`. It counts named pipes, sockets and
+device nodes separately in `skipped_special_files`. Both counts are omitted
+when zero. See [Backup archive](#backup-archive) and `C-044`.
 
 `engine.lock` is an `flock` held by the one process that may open
 `zwai.db`. `engine.json` is rewritten atomically when that process starts
@@ -1617,3 +1625,24 @@ preference/default route and its local receipt state; it is neither persisted
 account authority nor proof of live server grants. Direct tool transcripts keep
 bounded previews rather than complete fetched pages; model continuation retains
 its bounded working tool output in memory.
+
+## Backup archive
+
+The ZIP contains `manifest.json`, `database.db`, optional `config.yaml` and
+the managed trees under `files/`. The manifest maps each non-directory ZIP
+entry except itself to its SHA-256. The writer selects format 1 for up to
+100,000 entries and 64 GiB uncompressed including the manifest, unless
+a path requires encoding or an unreadable file was explicitly omitted.
+The optional `skipped_unreadable` list stores those relative paths. It does
+not create placeholders or authorize any restore writes. Format 2 permits up to 4,000,000 entries and
+512 GiB uncompressed. Both formats cap the manifest at 1 GiB and the
+configuration at 64 MiB. The writer checks the completed ZIP headers before
+replacing the destination. Highly compressible files that would exceed the
+reader's ratio limit are stored uncompressed.
+
+In format 2, a relative path containing a literal colon or backslash uses
+`encoded-files/` followed by the unpadded URL-safe Base64 encoding of the
+whole slash-delimited relative path. Only that canonical representation is
+accepted for such paths. Raw ZIP names still reject colons, backslashes and
+traversal. The decoded path must be local and representable on the target
+system. Unsupported systems refuse the archive before replacing any data.

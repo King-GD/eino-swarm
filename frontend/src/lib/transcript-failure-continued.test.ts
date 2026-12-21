@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { emptyTranscript, reduceEvents } from "./transcript"
+import { emptyTranscript, reduceEvents, resumeFailedTurnTranscript } from "./transcript"
 import type { SwarmEvent } from "./types"
 
 const continued = "Continuing from the failed step."
@@ -39,6 +39,28 @@ describe("failure continuation", () => {
     expect(blocks.filter((block) => block.kind === "notice" && block.text === continued)).toHaveLength(1)
     expect(next.running).toBe(true)
     expect(next.turns.find((turn) => turn.id === "turn")?.status).toBe("running")
+  })
+
+  it("clears the model retries and cooldown only for the continued turn", () => {
+    const retry = { text: JSON.stringify({ reason: "model_unavailable" }) }
+    const before = reduceEvents(emptyTranscript(), [
+      event(1, "model_retry", { ...retry, turn_id: "older" }),
+      event(2, "model_retry", retry),
+      event(3, "model_backoff", { text: JSON.stringify({ wait_ms: 5000 }) }),
+      event(4, "error", { err: "HTTP 502 Bad Gateway" }),
+    ])
+    expect(before.agents.manager.blocks).toHaveLength(4)
+    const after = reduceEvents(before, [event(5, "failure_continued", { text: continued })])
+    expect(after.agents.manager.blocks.map(b => b.seq)).toEqual([1, 5])
+  })
+
+  it("keeps a new cooldown when the retry acknowledgement arrives after the stream", () => {
+    const live = reduceEvents(emptyTranscript(), [
+      event(1, "error", { err: "HTTP 502" }),
+      event(2, "failure_continued", { text: continued }),
+      event(3, "model_backoff", { text: JSON.stringify({ wait_ms: 5000 }) }),
+    ])
+    expect(resumeFailedTurnTranscript(live, "turn").agents.manager.blocks.map(b => b.seq)).toEqual([2, 3])
   })
 
   // Retry must replace the failed chat segment. Keeping prior error cards,

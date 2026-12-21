@@ -50,6 +50,10 @@ func (s *Server) postUpdate(c *gin.Context) {
 	}
 	pids := s.DesktopPIDs()
 	if err := s.updater.Apply(c.Request.Context(), req.Version, pids); err != nil {
+		if errors.Is(err, update.ErrTemporaryMacApp) {
+			c.JSON(http.StatusConflict, gin.H{"code": update.TemporaryMacApp, "error": err.Error()})
+			return
+		}
 		if errors.Is(err, update.ErrBusy) {
 			s.fail(c, err)
 			return

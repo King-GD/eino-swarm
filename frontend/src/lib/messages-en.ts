@@ -462,10 +462,6 @@ export const en = {
   "transcript.limitContinued":
     "Continuing for another {extendBy} tool rounds.",
   "transcript.limitStopped": "Stopped after {limit} tool rounds.",
-  "transcript.deferredAsk":
-    "Answer verification was deferred, so this turn is paused. The manager round limit is still {extendBy}; this turn has used {limit} rounds. Continue the work?",
-  "transcript.deferredContinued": "Continuing. The next slice allows up to {extendBy} rounds.",
-  "transcript.deferredStopped": "Stopped. This turn used {limit} rounds. The manager round limit is still {extendBy}.",
   "transcript.deferredContinueAria": "Continue after deferred answer verification",
   "transcript.deferredStopAria": "Stop after deferred answer verification",
   "transcript.limitSettingsHint":

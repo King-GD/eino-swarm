@@ -60,3 +60,17 @@ it("replaces prior phone error and continue traces instead of stacking them", ()
   expect(blocks.filter((block) => block.kind === "notice" && block.text === continued)).toHaveLength(1)
   expect(blocks.some((block) => block.kind === "user" && block.text === "Inspect the assigned work.")).toBe(true)
 })
+
+it("removes the entire retry trail without moving a worker receipt or leaving stale rows", () => {
+  const base = { thread_id: "thread", turn_id: "turn", created_at: "2026-01-01T00:00:00Z", text: "" }
+  const blocks = [
+    { kind: "model_retry", text: JSON.stringify({ reason: "model_unavailable" }) },
+    { kind: "model_backoff", text: JSON.stringify({ wait_ms: 5000 }) },
+    { kind: "agent_message", agent_id: "worker", text: "Saved." },
+    { kind: "generation_interrupted", text: JSON.stringify({ reason: "model_error" }) },
+    { kind: "error", err: "HTTP 502 Bad Gateway" },
+    { kind: "failure_continued", text: "Continuing from the failed step." },
+  ].map((row, i) => ({ ...base, ...row, seq: i + 1 })).reduce(applyEvent, [])
+  expect(blocks.map(b => b.sourceSeq)).toEqual([3, 5, 6])
+  expect(blocks[0].agentId).toBe("worker")
+})

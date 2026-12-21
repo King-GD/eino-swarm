@@ -437,7 +437,9 @@ def initial_window_snapshot(context, deadline):
                                                      stderr=readiness.stream_record(record["stderr"]))
                     and "exception" not in saved and isinstance(body, dict)
                     and body.get("ax_read_failed") is True and type(body.get("ax_error")) is int
-                    and body["ax_error"] == -25204 and body.get("ax_attribute") in ("AXRole", "AXWindows")
+                    and (body["ax_error"], body.get("ax_attribute")) in (
+                        (-25204, "AXRole"), (-25204, "AXWindows"), (-25202, "AXTitle"))
+                    and "result_scroll_attempted" not in body and "result_scroll_status" not in body
                     and body.get("ax_read_reason") == "api_error"
                     and ("retryable" not in body or body["retryable"] is True)
                     and all(key not in body or body[key] is False
@@ -446,7 +448,7 @@ def initial_window_snapshot(context, deadline):
                     raise error
                 first = first or error
                 observation = dict(failed_call=index, failed_call_path=str(path), failed_call_sha256=hashlib.sha256(raw).hexdigest(),
-                                   ax_attribute=body["ax_attribute"],
+                                   ax_attribute=body["ax_attribute"], ax_error=body["ax_error"],
                                    partial_graph_discarded=True, input_repeated=False,
                                    activation_policy="unchanged helper policy; at most one activation per invocation",
                                    shared_deadline_monotonic=deadline.ends)
@@ -455,8 +457,9 @@ def initial_window_snapshot(context, deadline):
                 error.__notes__ = [*getattr(error, "__notes__", []), "initial observation evidence refused: " + type(secondary).__name__]
                 raise error from secondary
             try:
-                reason = ("initial_ax_windows_messaging_incomplete" if body["ax_attribute"] == "AXWindows"
-                          else "initial_ax_role_messaging_incomplete")
+                reason = {"AXWindows": "initial_ax_windows_messaging_incomplete",
+                          "AXRole": "initial_ax_role_messaging_incomplete",
+                          "AXTitle": "initial_ax_title_element_invalid"}[body["ax_attribute"]]
                 pending(context, deadline, "window", reason)
             except TimeoutError as exhausted:
                 raise exhausted from first
@@ -708,6 +711,51 @@ def wait_initial_ready(context, deadline):
         pending(context, deadline, "pixels", "ordinary_window_pixels_pending")
 
 
+def result_frame(context, deadline, window, number):
+    """Sample the bound window without walking or scrolling its changing AX tree."""
+    assert_process(context, context["app_pid"], "desktop")
+    image = context["evidence"] / ("smoke-result-frame-%02d.png" % number)
+    os.close(os.open(image, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+    command = ["/usr/sbin/screencapture", "-x", "-l", str(window["window_id"]), str(image)]
+    try:
+        outcome = observed_command(context, deadline, command, "result_pixels", 8)
+        if outcome.returncode:
+            raise readiness.Failure("native_pixels_failed", "result", "result frame capture failed")
+    finally:
+        secure_screenshot(image, sys.exc_info()[1])
+    png_dimensions(image)
+    # Ignore timestamp and other ancillary chunks that can vary for identical pixels.
+    raw = image.read_bytes()
+    offset, digest = 8, hashlib.sha256()
+    while offset + 12 <= len(raw):
+        length = struct.unpack(">I", raw[offset:offset+4])[0]
+        if raw[offset+4:offset+8] in (b"IHDR", b"IDAT"):
+            digest.update(raw[offset+4:offset+8+length])
+        offset += length + 12
+    return digest.hexdigest()
+
+
+def rendered_result(context, deadline, window, fragment):
+    """Pace the first result traversal. Only wait_window can prove the answer."""
+    if window["window_owner_pid"] != context["app_pid"]:
+        raise RuntimeError("result sampling requires the original case window")
+    samples = []
+    started = deadline.clock()
+    for number in range(1, 6):
+        deadline.remaining("result paint")
+        if samples:
+            time.sleep(min(.45, deadline.remaining("result paint")))
+            deadline.remaining("result paint")
+        samples.append(result_frame(context, deadline, window, number))
+        stable = len(samples) >= 2 and samples[-1] == samples[-2]
+        readiness.save_json(context["evidence"] / "smoke-result-frames.json",
+                            dict(samples=samples, stable=stable, elapsed=deadline.clock()-started,
+                                 shared_deadline_monotonic=deadline.ends))
+        if stable:
+            break
+    return wait_window(context, deadline, expected=fragment)
+
+
 def run_smoke(context, *, deadline=None):
     if deadline is None:
         deadline = Deadline(context["timeout"])
@@ -736,7 +784,7 @@ def run_smoke(context, *, deadline=None):
     trace, fragment = wait_trace(origin, context, message, deadline)
     outputs = assert_workspace_outputs(origin, context, trace, deadline)
     phases["turn_done_seconds"] = deadline.clock() - deadline.started
-    final = wait_window(context, deadline, expected=fragment)
+    final = rendered_result(context, deadline, before, fragment)
     runner.save_json(context["evidence"] / "smoke-window-final.json", final)
     image = context["evidence"] / "smoke-window.png"
     descriptor = os.open(image, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

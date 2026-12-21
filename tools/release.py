@@ -380,7 +380,7 @@ def prepare_linux_publication(root, version, source_sha, files, remote_assets):
     return digests
 
 
-def prepare_windows_publication(root, version, source_sha, files, remote_assets):
+def prepare_windows_publication(root, version, source_sha, files, remote_assets, native=None):
     """Validate retained native bytes per architecture, including partial uploads."""
     delivery = read_json(Path(os.environ.get('DELIVERY_STATE', home() / 'issue-automation/delivery-state.json')), {})
     batch, _ = delivery_batch(delivery, version)
@@ -390,6 +390,11 @@ def prepare_windows_publication(root, version, source_sha, files, remote_assets)
             or retained_installer_required(batch, 'windows')):
         return None  # Legacy unaccepted build path; native admission still applies.
     accepted = batch.get('release_windows_validation')
+    if native and not has_receipt:
+        if batch and batch.get('source_sha') != source_sha:
+            raise ValueError('Native Windows workset source mismatch')
+        accepted = {'assets': {p.stem.split('-')[-1]: dict(status='passed', arch=p.stem.split('-')[-1],
+                    asset_name=p.name, asset_sha256=native[p.name]) for p in files}}
     if has_receipt and (not isinstance(accepted, dict) or batch.get('source_sha') != source_sha
             or accepted.get('status') != 'passed' or accepted.get('version') != version
             or accepted.get('source_sha') != source_sha):
@@ -471,8 +476,13 @@ def github_platform(root, version, source_sha, platform, state, *, urgent_reason
     remote = run(['gh', 'api', '--paginate', '--slurp', 'repos/{owner}/{repo}/releases'], cwd=root)
     matches = [r for page in json.loads(remote) for r in page if r['tag_name'] == 'v' + version]
     remote_assets = {a['name']: a for a in matches[0]['assets']} if matches else {}
+    accepted = None
+    if platform in ('macos', 'windows') and 'NATIVE_PLAN' in os.environ:
+        from release_native import gate
+        plan = json.loads(Path(os.environ['NATIVE_PLAN']).read_bytes())
+        accepted = gate(plan, files, platform, version, source_sha)
     if platform == 'windows':
-        digests = prepare_windows_publication(root, version, source_sha, files, remote_assets)
+        digests = prepare_windows_publication(root, version, source_sha, files, remote_assets, native=accepted)
     elif platform == 'linux':
         digests = prepare_linux_publication(root, version, source_sha, files, remote_assets)
     elif all(p.name in remote_assets for p in files):
@@ -488,6 +498,10 @@ def github_platform(root, version, source_sha, platform, state, *, urgent_reason
             digests[p.name] = digest.removeprefix('sha256:')
     else:
         digests = prepare_single_installer(version, source_sha, platform, files[0])
+    if accepted is not None:
+        if digests is not None and digests != accepted:
+            raise ValueError("Native plan conflicts with retained release assets")
+        digests = accepted
     if digests is None:
         target = {'macos': 'desktop-release', 'windows': 'windows-release',
                   'android': 'mobile-android-release'}[platform]
@@ -695,8 +709,18 @@ def main():
     parser.add_argument('--source-dir', type=Path, default=ROOT)
     parser.add_argument('--urgent-reason', type=urgent_release_reason,
                         help='explicit user-authorized urgent release; bypass timing policy only')
+    parser.add_argument('--native-only', action='store_true')
     args = parser.parse_args()
     version_code(args.version)
+    if args.native_only:
+        if (args.platform not in ('macos', 'windows') or not os.environ.get("NATIVE_PLAN")
+                or args.check or args.verify or args.plan or args.ios_status or args.urgent_reason
+                or args.evidence is not None or args.e2e_port is not None):
+            parser.error('--native-only requires a desktop platform and NATIVE_PLAN')
+        from release_native import validate
+        validate(args.source_dir.resolve(), args.version, args.platform,
+                 json.loads(Path(os.environ["NATIVE_PLAN"]).read_bytes()))
+        return 0
     if args.ios_status:
         if (args.platform != 'ios' or args.verify or args.check or args.plan
                 or args.evidence is not None or args.e2e_port is not None or args.urgent_reason):

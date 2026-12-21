@@ -1,3 +1,4 @@
+import { verificationEn } from "../../../frontend/src/lib/answer-verification"
 import { scheduledResultEn } from "../../../frontend/src/lib/scheduled-result-notice"
 import { accountEn } from "./messages-account"
 import { pcWaitEn } from "./messages-pc-wait"
@@ -9,6 +10,7 @@ export const en = {
   "workRecords.correctionUnavailable": "The paired PC cannot save this correction right now.",
   "workRecords.updatePC": "Update the paired PC to replay or enrich the graph.",
   ...pcWaitEn,
+  ...verificationEn,
   ...scheduledResultEn,
   ...speechEn,
   "account.capabilitiesUnknown": "Gateway capabilities could not be verified. Your saved settings are retained; retry below.",
@@ -46,9 +48,6 @@ export const en = {
   "startup.restoring": "Restoring unfinished tasks {completed}/{total}",
   ...generationEn,
   "thread.limitAsk": "Reached the manager tool-round limit ({limit}). Continue for another {extendBy} rounds?",
-  "thread.deferredAsk": "Answer verification was deferred, so this turn is paused. The manager round limit is still {extendBy}; this turn has used {limit} rounds. Continue the work?",
-  "thread.deferredContinued": "Continuing. The next slice allows up to {extendBy} rounds.",
-  "thread.deferredStopped": "Stopped. This turn used {limit} rounds. The manager round limit is still {extendBy}.",
   "thread.deferredContinueAria": "Continue after deferred answer verification",
   "thread.deferredStopAria": "Stop after deferred answer verification",
   "thread.limitAskLegacy": "Reached the manager tool-round limit ({limit}). Continue this turn, or stop?",
@@ -193,6 +192,16 @@ export const en = {
   "home.refreshing": "Refreshing",
   "home.pullToRefresh": "Pull to refresh",
 
+  "share.pair": "Connect a computer to continue sharing.",
+  "share.continue": "Continue",
+  "share.unavailable": "This computer is not ready. Try again shortly.",
+  "share.title": "Share to a new conversation",
+  "share.sent": "Sent to a new conversation",
+  "share.open": "Open conversation",
+  "share.discard": "Discard",
+  "share.reselect": "The previous computer or project is unavailable. Choose again.",
+  "share.failed": "Delivery was not confirmed. Check the computer’s conversations before resending.",
+  "share.finishError": "Could not remove this share. Try closing again.",
   "compose.title": "New conversation",
   "compose.hint": "Pick the PC and the project this runs in.",
   "compose.offline": "This PC is not reachable. Pick another, or retry above.",

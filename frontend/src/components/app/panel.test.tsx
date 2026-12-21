@@ -42,6 +42,21 @@ const noop = {
 }
 
 describe("Agents tab chrome", () => {
+  it("uses the running theme color when the active worker count moves into More", () => {
+    const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(140)
+    const bounds = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 80, 28))
+    try {
+      const worker = agent({ id: "worker-1", status: "running" })
+      const view = render(<RightPanel tab="files" transcript={transcript([worker])} {...noop} />)
+      expect(screen.getByTestId("panel-more-indicator")).toHaveClass("bg-running")
+      view.rerender(<RightPanel tab="files" transcript={transcript([])} {...noop} />)
+      expect(screen.queryByTestId("panel-more-indicator")).toBeNull()
+    } finally {
+      bounds.mockRestore()
+      width.mockRestore()
+    }
+  })
+
   // A sticky bar inside the scroller lets the transcript paint through the
   // back button the moment you drag-scroll. The chrome has to be a sibling.
   it("keeps the back row out of the scroller", () => {

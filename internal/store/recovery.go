@@ -55,6 +55,9 @@ const KindMCPExecutionBlocked = "mcp_execution_blocked"
 // KindPlanImplemented identifies the execution turn for a human-approved plan.
 const KindPlanImplemented = "plan_implemented"
 
+// ScheduleAnswerAgentID identifies the read-only verifier in the event log.
+const ScheduleAnswerAgentID = "schedule-answer-policy"
+
 // ListRecoveryEvents reads lifecycle evidence once. Tool/output bodies older
 // than the accepted checkpoint and token deltas are not recovery inputs.
 func (s *Store) ListRecoveryEvents(ctx context.Context, threadID string, checkpointSeq int64, pendingCallIDs ...string) ([]Event, error) {
@@ -63,6 +66,12 @@ func (s *Store) ListRecoveryEvents(ctx context.Context, threadID string, checkpo
 	var events []Event
 	condition := "kind IN ? OR (seq > ? AND kind IN ?)"
 	args := []any{lifecycle, checkpointSeq, content}
+	// A refused answer can be deferred just before the pause checkpoint.
+	// Keep its receipts in the shared snapshot without loading origin waits
+	// or backoff histories for unrelated turns.
+	deferred := s.db.Model(&PendingScheduleAnswer{}).Select("turn_id").Where("thread_id = ? AND state = ?", threadID, "deferred")
+	condition += " OR (kind = ? AND agent_id = ? AND turn_id IN (?))"
+	args = append(args, "model_backoff", ScheduleAnswerAgentID, deferred)
 	if len(pendingCallIDs) > 0 {
 		condition += " OR (kind IN ? AND tool_call_id IN ?)"
 		args = append(args, []string{"tool_call", "tool_result"}, pendingCallIDs)

@@ -273,6 +273,11 @@ func handleOpen(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, 
 		return mapErr(req.ID, path, sessionID, err)
 	}
 	resp := okBase(req.ID, path, sessionID)
+	// Recheck on the visible completion acknowledgement. A phone may
+	// have received the error without its watch eligibility hint.
+	if req.Op == OpRead && d.Running == nil && req.CompletedSeq == d.CompletedSeq {
+		d.RetryableTurnID = eng.RetryableFailureID(req.ThreadID, nil)
+	}
 	resp.Detail = d
 	return resp
 }

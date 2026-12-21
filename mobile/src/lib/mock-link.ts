@@ -20,7 +20,7 @@ import { mockFileRPC } from "./mock-file-rpc"
 import { mockWake, quietCheckSteps, quietWaitHistory, runQuietCheck } from "./mock-quiet-wait"
 import { iterationLimitHistory, iterationSnapshotOnly, mockContinueStatus, mockContinueIteration } from "./mock-iteration-limit"
 import { askHistory, restartAskHistory } from "./mock-ask-restart"
-import { generationHistory, modelFailureHistory } from "./mock-generation"
+import { blockedHistory, generationHistory, modelFailureHistory } from "./mock-generation"
 import { backoffHistory, invalidAnswerHistory, recoveredAnswerHistory } from "./mock-backoff"
 import { longAgentRosterHistory } from "./mock-agent-roster"
 import { workerCollectionHistory, workerCollectionStopHistory, workerCollectionPaged } from "./mock-worker-collection"
@@ -215,15 +215,8 @@ export class MockHost {
         this.seed(done, recoveredAnswerHistory(), false)
       } else if (history === "invalid-answer-complete") {
         this.seed(done, invalidAnswerHistory(), false)
-      } else if (history === "model-request-blocked" || history === "legacy-model-request-blocked") {
-        const legacy = history === "legacy-model-request-blocked"
-        const turnID = "blocked-turn"
-        const error = legacy ? "model API request failed: HTTP 403 Forbidden: Request blocked by the integration security guard." : "model_request_blocked"
-        this.seed(done, [
-          { kind: "user_message", turnID, text: "Perform the requested check" },
-          { kind: "generation_interrupted", turnID, agentID: "manager", messageID: "blocked", text: JSON.stringify({ reason: legacy ? "model_error" : error, detail: legacy ? error : "", recovery: "none" }) },
-          { kind: "error", turnID, agentID: "manager", err: error },
-        ], false)
+      } else if (history === "model-request-blocked" || history === "legacy-model-request-blocked" || history === "filtered-error" || history === "filtered-incomplete") {
+        this.seed(done, blockedHistory(history), false)
       } else if (new URLSearchParams(location.search).get("history") === "api-error") {
         this.seed(done, [
           { kind: "error", agentID: "manager", err: "model API request failed: HTTP 502 Bad Gateway: unexpected end of JSON input" },
@@ -528,7 +521,7 @@ export class MockHost {
       events: compact?.events ?? (iterationSnapshotOnly(th) ? [] : hiddenHistory ? th.events.slice(-2) : streamedAgents ? th.events.slice(1).filter((event) => event.seq > 0) : th.events),
       seq: th.events[th.events.length - 1]?.seq ?? 0,
       history_before: compact?.seq,
-      status: { running: th.running, retryable_turn_id: mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, ...mockContinueStatus(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
+      status: { running: th.running, retryable_turn_id: new URLSearchParams(location.search).has("omitRetryHint") ? undefined : mockRetryableTurn(th), graph_replay_mode: th.graphReplayMode, waiting: th.waiting, wake: mockWake(th), followups: th.followups, ...mockContinueStatus(th), turn_id: mockTurnID(th), goal_verification: th.goalVerification },
     }
   }
 
@@ -884,7 +877,7 @@ export class MockLink {
         const th = thread()
         if (!th) return this.missing(id)
         if (!this.host.read(th, req.completed_seq ?? 0)) return this.ok({ id, ok: false, error: "Read acknowledgement unavailable" })
-        return this.ok({ id, detail: this.host.detail(th) })
+        return this.ok({ id, detail: { ...this.host.detail(th), retryable_turn_id: mockRetryableTurn(th) } })
       }
       case OpWatch: {
         if (req.include_detail && mockPauseOpenMs()) {

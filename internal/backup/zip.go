@@ -2,10 +2,12 @@ package backup
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path"
@@ -16,8 +18,7 @@ import (
 
 const maxCompressRatio = 200
 
-// The caps are variables so a test can lower them. Production values reject a
-// huge or highly compressed archive without using the skill bundle's size cap.
+// Tests lower the v1 boundaries to exercise automatic format selection.
 var (
 	maxZipEntries   = 100000
 	maxArchiveBytes = int64(64 << 30)
@@ -41,66 +42,87 @@ func safeZipPath(name string) (string, error) {
 	return clean, nil
 }
 
-func validateHeaders(files []*zip.File) error {
-	if len(files) == 0 || len(files) > maxZipEntries {
-		return invalidf("entry count")
+func validateHeaders(files []*zip.File) (bool, error) {
+	extended := len(files) > maxZipEntries
+	if len(files) == 0 || len(files) > maxExtendedEntries {
+		return false, invalidf("entry count")
 	}
 	seen := make(map[string]struct{}, len(files))
 	var total int64
 	for _, f := range files {
 		name, err := safeZipPath(f.Name)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if _, ok := seen[name]; ok {
-			return invalidf("duplicate path %s", name)
+			return false, invalidf("duplicate path %s", name)
 		}
 		seen[name] = struct{}{}
-		if f.Mode()&os.ModeSymlink != 0 || f.FileInfo().Mode()&os.ModeSymlink != 0 {
-			return invalidf("symlink %s", name)
+		mode := f.Mode()
+		if mode&os.ModeSymlink != 0 {
+			return false, invalidf("symlink %s", name)
 		}
-		if !f.FileInfo().Mode().IsRegular() && !f.FileInfo().IsDir() {
-			return invalidf("unsupported entry %s", name)
+		if !mode.IsRegular() && mode.Type() != os.ModeDir {
+			return false, invalidf("unsupported entry %s", name)
 		}
-		if f.FileInfo().IsDir() {
+		switch name {
+		case manifestName, "config.yaml", databaseName:
+			if mode.IsDir() || (name == manifestName && f.UncompressedSize64 > uint64(maxManifestBytes)) ||
+				(name == "config.yaml" && f.UncompressedSize64 > uint64(maxConfigBytes)) {
+				return false, invalidf("invalid metadata entry %s", name)
+			}
+		default:
+			if _, err := archiveFilePath(name); err != nil {
+				return false, err
+			}
+			extended = extended || strings.HasPrefix(name, encodedFilesPrefix)
+		}
+		if mode.IsDir() {
 			continue
 		}
-		size := int64(f.UncompressedSize64)
-		total += size
-		if total < 0 || total > maxArchiveBytes {
-			return invalidf("uncompressed backup is too large")
+		if f.UncompressedSize64 > uint64(maxExtendedBytes-total) {
+			return false, invalidf("uncompressed backup is too large")
 		}
-		comp := int64(f.CompressedSize64)
-		if size > zipBombMinUncompressed && (comp == 0 || size/comp > maxCompressRatio) {
-			return invalidf("compressed entry %s is not a backup", name)
+		total += int64(f.UncompressedSize64)
+		if excessiveRatio(f.UncompressedSize64, f.CompressedSize64) {
+			return false, invalidf("compressed entry %s is not a backup", name)
 		}
 	}
-	return nil
+	return extended || total > maxArchiveBytes, nil
 }
 
 type zipItem struct {
-	name string
-	path string
-	body []byte
-	dir  bool
+	name       string
+	path       string
+	body       []byte
+	size       int64 // size estimate from the tree walk
+	checkFirst bool
+	dir        bool
 }
 
 // progressStride is how often a large file moves the archive bar. Small
 // files still move it once, when that file has been copied.
 const progressStride = 256 << 10
 
-func writeArchive(ctx context.Context, dest string, items []zipItem, manifest Manifest) (Manifest, error) {
+func writeArchive(ctx context.Context, dest string, items []zipItem, manifest Manifest, skipUnreadable bool) (Manifest, error) {
 	if err := failNext(); err != nil {
 		return Manifest{}, err
+	}
+	if len(items)+1 > maxExtendedEntries {
+		return Manifest{}, invalidf("entry count")
+	}
+	total := archiveBytes(items)
+	if total < 0 || total > maxExtendedBytes {
+		return Manifest{}, invalidf("uncompressed backup is too large")
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return Manifest{}, err
 	}
-	tmp := dest + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := os.CreateTemp(filepath.Dir(dest), ".zwai-backup-*")
 	if err != nil {
 		return Manifest{}, err
 	}
+	tmp := f.Name()
 	ok := false
 	defer func() {
 		if !ok {
@@ -109,10 +131,13 @@ func writeArchive(ctx context.Context, dest string, items []zipItem, manifest Ma
 	}()
 	zw := zip.NewWriter(f)
 	hashes := make(map[string]string, len(items))
-	total := archiveBytes(items)
 	var done int64
 	reportProgress(ctx, Progress{Phase: PhaseArchive, Total: total})
 	for _, item := range items {
+		if err := ctx.Err(); err != nil {
+			_ = f.Close()
+			return Manifest{}, err
+		}
 		name, err := safeZipPath(item.name)
 		if err != nil {
 			_ = zw.Close()
@@ -127,22 +152,38 @@ func writeArchive(ctx context.Context, dest string, items []zipItem, manifest Ma
 			}
 		})
 		if err != nil {
-			_ = zw.Close()
-			_ = f.Close()
-			return Manifest{}, err
+			rel, denied := unreadableWorkspacePath(item, err)
+			if !denied || !skipUnreadable {
+				_ = f.Close()
+				return Manifest{}, err
+			}
+			// Older clients would replace data without showing the omission.
+			manifest.Format = extendedFormat
+			manifest.SkippedUnreadable = append(manifest.SkippedUnreadable, rel)
+		} else if !item.dir {
+			hashes[name] = sum
 		}
 		done = base + size
 		reportProgress(ctx, Progress{Phase: PhaseArchive, Done: done, Total: total})
-		if !item.dir {
-			hashes[name] = sum
-		}
 	}
 	manifest.SHA256 = hashes
+	if len(items)+1 > maxZipEntries || total > maxArchiveBytes {
+		manifest.Format = extendedFormat
+	}
 	raw, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		_ = zw.Close()
 		_ = f.Close()
 		return Manifest{}, err
+	}
+	// The manifest itself consumes an entry and uncompressed bytes.
+	if manifest.Format != extendedFormat && total+int64(len(raw)) > maxArchiveBytes {
+		manifest.Format = extendedFormat
+		raw, err = json.MarshalIndent(manifest, "", "  ")
+		if err != nil {
+			_ = f.Close()
+			return Manifest{}, err
+		}
 	}
 	if _, err := writeItem(zw, manifestName, zipItem{name: manifestName, body: raw}, nil); err != nil {
 		_ = zw.Close()
@@ -156,6 +197,10 @@ func writeArchive(ctx context.Context, dest string, items []zipItem, manifest Ma
 	if err := f.Close(); err != nil {
 		return Manifest{}, err
 	}
+	// Validate the final sizes and names before replacing a previous backup.
+	if err := checkWrittenArchive(tmp, manifest.Format); err != nil {
+		return Manifest{}, err
+	}
 	if err := os.Chmod(tmp, 0o600); err != nil {
 		return Manifest{}, err
 	}
@@ -164,6 +209,23 @@ func writeArchive(ctx context.Context, dest string, items []zipItem, manifest Ma
 	}
 	ok = true
 	return manifest, nil
+}
+
+// Only a permission refusal on opening a workspace input happens before
+// the ZIP header. A partial read, failed output or missing file must abort.
+func unreadableWorkspacePath(item zipItem, err error) (string, bool) {
+	var e *os.PathError
+	if !errors.As(err, &e) || e.Op != "open" || e.Path != item.path || !errors.Is(e, os.ErrPermission) {
+		return "", false
+	}
+	local, err := archiveFilePath(item.name)
+	if err != nil {
+		return "", false
+	}
+	rel := filepath.ToSlash(local)
+	parts := strings.SplitN(rel, "/", 4)
+	return rel, len(parts) >= 3 && parts[0] == "workspaces" ||
+		len(parts) == 4 && parts[0] == "projects" && parts[2] == "workspace"
 }
 
 func archiveBytes(items []zipItem) int64 {
@@ -180,6 +242,9 @@ func itemBytes(item zipItem) int64 {
 	}
 	if item.path == "" {
 		return int64(len(item.body))
+	}
+	if item.name != databaseName {
+		return item.size
 	}
 	info, err := os.Stat(item.path)
 	if err != nil {
@@ -218,6 +283,24 @@ func writeItem(zw *zip.Writer, name string, item zipItem, onCopy func(int64)) (s
 		_, err := zw.CreateHeader(h)
 		return "", err
 	}
+	var source io.ReaderAt = bytes.NewReader(item.body)
+	size := int64(len(item.body))
+	if item.path != "" {
+		in, err := os.OpenFile(item.path, os.O_RDONLY|archiveReadFlags, 0)
+		if err != nil {
+			return "", err
+		}
+		defer in.Close()
+		info, err := in.Stat()
+		if err != nil {
+			return "", err
+		}
+		if !info.Mode().IsRegular() {
+			return "", invalidf("file type changed: %s", item.path)
+		}
+		source, size = in, info.Size()
+	}
+	h.Method = archiveMethod(source, size)
 	h.SetMode(0o600)
 	w, err := zw.CreateHeader(h)
 	if err != nil {
@@ -228,17 +311,10 @@ func writeItem(zw *zip.Writer, name string, item zipItem, onCopy func(int64)) (s
 	if onCopy != nil {
 		dst = &copyCounter{w: dst, next: progressStride, on: onCopy}
 	}
-	if item.path != "" {
-		in, err := os.Open(item.path)
-		if err != nil {
-			return "", err
-		}
-		defer in.Close()
-		if _, err := io.Copy(dst, in); err != nil {
-			return "", err
-		}
-	} else if _, err := dst.Write(item.body); err != nil {
+	if n, err := io.Copy(dst, io.NewSectionReader(source, 0, size)); err != nil {
 		return "", err
+	} else if n != size {
+		return "", io.ErrUnexpectedEOF
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
@@ -258,6 +334,10 @@ func (a *openedArchive) close() {
 }
 
 func openArchive(path string) (*openedArchive, error) {
+	return readArchive(path, false)
+}
+
+func readArchive(path string, preview bool) (*openedArchive, error) {
 	if err := failNext(); err != nil {
 		return nil, err
 	}
@@ -266,16 +346,13 @@ func openArchive(path string) (*openedArchive, error) {
 		return nil, invalidf("open archive")
 	}
 	defer r.Close()
-	if err := validateHeaders(r.File); err != nil {
+	extended, err := validateHeaders(r.File)
+	if err != nil {
 		return nil, err
 	}
 	var manifestFile *zip.File
 	for _, f := range r.File {
-		name, err := safeZipPath(f.Name)
-		if err != nil {
-			return nil, err
-		}
-		if name == manifestName {
+		if f.Name == manifestName {
 			manifestFile = f
 			break
 		}
@@ -291,7 +368,10 @@ func openArchive(path string) (*openedArchive, error) {
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		return nil, invalidf("manifest")
 	}
-	if manifest.Format != FormatVersion || (manifest.Kind != KindFull && manifest.Kind != KindProject) {
+	if manifest.Format != extendedFormat && (extended || manifest.Format != FormatVersion) {
+		return nil, invalidf("archive format or limits")
+	}
+	if manifest.Kind != KindFull && manifest.Kind != KindProject {
 		return nil, invalidf("manifest")
 	}
 	if manifest.Kind == KindProject && !validID(manifest.ProjectID) {
@@ -306,66 +386,23 @@ func openArchive(path string) (*openedArchive, error) {
 		arc.close()
 		return nil, err
 	}
-	seen := map[string]struct{}{}
-	var total int64
+	verified := 0
 	for _, f := range r.File {
-		name, err := safeZipPath(f.Name)
-		if err != nil {
-			arc.close()
-			return nil, err
-		}
-		if name == manifestName || f.FileInfo().IsDir() {
-			if f.FileInfo().IsDir() && strings.HasPrefix(name, filesPrefix) {
-				rel := strings.TrimPrefix(name, filesPrefix)
-				if err := extractRel(arc.filesDir, rel, nil, true); err != nil {
-					arc.close()
-					return nil, err
-				}
-			}
+		name, _ := safeZipPath(f.Name) // validateHeaders checked names and uniqueness.
+		if name == manifestName {
 			continue
 		}
-		body, err := readZipFile(f)
-		if err != nil {
+		if err := arc.extract(f, name, preview); err != nil {
 			arc.close()
 			return nil, err
 		}
-		total += int64(len(body))
-		if total < 0 || total > maxArchiveBytes {
-			arc.close()
-			return nil, invalidf("uncompressed backup is too large")
-		}
-		sumBytes := sha256.Sum256(body)
-		sum := hex.EncodeToString(sumBytes[:])
-		if manifest.SHA256[name] != sum {
-			arc.close()
-			return nil, invalidf("checksum %s", name)
-		}
-		seen[name] = struct{}{}
-		switch {
-		case name == databaseName:
-			arc.dbPath = filepath.Join(root, databaseName)
-			if err := os.WriteFile(arc.dbPath, body, 0o600); err != nil {
-				arc.close()
-				return nil, err
-			}
-		case name == "config.yaml":
-			arc.config = body
-		case strings.HasPrefix(name, filesPrefix):
-			rel := strings.TrimPrefix(name, filesPrefix)
-			if err := extractRel(arc.filesDir, rel, body, false); err != nil {
-				arc.close()
-				return nil, err
-			}
-		default:
-			arc.close()
-			return nil, invalidf("unexpected entry %s", name)
+		if !f.FileInfo().IsDir() {
+			verified++
 		}
 	}
-	for name := range manifest.SHA256 {
-		if _, ok := seen[name]; !ok {
-			arc.close()
-			return nil, invalidf("missing entry %s", name)
-		}
+	if verified != len(manifest.SHA256) {
+		arc.close()
+		return nil, invalidf("missing entry")
 	}
 	if arc.dbPath == "" {
 		arc.close()
@@ -382,38 +419,79 @@ func openArchive(path string) (*openedArchive, error) {
 	return arc, nil
 }
 
+// Stream even the database. Preview verifies the same checksums without
+// unpacking the workspace or a full backup's database onto the local disk.
+func (a *openedArchive) extract(f *zip.File, name string, preview bool) error {
+	var target string
+	switch name {
+	case databaseName:
+		a.dbPath = filepath.Join(a.root, databaseName)
+		if !preview || a.manifest.Kind == KindProject {
+			target = a.dbPath
+		}
+	case "config.yaml":
+	default:
+		rel, err := archiveFilePath(name)
+		if err != nil {
+			return err
+		}
+		if !preview {
+			target = filepath.Join(a.filesDir, rel)
+		}
+		if f.FileInfo().IsDir() {
+			if preview {
+				return nil
+			}
+			return os.MkdirAll(target, 0o700)
+		}
+	}
+	r, err := f.Open()
+	if err != nil {
+		return invalidf("read %s", name)
+	}
+	defer r.Close()
+	hash := sha256.New()
+	reader := io.TeeReader(io.LimitReader(r, int64(f.UncompressedSize64)+1), hash)
+	switch {
+	case name == "config.yaml":
+		a.config, err = io.ReadAll(reader)
+	case target != "":
+		err = extractFile(target, reader)
+	default:
+		_, err = io.Copy(io.Discard, reader)
+	}
+	if err != nil {
+		return err
+	}
+	if a.manifest.SHA256[name] != hex.EncodeToString(hash.Sum(nil)) {
+		return invalidf("checksum %s", name)
+	}
+	return nil
+}
+
 func readZipFile(f *zip.File) ([]byte, error) {
 	r, err := f.Open()
 	if err != nil {
 		return nil, invalidf("read %s", f.Name)
 	}
 	defer r.Close()
-	body, err := io.ReadAll(io.LimitReader(r, maxArchiveBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(body)) > maxArchiveBytes {
-		return nil, invalidf("uncompressed backup is too large")
-	}
-	return body, nil
+	return io.ReadAll(io.LimitReader(r, int64(f.UncompressedSize64)+1))
 }
 
-func extractRel(root, rel string, body []byte, dir bool) error {
-	rel = path.Clean(rel)
-	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || path.IsAbs(rel) {
-		return invalidf("path %q", rel)
-	}
-	target := filepath.Join(root, filepath.FromSlash(rel))
-	if !inside(root, target) {
-		return invalidf("path %q", rel)
-	}
-	if dir {
-		return os.MkdirAll(target, 0o700)
-	}
+func extractFile(target string, body io.Reader) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(target, body, 0o600)
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, body)
+	closeErr := out.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
 }
 
 func inside(root, target string) bool {

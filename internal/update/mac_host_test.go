@@ -184,6 +184,14 @@ func TestPairedMacTracksLiveBytesAndRequiresTheExactRestoredReplacement(t *testi
 	if host.Supported() {
 		t.Fatal("old process still offered its replaced installation")
 	}
+	// The phone has handed off to LaunchServices. An old window may
+	// still check its own service before the successor takes over.
+	for _, fresh := range []bool{false, true} {
+		got := s.Check(t.Context(), fresh)
+		if got.Status != "restarting" || got.Offer != nil || got.Current != s.Current || checks.Load() != 3 {
+			t.Errorf("old window fresh=%t: %+v checks=%d", fresh, got, checks.Load())
+		}
+	}
 	now = now.Add(2 * time.Minute)
 	if got := macStatus(t, host, firstHostOperation, "pending"); got.Error == "" {
 		t.Fatal("no explanation when the old process has not been replaced")
@@ -205,6 +213,10 @@ func TestPairedMacTracksLiveBytesAndRequiresTheExactRestoredReplacement(t *testi
 	macStatus(t, successor, firstHostOperation, "restoring")
 	ready = true
 	finished := macStatus(t, successor, firstHostOperation, "completed")
+	next.Fetch = fetch
+	if got := next.Check(t.Context(), false); got.Status != "current" || got.Offer != nil {
+		t.Fatalf("new window after phone completion: %+v", got)
+	}
 	wire, err := json.Marshal(finished)
 	if err != nil || strings.Contains(string(wire), "mac_restart") || strings.Contains(string(wire), "Ino") ||
 		strings.Contains(string(wire), s.DataDir) || finished.DownloadedBytes != done.DownloadedBytes {

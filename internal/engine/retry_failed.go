@@ -222,8 +222,14 @@ func allowsFailureRetry(turn store.Turn, failure string) bool {
 	if turn.ImageCommand || turn.GoalContinue || turn.ScheduleContinue || strings.TrimSpace(turn.ScheduleRunID) != "" {
 		return false
 	}
+	// Before these terminals shared a reason, the public turn stored one
+	// of two fixed English messages. Do not resubmit those historical turns.
+	switch failure {
+	case modelRequestBlocked, "model API request failed: " + filteredResponseMessage, "the model service stopped the response because of content filtering":
+		return false
+	}
 	legacy, hasLegacyPrefix := strings.CutPrefix(failure, "model API request failed: HTTP 403 Forbidden: ")
-	return failure != modelRequestBlocked && !(hasLegacyPrefix && gatewayGuardMessage(legacy))
+	return !(hasLegacyPrefix && gatewayGuardMessage(legacy))
 }
 
 func (e *Engine) failureRetryModel(ctx context.Context, th *store.Thread, turn *store.Turn) (swarm.ModelBuilder, error) {

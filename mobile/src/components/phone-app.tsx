@@ -30,52 +30,25 @@ import { beginAnonymousPairing, gatewayUpgradePending } from "@/lib/gateway-link
 import { usePhoneLinkLifecycle } from "@/lib/use-phone-link-lifecycle"
 import { getLocale, t, toggleLocale } from "@/lib/i18n"
 import { emptyInbox, inboxThreads, reduceInbox, type InboxGroupState, type InboxWindow } from "@/lib/inbox-window"
-import type {
-  ProjectView,
-  RemoteResponse,
-  RunningView,
-  ThreadView,
-} from "@/lib/rpc"
+import type { ProjectView, RemoteResponse, RunningView, ThreadView } from "@/lib/rpc"
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
 import {
-  OpCancelWait,
-  OpOpen,
-  OpResumeGoal,
-  OpRunNow,
-  OpFollowupDrop,
-  OpFollowupSteer,
-  OpDeliver,
-  OpSend,
-  OpStart,
-  OpStop,
-  OpTune,
-  OpUnwatch,
+  OpCancelWait, OpOpen, OpResumeGoal, OpRunNow, OpFollowupDrop, OpFollowupSteer,
+  OpDeliver, OpSend, OpStart, OpStop, OpTune, OpUnwatch,
 } from "@/lib/rpc"
+import { IncomingShare } from "@/components/incoming-share"
+import { supportsSharing } from "@/lib/incoming-share"
 import { androidBackLayer, installAndroidBack } from "@/lib/android-back"
 import { loadProviders, type DirectProvider } from "@/lib/direct-provider"
 import { pcWebSelection } from "@/lib/pc-web-execution"
 import { phoneShell } from "@/lib/phone-shell"
 import { pickResumeThread, detailFromListing, rosterFingerprint } from "@/lib/resume"
+import { applyPush, emptyView, openView, type PhoneView } from "@/lib/session"
 import {
-  applyPush,
-  emptyView,
-  openView,
-  type PhoneView,
-} from "@/lib/session"
-import {
-  clearLink,
-  loadActiveFingerprint,
-  loadLastThreadId,
-  loadSavedLink,
-  loadSavedLinks,
-  linkLabel,
-  removeLink,
-  saveActiveFingerprint,
-  saveHostLabel,
-  saveLink,
-  type SavedLink,
+  clearLink, loadActiveFingerprint, loadLastThreadId, loadSavedLink, loadSavedLinks, linkLabel,
+  removeLink, saveActiveFingerprint, saveHostLabel, saveLink, type SavedLink,
 } from "@/lib/store"
-import { mergeCompletion, readInbox, useCompletionRead } from "@/lib/completion-read"
+import { applyCompletionRead, readInbox, useCompletionRead } from "@/lib/completion-read"
 import { loadMoreInbox, useInboxRefresh } from "@/lib/inbox-refresh"
 import { usePhoneVisibility } from "@/lib/phone-visibility"
 import { useTranscriptVisibility, type TranscriptWatch } from "@/lib/use-transcript-visibility"
@@ -205,7 +178,7 @@ export function PhoneApp() {
       setAttention(next.attention)
       setThreads(inboxThreads(next))
       const current = viewRef.current
-      if (current.detail?.id === detail.id) commitView({ ...current, detail: mergeCompletion(current.detail, detail, baseline) })
+      if (current.detail?.id === detail.id) commitView(applyCompletionRead(current, detail, baseline))
     },
   })
 
@@ -329,7 +302,7 @@ export function PhoneApp() {
     setPath(next?.path ?? "relay")
   }, [])
 
-  const { boot, recover, close: closeLink, detach: detachLink } = usePhoneLinkLifecycle({
+  const { boot, recover, borrow, close: closeLink, detach: detachLink } = usePhoneLinkLifecycle({
     link: linkRef, authority: authorityRef, generation: bindGen, unlinking: unlinkingRef, retryTimer, recoverRef,
     allowsLink: account.allowsLink, install: installLink, attach: attachPush, firstList: consumeFirstList,
     onlineLink: saved => !saved.gatewayHostID || !accountRef.current.pcs ? undefined : accountRef.current.pcs.hosts.some(host => host.id === saved.gatewayHostID && host.online && host.enabled && saved.gatewayOrigin === accountRef.current.pcs?.origin),
@@ -665,7 +638,7 @@ export function PhoneApp() {
     setActiveFp(fp)
     setBusy(true)
     if (preserveView) void recover(true)
-    else void boot()
+    else return boot()
   }
 
   useEffect(() => {
@@ -744,18 +717,30 @@ export function PhoneApp() {
   ) : null}
   </>
 
-  const gate = (children: ReactNode) => <div className="flex h-full min-h-0 flex-col">
+  const withSharing = (screen: ReactNode) => <>{screen}
+    {supportsSharing() ? <IncomingShare hosts={hosts} active={activeFp} borrow={borrow}
+      projects={rosterFp.current && sameLinkAuthority(authorityRef.current, hosts.find(h => h.fingerprint === activeFp)) ? projects : undefined}
+      onOpen={async (pc, id) => {
+        if (!sameLinkAuthority(pc, savedHosts().find(h => h.fingerprint === pc.fingerprint))) return
+        setComposing(false)
+        setComposeProject("")
+        await selectHost(pc.fingerprint)
+        if (sameLinkAuthority(pc, authorityRef.current)) await openThread(id)
+      }} /> : null}
+  </>
+
+  const gate = (children: ReactNode) => withSharing(<div className="flex h-full min-h-0 flex-col">
     {updateHost ? <HostUpdateNotice host={linkLabel(updateHost, hosts)} control={hostUpdate} /> : null}
     <div className="min-h-0 flex-1">
       <PcConnectionGate hosts={hosts} activeFingerprint={activeFp} connecting={busy || reconnecting}
         connected={Boolean(link?.alive())} ready={startup?.startup === "ready"} error={error} onRetry={() => void recover(true)}
         onSelectHost={selectHost} onOpenChat={openChat}>{children}</PcConnectionGate>
     </div>
-  </div>
+  </div>)
 
   if (account.mode !== "account" && phoneShell(hosts.length, providers.length) === "scan" && !(surface === "chat" && account.gatewaySourceID)) {
-    if (account.empty) return <>{account.empty}{sheet}{modelSheet}</>
-    return (
+    if (account.empty) return withSharing(<>{account.empty}{sheet}{modelSheet}</>)
+    return withSharing(
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
         <div className="min-h-0 flex-1">
           <ScanScreen
@@ -904,7 +889,7 @@ export function PhoneApp() {
   }
 
   if (surface === "chat") {
-    return (
+    return withSharing(
       <ChatSurface
         locale={locale}
         hosts={hosts}

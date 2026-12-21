@@ -57,13 +57,24 @@ func Create(ctx context.Context, opt Options) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
-	manifest.Format = FormatVersion
+	if manifest.Format == 0 {
+		manifest.Format = FormatVersion
+	}
 	manifest.Kind = opt.Kind
 	manifest.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	if len(opt.OmitThreads) > 0 {
 		manifest.OmittedThreads = append([]OmittedThread(nil), opt.OmitThreads...)
 	}
-	written, err := writeArchive(ctx, output, items, manifest)
+	// Try files without the owner-read bit before compressing a large tree.
+	// Only the actual open decides whether access is denied.
+	first := 0
+	for i := range items {
+		if items[i].checkFirst {
+			items[first], items[i] = items[i], items[first]
+			first++
+		}
+	}
+	written, err := writeArchive(ctx, output, items, manifest, opt.SkipUnreadable)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -138,10 +149,10 @@ func buildFull(ctx context.Context, conn *sql.Conn, dataDir string, omit bool, s
 	items := []zipItem{{name: databaseName, path: db}, {name: config.FileName, body: raw}}
 	skip := skipSet(skipped)
 	var seen int64
-	var links int
+	manifest := Manifest{IncludesSecrets: !omit, ExternalWorkdirs: external, Counts: counts}
 	reportProgress(ctx, Progress{Phase: PhaseFiles})
 	for _, rel := range fullTrees {
-		part, err := collectTree(ctx, dataDir, rel, skip, &seen, &links)
+		part, err := collectTree(ctx, dataDir, rel, skip, &seen, &manifest)
 		if err != nil {
 			cleanup()
 			return Manifest{}, nil, nil, err
@@ -149,14 +160,14 @@ func buildFull(ctx context.Context, conn *sql.Conn, dataDir string, omit bool, s
 		items = append(items, part...)
 	}
 	if !omit {
-		part, err := collectTree(ctx, dataDir, "remote", nil, &seen, &links)
+		part, err := collectTree(ctx, dataDir, "remote", nil, &seen, &manifest)
 		if err != nil {
 			cleanup()
 			return Manifest{}, nil, nil, err
 		}
 		items = append(items, part...)
 	}
-	return Manifest{IncludesSecrets: !omit, ExternalWorkdirs: external, Counts: counts, SkippedSymlinks: links}, items, cleanup, nil
+	return manifest, items, cleanup, nil
 }
 
 func buildProject(ctx context.Context, conn *sql.Conn, dataDir, projectID string, skipped []OmittedThread) (Manifest, []zipItem, func(), error) {
@@ -226,16 +237,16 @@ func buildProject(ctx context.Context, conn *sql.Conn, dataDir, projectID string
 	items := []zipItem{{name: databaseName, path: db}}
 	skip := skipSet(skipped)
 	var seen int64
-	var links int
+	manifest := Manifest{ProjectID: projectID, ExternalWorkdirs: external, Counts: counts}
 	reportProgress(ctx, Progress{Phase: PhaseFiles})
 	for _, rel := range rels {
-		part, err := collectTree(ctx, dataDir, rel, skip, &seen, &links, taskAllow)
+		part, err := collectTree(ctx, dataDir, rel, skip, &seen, &manifest, taskAllow)
 		if err != nil {
 			return fail(err)
 		}
 		items = append(items, part...)
 	}
-	return Manifest{ProjectID: projectID, IncludesSecrets: false, ExternalWorkdirs: external, Counts: counts, SkippedSymlinks: links}, items, cleanup, nil
+	return manifest, items, cleanup, nil
 }
 
 func tempFile(dir, pattern string) (string, error) {

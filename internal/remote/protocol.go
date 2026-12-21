@@ -501,6 +501,7 @@ type RunningView struct {
 }
 
 type ThreadDetail struct {
+	RetryableTurnID  string                          `json:"retryable_turn_id,omitempty"`
 	GoalVerification *store.GoalVerificationProgress `json:"goal_verification"`
 	Unread           bool                            `json:"unread"`
 	CompletedSeq     int64                           `json:"completed_seq"`

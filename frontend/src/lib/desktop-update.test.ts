@@ -5,7 +5,7 @@ import {
   DESKTOP_UPDATE_INTERVAL_MS,
   watchDesktopUpdates,
 } from "./desktop-update"
-import type { DesktopUpdate } from "./api"
+import { ApiError, type DesktopUpdate, type DesktopUpdateProgress } from "./api"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -23,10 +23,11 @@ function setup() {
   const install = vi.fn<(version: string) => Promise<{ status: string }>>().mockResolvedValue({ status: "restarting" })
   const dismissVersion = vi.fn()
   const onChange = vi.fn()
+  const progress = vi.fn().mockResolvedValue({ stage: "idle" })
   const controller = new DesktopUpdateController({
-    check, install, progress: vi.fn().mockResolvedValue({ stage: "idle" }), dismissVersion, dismissedVersion: () => "", onChange, now: () => now,
+    check, install, progress, dismissVersion, dismissedVersion: () => "", onChange, now: () => now,
   })
-  return { controller, check, install, progress: vi.fn().mockResolvedValue({ stage: "idle" }), dismissVersion, onChange, advance: (ms: number) => { now += ms } }
+  return { controller, check, install, progress, dismissVersion, onChange, advance: (ms: number) => { now += ms } }
 }
 
 afterEach(() => vi.useRealTimers())
@@ -100,6 +101,58 @@ describe("desktop update checks", () => {
     await settle()
     expect(check).toHaveBeenCalledTimes(2)
     expect(controller.phase.kind).toBe("available")
+  })
+
+  it("shows an accepted restart instead of a previous offer", async () => {
+    const { controller, check, install } = setup()
+    check.mockResolvedValueOnce(available).mockResolvedValue({ status: "restarting" })
+    await controller.autoCheck()
+    await controller.checkManually()
+    controller.install()
+    expect(controller.phase).toEqual({ kind: "restarting" })
+    expect(install).not.toHaveBeenCalled()
+  })
+
+  it("ignores a delayed restart observation after a different action", async () => {
+    const { controller, check, progress } = setup()
+    check.mockResolvedValueOnce(available)
+    await controller.autoCheck()
+    const pending = deferred<DesktopUpdateProgress>()
+    progress.mockReturnValueOnce(pending.promise)
+    const read = controller.observeRestart()
+    await controller.checkManually()
+    pending.resolve({ stage: "restarting", downloaded_bytes: 0, total_bytes: 0 })
+    await read
+    expect(controller.phase.kind).toBe("current")
+  })
+
+  it("confirms the local restart after a busy click without inferring it from contention", async () => {
+    const { controller, check, install, progress } = setup()
+    check.mockResolvedValueOnce(available)
+    await controller.autoCheck()
+    install.mockRejectedValue(new ApiError("busy", 409, "update_busy"))
+    progress.mockResolvedValue({ stage: "idle" })
+    controller.install()
+    await settle()
+    expect(controller.phase.kind).toBe("error")
+    progress.mockResolvedValue({ stage: "restarting", version: "1.2.4" })
+    controller.retry()
+    await settle()
+    expect(controller.phase.kind).toBe("restarting")
+    controller.retry()
+    expect(install).toHaveBeenCalledTimes(2)
+  })
+
+  it("withdraws a stale offer when the Mac is running a temporary copy", async () => {
+    const { controller, advance, check, install } = setup()
+    check.mockResolvedValueOnce(available)
+    await controller.autoCheck()
+    advance(DESKTOP_UPDATE_INTERVAL_MS)
+    check.mockResolvedValue({ status: "unsupported", reason: "temporary_mac_app" })
+    await controller.autoCheck()
+    expect(controller.phase.kind).toBe("hidden")
+    controller.install()
+    expect(install).not.toHaveBeenCalled()
   })
 
   it("preserves an existing offer when a later background request fails", async () => {

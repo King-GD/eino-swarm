@@ -1,5 +1,15 @@
 # Testing
 
+For desktop release trials, follow the [UTM plan](RELEASE.md#utm-desktop-gate).
+Run `python3 -B -m unittest test_release_native test_release_windows test_native_macos_pool test_native_macos_queue test_native_macos_resilience test_native_macos_input_evidence` in `tools`.
+Check unknown requests, digest changes, missing or reused case evidence,
+wrong foreground PID, incomplete cleanup and publisher arguments. Compare
+identical archives and selected stages in order. Include every attempted
+round, its cleanup and any refusal. Report guest elapsed time separately
+from the batch wall time including staging, collection and verification.
+A successful rerun cannot replace an earlier failure.
+
+
 In `frontend/e2e/queue-selection.spec.ts`, replace a stopped row between
 the click and HTTP admission. Sending, removing or clearing from the old
 view must preserve it. The queue tray test covers an arrival behind the open
@@ -2384,8 +2394,8 @@ Chromium and iPhone-sized WebKit for English/Chinese controls, reopening,
 Continue/Stop and a rejected action followed by retry. A cap event names the
 PC setting; continuing removes that sentence, stopping keeps it, and a
 snapshot-only pause does not show it. `classification_deferred` stays visible
-and actionable, states the rounds already used and the configured limit, and
-does not name that setting. `frontend/e2e/conversation.spec.ts`
+and actionable. Its recorded reason survives reopening and Stop without
+showing either round count or the setting. `frontend/e2e/conversation.spec.ts`
 opens Settings → Swarm from the desktop pause and focuses Manager tool
 rounds before Stop. These browser fixtures
 do not accept an installed native phone package.
@@ -2737,12 +2747,21 @@ service failures through the real loopback adapter, preserving one manager
 request, the original candidate/turn, recovery backoff and a single published
 answer. A legal HTTP 200 with invalid classification JSON retains
 `model_backoff.code:classification_invalid` and the original `candidate_id`,
-even though its LLM transport call succeeded. Request failures retain
+even though its LLM transport call succeeded. Transient request failures retain
 `classification_unavailable`; local storage/configuration failures have distinct
 codes. A retry does not repeat the manager/tools or consume the single
 same-turn correction for a confirmed unsupported claim. HTTP budget regressions
 use the offline loopback provider and temporary persistent stores, never the
 reported live conversation, its credentials or its successful schedule.
+
+`internal/engine/schedule_answer_forbidden_http_test.go` checks chat and
+Responses refusals, including empty and HTML 403 bodies, explicit filtering,
+a 503 that echoes private input, retry timers, cold recovery and Continue.
+`schedule_answer_model_http_test.go` checks that a decision HTTP 403 ends an
+ordinary turn without pending workers, a public answer or Retry. A 503
+still uses the transport retry budget and pauses for Continue.
+`frontend/e2e/schedule-answer.spec.ts` checks the live pause, Trace,
+reload and Stop against the offline engine and HTTP provider.
 
 `internal/engine/schedule_answer_invalid_budget_http_test.go` drives the real
 Registry, HTTP adapter and persistent store. Three malformed HTTP 200 responses
@@ -3709,6 +3728,13 @@ python3 tools/native_macos_case.py \
 
 ### Daily native round: 60 seconds including cleanup
 
+For one or more rounds on the same frozen ZIP, prefer the
+[host batch workflow](NATIVE_TESTING_FAST_PATH.md#mac-日常冒烟批量入口).
+The guest service runs the same case command serially. Count only separate
+case IDs with matching executable, screenshot, Trace, successful assertion
+and cleanup receipts. Count admission failures and time spent waiting for
+resources separately. A failed batch cannot accept a release.
+
 Measured acceptance: [2026-10-22 three serial native rounds](diagnostics/native-minute-20261022.md),
 14.50 / 12.30 / 12.06 seconds including cleanup and independent checks, bound to
 the recorded application and harness inputs.
@@ -3815,8 +3841,11 @@ guest returned an empty AX list or accept its native window.
 
 Initial readiness additionally exercises `wait_initial_ready` → `wait_window` →
 `native_snapshot` → `observed_command` through the real Python caller. Only an
-empty initial snapshot with a completed, fully recorded `-25204` `api_error`
-refusal of `AXRole` or `AXWindows` may be reacquired in the same deadline.
+empty initial snapshot with a completed, fully recorded `api_error` for
+`AXRole` or `AXWindows` at `-25204`, or an invalid `AXTitle` reference at
+`-25202`, may be reacquired in the same deadline. Any scroll evidence
+refuses reacquisition. Discard the entire incomplete tree before reading a
+new one. Never reuse a stale title or a partial graph.
 The pending reason and retained incomplete-observation receipt identify the
 failed attribute; neither the helper's activation policy nor the deadline changes.
 A failed partial graph is never
@@ -3827,6 +3856,15 @@ inventory/evidence failures, noninitial/result snapshots and input failures in
 and clock seams and do not compile helpers or accept native UI. The new module
 uses an independent `unittest.TestCase`; importing the old TestCase class or
 inheriting its tests would duplicate SDK executions during discovery.
+
+After the durable offline Trace and workspace checks, the ordinary smoke
+samples the original case window before its first result AX traversal. Compare
+validated PNG image chunks across at most five samples, separated by 450 ms
+within the existing scenario deadline. This only paces observation during
+repaint. Matching frames cannot prove the answer, and a continuously animated
+window still requires the normal AX, geometry, content and final screenshot
+checks. An AX failure during the result check remains terminal. See
+`tools/test_native_macos_result_frames.py`.
 
 The actual Objective-C helper retains Role/Children read errors instead of
 treating an unknown subtree as an empty leaf. Explicit Children NoValue or
@@ -6223,11 +6261,23 @@ In a separate launch-refusal case verify that the old app, engine and data
 remain usable. Retain the archive digest, case evidence and cleanup receipts.
 A launch acknowledgement or a phone fixture alone cannot prove replacement.
 
+`internal/update/mac_host_test.go` checks that an accepted phone-initiated
+restart supersedes fresh and cached desktop offers. A delayed desktop
+feed response spans an actual paired installer job in
+`internal/update/mac_location_test.go`, with a stubbed native launcher.
+The desktop UI tests check progress on opening a previously visible offer,
+including a delayed observation and a busy lock without a local restart.
+
 The update controller tests use fake time and delayed responses. They prove that
 six hours is measured after a successful check, foreground/network events are
 throttled, background failures stay quiet, an older response cannot restore an
 install button while installation is running, and a later automatic unsupported
-result clears a stale manual-check error without hiding an offered version. The UI
+result clears a stale manual-check error without hiding an offered version.
+A definite `temporary_mac_app` response also withdraws an existing offer.
+`internal/update/mac_location_test.go` checks direct paths, aliases, cached
+offers and a bundle redirected during the feed request. No temporary
+installation may acquire a lock or start a download. The API and desktop
+E2E tests cover a stale confirmation and the manual reopening instructions. The UI
 tests also retain the confirmed version after install failure so Retry installs
 it directly, keep a progress-query failure separate from the pending install
 result, ignore stale progress, and render actual byte counts with a percentage
@@ -6677,7 +6727,11 @@ the highlight: below the native menu's reserved space when there is room, or
 in its own row below a selection at the transcript bottom. The docked-row
 check measures the action against the transcript viewport's bottom, including
 its copy controls and durable completion timestamp, and still requires it to
-follow the selection without overlapping the transcript. A fixed text-to-button
+follow the selection without overlapping the transcript. The floating panel
+must leave eight pixels inside the content area. The transcript's bottom
+padding cannot supply that clearance. The component regression covers a
+single-line toolbar that would otherwise cover the copy control and timestamp,
+as well as wrapped labels. A fixed text-to-button
 maximum would incorrectly count that metadata as blank space. On the old fixed-corner layout
 the gap was 300.5 CSS px on a 375px phone; the position regression failed
 before the fix. Android's isolated debug package was long-pressed in the real
@@ -6994,6 +7048,20 @@ python3 tools/model_check.py --fetch ios-startup-current ios-startup-sync-prompt
 ```
 
 ## Backup protocol model (opt-in, `C-044`)
+
+Run `go test -race -count=1 -timeout 5m ./internal/backup` and filter the
+engine, server, desktop bridge and command tests by `Backup|RestoreWithoutReplace|PreviewCannotApplyAnApprovedRestore`.
+Run the backup settings and file-picker unit tests and `frontend/e2e/backup.spec.ts`.
+Verify separate omission counts on download, save and preview, plus
+regular-file bytes on restore. `large_archive_test.go` lowers the v1 limits
+to exercise v2, checks encoded paths, checksum failures, the absolute caps
+and a highly compressible file. Keep raw traversal and ZIP bomb refusal
+checks for untrusted input. Check a mode-000 workspace file with and
+without `skip_unreadable`, including the preview warning, an untouched
+previous backup and refusal to skip project memory.
+Run `go test -count=1 -timeout 8m ./internal/backup -run TestCallersReturnAnInjectedFailure`
+separately. It injects failures at every step of each operation until a
+successful run leaves the counter untriggered.
 
 `internal/server/backup_preview_permission_test.go` checks full and
 project previews through both JSON paths and streamed uploads. Even
@@ -10623,7 +10691,10 @@ through paired history playback on Chromium and iPhone WebKit.
 
 `cd frontend && ZWAI_E2E_MODEL_API_ERROR=1 npm run e2e -- api-error.spec.ts` runs the desktop Web path against a local empty-502 HTTP endpoint through the real SDK. The flag selects the API-error test group and starts the app without `--mock`. The regular offline-provider suite skips these tests. Check Chat, the same-turn Trace and Full log, return/reload persistence, three HTTP calls and two retries, and the retained screenshots/Trace JSON.
 
-The same Web suite checks a gateway safety 403 through the real SDK and chat.
+The same Web suite checks a gateway safety 403, an in-stream filtering
+error and an incomplete response with `content_filter` through the SDK and chat.
+`TestResponsesIncompleteTurnKeepsUpstreamCauseAndDoesNotExecuteTools` also
+covers a standalone failed terminal, a pending local tool and the Trace ID.
 It verifies one notice and no Retry before and after reload, direct retry
 refusal and one model request. `TestGatewaySafetyRefusalStopsTheTurnWithoutResending`
 checks durable receipts and original model call Trace. The paired phone
@@ -11276,6 +11347,16 @@ isolated classification HTTP fixtures retain timeout coverage with no origin
 The opt-in `frontend/e2e/api-error.spec.ts` measures actual HTTP arrival gaps on
 502 (at least 5s then 10s), and checks the original turn, Chat, Full log and reload.
 
+`TestGatewayTurnRenewsDiscoveryAfterSettledTool` interrupts bootstrap twice
+during a real engine turn against a loopback Responses server. After advancing
+the discovery clock, verify a single stored write result, one continuation
+carrying that result, no model retry and a completed original turn. A 403
+on renewal or Stop during the wait must preserve the receipt and send no
+continuation.
+`internal/provider/discovery_retry_test.go` covers the 5s and 10s waits,
+recovery by a concurrent refresh, exhaustion, cancellation, revocation during
+renewal or a wait, and discovery interrupted before an HTTP reconnect.
+
 `internal/remote/account_scheduled_retry_test.go` truncates a real account
 catalog response during a scheduled check's origin cooldown. The manual clock
 releases the wait after the failed refresh is published. The test checks that
@@ -11726,6 +11807,19 @@ Tool tests cover observation cancellation and deadline ownership.
 
 ### Phone project management
 
+System sharing uses the same paired project list. In `mobile`, run
+`npm test -- src/lib/incoming-share.test.ts src/lib/use-phone-link-lifecycle.test.tsx`
+and `npm run e2e -- incoming-share.spec.ts project-management.spec.ts` with
+a dedicated port and output path. For native tests use disposable English
+simulators with the walkthrough package (Local mode, `?mock=1&tick=0`).
+Run Android instrumentation `com.lubyruffy.zwai.IncomingShareTest` for
+SEND resolution, cold and warm intents and remembered project. On iOS,
+open a local HTTP fixture in Safari and run
+`AppUITests/BindFlowTests/testShareFromSafari`. Inspect both attachments.
+The case selects the extension twice and checks the URL in the opened
+conversation and the next share's selected project. These packages exercise
+native intake with a scripted PC. Keep the fixture out of distribution builds.
+
 `internal/remote/project_settings_test.go` covers actual LinkPump dispatch,
 project create/read/partial update, an older phone's removed Nuwa fields being
 ignored, startup write refusal, working-directory identity and frame limits. The phone editor regressions are
@@ -11788,8 +11882,10 @@ check for the window, Explorer icon and manual update offer.
 For the Windows desktop, run `GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go vet ./...`
 and repeat with `GOARCH=amd64`. The startup polling helper is shared across
 platforms. Managed-session wake fixtures run where sessions are supported.
-`TestBackupRejectsNamedPipes` keeps the copy, snapshot and collection checks
-together on Unix, where filesystem FIFOs are available.
+On Unix, `TestBackupOmitsOnlySpecialEntries` and
+`TestRollbackAndBackupRootsRejectNamedPipes` separate export omissions
+from strict root and rollback checks. Also cover a file replaced by a pipe
+between enumeration and copy.
 
 ### Windows lease replacement
 

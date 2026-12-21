@@ -404,7 +404,7 @@ export function RightPanel({
                       <span
                         aria-hidden="true"
                         data-testid="panel-more-indicator"
-                        className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-amber-500"
+                        className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-running"
                       />
                     ) : null}
                   </Button>

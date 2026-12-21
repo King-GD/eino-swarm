@@ -134,3 +134,16 @@ it("keeps an unscoped legacy invalid receipt's original explanation", () => {
   fireEvent.click(screen.getByRole("button", { name: "重试说明" }))
   expect(screen.getByText("核对响应格式无效。")).toBeVisible()
 })
+
+it.each(["security_guard", "forbidden", "content_filter"] as const)("keeps blocked verification %s out of chat without leaking upstream text", (detail) => {
+  const body = { scope: "schedule_answer", code: "classification_deferred", detail, attempt: 1, wait_ms: 0,
+    candidate_id: "private-answer", cause: "private-echo", last_failure: { code: "classification_blocked", detail: "private-detail" } }
+  act(() => useApp.setState({ locale: "zh" }))
+  const state = reduceEvent(emptyTranscript(), wait(1, "schedule-answer-policy", body))
+  const serialized = JSON.stringify(state.agents)
+  expect(serialized).not.toContain("private-echo")
+  expect(serialized).not.toContain("private-detail")
+  render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+  expect(screen.queryByTestId("backoff-notice")).not.toBeInTheDocument()
+  expect(document.body).not.toHaveTextContent(/private-|等待 .* 秒|HTTP 403|核对被拦截/)
+})

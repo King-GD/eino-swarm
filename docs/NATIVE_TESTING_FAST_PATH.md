@@ -19,8 +19,35 @@
 | `release-verify` | `HostValidationLease`、checkout 锁、最多两个独立阶段、完整默认检查及打包；精确匹配的非 GUI 阶段可恢复 | 裸 Go／fuzz、`make test/check` 仍须协调，不能在它旁边另起重型检查 |
 | `native-smoke` | guest-user case 锁内做本次 helper／AX／录屏／console 预检，随后隔离 app/home/data、启动、行为检查和清理 | 选对 VM、准备登录与已授权执行主体、传输和最终产物溯源；不会自动解锁 |
 | `native_macos_case.py` | 通用生命周期、私有环境、串行与清理 | 自定义 scenario 必须实现所需权限、身份、窗口、像素与业务断言；不能假定它有 smoke 的全部预检 |
+| `native-smoke-batch` | 宿主按 VM UUID 排队、取得项目验证租约、检查资源、一次传输、来宾会话内常驻执行、逐轮收证 | 预置可信访问配置和有权限的 Terminal，按需提供私有会话适配器 |
 
-**操作约定，不是代码已强制的能力：**普通 `make release` 不会自动先跑 `release-verify`；宿主租约没有独立 CLI，也没有全局 VM 调度器。不要编造租约探针、自动登录或通用文件／升级验收命令。VM 池、迁移、统一所有入口和常驻 GUI actor 不属于本页已实现能力。
+### Mac 日常冒烟批量入口
+
+已启动的 `ci-macOS` 用这条路径。准备与发布候选一致的 helper 和预期 ZIP SHA-256。
+不要从尚未核验的下载反推预期值。使用独立的新证据目录。
+
+```bash
+make native-smoke-prepare
+make native-smoke-batch PROFILE="$EXISTING_PROFILE" ASSET="$FROZEN_ZIP" \
+  SHA256="$EXPECTED_SHA256" EVIDENCE="$RUN_ROOT/smoke" SESSION="$PRIVATE_SESSION" ROUNDS=30
+```
+
+- 默认一轮。已登录且保持解锁的来宾可省略 `SESSION`。使用相同的受信 SSH 配置，要求当前虚拟网卡、主机密钥、主机名、用户、MAC 和虚拟化标志匹配。冷启动、首次授权和无网络恢复另走访问流程。
+- 会话适配器是宿主上仅所有者可执行和读写的文件。它从环境取得 `ZWAI_SESSION_SSH`（已核验的 SSH 参数数组，JSON）、`ZWAI_SESSION_EVIDENCE` 和 `ZWAI_GUEST_STAGE`。等待标准输入的 `begin` 行后，才可在来宾锁内核验并按既有授权恢复桌面。核实新鲜画面后输出一行 `ready`，保持连接至 stdin EOF 并回收隧道。禁止把密码放入参数、环境、仓库或日志。适配器只处理会话。每轮仍在实际 Terminal 主体中检查 AX、录屏和控制台。
+- `--wait` 默认 3600 秒。按本机用户和 VM UUID 跨 checkout 排队，和 `release-verify` 共用项目验证租约。宿主及来宾各自一分钟负载超过逻辑 CPU 数两倍时等待。该阈值用于拦截显著过载，不能预测所有瞬时卡顿。每轮另有 30 秒准入，含资源等待、2 GiB 剩余空间检查及受限的只读复查。普通 case 仍为 60 秒，含清理。
+- 服务只消费本候选私有目录中的短期单次冒烟请求，按服务世代和请求 ID 核对结果。空闲 10 分钟退出。复用存活服务时用上轮证据目录 `REUSE=...` 替换 `ASSET=...`，新建证据目录，仍传原 SHA-256。核对代码、helper、清单、ZIP、签名和可执行文件。过期服务需重新准备。来宾暂存区和原始证据保留待核对。
+- `timing.json` 记录排队及各阶段，`summary.json` 汇总验收，`results.tar` 和请求目录保留原件。失联只轮询原请求。业务失败计入批次且不补跑，清理不明立即停。若有 `~/.zwai-native-leases/<uuid>.pending`，先在其指定目录检查原请求、进程及清理回执。仅核实原请求已结束、无存活子进程、数据已清理并取回证据后，在持有同一宿主锁时归档该文件。永不删除来宾 case 锁。
+- 同一 VM 上绕过新入口的其他脚本仍受原来宾 case 锁保护，不自动进入宿主队列。普通 `make release` 不会自动开始此批次。文件、渲染器、升级等专项仍按下表执行。
+
+### 发布时批量跑专项
+
+按 [发布计划](RELEASE.md#utm-desktop-gate) 固定 ZIP、工具和证据目录。
+先跑 `make release-native VERSION="$VERSION" PLATFORM=macos NATIVE_PLAN="$PLAN"`。
+短期专项可选 `baseline renderer gpu exhaustion`。每轮重新核对来宾、屏幕、候选和资源，
+只复用已验证的静态输入。每项使用独立 case，完整清理后继续。睡眠唤醒和长测仍走下方独立入口。
+Windows 换为 `PLATFORM=windows`，每轮在同一台隔离的 ARM64 来宾依次验收 ARM64 和 AMD64。
+同一平台一次提交所有轮次。失败批次保留，先排查原请求和清理状态，禁止补跑覆盖。
+正式发布继续传相同的 `NATIVE_PLAN`，发布脚本逐平台复核证据与文件。
 
 ## 1. 在 host 冻结输入，先挡住廉价失败
 
@@ -116,7 +143,7 @@ make native-smoke APP="$CANDIDATE_APP" \
 
 每轮用全新 evidence 目录。现有入口默认 scenario 50 秒、整轮 60 秒；锁内最多 5 秒的本次非交互预检共享预算，之后仍检查正确 PID／bundle／origin、真实 AX 窗口、非空像素、一次输入／Send、worker／文件／Trace 和可见结果。`ready_for_attempt`、App 登记、激活、AXPress 或 API 200 都不等于这些断言通过。明确 registration/window/content pending，以及下述严格限定的初始 AX 消息不完整观测，可在原共享 deadline 内等待；身份／权限拒绝、其他未知或业务断言失败不盲轮询、不重复 Send。
 
-初始 readiness 仅对空 snapshot 的结构化（`AXRole` 或 `AXWindows`）／`-25204`／`api_error`，在核对本次完整独立调用收据后，沿原 pause 和 shared deadline 重新取得全新完整观察。失败图不证明 absence／unique／ready，原 code2 和原始流保持，后续完整窗口／像素证明前不输入；不是重跑已失败业务或整个 case。snapshot 仍可能执行原有每调用一次 activation／raise；带 expected 的滚动观察、fill／Send／Press、证据损坏、超时及库存 EIO 不适用。不要由此改写旧失败或清理 latch。
+初始 readiness 仅对空 snapshot 的结构化`api_error`（`AXRole` 或 `AXWindows` 的 `-25204`，以及 `AXTitle` 的 `-25202`），在核对本次完整独立调用收据后，沿原 pause 和 shared deadline 重新取得全新完整观察。失败图不证明 absence／unique／ready，原 code2 和原始流保持，后续完整窗口／像素证明前不输入；不是重跑已失败业务或整个 case。snapshot 仍可能执行原有每调用一次 activation／raise；带 expected 的滚动观察、fill／Send／Press、证据损坏、超时及库存 EIO 不适用。不要由此改写旧失败或清理 latch。
 
 最终结果的 AX 观测先完成整棵树和窗口归属验证，再读匹配文本节点的几何。已有节点与窗口相交时直接记录可见；否则在这个观测中最多滚动一个匹配节点，随后只复核该节点的角色、文字和位置，避免继续读取滚动前获得的兄弟节点。输出记录 `result_scroll_attempted` 和原始 `result_scroll_status`。滚动本身不能证明可见，匹配节点失效会保留原始 AX 错误并拒绝观测，最终截图仍然必需。
 

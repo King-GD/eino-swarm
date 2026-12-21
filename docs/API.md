@@ -297,8 +297,13 @@ closable neutral notice. Other systems, and a build whose version is not
 }
 ```
 
-`status` is `available`, `current`, `unsupported`, or `error`. `reason` is set
+`status` is `available`, `current`, `restarting`, `unsupported`, or `error`.
+After an accepted launch, the outgoing Mac engine returns `restarting`
+with its running version and no offer. This includes an update started
+from a phone. Only the successor can confirm completion. `reason` is set
 to `development` when an unversioned desktop build returns `unsupported`.
+A temporary macOS bundle returns `unsupported` with reason `temporary_mac_app`,
+the running version and no offer, before reading the release cache or feed.
 `message` can explain an error or unsupported build. A newer latest release
 without a matching package triggers a search of public, stable releases for the
 newest compatible version. `current` means there is no newer matching package.
@@ -318,7 +323,10 @@ encrypted connection and their own confirmation and status operations.
 ```
 
 Windows rejects this operation with `409` before network access or any install
-state change. On macOS it downloads the asset, replaces `zwai.app`, opens the new app,
+state change. Temporary Mac copies reject even a previously confirmed offer
+with `409` and `code: "temporary_mac_app"` before taking the bundle lock.
+The client shows reopening instructions and removes the install retry.
+On an installed Mac it downloads the asset, replaces `zwai.app`, opens the new app,
 and asks registered old desktop windows to quit. The launch command creates
 a new instance with the same absolute data directory and offline mode. If
 that command fails, the previous app is restored and old windows stay open.
@@ -338,8 +346,10 @@ is not JSON.
 ### `GET /api/update/progress`
 
 Reads this engine's current installation snapshot without starting an update
-check or installation. While `POST /api/update` is pending, the desktop polls it
-to display progress:
+check or installation. When opening a cached Mac offer or resolving a busy
+install response, the desktop reads this snapshot to check for a restart
+initiated elsewhere. While `POST /api/update` is pending, the desktop polls
+the snapshot to display progress.
 
 ```json
 {
@@ -638,6 +648,11 @@ from the authenticated management API.
 
 A backup is a zip named `*.zwai-backup` with `manifest.json`. The same package
 serves the settings page, these routes, and `zwai backup` / `zwai restore`.
+The create, preview and restore POST routes accept `?summary=1` to return
+`sha256: null` in the JSON manifest while retaining all checksums in the
+archive. The UI and CLI use this for large indexes. [Format 2](DATA_MODEL.md#backup-archive)
+supports large or specially named trees. Raw preview and restore uploads
+remain limited to 64 GiB. Use a local path for larger files.
 
 ### `POST /api/backup`
 
@@ -657,11 +672,21 @@ copied directory is left out of the archive. The request does not follow the
 link and does not store it. `skipped_symlinks` in the manifest is the number
 left out, and the field is omitted when that number is zero. A streamed
 response also sends `X-Zwai-Skipped-Symlinks` when the number is greater than
-zero. If a copied category directory (`inputs`, `plans`, `workspaces`,
-`library`, `projects`, or `remote`) is itself a symbolic link, the request
+zero. Named pipes, sockets and device nodes inside the tree are skipped
+separately. A positive count appears in `skipped_special_files` and on
+downloads in `X-Zwai-Skipped-Special-Files`. If a copied category directory
+(`inputs`, `plans`, `workspaces`, `library`, `projects`, or `remote`) is itself
+a link or another non-directory, the request
 fails with `400` `backup_invalid` and writes nothing. An empty `output` streams
 the zip as `attachment; filename="zwai.zwai-backup"`. A path is written by the
 engine, mode `0600`, and must be an absolute file outside the data directory.
+
+`skip_unreadable` defaults to false. When true, an open denied for a regular
+file under `workspaces/<thread>/` or `projects/<project>/workspace/` records
+its relative path in `skipped_unreadable` and continues. A nonempty list
+selects format 2 and adds a count in `X-Zwai-Skipped-Unreadable` on downloads.
+Errors listing directories, opening other inputs or reading any opened file
+remain fatal.
 
 Without `skip_active`, a running or finalizing conversation returns `409` `backup_busy`
 with `skippable: true` and `active` (the same `id`, `title`, `reason` fields).
@@ -1765,7 +1790,10 @@ Success returns the original `turn_id`. The watch delivers `failure_continued`.
 A mode change returns `plan_changed`. An ineligible or newer turn returns
 `no_failed_turn`. The watch-ready status
 and live manager error status include `retryable_turn_id` when the PC can
-offer Retry. Older PCs omit it.
+offer Retry. For an idle thread, the `read` reply can also include
+`detail.retryable_turn_id` when the acknowledged sequence still matches
+`detail.completed_seq`. The phone can recover a missing hint only for the
+matching manager error and turn, before a later attempt. Older PCs omit it.
 
 `edit_input {thread_id, from_event_seq}` reads one stored `user_message` into
 `event` with its full `text` and `has_images`. The sequence must be positive.
@@ -3589,8 +3617,13 @@ Body `{continue, expected_turn_id?, continue_pause_id?}`. Answers a pause at the
 another `swarm.manager_max_iterations` rounds; `false` ends it as `cancelled`
 with a short "stopped after N tool rounds" rather than eino's graph error.
 The same endpoint also answers `reason:classification_deferred`: `limit` is
-rounds already used and `extend_by` is the configured next slice. That pause
-is an answer-verification deferral, not the round cap.
+rounds already used and `extend_by` is the configured next slice. Clients
+hide both counts and the round setting for this reason. The optional `max_iterations.detail` carries `security_guard`, `forbidden`, `content_filter`,
+`unavailable` or `attempts`. For blocked verification (`security_guard`, `forbidden`,
+`content_filter`), ordinary turns without pending workers or an executable owner end
+directly with `model_request_blocked` instead of pausing; turns with pending workers
+pause and display the friendly shield safety notice. Missing or unknown values give a generic
+verification pause. A decline ends the turn as `cancelled` with `interrupted`.
 Steering while paused also continues. Each pause accepts one decision.
 Current clients send both identifiers from the visible pause over HTTP and
 Pairlink. Status and Watch snapshots expose `continue_pause_id`; the ordinary
@@ -3696,8 +3729,8 @@ during preparation. Return to the original mode to retry that turn.
 `400` when `turn_id` is missing or blank. `409 no_failed_turn` when that id
 is not the latest failed human turn, including an approved plan
 implementation, a goal or schedule turn, a
-cancelled turn, a turn with no stored user message, or a gateway safety
-refusal (`model_request_blocked` or its legacy error text). `409 busy` while a
+cancelled turn, a turn with no stored user message, or a safety
+refusal (`model_request_blocked` or a prior guard or filter message). `409 busy` while a
 turn is running. `409 restoring` while startup recovery is in progress.
 
 ```json
@@ -3869,10 +3902,13 @@ also preserves the optional field; clients that do not use it remain compatible.
 Generation interruption `reason` is `engine_restart`, `process_exit`,
 `output_limit`, `model_error`, `model_request_blocked`, `timeout`, `cancelled`
 or `unknown`. `detail` contains the recorded cause when available. A process
-exit alone does not prove its trigger. A gateway safety refusal has empty
-`detail`, with the original HTTP failure available in Trace model calls.
-An incomplete Responses result uses `output_limit` when the upstream reason
-is `max_output_tokens`. Other incomplete results use `model_error`. The model
+exit alone does not prove its trigger. A safety refusal uses `model_request_blocked` and empty
+`detail`. This covers the gateway's explicit HTTP 403 guard refusal, a
+Responses `incomplete_details.reason` of `content_filter` and a stream
+`error` or `response.failed` with code `server_error` and the exact message
+`the model response was stopped by content filtering`. Trace retains the cause.
+An incomplete Responses result uses `output_limit` for `max_output_tokens`.
+Other incomplete results use `model_error`. The model
 call in Trace retains the recognized reason and the Gateway request ID when
 available on the stream.
 `recovery` is `pending` (recovery is arranged), `recovered` (execution resumed)
@@ -3955,7 +3991,7 @@ shortening only the bounded detail text.
 | `schedule_report` | the scheduled check reported. `text` is JSON `{findings,quiet}`. Empty findings mean the run can finish without an unread schedule result. Report receipts leave the running transcript visible |
 | `schedule_cancelled` | a wait was cancelled. `text` is the schedule id. `role: "human"` on the wake target records an explicit human cancellation and denies further manager waits until later human permission. The transcript shows a short chip, not the raw id |
 | `done` | the turn finished. `text` is the final answer. Scheduled checks carry a stored boolean `schedule_quiet`. True hides a successful unattended check with no findings. False keeps it visible, including manual and watched checks with an empty report. Legacy terminals without the field use the recorded schedule report or an empty final as the fallback |
-| `error` | the turn failed; `err` explains. A gateway safety refusal on the manager call uses `model_request_blocked` here and in `turn.error` |
+| `error` | the turn failed; `err` explains. A guard refusal or content filter on the manager call uses `model_request_blocked` here and in `turn.error` |
 | `ready` | replay is complete (no `seq`, not stored) |
 
 When `tools.enabled` includes `exec_session`, eligible ordinary manager
@@ -4129,7 +4165,11 @@ Classification uses the provider's full `first_byte_timeout_seconds` and
 body-silence `timeout_seconds`, without an extra total deadline. It completely
 bypasses origin admission/health updates and the HTTP adapter's implicit
 header reconnect. Its request failure cannot block unrelated calls or emit
-origin cooldown observations. Request failures (`classification_unavailable`)
+origin cooldown observations. An HTTP 403 on decision screening or extraction,
+or an explicit Responses content filter, immediately defers the candidate.
+The engine counts the attempt, clears both consecutive counts and the retry
+time, and saves the deferred decision before emitting its receipt.
+Other request failures (`classification_unavailable`)
 and malformed output (`classification_invalid`) retry the original durable
 candidate with 5/10/20/30-second capped delay, retaining the same turn, Registry,
 workers and actual tool receipts. The two failure kinds have separate durable
@@ -4157,8 +4197,8 @@ alongside `claims`. The values are `answer` and `preamble_only`. A missing,
 ambiguous or contradictory verdict follows the invalid-response budget.
 Duplicate top-level fields are invalid. Other calls keep the claims-only format.
 
-Three consecutive request failures, three consecutive invalid responses, or
-six total attempts atomically defer that candidate and retain its unpublished
+Three consecutive transient request failures, three consecutive invalid responses,
+or six total attempts atomically defer that candidate and retain its unpublished
 bytes. These limits are internal config constants, not Settings fields. The
 old candidate stays private. An executable goal or active same-thread wake
 normally continues the next user-work slice within the same turn and
@@ -4170,8 +4210,9 @@ tool-free rewrite from actual receipts. The replacement uses ordinary answer
 admission. If verification still cannot complete, the host can publish a fixed
 message explaining that the scheduling check prevented publication of the final
 answer. A real manager cap still uses
-the ordinary cap pause. Request-failure and mixed-attempt budgets retain their
-existing Continue/Stop pause. Only a confirmed mismatch uses the claim
+the ordinary cap pause. An ordinary turn without an executable owner asks
+for Continue or Stop when the service refuses verification or when the
+request-failure or mixed-attempt budget runs out. Only a confirmed mismatch uses the claim
 correction allowance. Already committed `schedule_task`
 and `schedule_wake` rows remain unchanged. Attempts, next retry time, both
 consecutive counts and deferral survive restart. A deferred candidate cannot
@@ -4194,17 +4235,23 @@ Invalid retry
 `detail` is limited to `missing_message`, `json`, `trailing`, `claim_list`,
 `claim_meaning`, `claim_shape`, `unspecified_scope_quote`, `scope_quote`,
 `schedule_id`, `quote_not_in_candidate`, `next_run_at`, `scheduled_result` or
-`decision_response`. The deferred receipt
-instead identifies the exhausted limit with `detail:"unavailable"`, `"invalid"`
+`decision_response`. A blocked request emits one `classification_deferred`
+receipt with `wait_ms:0` and `last_failure.code:"classification_blocked"`.
+A 403 carries `last_failure.http_status:403`. Its `detail` is `security_guard`
+for an explicit integration guard refusal and `forbidden` otherwise.
+An explicit response filter uses `content_filter` without a fabricated status.
+The policy call's Trace error omits untrusted response text.
+A budget deferral identifies the exhausted limit with `detail:"unavailable"`, `"invalid"`
 or `"attempts"`. The same receipt carries the final attempt's
 `last_failure: {code, detail?}`. Its code is `classification_unavailable`
 or `classification_invalid`, and the latter uses the same closed detail
 values as an invalid retry. The field may be absent on older receipts or when
 recovery has no durable evidence of the final attempt. Diagnostics carry
 neither raw errors nor model response text, quotes, or candidate prose. Markdown fences, extra fields and approximate
-quotes remain invalid. Desktop and phone omit invalid attempts and invalid-budget
-deferrals from live chat and history playback. Phone history paging skips pages
-with only hidden diagnostics. The original receipts remain in Trace. Other
+quotes remain invalid. Desktop and phone omit invalid attempts, invalid-budget deferrals, and blocked
+verification deferrals (`security_guard`, `forbidden`, `content_filter`) from
+live chat and history playback. Phone history paging skips pages with only
+hidden diagnostics. The original receipts remain in Trace. Other
 deferral notices identify the relevant request failure or total-attempt budget.
 HTTP 200 with invalid classifier JSON remains diagnosable
 even if its LLM-call transport error is empty. Classification call records,

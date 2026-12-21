@@ -137,7 +137,9 @@ steer and selected queue claim commit together.
 
 Failed-turn Retry on desktop, Web and paired phones enters the same engine
 admission path. Pairlink advertises the eligible turn on watch ready and live
-failure status. The phone sends the displayed turn ID back to the PC and
+failure status. The read acknowledgement rechecks eligibility for the current
+completion. The phone accepts this fallback only for a matching visible error
+sequence and turn with no newer attempt. The phone sends the displayed turn ID back to the PC and
 updates its transcript on the stored `failure_continued` event.
 The desktop Retry acknowledgement preserves any newer pause, terminal or
 replacement turn it has received. Phone history replay tracks manager
@@ -331,6 +333,12 @@ identity changes, even when the replacement reuses the URL. The launcher keeps
 the validated record through the handshake, then repeats the complete identity/lease
 check within a bounded wait; it never kills an unhealthy holder.
 
+Mac update checks on the desktop and paired phone exclude translocated,
+development-cache and renderer recovery copies. The desktop checks before
+consulting its offer cache. After reading release metadata, the installer
+checks the bundle path and its resolved destination again before creating
+a lock. A temporary copy never selects another installation to replace.
+
 Desktop update installation is also locked by the actual app bundle across
 engines with different data directories. The stable filesystem lock covers
 download, replacement and native launch/rollback; a successful installation
@@ -340,6 +348,13 @@ the installation result; while it is pending, the frontend polls the read-only
 `GET /api/update/progress` snapshot for downloaded bytes and installation stage.
 An unavailable progress read leaves the installation running. A failed install
 retains its confirmed version for a direct retry.
+
+A Mac update can start from a paired phone while a local window has
+an outstanding release request or a visible offer. Once LaunchServices
+accepts the restart, the old engine reports `restarting` on both cached
+and fresh checks, including checks that were already in flight. Opening
+an existing Mac offer reads local progress. A busy response alone does
+not establish a restart because a different engine can hold the lock.
 
 The installed Mac engine shares one `internal/update.Service` between the
 desktop HTTP handlers and the paired phone's `HostService`. The latter owns
@@ -534,7 +549,13 @@ Classification requests use `provider.WithIsolatedRecovery`: they neither
 wait for nor update the shared origin gate, emit provider cooldown observations,
 or receive the HTTP adapter's implicit header-timeout reconnect. Each request
 still uses the complete configured response-header and body-idle budgets,
-without an extra total deadline. Request failures (`classification_unavailable`)
+without an extra total deadline. Both predicate and extraction requests
+preserve typed HTTP status. A 403 or explicit content filter immediately
+defers that candidate with `last_failure.code:classification_blocked` and
+zero wait. The policy recorder removes untrusted error text before Trace
+persistence. The pause carries a closed detail through planned replacement.
+A cold start can recover it from the matching candidate and attempt in the
+startup snapshot. Other request failures (`classification_unavailable`)
 and malformed output (`classification_invalid`) retry only the original
 candidate with persistent 5/10/20/30-second capped delay. The private row keeps
 separate consecutive request-failure and invalid-output counters; each kind
@@ -574,7 +595,8 @@ replay items and tool receipts. The replacement goes through ordinary answer
 admission under its own candidate identity. If verification still cannot
 complete, the host can publish a fixed message that reports the scheduling
 check failure and the unpublished final. An exhausted request-failure or
-mixed-attempt budget retains its existing Continue/Stop pause. A reached manager
+mixed-attempt budget retains its existing Continue/Stop pause. A blocked
+check uses the same pause for ordinary turns without an executable owner. A reached manager
 cap uses the ordinary cap path. Stop cancels a request or wait. A human steer supersedes the private
 candidate and continues with actual receipts.
 
@@ -1093,10 +1115,14 @@ Debug mode switching persists while turns and workers keep the model client they
 already opened. The write lock excludes new source admission during the save.
 The PC refreshes model policy and choices together after the switch. An in-flight
 sidebar poll can still update its listing while keeping the newer mode.
-Chat rechecks policy after a cooldown and releases its read hold before HTTP.
-If account discovery was interrupted while waiting, the recheck requests one
-refresh from the discovery owner and validates the renewed grant against the
-bound client. A valid grant lets the same model retry proceed over HTTP.
+An active chat checks its original grant before and after the origin cooldown
+and before a permitted HTTP reconnect. It releases its read hold before HTTP.
+If discovery was interrupted, the chat requests an immediate refresh from the
+existing owner. If the interruption persists, it waits 5 seconds before a second
+attempt and 10 more before a third. These waits respect cancellation and
+hold no policy lock. Admission rechecks the original binding after each
+refresh and wait. Revocation, changed credentials or an
+unavailable refresh owner stop recovery. Discovery never replays a model call.
 An admitted reply can finish on its bound source while new work picks up the
 saved mode. Embeddings hold admission only while resolving a source. Audio,
 decisions and legacy fixed-role requests keep their existing holds. Backup,
@@ -1546,6 +1572,20 @@ cancellation and failed writes return separately without changing the PC file.
 
 ## Phone navigation
 
+System shares arrive as text or links. Android delivers both launch and
+singleTask SEND intents through Capacitor to a process-local queue. The iOS
+share extension writes one protected draft per delivery to the shared App
+Group. Only display names, scoped host identifiers, project summaries and
+selections are mirrored for destination picking. Pairing credentials stay
+in the main app. The main app reads the queue on launch and foreground,
+and acknowledges the specific draft on discard or successful start.
+
+The share dialog borrows an authorized retained connection without moving
+the visible conversation. The selected PC supplies its own project list.
+Explicit Send checks readiness, project membership and connection ownership
+before issuing one standard Pairlink start. The resulting turn follows the
+existing Trace path. No share-sheet action runs a turn automatically.
+
 Phone PC selection retains established transports by complete saved authority,
 with one selected transport feeding the visible roster and conversation. All
 authorized saved PCs reported online are connected in the background; pending
@@ -1607,7 +1647,7 @@ test clock and is imported only by tests.
 |---|---|
 | `.` (root) | `spawn_batch.go` wraps manager model output before tool dispatch and event emission: invalid spawn calls sharing one argument error retain one original ID plus a counted refusal; valid calls survive, and partial arguments wait for stream completion. The retained transcript and trace agree. The swarm library: `Registry`, `spawn_agent`/`send_message`/`wait_agents`/`close_agent`/`resume_agent` (a missing argument or unknown target is `{"error"}` / `delivered:false`, not a Go error — eino's ToolNode would turn that into `NodeRunError` and kill the caller), `Restore`/`PlantFinished` for leftover workers, `RunWith` → `RunResult{Final, Transcript}`, `Notification` stream. Usable on its own — see [docs/LIBRARY.md](docs/LIBRARY.md). |
 | `internal/config` | `config.yaml` under the data directory: load, normalize, detached snapshots, serialized candidate updates and atomic save, `OPENAI_*` seeding on first run. Nothing else in the tree hardcodes an endpoint or model. |
-| `internal/backup` | versioned `.zwai-backup` zip: manifest, path checks, secret switch, `VACUUM INTO` / `ATTACH` on the open pool, full replace with rollback, and project add or replace. A backup can omit conversations that are still running; restore stays idle-only. A symbolic link inside a copied tree is left out of the archive. The package reports snapshot, file, and archive progress for the settings page. The engine, HTTP routes, and CLI call it. See `C-044`. |
+| `internal/backup` | versioned `.zwai-backup` zip: manifest, path checks, secret switch, `VACUUM INTO` / `ATTACH` on the open pool, full replace with rollback, and project add or replace. A backup can omit conversations that are still running; restore stays idle-only. The tree walk counts skipped links and special files separately. Format 2 carries large trees and encoded Unix names. Preview streams and verifies workspace content without extracting it. The package reports snapshot, file, and archive progress for the settings page. The engine, HTTP routes, and CLI call it. See `C-044`. |
 | `internal/store` | gorm + pure-Go SQLite. Conversations, transcript messages, turns, the event timeline, model-call records, attachments, follow-ups waiting for the current turn, `schedules` / `schedule_runs`, conversation search (`search_docs` + FTS5 `thread_fts`, optional `search_chunks`), and `remote_devices` (phone model + last-seen keyed by pairlink fingerprint). Sidebar lists conversations and projects by `sort_rank` then last activity (`last_active_at` / `updated_at`); unranked rows interleave by activity so they cannot sit above ranked work that just ran. A drop pins ranks. Quiet standalone fires are archived out of Recents, using the kind stored when that fire was claimed. The open conversation lists wakes aimed at that thread and jobs whose fire minted it (`GET /api/threads/:id/schedules`); `origin_thread_id` is not that link. See [docs/DATA_MODEL.md](docs/DATA_MODEL.md). |
 | `internal/provider` | builds eino chat models from config, lists an endpoint's catalog (`GET {base_url}/models`), omits an endpoint switched off in Settings from the composer list, records per-call telemetry, POSTs OpenAI-compatible `/embeddings` when search is on, and provides the scripted offline provider used by `--mock` and the tests (character n-grams stand in for a real embed). The provider `timeout_seconds` bounds silence after the first byte, not the whole streamed body: a thinking model that is still emitting tokens is not cut off. `first_byte_timeout_seconds` independently bounds the wait for response headers (default 30 seconds); one fresh-connection retry retains the same wait, and its error carries the actual duration. Chat and Responses requests send at most one leading system message: extra leading system sections are joined in order, and a system message after the conversation is sent in place as a user message. Stored turns keep the original separate system messages. |
 | `internal/winjob` | Windows foreground `exec` and frontend builds each own a separate Job Object. The suspended shell is assigned before resume. On return or cancellation the caller terminates the job, checks its active count and waits on observed child handles before returning. |
@@ -2777,8 +2817,8 @@ the turn, and tool results report the live write outcome. Regression coverage:
 
    When account discovery loses a previously negotiated conversation grant
    after a transient refresh failure, the rolling briefing and reviewer can
-   wait for one refresh before building the model. A chat client already
-   opened by a turn can do the same before its next model request. The account
+   wait for one refresh before building the model. Already opened chat clients
+   use the bounded admission retries described above. The account
    discovery loop coalesces concurrent requests, and each caller can cancel its
    own wait. A request needs fresh authorization for the same source and model
    and an allowed wire adapter. An unresolved failure reaches the original
@@ -3925,6 +3965,13 @@ The campaign control module offers an optional final launch admission after its
 log I/O, separate from its existing ownership-lock admission. Input-body capture
 and offline stage revalidation live in `tools/native_macos_input_evidence.py`,
 which belongs to the same frozen runtime dependency set as the scenario modules.
+
+The optional [UTM release gate](docs/RELEASE.md#utm-desktop-gate) binds a
+retained archive set to its source, tools and evidence. The Mac queue runs
+selected resilience phases through `native_macos_resilience_case.py` and the
+existing case runner. Windows uses a UUID-bound guest-agent observer,
+a limited interactive task and separate kill-on-close Jobs. The release
+coordinator rechecks evidence before handing digests to the publisher.
 
 `make native-smoke` runs `tools/native_macos_smoke.py` through that same lifecycle.
 Its `--case` entry validates the prepared helper and probes current invocation

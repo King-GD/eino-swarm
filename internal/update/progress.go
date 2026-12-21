@@ -84,7 +84,7 @@ func (s *Service) lockInstallation(path string) (string, error) {
 }
 
 // A successful installation stays locked until the old engine exits. Its
-// version still advertises the same offer while the new app starts.
+// cached offer must stay hidden while the new app starts.
 func (s *Service) finishInstall(err error) {
 	if err == nil {
 		return

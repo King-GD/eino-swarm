@@ -34,6 +34,7 @@ help:
 	@echo "make docs-check  validate feature and contract references"
 	@echo "make eval EVAL_PROVIDER=<id>  opt-in task evals against a real model (not in check)"
 	@echo "make model-check  TLC over lifecycle, event stream, generation recovery, scheduling, account, default source, route recovery, renderer recovery and iOS startup (Java; fetches pinned TLC once)"
+	@echo "make native-smoke-batch PROFILE=... ASSET=... SHA256=... EVIDENCE=... [ROUNDS=1] [SESSION=...]"
 	@echo "make native-smoke APP=... EVIDENCE=...  one isolated ci-macOS round, 60s budget"
 	@echo "make native-smoke-prepare  build the native AX helper once with the candidate"
 
@@ -114,6 +115,10 @@ linux-release: frontend
 
 # One allocated batch/version; only required platforms run, with independent gates.
 .PHONY: release release-check mobile-ios-release
+.PHONY: release-native
+release-native:
+	python3 -B tools/release.py --version "$(VERSION)" --native-only --platform "$(PLATFORM)" --source-dir "$(or $(SOURCE_DIR),.)"
+
 release:
 	python3 tools/release.py --version "$(VERSION)"
 
@@ -178,6 +183,12 @@ model-check:
 .PHONY: native-smoke-prepare
 native-smoke-prepare:
 	python3 "$(CURDIR)/tools/native_macos_smoke.py" --prepare-ax "$(CURDIR)/bin/native-macos-ax"
+
+.PHONY: native-smoke-batch
+native-smoke-batch:
+	python3 -B tools/native_macos_pool.py --profile "$(PROFILE)" --evidence "$(EVIDENCE)" \
+		$(if $(REUSE),--reuse "$(REUSE)",--asset "$(ASSET)") --sha256 "$(SHA256)" \
+		--rounds "$(or $(ROUNDS),1)" $(if $(SESSION),--session "$(SESSION)") $(if $(AX),--ax "$(AX)")
 
 .PHONY: native-smoke
 native-smoke:

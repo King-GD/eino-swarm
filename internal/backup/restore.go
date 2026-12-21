@@ -25,7 +25,7 @@ func Preview(ctx context.Context, dataDir string, db *sql.DB, path string) (Repo
 	if err != nil {
 		return Report{}, err
 	}
-	arc, err := openArchive(path)
+	arc, err := readArchive(path, true)
 	if err != nil {
 		return Report{}, err
 	}
