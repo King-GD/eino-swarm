@@ -172,6 +172,12 @@ describe("thread blocks", () => {
     range.setEnd(node, "Keep <user_request>".length)
     expect(range.toString()).toBe("<user_request>")
     expect(readGraphTextSource(range, range.toString())).toBeUndefined()
+    const body = screen.getByText("overall request")
+    const bodyRange = document.createRange()
+    bodyRange.selectNodeContents(body)
+    expect(readGraphTextSource(bodyRange, bodyRange.toString())).toMatchObject({
+      threadId: "thread", turnId: "turn", seq: 1, quote: "overall request",
+    })
   })
 
   it("localizes an armed-wait notice instead of painting the schedule JSON", () => {

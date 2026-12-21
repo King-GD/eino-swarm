@@ -67,11 +67,11 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
     const steer = b.kind === "steer"
     if (!text && !b.hasImages && !images?.length) return null
     const parsed = parseQuotedMessage(text)
-    const source = parsed.quotes.some((quote) => quote.note) ? undefined : graphSource
+    const bodySource = graphSource && parsed.body ? { ...graphSource, rawText: parsed.body } : undefined
     return (
       // A bubble as wide as the screen for three words reads as a banner.
       // What you said hugs its own text and sits on the side you typed from.
-      <div data-quote-text="" ref={(node) => bindGraphTextSource(node, source)} className={cn("ml-auto w-fit min-w-0 max-w-[85%] wrap-break-word rounded-2xl px-3 py-2 text-sm",
+      <div data-quote-text="" ref={(node) => bindGraphTextSource(node, parsed.quotes.length ? undefined : graphSource)} className={cn("ml-auto w-fit min-w-0 max-w-[85%] wrap-break-word rounded-2xl px-3 py-2 text-sm",
         steer ? "bg-accent" : "bg-secondary text-secondary-foreground")}>
         {imageOwner && images?.length ? (
           <div className={cn("flex flex-col gap-2", text && "mb-2")}>
@@ -80,7 +80,7 @@ export function renderBlock(b: CompactBlock, imageOwner?: TranscriptImageOwner, 
         ) : b.hasImages ? (
           <p className="mt-1 text-xs text-muted-foreground">{t("thread.image")}</p>
         ) : null}
-        {text ? <QuotedPhoneText parsed={parsed} /> : null}
+        {text ? <QuotedPhoneText parsed={parsed} graphSource={bodySource} /> : null}
         {steer && b.pending !== undefined ? <p className="mt-1 text-xs text-muted-foreground">{t(b.pending ? "delivery.pending" : "delivery.consumed")}</p> : null}
       </div>
     )
@@ -152,7 +152,7 @@ function GatewayAgentActivity({ block, providerId }: { block: CompactBlock; prov
   )
 }
 
-function QuotedPhoneText({ parsed }: { parsed: QuotedPayload }) {
+function QuotedPhoneText({ parsed, graphSource }: { parsed: QuotedPayload; graphSource?: CompactBlock["graphSource"] }) {
   if (parsed.quotes.length === 0) {
     return <PhoneMarkdown text={parsed.body} />
   }
@@ -171,7 +171,11 @@ function QuotedPhoneText({ parsed }: { parsed: QuotedPayload }) {
           ) : null}
         </div>
       ))}
-      {parsed.body ? <PhoneMarkdown text={parsed.body} /> : null}
+      {parsed.body ? (
+        <div data-quote-body="" ref={(node) => bindGraphTextSource(node, graphSource)}>
+          <PhoneMarkdown text={parsed.body} />
+        </div>
+      ) : null}
     </div>
   )
 }
