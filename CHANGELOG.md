@@ -20,10 +20,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
-- Desktop and Web inline message editing now expands to the full conversation
-  column width with composer-matched framing and auto-growing height instead
-  of collapsing to a narrow fixed-row box inside the right-aligned bubble
-  wrapper.
+- Desktop and Web inline message editing now fills the right-aligned
+  user-bubble band (`max-w-[85%]`) with composer-matched framing and
+  auto-growing height instead of collapsing to a narrow fixed-row box.
 
 - Quality scope auditing now maps `tools/native_*.ps1` to the offline tools
   checks so tracked native Windows helper scripts do not fail unrelated CI runs.

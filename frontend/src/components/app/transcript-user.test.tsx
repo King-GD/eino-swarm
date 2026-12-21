@@ -264,7 +264,7 @@ describe("user message actions", () => {
     expect(screen.getByRole("button", { name: "Edit message" })).toBeInTheDocument()
   })
 
-  it("expands the inline editor to full column width and auto-grows with the draft", () => {
+  it("keeps the inline editor right-aligned within the user-bubble column and auto-grows with the draft", () => {
     render(
       <Transcript
         state={twoTurns()}
@@ -280,8 +280,7 @@ describe("user message actions", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Edit message" })[0])
     const editor = screen.getByTestId("user-message-editor")
     expect(editor).toHaveClass("w-full")
-    expect(editor.parentElement).toHaveClass("w-full")
-    expect(editor.parentElement).not.toHaveClass("max-w-[85%]")
+    expect(editor.parentElement).toHaveClass("w-full", "max-w-[85%]", "items-end")
 
     const box = editor.querySelector("textarea")!
     let measured = 148

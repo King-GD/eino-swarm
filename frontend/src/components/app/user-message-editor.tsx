@@ -80,7 +80,7 @@ export function UserMessageEditor({
   return (
     <div
       data-testid="user-message-editor"
-      className="w-full min-w-0 rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card px-3.5 py-2.5 shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md"
+      className="w-full min-w-0 rounded-2xl border border-border/60 bg-secondary/80 px-4 py-3"
     >
       <InputThumbs
         threadId={threadId}
@@ -106,7 +106,7 @@ export function UserMessageEditor({
         rows={1}
         className={cn(
           contentTypeClass,
-          "max-h-[320px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent px-1 py-1 text-foreground shadow-none focus-visible:ring-0",
+          "max-h-[320px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent px-0 py-0 text-secondary-foreground shadow-none focus-visible:ring-0",
           overflows ? "thin-scrollbar" : "composer-scroll-fit",
         )}
         onChange={(e) => setDraft(e.target.value)}
@@ -133,13 +133,20 @@ export function UserMessageEditor({
           submit()
         }}
       />
-      <div className="mt-2 flex justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onCancelEdit}>
+      <div className="mt-2.5 flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="rounded-full px-3.5 text-muted-foreground hover:bg-background/70 hover:text-foreground"
+          onClick={onCancelEdit}
+        >
           {t("transcript.cancelEdit")}
         </Button>
         <Button
           type="button"
           size="sm"
+          className="rounded-full px-4"
           disabled={
             !draft.trim() &&
             quoted.quotes.length === 0 &&

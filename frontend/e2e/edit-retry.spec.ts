@@ -42,9 +42,12 @@ with sqlite3.connect(sys.argv[1]) as db:
   ])
   expect(columnBox).not.toBeNull()
   expect(editorBox).not.toBeNull()
-  // Inline editor spans the full conversation column width instead of collapsing
-  // to the textarea's intrinsic width inside a right-aligned bubble wrapper.
-  expect(editorBox!.width).toBeGreaterThan(columnBox!.width * 0.9)
+  // Inline editor resolves its target width instead of collapsing to the
+  // textarea's intrinsic width, while staying right-aligned within the user
+  // bubble band rather than spanning the full conversation column.
+  expect(editorBox!.width).toBeGreaterThanOrEqual(400)
+  expect(editorBox!.width).toBeLessThanOrEqual(columnBox!.width * 0.85 + 2)
+  expect(Math.abs((editorBox!.x + editorBox!.width) - (columnBox!.x + columnBox!.width))).toBeLessThan(4)
   await draft.fill(edited)
   reject(true)
   try {

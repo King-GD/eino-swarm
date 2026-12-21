@@ -842,8 +842,8 @@ function UserMessage({
     <div className="mb-2 mt-6 flex w-full min-w-0 justify-end first:mt-0" data-turn-nav={block.turnId}>
       <div
         className={cn(
-          "group/msg flex min-w-0 flex-col",
-          editing ? "w-full" : "max-w-[85%] items-end",
+          "group/msg flex min-w-0 max-w-[85%] flex-col items-end",
+          editing && "w-full",
         )}
       >
         {editing ? (
