@@ -368,10 +368,10 @@ existing update route using local-origin admission. It binds each offered
 version to the official asset and digest. The desktop and phone share staging,
 target exclusion, a hard-link backup, same-handle publication and launch. The
 replacement engine reconciles the private desktop restart receipt after
-restoration. The outgoing engine projects the receipt through the same
-read-only update APIs. After one minute it shows a manual reopen instruction
-while retaining the lock for a later handoff. Linux uses its independent
-supervisor and phone-verified trial.
+restoration. The outgoing engine projects accepted launches from either entry
+through the same read-only update APIs. After one minute it shows a manual
+reopen instruction while retaining the lock for a later handoff. Linux uses
+its independent supervisor and phone-verified trial.
 
 A headless `web` shell (`--no-open` or browser opening disabled in config)
 holds a counted `web` presence through the same acknowledged HTTP handshake and

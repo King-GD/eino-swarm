@@ -180,10 +180,8 @@ func (w *windowsHost) installOffer(ctx context.Context, job *HostJob, known *Off
 		}
 		return err
 	}
-	if !phone {
-		// The durable record is already written and the child has started.
-		w.desktopRestart.Store(job.windows)
-	}
+	// The desktop observes the accepted launch from either update entry.
+	w.desktopRestart.Store(job.windows)
 	if err := w.service.setStage("restarting", job); err != nil {
 		slog.Warn("could not record Windows launch acknowledgement", "err", err)
 	}

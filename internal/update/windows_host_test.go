@@ -188,6 +188,9 @@ func TestPairedWindowsRequiresConfirmationAndExactReadyReplacement(t *testing.T)
 			if receipt.DownloadedBytes != int64(len(f.archive)) || receipt.TotalBytes != receipt.DownloadedBytes || h.Supported() {
 				t.Fatalf("wrong download receipt or old engine still eligible: %+v", receipt)
 			}
+			if got := s.Progress(); got.Stage != "restarting" || got.RestartVersion != "1.2.4" {
+				t.Fatalf("desktop cannot follow the paired launch: %+v", got)
+			}
 			public, err := json.Marshal(receipt)
 			if err != nil || bytes.Contains(public, []byte("zwai.exe")) || bytes.Contains(public, []byte("restart\"")) {
 				t.Fatalf("leaked installation identity %s: %v", public, err)
@@ -198,6 +201,12 @@ func TestPairedWindowsRequiresConfirmationAndExactReadyReplacement(t *testing.T)
 			now = now.Add(2 * time.Minute)
 			if got := windowsStatus(t, h, "pending"); got.Error == "" {
 				t.Fatal("no explanation when the replacement has not connected")
+			}
+			if got := s.Progress(); got.Stage != "pending" || got.RestartVersion != "1.2.4" {
+				t.Fatalf("open desktop cannot recover from the paired launch: %+v", got)
+			}
+			if got := s.CheckWindowsDesktop(t.Context(), true); got.Status != "pending" || got.RestartVersion != "1.2.4" || got.Offer != nil {
+				t.Fatalf("reloaded desktop cannot recover from the paired launch: %+v", got)
 			}
 			if _, _, err := lockBundle(f.exe); !errors.Is(err, ErrBusy) {
 				t.Fatalf("lost cross-engine install lock: %v", err)
