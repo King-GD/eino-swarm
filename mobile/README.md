@@ -215,6 +215,9 @@ above the composer. Translate includes up to 240 characters on each side of the 
 the same paragraph to help distinguish meanings. Changing phone language
 clears the result. If the PC only supports the original Chinese output,
 requesting an English translation or bilingual explanation prompts an update.
+Translation errors show the cause reported by the paired PC, including the
+timeout stage and configured wait when available. If the phone times out
+waiting for the PC itself, check the link. Tap **Translate** again to retry.
 Results stay in the scrollable panel and create no turn or quote. Read aloud
 and Add to chat still use only the highlighted text.
 PCs without translation support show an update message. Closing the panel,

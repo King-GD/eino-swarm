@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 )
 
@@ -173,5 +175,38 @@ func TestSelectionTranslationSwitchRejectsHTTPAndProjectsItsCurrentState(t *test
 		} else if got := h.json(http.MethodPost, path, map[string]string{"text": "Selected text."}, http.StatusForbidden); got["code"] != "selection_translation_disabled" {
 			t.Fatalf("disabled request: %v", got)
 		}
+	}
+}
+
+func TestSelectionTranslationReportsFirstByteWaitThroughChat(t *testing.T) {
+	for _, key := range []string{"OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"} {
+		t.Setenv(key, "")
+	}
+	seen := make(chan bool, 2)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Stream bool }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		seen <- body.Stream
+		select {
+		case <-r.Context().Done():
+		case <-time.After(4 * time.Second):
+			t.Error("translation never cancelled the model call")
+		}
+	}))
+	defer upstream.Close()
+	h, _ := newRestartAskHTTPHarness(t, t.TempDir(), upstream.URL)
+	if err := h.app.Config.Update(func(c *config.Config) error {
+		c.Swarm.SelectionTranslation = true
+		c.Models.Providers[0].FirstByteTimeoutSeconds = 1
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := h.json(http.MethodPost, "/api/threads/"+h.newThread()+"/translation", map[string]string{"text": "fixture", "translation_mode": "bilingual"}, http.StatusGatewayTimeout)
+	detail, _ := got["translation_failure"].(map[string]any)
+	if got["code"] != "selection_translation_timeout" || detail["reason"] != "first_byte" || detail["seconds"] != float64(1) || len(seen) != 1 || <-seen {
+		t.Fatalf("expected one non-streaming request and its header wait, got %+v", got)
 	}
 }

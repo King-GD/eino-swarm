@@ -1,3 +1,4 @@
+import { translationFailureZh } from "../../../frontend/src/lib/translation-failure"
 import { verificationZh } from "../../../frontend/src/lib/answer-verification"
 import { scheduledResultZh } from "../../../frontend/src/lib/scheduled-result-notice"
 import { accountZh } from "./messages-account"
@@ -13,6 +14,7 @@ export const zh: Record<MessageKey, string> = {
   "workRecords.updatePC": "更新配对电脑后即可按回合写入图谱或使用语义补全。",
   ...pcWaitZh,
   ...verificationZh,
+  ...translationFailureZh,
   ...scheduledResultZh,
   ...speechZh,
   "account.capabilitiesUnknown": "暂时无法确认网关可用功能，已保留设置，请点击下方重试。",
@@ -21,7 +23,6 @@ export const zh: Record<MessageKey, string> = {
   "selection.close": "关闭选中文字操作",
   "selection.translation": "译文",
   "selection.translating": "正在翻译…",
-  "selection.failed": "翻译失败，请重试。",
   "selection.tooLong": "选中文字过长，请缩短后重试。",
   "selection.updatePC": "请更新电脑端以使用选区翻译。",
 

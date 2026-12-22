@@ -465,6 +465,12 @@ selection menu and scroll when needed. Translation starts no conversation
 turn. Switching languages or changing the selection clears the old result.
 The offline app echoes the selection.
 
+If translation fails, the menu shows the reason when available. A first-byte
+timeout means the service did not start its reply within the displayed wait.
+A non-streaming model may still be generating the answer. Increase the
+model’s first-byte timeout or choose a faster model. Translation has a
+separate 60-second total limit. Select **Translate** again to retry.
+
 ### Generate an image in chat
 
 Ask for an image in an interactive conversation to let the Agent call the

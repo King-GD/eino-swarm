@@ -1,3 +1,4 @@
+import { translationFailureEn } from "../../../frontend/src/lib/translation-failure"
 import { verificationEn } from "../../../frontend/src/lib/answer-verification"
 import { scheduledResultEn } from "../../../frontend/src/lib/scheduled-result-notice"
 import { accountEn } from "./messages-account"
@@ -11,6 +12,7 @@ export const en = {
   "workRecords.updatePC": "Update the paired PC to replay or enrich the graph.",
   ...pcWaitEn,
   ...verificationEn,
+  ...translationFailureEn,
   ...scheduledResultEn,
   ...speechEn,
   "account.capabilitiesUnknown": "Gateway capabilities could not be verified. Your saved settings are retained; retry below.",
@@ -19,7 +21,6 @@ export const en = {
   "selection.close": "Close selected text actions",
   "selection.translation": "Translation",
   "selection.translating": "Translating…",
-  "selection.failed": "Translation failed. Try again.",
   "selection.tooLong": "The selected text is too long to translate.",
   "selection.updatePC": "Update the PC app to translate selected text.",
 

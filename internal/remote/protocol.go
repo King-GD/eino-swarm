@@ -237,6 +237,8 @@ type Response struct {
 	HostUpdate          *update.HostUpdate `json:"host_update,omitempty"`
 	HostUpdateChallenge string             `json:"host_update_challenge,omitempty"`
 
+	TranslationFailure *engine.TranslationFailure `json:"translation_failure,omitempty"`
+
 	SideChatDelta   string                  `json:"side_chat_delta,omitempty"`
 	SideChatReplace bool                    `json:"side_chat_replace,omitempty"`
 	SideChatAnswer  string                  `json:"side_chat_answer,omitempty"`

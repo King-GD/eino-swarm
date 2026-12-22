@@ -18,7 +18,6 @@ export const quoteEn = {
   "selection.translate": "Translate",
   "selection.translating": "Translating…",
   "selection.translation": "Translation",
-  "selection.translateFailed": "Translation failed. Try again.",
   "selection.translateTooLong": "The selection is too long to translate.",
 } as const
 
@@ -42,6 +41,5 @@ export const quoteZh: { [K in keyof typeof quoteEn]: string } = {
   "selection.translate": "翻译",
   "selection.translating": "正在翻译…",
   "selection.translation": "译文",
-  "selection.translateFailed": "翻译失败，请重试。",
   "selection.translateTooLong": "选区过长，请缩短后再翻译。",
 }

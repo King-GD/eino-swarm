@@ -128,6 +128,11 @@ func TestSelectionTranslationWithContextRespectsRoleDenialAndFailures(t *testing
 				"disabled": ErrSelectionTranslationDisabled, "role off": provider.ErrModelPolicy,
 				"unavailable": provider.ErrModelPolicy, "empty": ErrSelectionTranslationUnavailable, "cancelled": context.Canceled,
 			}[mode]
+			if mode == "rejected" {
+				if detail := DescribeTranslationFailure(err); detail != (TranslationFailure{Reason: "http", HTTPStatus: http.StatusForbidden}) {
+					t.Fatalf("fixed translation route lost status or inferred a filter: %+v", detail)
+				}
+			}
 			if got != "" || err == nil || want != nil && !errors.Is(err, want) || strings.Contains(err.Error(), "upstream detail") {
 				t.Fatalf("failed translation = %q, %v, want %v", got, err, want)
 			}

@@ -469,6 +469,7 @@ export type RemoteResponse = EngineStartup & {
   graph?: GraphReply
   graph_correction?: GraphCorrectionResult
   panel_transfer?: TaskPanelTransfer
+  translation_failure?: unknown
   translation?: string
   translation_mode?: SelectionTranslationMode
   side_chat_delta?: string

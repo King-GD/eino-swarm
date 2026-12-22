@@ -159,10 +159,23 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 			}
 			raw, _ := json.Marshal(resp)
 			var receipt struct {
-				Mode string `json:"translation_mode"`
+				Mode    string                     `json:"translation_mode"`
+				Failure *engine.TranslationFailure `json:"translation_failure"`
 			}
 			if json.Unmarshal(raw, &receipt) != nil || receipt.Mode != tc.mode {
 				t.Fatalf("missing translation mode in %s", raw)
+			}
+			switch {
+			case tc.status == http.StatusUnauthorized:
+				if receipt.Failure == nil || receipt.Failure.Reason != "http" || receipt.Failure.HTTPStatus != tc.status {
+					t.Fatalf("missing provider status: %s", raw)
+				}
+			case tc.name == "empty":
+				if receipt.Failure == nil || receipt.Failure.Reason != "empty" {
+					t.Fatalf("missing empty answer reason: %s", raw)
+				}
+			case receipt.Failure != nil:
+				t.Fatalf("unexpected translation failure: %+v", receipt.Failure)
 			}
 			if strings.Contains(string(raw), "private-upstream-key") || strings.Contains(string(raw), server.URL) || len(raw) > plaintextBudget() {
 				t.Fatal("unsafe response")

@@ -38,6 +38,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   runs out, the actions wrap without overlapping other controls. Overflowing
   inspector tabs move into a `More` menu that preserves status colors.
 
+- Desktop, Web and paired phones explain selection translation failures.
+  Timeouts identify the wait and its duration when known. Model service
+  errors show safe status information and recovery steps in English or Chinese.
+
 - Quality scope auditing now maps `tools/native_*.ps1` to the offline tools
   checks so tracked native Windows helper scripts do not fail unrelated CI runs.
 

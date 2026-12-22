@@ -267,7 +267,7 @@ test("changing the highlighted occurrence clears the previous translation withou
 test("English phone UI offers Translate for Chinese and English on a narrow screen", async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
   await page.setViewportSize({ width: 320, height: 640 })
-  await page.goto("/?mock=1&tick=0&speech=local")
+  await page.goto("/?mock=1&tick=0&speech=local&translation=timeout")
   const input = page.getByLabel("Message", { exact: true })
   const chinese = "到站后请下车。"
   const phrase = "get off"
@@ -315,6 +315,13 @@ test("English phone UI offers Translate for Chinese and English on a narrow scre
     }, text)
     await expect.poll(selectedLineFits).toBe(true)
     await page.screenshot({ path: info.outputPath(text === phrase ? "select-english.png" : "select-chinese.png") })
+    if (text === chinese) {
+      await translate.tap()
+      await expect(result.getByRole("alert")).toContainText("within 17s")
+      await expect(result.getByRole("alert")).toContainText("first-byte timeout")
+      await expect(menu).toBeInViewport({ ratio: 0.999 })
+      await page.screenshot({ path: info.outputPath("phone-translation-timeout.png") })
+    }
     await translate.tap()
     await expect(result).toHaveText(reply)
     await expect.poll(selectedLineFits).toBe(true)

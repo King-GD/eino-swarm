@@ -473,8 +473,18 @@ describe("SelectionMenu", () => {
     selectAll(text)
     fireEvent.mouseUp(document)
     fireEvent.click(screen.getByRole("menuitem", { name: "翻译" }))
-    expect(await screen.findByText("翻译失败，请重试。")).toBeVisible()
+    expect(await screen.findByText("翻译服务未提供具体原因，请查看模型服务日志。")).toBeVisible()
     expect(screen.queryByText("private-upstream-detail")).toBeNull()
+
+    translate.mockRejectedValueOnce(new ApiError("private", 504, "selection_translation_timeout", {
+      translation_failure: { reason: "first_byte", seconds: 17 },
+    }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "翻译" }))
+    expect(await screen.findByText(/17 秒内未返回首字节/)).toBeVisible()
+    translate.mockResolvedValueOnce({ text: " " })
+    fireEvent.click(screen.getByRole("menuitem", { name: "翻译" }))
+    expect(await screen.findByText(/没有返回可用的译文/)).toBeVisible()
+    expect(screen.queryByText(/17 秒内/)).toBeNull()
 
     translate.mockRejectedValueOnce(new ApiError("too long", 400, "selection_translation_too_long"))
     fireEvent.click(screen.getByRole("menuitem", { name: "翻译" }))

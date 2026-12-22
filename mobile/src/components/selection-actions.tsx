@@ -1,3 +1,4 @@
+import { translationFailureMessage } from "../../../frontend/src/lib/translation-failure"
 import { GATEWAY_CAPABILITY_REFRESH_EVENT } from "@/lib/gateway-capabilities"
 import { usePairedFeature } from "@/lib/paired-capabilities"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
@@ -96,15 +97,19 @@ export function SelectionActions({ text, context, threadId, link, providerID, on
     }).then((response) => {
       if (controller.signal.aborted || !alive.current) return
       if (!response.ok || !response.translation?.trim()) {
-        setTranslation({ status: "error", text: t(response.code === "unknown_op" ? "selection.updatePC" : response.code === "selection_translation_too_long" ? "selection.tooLong" : "selection.failed") })
+        const message = response.ok ? t("translation.empty")
+          : response.code === "unknown_op" ? t("selection.updatePC")
+          : response.code === "selection_translation_too_long" ? t("selection.tooLong")
+          : translationFailureMessage(t, response.code, response.translation_failure)
+        setTranslation({ status: "error", text: message })
       } else if ((response.translation_mode ?? "zh") !== translationMode) {
         // Older PCs ignore translation_mode and return the Chinese-only result.
         setTranslation({ status: "error", text: t("selection.updatePC") })
       } else setTranslation({ status: "done", text: response.translation })
-    }).catch(() => {
+    }).catch((error: unknown) => {
       if (!controller.signal.aborted && alive.current) {
         cancel()
-        setTranslation({ status: "error", text: t("selection.failed") })
+        setTranslation({ status: "error", text: t(error instanceof Error && error.message === "rpc timeout" ? "translation.pcTimeout" : "translation.engine") })
       }
     }).finally(() => {
       controller.signal.removeEventListener("abort", cancel)
