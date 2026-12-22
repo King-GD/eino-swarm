@@ -113,7 +113,10 @@ it("cancels the exact translation request and ignores late results after closing
 it.each([
   [{ ok: false, code: "unknown_op" }, "请更新电脑端以使用选区翻译。"],
   [{ ok: false, code: "selection_translation_too_long" }, "选中文字过长，请缩短后重试。"],
-  [{ ok: true, translation: " " }, "翻译失败，请重试。"],
+  [{ ok: true, translation: " " }, "模型没有返回可用的译文"],
+  [{ ok: false, code: "selection_translation_timeout", translation_failure: { reason: "idle", seconds: 9 } }, "连续 9 秒"],
+  [{ ok: false, code: "selection_translation_unavailable", error: "private", translation_failure: { reason: "http", http_status: 429 } }, "限流（HTTP 429）"],
+  [{ ok: false, code: "selection_translation_busy" }, "已有翻译正在进行"],
 ])("shows a recoverable translation error: %o", async (response, message) => {
   render(<SelectionActions {...props()} link={link(vi.fn().mockResolvedValue(response))} />)
   fireEvent.click(screen.getByRole("button", { name: "翻译" }))
@@ -125,7 +128,7 @@ it("cancels timed-out translation and permits explicit retry", async () => {
   const rpc = vi.fn().mockRejectedValue(new Error("rpc timeout"))
   render(<SelectionActions {...props()} link={link(rpc)} />)
   fireEvent.click(screen.getByRole("button", { name: "翻译" }))
-  expect(await screen.findByRole("alert")).toHaveTextContent("翻译失败")
+  expect(await screen.findByRole("alert")).toHaveTextContent("配对电脑未及时回复")
   await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2))
   expect(rpc.mock.calls[1][0].op).toBe("cancel_translation")
 })

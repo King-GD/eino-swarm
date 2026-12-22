@@ -11,6 +11,7 @@ import (
 
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	openai "github.com/meguminnnnnnnnn/go-openai"
 )
 
 const (
@@ -114,7 +115,7 @@ func (p *Pool) CompleteFixedChat(ctx context.Context, providerID, role, system, 
 		return "", fmt.Errorf("provider: fixed chat role: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("provider: fixed chat role failed (%s)", resp.Status)
+		return "", &openai.RequestError{HTTPStatusCode: resp.StatusCode, HTTPStatus: http.StatusText(resp.StatusCode), Err: fmt.Errorf("provider: fixed chat role failed")}
 	}
 	return fixedChatContent(raw)
 }

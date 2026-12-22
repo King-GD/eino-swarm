@@ -1988,6 +1988,8 @@ uses normal work/startup/backup admission. Errors include `bad_request`,
 `not_found`, `selection_translation_disabled`, `selection_translation_too_long`, `selection_translation_busy`,
 `selection_translation_timeout`, `selection_translation_cancelled`, and
 `selection_translation_unavailable`, without upstream bodies or credentials.
+For timeout and unavailable replies the phone accepts the same optional
+`translation_failure` object as the HTTP translation endpoint below.
 Older hosts return `unknown_op` and the phone requests a PC update.
 
 #### Paired task side chat
@@ -3213,6 +3215,22 @@ is `502 selection_translation_unavailable`. A timeout is `504
 selection_translation_timeout`. Those errors use a fixed message and do not
 include upstream text. Closing the request before it finishes writes no body.
 The answer is clipped at 12000 Unicode characters.
+
+Timeout and unavailable responses can include `translation_failure`. The
+outer status and code remain compatible with older clients. For example,
+`{"reason":"first_byte","seconds":15}` means the model service did not
+send response headers within the configured wait. The optional fields are
+
+- `reason` identifies `first_byte`, `idle`, `deadline` (the overall translation
+  budget), `timeout` (unspecified stage), `connection`, `login`, `model`
+  (access or availability), `empty` (no usable text), `blocked` (confirmed
+  filter), `http` or `unknown`.
+- `seconds` gives the applicable budget for the first three reasons.
+- `http_status` gives the upstream HTTP error status for `http`. A bare 403
+  indicates access denial and does not establish a content filter.
+
+Clients render localized advice from these fields and known application
+codes. They never render arbitrary provider messages or raw payloads.
 
 ### `POST /api/threads/:id/decision` → `200`
 

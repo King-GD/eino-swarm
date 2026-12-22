@@ -1,3 +1,4 @@
+import { translationFailureMessage } from "@/lib/translation-failure"
 import { selectionTranslationAvailable } from "@/lib/model-policy"
 import { refreshCapabilities } from "@/lib/refresh-capabilities"
 import { ArrowUp, GitBranch, Languages, Loader2, MessageSquare, MessageSquarePlus, Square, Volume2 } from "lucide-react"
@@ -367,18 +368,21 @@ export function SelectionMenu({
       (result) => {
         if (controller.signal.aborted) return
         if (!result.text.trim()) {
-          setTranslation({ status: "error", text: "", error: t("selection.translateFailed") })
+          setTranslation({ status: "error", text: "", error: t("translation.empty") })
           return
         }
         setTranslation({ status: "done", text: result.text })
       },
       (error: unknown) => {
         if (controller.signal.aborted) return
-        const tooLong = error instanceof ApiError && error.code === "selection_translation_too_long"
+        const message = error instanceof ApiError
+          ? error.code === "selection_translation_too_long" ? t("selection.translateTooLong")
+            : translationFailureMessage(t, error.code, error.details?.translation_failure)
+          : t("translation.engine")
         setTranslation({
           status: "error",
           text: "",
-          error: t(tooLong ? "selection.translateTooLong" : "selection.translateFailed"),
+          error: message,
         })
       },
     )

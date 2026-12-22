@@ -113,7 +113,7 @@ func (e *Engine) TranslateSelectionRequest(ctx context.Context, threadID string,
 		}
 		providerID, modelName = ref.ProviderID, ref.Model
 	}
-	ctx, cancel := context.WithTimeout(ctx, selectionTranslationTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, selectionTranslationTimeout, errTranslationDeadline)
 	defer cancel()
 	// Keep even a JSON-looking selection inside a string, separate from policy.
 	payload, _ := json.Marshal(struct {

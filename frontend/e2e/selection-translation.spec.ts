@@ -158,6 +158,18 @@ test("English UI translates Chinese and explains English selections in context",
       const translate = menu.getByRole("menuitem", { name: "Translate" })
       await expect(menu.getByRole("menuitem", { name: "Read aloud" })).toBeInViewport({ ratio: 1 })
       await expect(translate).toBeInViewport({ ratio: 1 })
+      if (i === 1) {
+        await page.route("**/api/threads/*/translation", route => route.fulfill({ status: 504, json: {
+          code: "selection_translation_timeout", error: "private diagnostic",
+          translation_failure: { reason: "first_byte", seconds: 17 },
+        } }), { times: 1 })
+        await translate.click()
+        await expect(result).toContainText("within 17s")
+        await expect(result).toContainText("first-byte timeout")
+        await expect(result).not.toContainText("private diagnostic")
+        await expect(menu).toBeInViewport({ ratio: 1 })
+        await page.screenshot({ path: info.outputPath("translation-timeout.png") })
+      }
       await translate.click()
       await expect(result).toHaveText(item.reply)
       expect(await result.innerText()).toBe(item.reply)

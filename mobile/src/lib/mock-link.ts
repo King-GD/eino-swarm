@@ -718,6 +718,7 @@ export function resetMockHost() {
 
 /** One socket onto the walkthrough host. */
 export class MockLink {
+  private translationTimeout = new URLSearchParams(location.search).get("translation") === "timeout"
   private speech = new MockSpeech()
   path = "direct"
   onPush?: (resp: RemoteResponse) => void
@@ -765,6 +766,10 @@ export class MockLink {
     if (req.op.startsWith("project_")) return this.host.projects.handle(req)
     switch (req.op) {
       case "translate_selection":
+        if (this.translationTimeout) {
+          this.translationTimeout = false
+          return this.ok({ id, ok: false, code: "selection_translation_timeout", translation_failure: { reason: "first_byte", seconds: 17 } })
+        }
         return this.ok({ id, translation_mode: req.translation_mode, translation: mockSelectionTranslation(req.translation_mode) })
       case "cancel_translation":
         return this.ok({ id })
