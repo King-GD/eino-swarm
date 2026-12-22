@@ -483,10 +483,7 @@ export function Composer({
       }
     }
     if (unavailableEffort && !waitingForAnswer && (mode === "queue" || !activeTurnId)) return
-    const payload = formatQuotedMessage(
-      quoted.map((q) => q.text),
-      text,
-    )
+    const payload = formatQuotedMessage(quoted, text)
     if (!payload && pending.length === 0 && pasted.length === 0) return
     if (echoRef.current && payload.trim() === echoRef.current) return
     submittingRef.current = true
@@ -679,7 +676,8 @@ export function Composer({
               {t("composer.thinkingChoose")}
             </p>
           ) : null}
-          <ComposerQuotes quotes={quoted} onChange={changeQuotes} />
+          <ComposerQuotes quotes={quoted} onChange={changeQuotes}
+            onSubmit={() => { void submit(running ? "steer" : "queue") }} onFocusMain={() => areaRef.current?.focus()} />
           <CapabilityNotice />
           <ComposerAttachments files={attachments} uploading={uploading} disabled={disabled} onRemove={removeAttachments} />
           {awaitingArg ? (
@@ -725,7 +723,7 @@ export function Composer({
                     ? t("composer.placeholderAsk")
                     : running
                       ? t("composer.placeholderRunning")
-                      : suggestionText || t("composer.placeholder")
+                      : suggestionText || (quoted.length > 0 ? t("composer.placeholderWithQuotes") : t("composer.placeholder"))
             }
             className={cn(
               composerTextLayout,
@@ -866,6 +864,7 @@ export function Composer({
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  className="shrink-0"
                   disabled={disabled}
                   onClick={() => fileRef.current?.click()}
                   aria-label={t("composer.attach")}
@@ -897,7 +896,7 @@ export function Composer({
                   variant="outline"
                   className={cn(
                     chromeTypeClass,
-                    "h-7 gap-1.5 border-transparent px-2 text-[length:var(--chrome-font-size)] font-medium text-content-foreground",
+                    "h-7 shrink-0 gap-1.5 border-transparent px-2 text-[length:var(--chrome-font-size)] font-medium text-content-foreground",
                   )}
                 >
                   <ShieldCheck className="size-3.5" />
@@ -909,7 +908,7 @@ export function Composer({
               </TooltipContent>
             </Tooltip>
 
-            <div className="wb-composer-actions ml-auto flex items-center gap-1">
+            <div className="wb-composer-actions flex flex-[1_1_min-content] items-center justify-end gap-1">
               {hideModels ? null : (
                 <ModelPicker
                   open={composerMenu === "model"}
@@ -932,7 +931,7 @@ export function Composer({
                 <Button
                   size="icon"
                   variant="secondary"
-                  className={cn("size-8 rounded-full", restoreStop && "pointer-events-auto")}
+                  className={cn("size-8 shrink-0 rounded-full", restoreStop && "pointer-events-auto")}
                   disabled={stopping}
                   onClick={onStop}
                   aria-label={t(stopping ? "composer.stopping" : "composer.stop")}

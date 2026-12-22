@@ -771,9 +771,11 @@ Select text in the PC conversation and tap **Add to chat** near the selection,
 below the system Copy/Select menu when there is room, to attach it to
 the next message. The quote appears above the box and can be read, edited, or removed before
 sending. A quote can be sent by itself or with a typed request. The phone
-sends the same `<selected_text>` and `<user_request>` blocks as the desktop;
-the quote is not part of the editable message text. Direct model chat does
-not have a PC transcript to quote.
+sends `<selected_text>` and `<user_request>` blocks; the quote is separate from
+the message text. Answering a live question leaves the pending quotes in the
+draft. Comments on already sent quotes are shown inline and kept
+when editing the overall request. Direct model chat does not have a PC
+transcript to quote.
 The command refusal above preserves the current phone draft; it does not add a
 cross-restart draft-storage guarantee or silently discard selected context.
 

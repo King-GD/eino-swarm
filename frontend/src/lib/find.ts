@@ -1,6 +1,7 @@
 import { gatewayToolPublicInput, gatewayToolQuery } from "./cloud-tool-arguments"
 import { gatewayToolDisplay, gatewayToolHeading } from "./cloud-tool"
 import { toolDisplayName, type Locale } from "./i18n"
+import { parseQuotedMessage } from "./quote"
 import { speechText } from "./speech-text"
 import type { Block } from "./transcript"
 import { hasToolRow } from "./work-fold"
@@ -171,6 +172,9 @@ export function findShortcut(
  *  live DOM would miss a finished thought and a tool payload. */
 export function hiddenSearchText(block: Block): string {
   if (block.quiet) return ""
+  if (block.kind === "user" || block.kind === "steer") {
+    return parseQuotedMessage(block.text).quotes.map(({ text, note }) => note ? `${text}\n${note}` : text).join("\n")
+  }
   if (block.kind === "reasoning") return block.text
   if (block.kind === "tool" && block.tool && hasToolRow(block.tool)) {
     return [block.tool.args, block.tool.result ?? ""].filter(Boolean).join("\n")
@@ -185,14 +189,20 @@ export function hiddenSearchText(block: Block): string {
 export function revealBlockIds(blocks: Block[], query: string): string[] {
   const needle = query.trim()
   if (needle.length < FIND_REVEAL_MIN) return []
-  for (const block of blocks) {
-    if (countMatches(hiddenSearchText(block), needle) > 0) return [block.id]
-    if (block.gatewayChildren) {
-      const nested = revealBlockIds(block.gatewayChildren, query)
-      if (nested.length) return nested
+  const ids: string[] = []
+  let processFound = false
+  function visit(rows: Block[]) {
+    for (const block of rows) {
+      const annotation = block.kind === "user" || block.kind === "steer"
+      if ((annotation || !processFound) && countMatches(hiddenSearchText(block), needle)) {
+        ids.push(block.id)
+        if (!annotation) processFound = true
+      }
+      if (block.gatewayChildren) visit(block.gatewayChildren)
     }
   }
-  return []
+  visit(blocks)
+  return ids
 }
 
 const answerFindText = new WeakMap<Block, string>()

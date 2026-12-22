@@ -20,6 +20,7 @@ import { graphEn } from "./messages-graph"
 import { distillEn } from "./messages-distill"
 import { goalEn } from "./messages-goal"
 import { fileWorkbenchEn } from "./messages-file-workbench"
+import { quoteEn } from "./messages-quote"
 
 /** English UI chrome. Keys are stable; Chinese lives in messages-zh.ts.
  *  Agent replies and protocol markers (quoted-send wrappers) stay English. */
@@ -44,6 +45,7 @@ export const en = {
   ...remoteLoginEn,
   ...draftEN,
   ...fileWorkbenchEn,
+  ...quoteEn,
   "startup.failed": "{failed} conversations could not be restored. Check Trace or logs.",
   "startup.restoring": "Restoring unfinished tasks {completed}/{total}",
   ...generationEn,
@@ -177,6 +179,8 @@ export const en = {
 
   "composer.placeholder":
     "Describe what you want done. It will delegate as needed.",
+  "composer.placeholderWithQuotes":
+    "Add an overall request (optional), or send as-is…",
   "composer.predictionHint": "Press Tab to insert. Enter sends it.",
   "composer.suggestionsLabel": "Suggested next steps",
   "composer.suggestionsLoading": "Suggesting next steps…",
@@ -281,20 +285,6 @@ export const en = {
   "slash.compact": "Compact this chat's context",
   "slash.full": "{pct}% full",
 
-  "quote.chipOne": "1 annotation",
-  "quote.chipMany": "{n} annotations",
-  "quote.selected": "Selected text",
-  "quote.edit": "Edit selected text {n}",
-  "quote.remove": "Remove selected text {n}",
-
-  "selection.menu": "Selection",
-  "selection.add": "Add to chat",
-  "selection.sideChat": "Ask in side chat",
-  "selection.translate": "Translate",
-  "selection.translating": "Translating…",
-  "selection.translation": "Translation",
-  "selection.translateFailed": "Translation failed. Try again.",
-  "selection.translateTooLong": "The selection is too long to translate.",
   "sideChat.title": "Side chat",
   "sideChat.open": "Open side chat",
   "sideChat.close": "Close side chat",
@@ -334,6 +324,7 @@ export const en = {
   "panel.files": "Files",
   "panel.trace": "Trace",
   "panel.memory": "Memory",
+  "panel.moreTabs": "More tabs",
   "panel.memoryNew": "new",
   "panel.back": "Back to agents",
   "panel.prompt": "View system prompt",
