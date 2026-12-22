@@ -26,6 +26,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- macOS 安装包保留旧版更新器需要的 `zwai.app`，并将 Dock 和 Finder 的显示名本地化为 FOFA One。
+
 - Personal chats now use the signed-in Gateway by default for automatic
   titles, input prediction and manual or automatic compression. Functional
   models lists these choices alongside translation even when switched off.
@@ -43,6 +45,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   failed and cancelled requests while keeping the theme status colors.
   In-progress local and cloud tool rows both show a spinning indicator in the
   theme's running color.
+
 - Desktop quote comments keep keyboard focus styling and survive input method
   cancellation and provider changes. Selecting text in an opened annotation
   restores message actions on desktop.
