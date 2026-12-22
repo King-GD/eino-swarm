@@ -248,7 +248,7 @@ func auxiliaryHTTP(t *testing.T) (*server.Server, *engine.Engine, *auxiliaryGate
 		"conversation": "conversation", "title": "title", "translation": "translation", "speech": "speech", "transcription": "transcription", "decisions": "decisions",
 	})
 	native := makeSource(auxNativeID, auxNativePath, "original", map[string]string{
-		"conversation": "direct-chat", "title": "direct-title", "translation": "direct-translate", "speech": "direct-voice", "transcription": "direct-asr", "decisions": "direct-decision",
+		"conversation": "direct-chat", "title": "direct-title", "compact": "direct-compact", "translation": "direct-translate", "speech": "direct-voice", "transcription": "direct-asr", "decisions": "direct-decision",
 	})
 	pool := provider.New(cfg)
 	pool.SetAccountSource(preset)

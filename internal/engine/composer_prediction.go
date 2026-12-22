@@ -166,7 +166,18 @@ func (e *Engine) runComposerPrediction(threadID, turnID, providerID, modelName, 
 		return
 	}
 	accountSource := strings.HasPrefix(providerID, config.AccountSourcePrefix)
-	if ref, selected := e.pool.ModelPolicy().Bindings[config.ComposerPredictionRole]; selected && (!accountSource || ref.ProviderID == providerID) {
+	var ref config.ModelRef
+	var selected bool
+	if !accountSource && e.cfg.ProductSnapshot().Resolved() == config.ProductModeLocal {
+		ref, selected = e.pool.RoleSelection(config.ComposerPredictionRole, providerID, modelName)
+		if selected && ref.Model == "" {
+			e.finishPrediction(threadID, turnID, gen, "", provider.ErrModelPolicy.Error())
+			return
+		}
+	} else {
+		ref, selected = e.pool.ModelPolicy().Bindings[config.ComposerPredictionRole]
+	}
+	if selected && (!accountSource || ref.ProviderID == providerID) {
 		providerID, modelName = ref.ProviderID, ref.Model
 		if err := e.pool.ValidateConversationSelection(providerID, modelName); err != nil && !e.pool.AllowsPersonalFeatureModel(providerID, "conversation") {
 			e.finishPrediction(threadID, turnID, gen, "", err.Error())

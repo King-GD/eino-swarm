@@ -11,7 +11,7 @@ test("functional model overrides save and restore without switching product mode
     await page.getByRole("button", { name: "Settings", exact: true }).click()
     const dialog = page.getByRole("dialog")
     await dialog.getByRole("tab", { name: "Models", exact: true }).click()
-    const feature = dialog.getByRole("group", { name: "Translation", exact: true })
+    const feature = dialog.locator('[data-settings-key="model-translation"]')
     await expect(feature.getByLabel("Translation Model", { exact: true })).toHaveValue(initial)
     await feature.getByLabel("Translation Model", { exact: true }).fill("role-choice")
     await feature.getByLabel("Translation Model", { exact: true }).press("Tab")

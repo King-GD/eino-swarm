@@ -745,16 +745,16 @@ describe("optional AI features", () => {
     // No drawer: the row owns the switch.
     expect(screen.queryByRole("dialog", { name: "Suggest a next step" })).toBeNull()
     const naming = screen.getByRole("group", { name: "Name conversations automatically" })
-    expect(within(naming).getByText("Uses the default conversation model from local settings.")).toBeVisible()
+    expect(screen.getByLabelText("Conversation title Provider")).toBeVisible()
     await user.click(within(naming).getByRole("switch", { name: "Name conversations automatically" }))
     await waitFor(() => expect(vi.mocked(api.saveSettings).mock.lastCall![0].swarm?.auto_title).toBe(false))
-    // The mode note explained an enabled feature; turning it off removes it.
-    expect(within(naming).queryByText("Uses the default conversation model from local settings.")).toBeNull()
+    expect(screen.getByLabelText("Conversation title Provider")).toBeVisible()
 
     const prediction = screen.getByRole("group", { name: "Suggest a next step" })
     expect(within(prediction).queryByRole("combobox", { name: "Model" })).toBeNull()
+    expect(screen.getByLabelText("Input prediction Provider")).toBeVisible()
     await user.click(within(prediction).getByRole("switch", { name: "Suggest a next step" }))
-    expect(within(prediction).getByRole("combobox", { name: "Model" })).toBeVisible()
+    expect(screen.getByLabelText("Input prediction Provider")).toBeVisible()
     await waitFor(() => expect(vi.mocked(api.saveSettings).mock.lastCall![0].swarm?.composer_predictions).toBe(true))
     expect(vi.mocked(api.saveSettings).mock.lastCall![0].swarm?.graph).toBeUndefined()
 
@@ -765,8 +765,9 @@ describe("optional AI features", () => {
 
     const translation = screen.getByRole("group", { name: "Translation" })
     expect(within(translation).queryByRole("combobox", { name: "Translation Provider" })).toBeNull()
+    expect(screen.getByLabelText("Translation Provider")).toBeVisible()
     await user.click(within(translation).getByRole("switch", { name: "Translation" }))
-    expect(within(translation).getByRole("combobox", { name: "Translation Provider" })).toBeVisible()
+    expect(screen.getByLabelText("Translation Provider")).toBeVisible()
     await waitFor(() => expect(vi.mocked(api.saveSettings).mock.lastCall![0].swarm?.selection_translation).toBe(true))
     // The other three switches keep their own state.
     expect(within(prediction).getByRole("switch", { name: "Suggest a next step" })).toBeChecked()

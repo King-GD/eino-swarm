@@ -3071,9 +3071,11 @@ evidence, hosted reasoning and ordinary tool result bodies stay out of that
 disclosure. The existing `through_seq` remains a replay-message boundary.
 A briefing that is a `Tool:`/`Human:`/`Assistant:` transcript or pasted exec
 JSON is refused: the thread is unchanged and `compacted` carries `err`.
-Otherwise the summarizer follows the conversation's model unless
-`swarm.compact_provider` / `swarm.compact_model` pin a different one (same
-empty-means-follow rule as the conversation namer). The summarizer is streamed.
+Manual and automatic compression resolve the same `compact` binding.
+LOCAL also uses this binding to refresh the rolling session briefing.
+For personal conversations the legacy `swarm.compact_provider` and
+`swarm.compact_model` settings come next, then the signed-in Gateway
+assignment or the current model when signed out. The summarizer is streamed.
 Silence between chunks uses that endpoint's `timeout_seconds` (idle, next
 byte), same as any other model call. A timeout is recorded on the `compacted`
 event and the thread is unchanged.
@@ -4613,11 +4615,14 @@ lists it.
 A later turn does not name the conversation again. A title the user typed
 (`POST /api/threads` or rename) is never overwritten. `swarm.auto_title: false`
 leaves the placeholder. Gateway conversations use the title model on the
-source of the opening turn. Personal LOCAL conversations use the LOCAL default
-conversation model for naming.
+source of the opening turn. Personal LOCAL conversations use a saved
+`title` binding, a legacy title choice, the signed-in Gateway title model,
+or the local default when signed out, in that order.
 
-Compact uses the same pin: empty `compact_provider` / `compact_model` follow
-the conversation; Settings → Models has a Compact summary picker.
+For personal chats, `model_policy.defaults` exposes the current Gateway
+assignments for `title`, `compact`, `translation` and `composer_prediction`.
+The last uses the Gateway conversation capability. Its override is independent
+of the `conversation` binding. The feature switches remain independent too.
 
 ### Next-step suggestion
 

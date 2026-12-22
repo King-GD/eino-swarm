@@ -30,7 +30,8 @@ const groupLabels: Record<FunctionalSourceGroup, MessageKey> = {
   local: "modelPolicy.group.local",
 }
 
-const optionalRoles: ModelRole[] = ["title", "translation", "transcription", "speech"]
+// Audio models have their own controls alongside voice settings.
+const functionalRoles = configurableModelRoles.filter(role => role !== "transcription" && role !== "speech")
 
 type SettingsProps = {
   settings: Settings
@@ -42,10 +43,12 @@ export function FunctionalModels({ settings, onChange, query }: SettingsProps) {
   const t = useT()
   if (!settings.model_policy?.configurable) return null
   return <SettingsSection icon={<Workflow aria-hidden="true" />} title={t("modelPolicy.title")} description={t("modelPolicy.description")}>
-    {configurableModelRoles.filter(role => !optionalRoles.includes(role) &&
-      (role === "image" || role === "embedding" || policyConfigurable(settings.model_policy, role))).map(role =>
-      <FunctionalModelField key={role} role={role} settings={settings} onChange={onChange} query={query} />
-    )}
+    {functionalRoles.map(role => {
+      if (role === "title" && settings.model_policy?.mode !== "local") return null
+      if (role !== "translation" && role !== "image" && role !== "embedding" && !policyConfigurable(settings.model_policy, role)) return null
+      return <FunctionalModelField key={role} role={role} settings={settings} onChange={onChange} query={query} />
+    })}
+    <FunctionalModelField role="conversation" prediction settings={settings} onChange={onChange} query={query} />
   </SettingsSection>
 }
 
@@ -56,13 +59,16 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
   const t = useT(), id = useId()
   const account = useApp(s => s.meta?.account_models)
   const models = useApp(s => s.models)
+  const policy = settings.model_policy
+  const legacyRole = policy?.mode === "local" && (role === "compact" || role === "title") ? role : undefined
   const binding = prediction ? "composer_prediction" : role
-  const label = prediction ? t("modelPolicy.model") : t(functionalModelLabels[role])
+  const label = prediction ? t("modelPolicy.prediction") : t(functionalModelLabels[role])
   const update = (ref?: ModelRef) => {
     const bindings = { ...(settings.models.bindings ?? settings.model_policy?.bindings) }
     if (ref) bindings[binding] = ref
     else delete bindings[binding]
     onChange({ ...settings, models: { ...settings.models, bindings },
+      ...(legacyRole ? { swarm: { ...settings.swarm, [legacyRole + "_provider"]: "", [legacyRole + "_model"]: "" } } : {}),
       ...(role === "embedding" ? { search: { embedding: false, embedding_provider: "", embedding_model: "" } } : {}),
     })
   }
@@ -75,15 +81,21 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
         ? <Button type="button" variant="ghost" size="sm" onClick={() => update()}>{t("modelPolicy.default")}</Button> : null}
     </SettingsRow>
   }
-  const fallback = settings.model_policy?.defaults?.[role]
-  const defaultLabel = role === "translation"
+  const fallback = policy?.defaults?.[prediction && policy.mode === "local" ? binding : role]
+  const signedIn = policy?.mode === "gateway" || Object.keys(policy?.account_sources ?? {}).length > 0
+  const auxiliary = prediction || role === "translation" || role === "compact" || role === "title"
+  const defaultLabel = auxiliary
     ? fallback ? "aiFeatures.gatewayModel"
-      : settings.model_policy?.mode === "gateway" || Object.keys(settings.model_policy?.account_sources ?? {}).length
-        ? "modelPolicy.unavailable" : "aiFeatures.conversationModel"
-    : prediction ? (settings.model_policy?.mode === "gateway" ? "aiFeatures.gatewayModel" : "aiFeatures.conversationModel")
+      : prediction && policy?.mode === "gateway" ? "aiFeatures.gatewayModel"
+      : signedIn ? "modelPolicy.unavailable"
+      : role === "title" ? "modelPolicy.default" : "aiFeatures.conversationModel"
     : role === "embedding" && !fallback ? "modelPolicy.defaultOff" : "modelPolicy.default"
-  const legacy = role === "embedding" && !fallback && settings.search?.embedding_model?.trim()
-    ? { provider_id: settings.search.embedding_provider || settings.models.default, model: settings.search.embedding_model } : undefined
+  const provider = legacyRole && settings.swarm?.[`${legacyRole}_provider`]
+  const model = legacyRole && settings.swarm?.[`${legacyRole}_model`]
+  const legacy = provider || model
+    ? { provider_id: provider || settings.models.default, model: model || settings.models.providers.find(row => row.id === provider)?.model || "" }
+    : role === "embedding" && !fallback && settings.search?.embedding_model?.trim()
+      ? { provider_id: settings.search.embedding_provider || settings.models.default, model: settings.search.embedding_model } : undefined
   const ref = (settings.models.bindings ?? settings.model_policy?.bindings)?.[binding] ?? legacy
   const off = role === "embedding" && ref?.provider_id === "" && ref.model === ""
   const choices = functionalModelChoices({
@@ -98,7 +110,7 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
     <SettingsChoice label={label}
       hint={role === "image" ? t("modelPolicy.imageHint") : role === "embedding" ? t("modelPolicy.embeddingHint") : undefined}
       query={query} value={value}
-      ariaLabel={prediction || role === "image" ? label : `${label} ${t("modelPolicy.provider")}`}
+      ariaLabel={role === "image" ? label : `${label} ${t("modelPolicy.provider")}`}
       onValueChange={next => {
         // Radix reports an empty value when the current id is not mounted yet.
         // That is not a request to clear the saved model.

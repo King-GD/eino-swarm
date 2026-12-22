@@ -668,7 +668,7 @@ func TestRunTitleRecordsAStoreFailure(t *testing.T) {
 	e.runTitle(th.ID, turn, "look into the reporting pipeline", "final")
 }
 
-func TestRunTitleUsesLocalDefaultInsteadOfConversationOrLegacyTitleModel(t *testing.T) {
+func TestRunTitleHonorsLegacyTitleModel(t *testing.T) {
 	e := newTestEngine(t)
 	e.Config().Swarm.TitleProvider = e.Config().Models.Default
 	e.Config().Swarm.TitleModel = "tiny"
@@ -694,8 +694,8 @@ func TestRunTitleUsesLocalDefaultInsteadOfConversationOrLegacyTitleModel(t *test
 	for _, c := range calls {
 		if c.AgentID == TitleAgentID {
 			found = true
-			if c.Model != "default-chat" {
-				t.Fatalf("namer model=%q want the local default name", c.Model)
+			if c.Model != "tiny" {
+				t.Fatalf("namer model=%q want the saved title model", c.Model)
 			}
 			if c.ProviderID != e.Config().Models.Default {
 				t.Fatalf("namer provider=%q", c.ProviderID)

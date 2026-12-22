@@ -56,11 +56,11 @@ it("has no model controls for a managed preset", () => {
 it("explains missing translation and image capabilities instead of hiding their rows", () => {
  const value = settings()
  value.model_policy!.mode = "gateway"
- render(<><FunctionalModels settings={value} onChange={vi.fn()} /><FunctionalModelField role="translation" settings={value} onChange={vi.fn()} /></>)
+ render(<FunctionalModels settings={value} onChange={vi.fn()} />)
  expect(screen.getByText("Translation", { exact: true })).toBeInTheDocument()
  expect(screen.getByText("Image generation", { exact: true })).toBeInTheDocument()
  expect(screen.queryByRole("combobox", { name: "Image generation" })).toBeNull()
- expect(screen.getAllByText(/gateway has not provided an editable/)).toHaveLength(3)
+ expect(screen.getAllByText(/gateway has not provided an editable/)).toHaveLength(4)
  expect(screen.queryByLabelText("Image generation Provider")).toBeNull()
 })
 
@@ -143,4 +143,21 @@ it("distinguishes a usable gateway-managed translation from an unavailable funct
  render(<FunctionalModelField role="translation" settings={value} onChange={vi.fn()} />)
  expect(screen.getByText("Managed by gateway")).toBeInTheDocument()
  expect(screen.queryByLabelText("Translation Provider")).toBeNull()
+})
+
+it.each(["title", "compact"] as const)("restores a Gateway default without reviving an old %s override", role => {
+  const value = settings()
+  value.models.default = "own"
+  value.swarm = { ...value.swarm, [role + "_model"]: "small" }
+  value.model_policy!.defaults = { [role]: { provider_id: "gateway:owner", model: "assigned" } }
+  const onChange = vi.fn()
+  const { rerender } = render(<FunctionalModelField role={role} settings={value} onChange={onChange} />)
+  expect(screen.getByDisplayValue("small")).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Use default" }))
+  const restored = onChange.mock.lastCall![0] as Settings
+  expect(restored.swarm[`${role}_model`]).toBe("")
+  expect(restored.swarm[`${role}_provider`]).toBe("")
+  expect(restored.models.bindings).toEqual(value.models.bindings)
+  rerender(<FunctionalModelField role={role} settings={restored} onChange={onChange} />)
+  expect(screen.getByRole("combobox")).toHaveTextContent("Follow Gateway default · assigned")
 })

@@ -1117,13 +1117,18 @@ for both indexing and queries. A conversation model selection leaves that
 binding in effect. A Gateway embedding binding uses the selected embedding
 source's own authorization.
 
-For a personal conversation, LOCAL resolves selection translation separately
-from the chat binding. The translation override takes priority. Otherwise
-the pool projects the signed-in translator in `ModelPolicy.Defaults` from the
-original Gateway catalog, or the preset if there is no original catalog.
-An unavailable translator on the selected source cannot trigger a request
-to a different provider. When signed out with no override, the conversation
-model handles translation. This rule applies only to user-initiated translation.
+For personal conversations, LOCAL resolves titles, manual and automatic
+compression, selection translation and input predictions independently of
+the chat binding. Explicit functional bindings win, then legacy title or
+compression choices. The pool projects the signed-in defaults from the
+original Gateway catalog or the preset when it is the only available source.
+LOCAL also uses the compression assignment for rolling session briefings,
+which can satisfy a fold without a second model call. Managed sessions keep
+their conversation-based briefing. Prediction uses the Gateway conversation
+capability under its own client binding. An unavailable grant cannot
+redirect content to another provider.
+When signed out with no override, naming uses the local default model and
+the other three features follow the conversation.
 
 Explicit functional bindings live under `models.bindings[scope]`. Gateway scopes
 hash origin, source and owner, independently of credential renewal. Missing entries
@@ -3033,8 +3038,7 @@ the turn, and tool results report the live write outcome. Regression coverage:
    gate; standalone conversations share the library gate and
    `POST /api/library/tidy-skills`. `Shutdown` waits for in-flight reviews.
 9. **Title** (untitled conversations and untitled waits, `swarm.auto_title`): a goroutine asks the
-   title model on the conversation's Gateway source, or the LOCAL default
-   model for personal conversations, for a short sidebar name or inbox label. The first message /
+   title model resolved by the auxiliary policy above for a short sidebar name or inbox label. The first message /
    truncated prompt stays as a placeholder until it lands. Waiting for
    the first finish used to rename the sidebar after a long first turn. A user
    rename (or a schedule title PATCH) in between wins. The
@@ -3044,8 +3048,8 @@ the turn, and tool results report the live write outcome. Regression coverage:
   log still lists the conversation event. `Shutdown` waits for namers too.
 10. **Next step** (`swarm.composer_predictions`, off on fresh installs): after a
    visible idle completion with non-empty final text, a goroutine asks the scoped
-   suggestion model, the Gateway default conversation model, or the LOCAL
-   conversation model for up to three next human messages. The 6,000-character
+   suggestion model, the signed-in Gateway conversation model, or the
+   current model when signed out for up to three next human messages. The 6,000-character
    context reserves the latest request excerpt and the end of the final
    answer, including line breaks, before older exchanges. The model is asked
    to cover the offered choices first. On a nonempty prediction the engine
