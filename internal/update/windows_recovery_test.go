@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,9 @@ func TestPairedWindowsRecoversLostLaunchAcknowledgementAndPreservesForeignBackup
 func TestPairedWindowsWillNotRollBackOverAnotherInstallation(t *testing.T) {
 	for _, which := range []string{"backup", "installed"} {
 		t.Run(which, func(t *testing.T) {
+			if runtime.GOOS == "windows" && which == "installed" {
+				t.Skip("the running protection denies replacement while launch is in progress")
+			}
 			f := newWindowsFixture(t, "amd64")
 			opts, job := f.installJob(t)
 			changed := f.exe
@@ -142,31 +146,27 @@ func TestPairedWindowsFailedReplacementKeepsTheOriginalReachable(t *testing.T) {
 			if err := os.WriteFile(staged, f.next, 0700); err != nil {
 				t.Fatal(err)
 			}
-			next := windowsBuildAt(staged, "1.2.4")
+			candidate := protectStagedWindowsFixture(t, staged, f.next)
 			switch mode {
 			case "staging disappeared":
+				if err := candidate.file.Close(); err != nil {
+					t.Fatal(err)
+				}
 				if err := os.Remove(staged); err != nil {
 					t.Fatal(err)
 				}
 			case "staged identity changed":
-				next.Ino++
+				candidate.build.Ino++
 			case "installation changed":
 				w.running.Ino++
 			}
-			if err := w.replace(job, staged, next); err == nil || f.opened.Load() != 0 || job.windows != nil {
+			if err := w.replace(t.Context(), job, candidate); err == nil || f.opened.Load() != 0 || job.windows != nil {
 				t.Fatalf("unexpected launch or restart record: %v", err)
 			}
-			backup := w.backup(firstHostOperation)
-			if mode == "staging disappeared" {
-				if _, err := os.Lstat(backup); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("retained backup after failed rename: %v", err)
-				}
-			} else {
-				checkWindowsBytes(t, backup, f.original)
+			if _, err := os.Lstat(w.backup(firstHostOperation)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("retained backup without publishing an image: %v", err)
 			}
-			if mode != "staged identity changed" {
-				checkWindowsBytes(t, f.exe, f.original)
-			}
+			checkWindowsBytes(t, f.exe, f.original)
 		})
 	}
 }

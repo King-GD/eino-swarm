@@ -49,8 +49,8 @@ func TestWriteAppBundleInstallsPlistAndExecutable(t *testing.T) {
 		"NSLocalNetworkUsageDescription",
 		"NSMicrophoneUsageDescription",
 		"NSAllowsLocalNetworking",
-		"<key>CFBundleDisplayName</key>",
-		"<string>" + DisplayName + "</string>",
+		"<key>CFBundleDisplayName</key>\n\t<string>" + macBundleName + "</string>",
+		"<key>CFBundleName</key>\n\t<string>" + DisplayName + "</string>",
 		DisplayName + " lists models and talks to endpoints on your local network.",
 		DisplayName + " records audio when you use voice input.",
 	} {
@@ -126,7 +126,7 @@ func TestFinderIconMatchesTheRuntimeDockMark(t *testing.T) {
 }
 
 func TestMacInfoPlistIsValidEnoughToParse(t *testing.T) {
-	body := macInfoPlist("")
+	body := macInfoPlist("", DisplayName)
 	if !strings.HasPrefix(body, `<?xml version="1.0"`) {
 		t.Fatal("plist must be XML")
 	}
@@ -155,6 +155,14 @@ func TestPrepareBundleWritesUnderCache(t *testing.T) {
 	want := filepath.Join(dir, "zwai", "bundles") + string(filepath.Separator)
 	if !strings.HasPrefix(got, want) || !strings.HasSuffix(got, filepath.Join("FOFA One.app", "Contents", "MacOS", macBundleName)) {
 		t.Fatalf("dest %q is not an immutable cache bundle under %q", got, want)
+	}
+	contents := filepath.Dir(filepath.Dir(got))
+	plist, err := os.ReadFile(filepath.Join(contents, "Info.plist"))
+	if err != nil || !strings.Contains(string(plist), "<key>CFBundleDisplayName</key>\n\t<string>FOFA One</string>") {
+		t.Fatalf("unexpected cache bundle display name: %v\n%s", err, plist)
+	}
+	if _, err := os.Stat(filepath.Join(contents, "Resources", "en.lproj", "InfoPlist.strings")); !os.IsNotExist(err) {
+		t.Fatalf("cache bundle should use its base display name: %v", err)
 	}
 }
 
@@ -378,7 +386,7 @@ func TestWriteAppBundleRejectsBlockedIconResources(t *testing.T) {
 }
 
 func TestWriteAppBundleReportsBlockedBundlePaths(t *testing.T) {
-	for _, blocked := range []string{"MacOS", "Info.plist", "AppIcon.icns"} {
+	for _, blocked := range []string{"MacOS", "Info.plist", "AppIcon.icns", "en.lproj", "InfoPlist.strings"} {
 		t.Run(blocked, func(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(dir, "source")
@@ -392,13 +400,15 @@ func TestWriteAppBundleReportsBlockedBundlePaths(t *testing.T) {
 				path = filepath.Join(app, "Contents", "MacOS")
 			case "Info.plist":
 				path = filepath.Join(app, "Contents", "Info.plist")
-			default:
-				path = filepath.Join(app, "Contents", "Resources", "AppIcon.icns")
+			case "AppIcon.icns", "en.lproj":
+				path = filepath.Join(app, "Contents", "Resources", blocked)
+			case "InfoPlist.strings":
+				path = filepath.Join(app, "Contents", "Resources", "en.lproj", blocked)
 			}
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if blocked == "MacOS" {
+			if blocked == "MacOS" || blocked == "en.lproj" {
 				if err := os.WriteFile(path, []byte("blocked"), 0o644); err != nil {
 					t.Fatal(err)
 				}

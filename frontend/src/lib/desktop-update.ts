@@ -31,6 +31,7 @@ export type DesktopUpdatePhase =
   | { kind: "available"; version: string; downloadURL?: string }
   | { kind: "working"; progress?: DesktopUpdateProgress }
   | { kind: "restarting" }
+  | { kind: "restartPending"; message?: string }
   | { kind: "unsupported"; message: string; reason?: string }
   | { kind: "error"; message: string; version?: string }
 
@@ -47,7 +48,7 @@ function windowsDownload(offer: DesktopUpdateOffer): string | undefined {
 
 interface UpdateClient {
   check: (fresh: boolean) => Promise<DesktopUpdate>
-  install: (version: string) => Promise<{ status: string }>
+  install: (version: string) => Promise<{ status: string; restart_version?: string }>
   progress: (signal: AbortSignal) => Promise<DesktopUpdateProgress>
   dismissedVersion: () => string
   dismissVersion: (version: string) => void
@@ -91,13 +92,17 @@ export class DesktopUpdateController {
         if (this.disposed || id !== this.sequence) return
         this.active = null
         if (result.status === "restarting") {
-          this.paint({ kind: "restarting" })
+          this.followRestart(result.restart_version)
+          return
+        }
+        if (result.status === "pending") {
+          this.paint({ kind: "restartPending", message: result.message })
           return
         }
         const version = result.status === "available" ? result.offer?.version : undefined
         let downloadURL: string | undefined
         const offer = result.offer
-        if (version && offer && (offer.download_only || offer.asset_name?.includes("-windows-"))) {
+        if (version && offer && offer.download_only) {
           downloadURL = windowsDownload(offer)
           if (!downloadURL) {
             this.lastSuccess = null
@@ -148,10 +153,15 @@ export class DesktopUpdateController {
     const timeout = setTimeout(() => request.abort(), 5000)
     try {
       const progress = await this.client.progress(request.signal)
-      if (!this.disposed && this.phase === phase && progress.stage === "restarting") {
-        this.sequence++
-        this.active = null
-        this.paint({ kind: "restarting" })
+      if (!this.disposed && this.phase === phase) {
+        if (progress.stage === "restarting") {
+          this.active = null
+          this.followRestart(progress.restart_version)
+        } else if (progress.stage === "pending") {
+          this.sequence++
+          this.active = null
+          this.paint({ kind: "restartPending", message: progress.error })
+        }
       }
     } catch {
       // An unavailable observation leaves the original offer or error intact.
@@ -178,10 +188,9 @@ export class DesktopUpdateController {
     this.active = null
     this.paint({ kind: "working" })
     void this.client.install(version).then(
-      () => {
+      (result) => {
         if (!this.disposed && id === this.sequence) {
-          this.stopProgress()
-          this.paint({ kind: "restarting" })
+          this.followRestart(result.restart_version)
         }
       },
       (error: unknown) => {
@@ -199,23 +208,34 @@ export class DesktopUpdateController {
     void this.pollProgress(id, version)
   }
 
+  private followRestart(version?: string) {
+    // Retire the install poll before observing a Windows handoff.
+    const id = ++this.sequence
+    this.stopProgress()
+    this.paint({ kind: "restarting" })
+    if (version) void this.pollProgress(id, version)
+  }
+
   private async pollProgress(id: number, version: string) {
     const request = new AbortController()
     this.progressRequest = request
     const timeout = setTimeout(() => request.abort(), 5000)
     try {
       const progress = await this.client.progress(request.signal)
-      if (!this.disposed && id === this.sequence && this.phase.kind === "working" &&
-        progress.version === version && progress.stage !== "idle" && progress.stage !== "error") {
-        this.paint({ kind: "working", progress })
+      if (!this.disposed && id === this.sequence) {
+        if (this.phase.kind === "restarting" && progress.stage === "pending" && progress.restart_version === version) {
+          this.paint({ kind: "restartPending", message: progress.error })
+        } else if (this.phase.kind === "working" && progress.version === version &&
+          progress.stage !== "idle" && progress.stage !== "error" && progress.stage !== "pending") {
+          this.paint({ kind: "working", progress })
+        }
       }
     } catch {
-      // The install request owns the outcome. A failed observation is not a
-      // failed installation and must not enable a competing retry.
+      // A failed read neither proves a failed install nor authorizes a retry.
     } finally {
       clearTimeout(timeout)
       if (this.progressRequest === request) this.progressRequest = undefined
-      if (!this.disposed && id === this.sequence && this.phase.kind === "working") {
+      if (!this.disposed && id === this.sequence && (this.phase.kind === "working" || this.phase.kind === "restarting")) {
         this.progressTimer = setTimeout(() => { void this.pollProgress(id, version) }, 500)
       }
     }
@@ -248,7 +268,7 @@ export class DesktopUpdateController {
   }
 
   private installing() {
-    return this.phase.kind === "working" || this.phase.kind === "restarting"
+    return this.phase.kind === "working" || this.phase.kind === "restarting" || this.phase.kind === "restartPending"
   }
 
   private paint(phase: DesktopUpdatePhase) {

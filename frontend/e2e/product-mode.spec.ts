@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-test("signed-out desktop users can check for a Windows ZIP without unlocking chat", async ({ page }) => {
+test("signed-out desktop users can start an in-app Windows update without unlocking chat", async ({ page }) => {
   test.skip(process.env.ZWAI_E2E_FOFA !== "1", "requires the first-run sign-in screen")
   const name = "zwai-9.9.9-windows-arm64.zip"
   const releases = "https://github.com/LubyRuffy/eino-swarm/releases/"
@@ -12,9 +12,16 @@ test("signed-out desktop users can check for a Windows ZIP without unlocking cha
     checks.push(req.method() + " " + pathname + search)
     const offer = {
       version: "9.9.9", asset_name: name, asset_url: href,
-      page_url: releases + "tag/v9.9.9", download_only: true,
+      page_url: releases + "tag/v9.9.9",
     }
-    await route.fulfill({ json: search ? { status: "available", offer } : { status: "current" } })
+    if (pathname.endsWith("/progress")) {
+      await route.fulfill({ json: { stage: "installing", version: "9.9.9", downloaded_bytes: 4096, total_bytes: 4096 } })
+    } else if (req.method() === "POST") {
+      expect(req.postDataJSON()).toEqual({ version: "9.9.9" })
+      await route.fulfill({ json: { status: "restarting" } })
+    } else {
+      await route.fulfill({ json: search ? { status: "available", offer } : { status: "current" } })
+    }
   })
 
   await page.setViewportSize({ width: 960, height: 760 })
@@ -38,15 +45,22 @@ test("signed-out desktop users can check for a Windows ZIP without unlocking cha
     await menu.click()
     await check.click({ timeout: 5000 })
     const notice = page.getByTestId("desktop-update-popover")
-    const download = notice.getByRole("link", { name: "Download ZIP" })
-    await expect(download).toHaveAttribute("href", href)
-    await download.click({ trial: true })
-    await notice.getByRole("button", { name: "Not now" }).click()
-    await expect(notice).toBeHidden()
+    const install = notice.getByRole("button", { name: "Update and restart", exact: true })
+    await expect(notice.getByRole("link", { name: "Download ZIP" })).toHaveCount(0)
+    if (expanded) {
+      await install.press("Enter")
+      await expect(page.getByTestId("desktop-update").getByRole("status")).toContainText("will reopen")
+    } else {
+      await install.click({ trial: true })
+      await notice.getByRole("button", { name: "Not now" }).click()
+      await expect(notice).toBeHidden()
+    }
     await expect(login).toBeVisible()
     await expect(chat).toHaveJSProperty("inert", true)
   }
-  expect(checks).toEqual(["GET /api/update", "GET /api/update?fresh=1", "GET /api/update?fresh=1"])
+  expect(checks.filter(request => !request.endsWith("/progress"))).toEqual([
+    "GET /api/update", "GET /api/update?fresh=1", "GET /api/update?fresh=1", "POST /api/update",
+  ])
 })
 
 test("three clicks on the account portrait reveal model controls", async ({ page, request }) => {

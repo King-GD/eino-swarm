@@ -46,13 +46,14 @@ func verifiedHostDigest(raw string) bool {
 }
 
 // Result is what GET /api/update returns. Status is current, available,
-// restarting, unsupported, or error. Message is for the person reading the menu.
+// restarting, pending, unsupported, or error. Message is for the person reading the menu.
 type Result struct {
-	Status  string `json:"status"`
-	Reason  string `json:"reason,omitempty"`
-	Current string `json:"current,omitempty"`
-	Message string `json:"message,omitempty"`
-	Offer   *Offer `json:"offer,omitempty"`
+	Status         string `json:"status"`
+	RestartVersion string `json:"restart_version,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	Current        string `json:"current,omitempty"`
+	Message        string `json:"message,omitempty"`
+	Offer          *Offer `json:"offer,omitempty"`
 }
 
 // Checker is the desktop update feed the HTTP server calls.
@@ -85,6 +86,7 @@ type Service struct {
 	progress Progress
 	// Keep the descriptor reachable until this engine exits after a restart.
 	install *lease.Hold
+	windows *windowsHost
 }
 
 type cached struct {
@@ -130,11 +132,11 @@ func (s *Service) Check(ctx context.Context, fresh bool) Result {
 	// The phone and the window share an installer. Once the launch has
 	// been accepted this process can only report the pending restart,
 	// even if a check started before the phone confirmed the install.
-	if s.os() == "darwin" && s.Progress().Stage == "restarting" {
+	if s.installProgress().Stage == "restarting" {
 		return Result{Status: "restarting", Current: Canonical(s.Current)}
 	}
 	result := s.checkRelease(ctx, fresh)
-	if s.os() == "darwin" && s.Progress().Stage == "restarting" {
+	if s.installProgress().Stage == "restarting" {
 		return Result{Status: "restarting", Current: result.Current}
 	}
 	return result

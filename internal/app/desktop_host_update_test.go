@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/server"
@@ -76,6 +77,9 @@ func checkInstalledDesktopUpdate(t *testing.T, bin string, eligible bool) {
 			}
 			if got := a.hostUpdate.Supported(); got != tc.want {
 				t.Fatalf("paired desktop capability = %t, want %t", got, tc.want)
+			}
+			if got, want := a.updater.WindowsDesktopEnabled(), runtime.GOOS == "windows" && tc.want; got != want {
+				t.Fatalf("Windows desktop capability = %t, want %t", got, want)
 			}
 		})
 	}

@@ -35,15 +35,15 @@ var (
 // Apply downloads the offered version and swaps it over the running app.
 // desktopPIDs are window processes to close after the new app is opened.
 func (s *Service) Apply(ctx context.Context, version string, desktopPIDs []int) error {
+	if s.os() == "windows" {
+		return s.applyWindowsDesktop(ctx, version)
+	}
 	return s.apply(ctx, version, func() []int { return desktopPIDs }, nil)
 }
 
 // A phone and a local window share one reservation, bundle lock, download
 // and rollback path. Only the phone needs a receipt across engine lifetimes.
 func (s *Service) apply(ctx context.Context, version string, windows func() []int, phone *macAttempt) (err error) {
-	if s.os() == "windows" {
-		return errors.New("download the Windows ZIP and replace the closed application manually")
-	}
 	want := Canonical(version)
 	if want == "" {
 		return errors.New("missing version")
@@ -244,13 +244,24 @@ func InstalledApp(exe string) (string, error) {
 }
 
 func (s *Service) download(ctx context.Context, offer *Offer, dest string, phone *HostJob) error {
+	out, err := s.downloadFile(ctx, offer, phone, func() (*os.File, error) {
+		return os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	})
+	if err != nil {
+		return err
+	}
+	return out.Close()
+}
+
+// The caller may keep this exact staging handle open for archive extraction.
+func (s *Service) downloadFile(ctx context.Context, offer *Offer, phone *HostJob, create func() (*os.File, error)) (_ *os.File, err error) {
 	rawURL := offer.AssetURL
 	if AllowedDownload(rawURL) == "" {
-		return errNoAsset
+		return nil, errNoAsset
 	}
 	res, err := s.fetch(ctx, rawURL)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -259,7 +270,7 @@ func (s *Service) download(ctx context.Context, offer *Offer, dest string, phone
 		if msg == "" {
 			msg = res.Status
 		}
-		return errors.New(msg)
+		return nil, errors.New(msg)
 	}
 	s.mu.Lock()
 	if res.ContentLength > 0 {
@@ -270,26 +281,31 @@ func (s *Service) download(ctx context.Context, offer *Offer, dest string, phone
 	if phone != nil {
 		phone.ReportDownload(0, total)
 	}
-	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	out, err := create()
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			_ = out.Close()
+		}
+	}()
 	sum := sha256.New()
 	body := downloadReader{Reader: res.Body, service: s, phone: phone}
 	n, err := io.Copy(io.MultiWriter(out, sum), io.LimitReader(body, maxZipBytes+1))
-	if err := errors.Join(err, out.Close()); err != nil {
-		return err
+	if err != nil {
+		return nil, err
 	}
 	if n > maxZipBytes {
-		return errors.New("the update is larger than this installer accepts")
+		return nil, errors.New("the update is larger than this installer accepts")
 	}
 	if total > 0 && n != total {
-		return errors.New("the update size differs from its advertised length")
+		return nil, errors.New("the update size differs from its advertised length")
 	}
 	if offer.digest != "" && !strings.EqualFold(offer.digest, "sha256:"+hex.EncodeToString(sum.Sum(nil))) {
-		return errors.New("the archive does not match its release digest")
+		return nil, errors.New("the archive does not match its release digest")
 	}
-	return nil
+	return out, nil
 }
 
 func unzipApp(zipPath, dest string) error {

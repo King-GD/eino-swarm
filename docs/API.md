@@ -297,8 +297,8 @@ closable neutral notice. Other systems, and a build whose version is not
 }
 ```
 
-`status` is `available`, `current`, `restarting`, `unsupported`, or `error`.
-After an accepted launch, the outgoing Mac engine returns `restarting`
+`status` is `available`, `current`, `restarting`, `pending`, `unsupported`, or `error`.
+After an accepted launch, the outgoing Mac or Windows engine returns `restarting`
 with its running version and no offer. This includes an update started
 from a phone. Only the successor can confirm completion. `reason` is set
 to `development` when an unversioned desktop build returns `unsupported`.
@@ -308,13 +308,13 @@ the running version and no offer, before reading the release cache or feed.
 without a matching package triggers a search of public, stable releases for the
 newest compatible version. `current` means there is no newer matching package.
 
-macOS offers `zwai-<version>-darwin-<arch>.zip`. On Windows the offer has
-`download_only: true` and names `zwai-<version>-windows-<arch>.zip` for the
-running process (amd64 or arm64). The release tag, file name and GitHub
-download URL must agree. Only an explicit click opens that URL in the system
-browser. The Windows desktop menu does not request installation or poll
-installation progress. [Paired host updates](#paired-host-updates) use the
-encrypted connection and their own confirmation and status operations.
+macOS offers `zwai-<version>-darwin-<arch>.zip`. Windows offers
+`zwai-<version>-windows-<arch>.zip` for the running process (amd64 or arm64).
+The release tag, file name and GitHub download URL must agree. The native
+Windows window can install an official asset with a valid SHA-256 digest.
+Legacy manual offers carry `download_only: true`. An explicit click opens
+that ZIP in the system browser. [Paired host updates](#paired-host-updates) use
+the encrypted connection and their own confirmation and status operations.
 
 ### `POST /api/update`
 
@@ -322,20 +322,29 @@ encrypted connection and their own confirmation and status operations.
 { "version": "1.2.4" }
 ```
 
-Windows rejects this operation with `409` before network access or any install
-state change. Temporary Mac copies reject even a previously confirmed offer
+An eligible Windows install is available through a loopback desktop engine.
+It uses the same local-origin trust model as Mac. Windows checks and progress
+return `unsupported` and `idle` respectively outside the local desktop
+engine boundary. An install request outside that boundary receives `403`.
+Windows requires the version previously offered by the desktop check. The engine
+rechecks the version, official asset identity and digest before downloading.
+The installer protects the verified archive and executable through launch,
+and the successor confirms the installed executable identity after recovery.
+Temporary Mac copies reject even a previously confirmed offer
 with `409` and `code: "temporary_mac_app"` before taking the bundle lock.
 The client shows reopening instructions and removes the install retry.
-On an installed Mac it downloads the asset, replaces `zwai.app`, opens the new app,
-and asks registered old desktop windows to quit. The launch command creates
+The Mac installer replaces `zwai.app` and closes registered old desktop
+windows after launch. The Windows installer replaces `zwai.exe` and uses the
+existing engine handoff to retire old windows. The launch command creates
 a new instance with the same absolute data directory and offline mode. If
 that command fails, the previous app is restored and old windows stay open.
-`200` is `{ "status": "restarting" }`: the launch request was accepted;
-it does not attest that the new window or engine is already ready.
-Parallel installs for the same app bundle return `409` with `code: "update_busy"`,
+`200` is `{ "status": "restarting" }` and confirms native launch acceptance.
+Windows returns `restart_version` for the installed version. The successor
+confirms readiness through the existing engine handoff and restore.
+Parallel desktop and paired installs for the same application target return `409` with `code: "update_busy"`,
 including requests through different engine data directories. The lock remains
 held while restarting and until the old engine exits; failed installation or
-launch/rollback releases it for retry. Different app bundles are independent.
+launch/rollback releases it for retry. Different installations are independent.
 Release metadata requests have a 30-second total timeout. Installer downloads
 have a separate 30-minute total timeout and a 30-second response-header limit;
 cancelling the installation request can end either earlier.
@@ -346,7 +355,7 @@ is not JSON.
 ### `GET /api/update/progress`
 
 Reads this engine's current installation snapshot without starting an update
-check or installation. When opening a cached Mac offer or resolving a busy
+check or installation. When opening a cached desktop offer or resolving a busy
 install response, the desktop reads this snapshot to check for a restart
 initiated elsewhere. While `POST /api/update` is pending, the desktop polls
 the snapshot to display progress.
@@ -360,12 +369,17 @@ the snapshot to display progress.
 }
 ```
 
-`stage` is `idle`, `checking`, `downloading`, `installing`, `restarting`, or
-`error`. `version` identifies the attempted version when known; `error` is set
-for a failed attempt. Both byte counts are always present. `total_bytes: 0`
+`stage` is `idle`, `checking`, `downloading`, `installing`, `restarting`,
+`pending`, or `error`. `version` identifies the attempted version when known.
+`error` explains a failed attempt or a changed Windows target. Both byte counts are always present. `total_bytes: 0`
 means the response did not supply a known size; the UI then shows downloaded
 bytes without inventing a percentage. `installing` follows a completed download;
-`restarting` still means launch acceptance, not window readiness.
+`restarting` means launch acceptance. For a Windows desktop update, progress
+and `GET /api/update` include `restart_version` during the receipt's one-minute
+wait and report `pending` if the outgoing engine still serves requests when
+that wait expires. A reloaded window can display the same state. The user can
+open the installed executable with the original startup arguments. The lock
+stays held and a later successor can still complete the handoff.
 
 The pending POST's result remains authoritative. A failed progress read does
 not mean installation failed. The desktop cancels a progress read after five

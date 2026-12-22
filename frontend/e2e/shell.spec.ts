@@ -778,11 +778,11 @@ test("desktop shell shows the build and asks before installing a release", async
   const trigger = page.getByTestId("desktop-update-trigger")
   await expect(trigger).toHaveAttribute(
     "aria-label",
-    "Version 9.9.9 is available. Update?",
+    "Version 9.9.9 is available.",
   )
   await trigger.click()
   await expect(popover.getByRole("status")).toHaveText("Update v9.9.9")
-  await popover.getByRole("button", { name: "Update", exact: true }).click()
+  await popover.getByRole("button", { name: "Update and restart", exact: true }).click()
   await expect(notice.getByRole("status")).toHaveText(
     "Installing the update. FOFA One will reopen.",
   )

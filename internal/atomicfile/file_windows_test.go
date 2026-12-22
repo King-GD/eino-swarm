@@ -71,3 +71,58 @@ func TestWindowsPathsKeepLongAndNetworkIdentities(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsProtectedHandleExcludesWritesAndDeletes(t *testing.T) {
+	dir := t.TempDir()
+	path, target := filepath.Join(dir, "staged"), filepath.Join(dir, "installed")
+	if err := os.WriteFile(target, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := CreateProtected(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staged.Close()
+	assertWindowsWriterBlocked(t, path)
+	if err := staged.Close(); err != nil {
+		t.Fatal(err)
+	}
+	held, err := OpenProtected(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	assertWindowsWriterBlocked(t, path)
+	if err := os.Remove(path); err == nil {
+		t.Fatal("deletion succeeded while staging file was protected")
+	}
+	blockingReader, err := os.Open(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blockingReader.Close()
+	if err := ReplaceHandle(held, target); err == nil {
+		t.Fatal("replacement succeeded despite a destination reader excluding deletion")
+	}
+	if got, err := ReadFile(target); err != nil || string(got) != "old" {
+		t.Fatalf("failed replacement changed the installed file: %q, %v", got, err)
+	}
+}
+
+func assertWindowsWriterBlocked(t *testing.T, path string) {
+	t.Helper()
+	name, err := recordPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The probe shares all access so only the held file's share mode can deny it.
+	writer, err := windows.CreateFile(name, windows.GENERIC_WRITE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err == nil {
+		windows.CloseHandle(writer)
+	}
+	if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		t.Fatalf("opening a writer returned %v", err)
+	}
+}

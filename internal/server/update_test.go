@@ -273,3 +273,116 @@ func TestUpdateProgressWithoutAReporterIsIdle(t *testing.T) {
 		}
 	}
 }
+
+type windowsUpdateStub struct {
+	updateStub
+	checks, installs int
+	progress         update.Progress
+}
+
+func (*windowsUpdateStub) WindowsDesktopEnabled() bool { return true }
+
+func (s *windowsUpdateStub) CheckWindowsDesktop(context.Context, bool) update.Result {
+	s.checks++
+	return s.result
+}
+
+func (s *windowsUpdateStub) Apply(ctx context.Context, version string, pids []int) error {
+	if version != "1.2.4" || len(pids) != 0 {
+		return fmt.Errorf("incorrect Windows install input: %s %v", version, pids)
+	}
+	s.installs++
+	return s.updateStub.Apply(ctx, version, pids)
+}
+
+func (s *windowsUpdateStub) Progress() update.Progress { return s.progress }
+
+func TestWindowsDesktopUpdateUsesLocalOriginAndProjectsRestart(t *testing.T) {
+	base, eng := testTerminalServer(t)
+	feed := &windowsUpdateStub{
+		updateStub: updateStub{result: update.Result{Status: "available", Offer: &update.Offer{Version: "1.2.4"}}},
+		progress:   update.Progress{Stage: "downloading", Version: "1.2.4", DownloadedBytes: 10, TotalBytes: 20},
+	}
+	const local = "http://127.0.0.1:8888"
+	const here = "127.0.0.1:9876"
+	request := func(s *Server, method, path, target, origin, addr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target+path, strings.NewReader(`{"version":"1.2.4"}`))
+		req.RemoteAddr = addr
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	for _, mode := range []string{ModeEngine, ModeDesktop, ModeWeb} {
+		s, err := New(Options{Engine: eng, Logger: base.log, Mode: mode, Updater: feed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct{ target, origin, addr string }{
+			{local, "https://foreign.invalid", here},
+			{local, local, "192.0.2.1:1234"},
+			{"http://192.0.2.2:8888", "", here},
+		} {
+			rec := request(s, "POST", "/api/update", tc.target, tc.origin, tc.addr)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("%s accepted non-local install: %d %s", mode, rec.Code, rec.Body.String())
+			}
+		}
+		install := func(origin string) *httptest.ResponseRecorder {
+			return request(s, "POST", "/api/update", local, origin, here)
+		}
+		check := func(path string) *httptest.ResponseRecorder {
+			return request(s, "GET", path, local, "", here)
+		}
+		if mode == ModeWeb {
+			count := feed.installs
+			if rec := install(local); rec.Code != http.StatusForbidden || feed.installs != count {
+				t.Fatalf("web mode admitted a Windows install: %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := check("/api/update"); !strings.Contains(rec.Body.String(), "unsupported") {
+				t.Fatalf("web mode exposed an install offer: %s", rec.Body.String())
+			}
+			if rec := check("/api/update/progress"); !strings.Contains(rec.Body.String(), "idle") {
+				t.Fatalf("web mode exposed install progress: %s", rec.Body.String())
+			}
+			continue
+		}
+		feed.result = update.Result{Status: "available", Offer: &update.Offer{Version: "1.2.4"}}
+		if rec := check("/api/update?fresh=1"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "available") ||
+			rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("local check: %d %s", rec.Code, rec.Body.String())
+		}
+		release, err := s.HoldHostUpdate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := install(local)
+		release()
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "update_busy") {
+			t.Fatalf("phone reservation bypassed: %d %s", rec.Code, rec.Body.String())
+		}
+		feed.err = io.ErrUnexpectedEOF
+		if rec := install(local); rec.Code != http.StatusConflict {
+			t.Fatalf("install error: %d %s", rec.Code, rec.Body.String())
+		}
+		feed.err = nil
+		if rec := install(""); rec.Code != http.StatusOK ||
+			!strings.Contains(rec.Body.String(), `"restart_version":"1.2.4"`) {
+			t.Fatalf("local retry: %d %s", rec.Code, rec.Body.String())
+		}
+		feed.result = update.Result{Status: "pending", RestartVersion: "1.2.4"}
+		feed.progress = update.Progress{Stage: "pending", Version: "1.2.4", RestartVersion: "1.2.4"}
+		for _, path := range []string{"/api/update", "/api/update/progress"} {
+			if rec := check(path); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"pending"`) ||
+				!strings.Contains(rec.Body.String(), `"restart_version":"1.2.4"`) {
+				t.Fatalf("restart readback from %s: %d %s", path, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	if feed.installs != 4 || feed.checks != 4 {
+		t.Fatalf("unexpected calls crossed the local boundary: installs=%d checks=%d", feed.installs, feed.checks)
+	}
+}
