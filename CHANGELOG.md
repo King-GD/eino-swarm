@@ -24,6 +24,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   user-bubble band (`max-w-[85%]`) with composer-matched framing and
   auto-growing height instead of collapsing to a narrow fixed-row box.
 
+- Cloud tool activity now uses distinct icons for in-progress, completed,
+  failed and cancelled requests while keeping the theme status colors.
+  In-progress local and cloud tool rows both show a spinning indicator in the
+  theme's running color.
 - Desktop quote comments keep keyboard focus styling and survive input method
   cancellation and provider changes. Selecting text in an opened annotation
   restores message actions on desktop.
