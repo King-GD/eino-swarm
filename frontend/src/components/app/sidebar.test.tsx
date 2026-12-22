@@ -618,6 +618,8 @@ describe("Sidebar pin and folders", () => {
     fireEvent.mouseEnter(more)
     const tooltip = screen.getByRole("tooltip")
     expect(tooltip).toHaveTextContent("More")
+    expect(tooltip).toHaveClass("border", "border-popover-foreground", "bg-popover", "text-popover-foreground", "rounded-none", "[box-shadow:none]")
+    expect(tooltip).not.toHaveClass("data-[state=closed]:animate-out")
     expect(screen.getByTestId("conversation-list")).not.toContainElement(tooltip)
     fireEvent.mouseLeave(more)
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()

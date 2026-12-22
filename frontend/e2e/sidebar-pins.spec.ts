@@ -75,14 +75,38 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   if (record) await page.screenshot({ path: info.outputPath(`${name}.png`), animations: "disabled" })
 }
 
-async function expectMoreTooltip(page: Page) {
-  const tip = page.getByRole("tooltip", { name: "更多" })
+async function expectMoreTooltip(page: Page, theme: "light" | "dark", name = "更多") {
+  const tip = page.getByRole("tooltip", { name })
   await expect(tip).toBeVisible()
-  await expect(tip).toHaveCSS("border", "1px solid rgb(17, 17, 17)")
-  await expect(tip).toHaveCSS("background-color", "rgb(255, 255, 255)")
-  await expect(tip).toHaveCSS("color", "rgb(17, 17, 17)")
+  const { backgroundColor, color } = await page.evaluate(() => {
+    const swatch = document.createElement("span")
+    swatch.hidden = true
+    swatch.style.backgroundColor = "hsl(var(--popover))"
+    swatch.style.color = "hsl(var(--popover-foreground))"
+    document.body.append(swatch)
+    const { backgroundColor, color } = getComputedStyle(swatch)
+    swatch.remove()
+    return { backgroundColor, color }
+  })
+  await expect(tip).toHaveCSS("background-color", backgroundColor)
+  await expect(tip).toHaveCSS("border", `1px solid ${color}`)
+  await expect(tip).toHaveCSS("color", color)
   await expect(tip).toHaveCSS("border-radius", "0px")
   await expect(tip).toHaveCSS("box-shadow", "none")
+
+  // Chromium serializes the computed HSL colors as RGB channels.
+  const [backgroundLevel, textLevel] = [backgroundColor, color].map(value => {
+    const [red, green, blue] = value.match(/\d+/g)!.map(Number)
+    return (red + green + blue) / 3
+  })
+  if (theme === "light") {
+    expect(backgroundLevel).toBe(255)
+    expect(textLevel).toBeLessThan(128)
+  } else {
+    expect(backgroundLevel).toBeLessThan(128)
+    expect(textLevel).toBeGreaterThan(128)
+  }
+  return tip
 }
 
 test.use({
@@ -136,7 +160,7 @@ test("pins, folds, reloads and unpins either copy without affecting project pins
   await expect(page.getByRole("tooltip")).toHaveCount(0)
   await screenshot(page, info, "01-only-hovered-row")
   await more(firstRecent).hover()
-  await expectMoreTooltip(page)
+  await expectMoreTooltip(page, "light")
   await screenshot(page, info, "02-more-tooltip-light")
   await chats.hover()
   await expect(page.getByRole("tooltip")).toHaveCount(0)
@@ -146,7 +170,7 @@ test("pins, folds, reloads and unpins either copy without affecting project pins
 
   await firstRecent.hover()
   await more(firstRecent).hover()
-  await expectMoreTooltip(page)
+  await expectMoreTooltip(page, "light")
   await more(firstRecent).click()
   await expect(menu(page).getByRole("menuitem")).toHaveText(["置顶", "重命名", "导出与分享", "删除"])
   await expect(page.getByRole("tooltip")).toHaveCount(0)
@@ -223,7 +247,7 @@ test("pins, folds, reloads and unpins either copy without affecting project pins
   await expectTheme(page, "dark")
   await firstPin.hover()
   await more(firstPin).hover()
-  await expectMoreTooltip(page)
+  await expectMoreTooltip(page, "dark")
   await screenshot(page, info, "07-more-tooltip-dark")
   await firstPin.getByTestId("row-label").click()
   await expect(firstPin).toHaveAttribute("aria-current", "true")
@@ -349,6 +373,8 @@ test("pins, folds, reloads and unpins either copy without affecting project pins
 })
 
 test("shows the complete pinned section while Recents keeps its preview and drag order", async ({ page, seed }, info) => {
+  await followSystemTheme(page, { palette: "zwai" })
+  await page.emulateMedia({ colorScheme: "light" })
   const saved: string[] = []
   for (let index = 1; index <= 6; index++) {
     const id = await seed.thread(`Pinned topic ${index}`)
@@ -388,8 +414,9 @@ test("shows the complete pinned section while Recents keeps its preview and drag
   expect(area.y + area.height - bottom.y - bottom.height).toBeLessThan(7)
   await page.mouse.move(bottom.x + bottom.width / 2, bottom.y + bottom.height / 2)
   await more(bottomRow).hover()
-  const tip = page.getByRole("tooltip", { name: "More" })
-  await expect(tip).toBeVisible()
+  await expectTheme(page, "light")
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "zwai")
+  const tip = await expectMoreTooltip(page, "light", "More")
   await expect(tip).toHaveAttribute("data-side", "top")
   const bounds = (await tip.boundingBox())!
   expect(bounds.y).toBeGreaterThanOrEqual(area.y)
@@ -398,4 +425,7 @@ test("shows the complete pinned section while Recents keeps its preview and drag
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize()!.width)
   expect(await scrollArea.getByRole("tooltip").count()).toBe(0)
   await screenshot(page, info, "12-tooltip-at-scroll-bottom")
+  await page.emulateMedia({ colorScheme: "dark" })
+  await expectTheme(page, "dark")
+  await expectMoreTooltip(page, "dark", "More")
 })

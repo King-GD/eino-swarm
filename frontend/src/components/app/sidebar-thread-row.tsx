@@ -1,4 +1,3 @@
-import * as Tooltip from "@radix-ui/react-tooltip"
 import { Clock, MoreHorizontal, Pencil, Pin, PinOff, Share2, Trash2 } from "lucide-react"
 import { useRef, useState } from "react"
 
@@ -10,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { SidebarKindSlot, sidebarRowClass } from "@/components/app/sidebar-slots"
 import { StatusDot } from "@/components/app/transcript"
 import { AskMark } from "@/components/app/ask-mark"
@@ -143,8 +143,8 @@ export function SidebarThreadRow({
           {thread.title || t("sidebar.untitled")}
         </span>
       </button>
-      <Tooltip.Provider disableHoverableContent>
-        <Tooltip.Root
+      <TooltipProvider disableHoverableContent>
+        <Tooltip
           open={showMoreTooltip}
           onOpenChange={(open) => {
             if (!open) setTooltipAnchor(undefined)
@@ -157,7 +157,7 @@ export function SidebarThreadRow({
             }}
           >
             <DropdownMenuTrigger asChild>
-              <Tooltip.Trigger asChild>
+              <TooltipTrigger asChild>
                 <Button
                   ref={moreButton}
                   variant="ghost"
@@ -179,7 +179,7 @@ export function SidebarThreadRow({
                 >
                   <MoreHorizontal />
                 </Button>
-              </Tooltip.Trigger>
+              </TooltipTrigger>
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
@@ -231,20 +231,19 @@ export function SidebarThreadRow({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Tooltip.Portal>
-            <Tooltip.Content
-              side="bottom"
-              align="end"
-              sideOffset={4}
-              collisionPadding={2}
-              collisionBoundary={tooltipAnchor?.closest("[data-sidebar-thread-scroll]") ?? undefined}
-              className="wb-sidebar-more-tooltip pointer-events-none z-50 whitespace-nowrap px-1.5 py-0.5 text-xs"
-            >
-              {t("sidebar.more")}
-            </Tooltip.Content>
-          </Tooltip.Portal>
-        </Tooltip.Root>
-      </Tooltip.Provider>
+          <TooltipContent
+            variant="bordered"
+            side="bottom"
+            align="end"
+            sideOffset={4}
+            collisionPadding={2}
+            collisionBoundary={tooltipAnchor?.closest("[data-sidebar-thread-scroll]") ?? undefined}
+            className="pointer-events-none whitespace-nowrap px-1.5 py-0.5 text-xs"
+          >
+            {t("sidebar.more")}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
       {source ? <SidebarScheduleSource source={source} onOpen={onOpen} /> : null}
     </div>
   )
