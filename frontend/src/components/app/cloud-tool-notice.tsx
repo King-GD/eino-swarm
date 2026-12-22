@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Cloud } from "lucide-react"
+import { AlertTriangle, Ban, Cloud, Loader2 } from "lucide-react"
 
 import { gatewayToolPublicInput, gatewayToolQuery } from "@/lib/cloud-tool-arguments"
 import { cloudToolSummary, gatewayToolDisplay, gatewayToolHeading } from "@/lib/cloud-tool"
@@ -14,6 +14,14 @@ const statusColors = {
   cancelled: "text-muted-foreground",
 }
 
+const statusIcons = {
+  started: Loader2,
+  running: Loader2,
+  completed: Cloud,
+  failed: AlertTriangle,
+  cancelled: Ban,
+} as const
+
 export function CloudToolNotice({ block, reveal }: { block: Block; reveal?: boolean }) {
   const t = useT()
   const [opened, setOpened] = useState(false)
@@ -25,6 +33,8 @@ export function CloudToolNotice({ block, reveal }: { block: Block; reveal?: bool
   const status = gateway ? tool.status : undefined
   const color = typeof status === "string" && Object.hasOwn(statusColors, status)
     ? statusColors[status as keyof typeof statusColors] : "text-muted-foreground"
+  const Icon = typeof status === "string" && Object.hasOwn(statusIcons, status)
+    ? statusIcons[status as keyof typeof statusIcons] : Cloud
   const raw = gateway && typeof tool.arguments === "string" ? tool.arguments : ""
   const input = display ? undefined : gatewayToolPublicInput(raw)
   const details = display
@@ -38,7 +48,7 @@ export function CloudToolNotice({ block, reveal }: { block: Block; reveal?: bool
   return (
     <div data-testid="cloud-tool-notice" role={gateway ? "status" : undefined}
       className="flex min-w-0 items-center gap-2 px-2 py-1 text-(length:--chrome-font-size) text-muted-foreground">
-      <Cloud aria-hidden className={`size-3.5 shrink-0 ${color}`} />
+      <Icon aria-hidden className={`size-3.5 shrink-0 ${color}${status === "started" || status === "running" ? " animate-spin motion-reduce:animate-none" : ""}`} />
       <div className="min-w-0 flex-1 space-y-1 break-words">
         <p className="whitespace-pre-wrap">
           <span className="font-medium text-foreground">
