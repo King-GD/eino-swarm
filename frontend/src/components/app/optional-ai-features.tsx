@@ -32,18 +32,18 @@ export function OptionalAIFeatures({ settings, onChange, onFlush, query }: Props
   const translation = swarm.selection_translation !== false
   return <SettingsSection icon={<Sparkles aria-hidden="true" />} title={t("aiFeatures.title")}>
     <FeatureSwitch query={query} label={t("settings.swarm.autoTitle")}
-      description={t("aiFeatures.titleHint")} note={t(gateway ? "aiFeatures.gatewayNamingModel" : "aiFeatures.namingModel")}
+      description={t("aiFeatures.titleHint")} note={gateway ? t("aiFeatures.gatewayNamingModel") : undefined}
       enabled={title} ready={configured !== false} onChange={auto_title => update({ auto_title })} />
     <FeatureSwitch query={query} label={t("settings.swarm.predictions")} description={t("aiFeatures.predictionHint")}
       enabled={prediction} ready={configured !== false} onChange={composer_predictions => update({ composer_predictions })}>
-      <FunctionalModelField role="conversation" prediction settings={settings} onChange={onChange} />
+      {!policy?.configurable && <FunctionalModelField role="conversation" prediction settings={settings} onChange={onChange} />}
     </FeatureSwitch>
     <FeatureSwitch query={query} label={t("aiFeatures.graph")} description={t("aiFeatures.graphHint")}
       enabled={graph} onChange={graph => update({ graph })} />
     <FeatureSwitch query={query} label={t("modelPolicy.translation")} description={t("aiFeatures.translationHint")}
       enabled={translation} ready={configured !== false && policyAllows(policy, "translation")}
       onChange={selection_translation => update({ selection_translation })}>
-      <FunctionalModelField role="translation" settings={settings} onChange={onChange} />
+      {!policy?.configurable && <FunctionalModelField role="translation" settings={settings} onChange={onChange} />}
     </FeatureSwitch>
     {(["input", "output"] as const).map(kind => {
       const role = kind === "input" ? "transcription" : "speech"

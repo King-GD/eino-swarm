@@ -2,9 +2,9 @@ package engine
 
 import "github.com/LubyRuffy/eino-swarm/internal/provider"
 
-func (e *Engine) applyRoleModel(providerID, role, fallbackProvider, fallbackModel string) (string, string) {
-	ref, configured := e.pool.ConversationRoleSelection(role, providerID, fallbackProvider, fallbackModel)
-	if configured && ref.Model == "" {
+func (e *Engine) compactModel(providerID, model string) (string, string) {
+	ref, selected := e.pool.ConversationRoleSelection("compact", providerID, providerID, model)
+	if selected && ref.Model == "" {
 		return "", ""
 	}
 	return ref.ProviderID, ref.Model

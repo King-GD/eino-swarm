@@ -49,8 +49,8 @@ func TestRoleBindingsFollowPresetUntilExplicitlyOverridden(t *testing.T) {
 	}
 	cfg.Product.Mode = config.ProductModeLocal
 	cfg.Models.Providers[0].Model = "personal"
-	if ref, configured := p.RoleSelection("title", "own", "fallback"); configured || ref.Model != "fallback" {
-		t.Fatal("LOCAL inherited preset")
+	if ref, configured := p.RoleSelection("title", "own", "fallback"); !configured || ref.Model != "server-model" || ref.ProviderID != other.id {
+		t.Fatalf("LOCAL missed the signed-in namer: %+v", ref)
 	}
 	prov, err := p.ResolveModel(src.id, "server-model")
 	if err != nil || prov.ID != src.id || prov.Model != "server-model" || prov.APIKey != "private" || prov.BaseURL != "https://two.invalid/v1" {
@@ -299,8 +299,8 @@ func TestLocalFunctionalBindingUsesTheAuthorizedCatalog(t *testing.T) {
 	p := New(cfg)
 	const gatewayID = config.AccountSourcePrefix + "abcdefabcdefabcdefabcdefabcdefab"
 	gateway, err := NewAccountSource(gatewayID, "服务器", "https://gateway.invalid/client/models/v1/gateway", "still-signed-in", Catalog{
-		Names: []string{"translator"},
-		Types: map[string]string{"translator": "chat"},
+		Names: []string{"chat", "translator"},
+		Types: map[string]string{"chat": "chat", "translator": "chat"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -314,8 +314,8 @@ func TestLocalFunctionalBindingUsesTheAuthorizedCatalog(t *testing.T) {
 	if err != nil || !on || target.ID != gatewayID || target.Model != "translator" || target.APIKey != "still-signed-in" {
 		t.Fatalf("translation=%+v on=%v err=%v", target, on, err)
 	}
-	if ref, configured := p.RoleSelection("title", "own", "personal"); configured || ref.Model != "personal" {
-		t.Fatal("an explicit translation binding became the title preset")
+	if ref, configured := p.RoleSelection("title", "own", "personal"); !configured || ref.ProviderID != gatewayID || ref.Model != "chat" {
+		t.Fatalf("legacy source without a title assignment should use its chat default: %+v", ref)
 	}
 	p.SetAccountSource(nil)
 	if _, on, err := p.RoleProvider("translation"); !on || !errors.Is(err, ErrAccountLoginRequired) {

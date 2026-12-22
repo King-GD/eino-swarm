@@ -11,7 +11,7 @@ export type ModelPolicy = {
   configurable: boolean
   ready: boolean
   scope: string
-  defaults?: Partial<Record<ModelRole, ModelRef>>
+  defaults?: Partial<Record<ModelRole | "composer_prediction", ModelRef>>
   bindings?: Partial<Record<ModelRole | "composer_prediction", ModelRef>>
   roles?: { id: string; enabled: boolean; label: string }[]
   /** Typed names omitted from the conversation list, one entry per signed-in catalog. */

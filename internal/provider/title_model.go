@@ -8,6 +8,14 @@ import (
 
 // AutomaticTitleModel resolves the default namer for work without a conversation.
 func (p *Pool) AutomaticTitleModel() (ref config.ModelRef, role string, fixed bool, err error) {
+	if p.localExecution() {
+		if ref, selected := p.RoleSelection("title", "", ""); selected {
+			if ref.Model == "" {
+				return ref, "", false, ErrModelPolicy
+			}
+			return ref, "title", p.UsesFixedChatRole(ref.ProviderID, "title", ref.Model), nil
+		}
+	}
 	if p.localExecution() || p.mock && p.activeAccount() == nil {
 		prov, err := p.ResolveModel("", "")
 		return config.ModelRef{ProviderID: prov.ID, Model: prov.Model}, "conversation", false, err
