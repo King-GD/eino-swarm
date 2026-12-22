@@ -2,7 +2,7 @@ import { ApiError, api } from "@/lib/api"
 import { resolveLocale, t, type LocalePref } from "@/lib/i18n"
 import { askStatusFromTranscript, completeAskAnswers } from "@/lib/transcript-ask"
 import { MANAGER_ID, type TranscriptState } from "@/lib/transcript"
-import { setThreadRunning } from "@/lib/thread-title"
+import { mergeThreadPatch, setThreadRunning } from "@/lib/thread-title"
 import type { Meta, Thread, ThreadStatus } from "@/lib/types"
 import { applyAcceptedAsks, finishAskSubmission, trackAskSubmission } from "./thread-history"
 
@@ -81,7 +81,7 @@ export function planAskActions(
   }
   const patchThreads = (id: string, updated: Thread) =>
     set((s) => ({
-      threads: s.threads.map((t) => (t.id === id ? { ...t, ...updated } : t)),
+      threads: s.threads.map((t) => (t.id === id ? mergeThreadPatch(t, updated) : t)),
       error: undefined,
     }))
 

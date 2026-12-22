@@ -9,7 +9,6 @@ function shownComposerModel(
   return composerRequestModel(state.models, thread?.provider_id || state.meta?.default_provider, thread?.model)
 }
 
-import { applyPinnedOrder } from "@/lib/reorder"
 import {
   applyAppearance,
   normalizeAppearance,
@@ -46,9 +45,7 @@ import {
   type LocalePref,
 } from "@/lib/i18n"
 import type { SendImage } from "@/lib/paste-image"
-import {
-  setThreadRunning,
-} from "@/lib/thread-title"
+import { mergeThreadPatch, setThreadRunning } from "@/lib/thread-title"
 import {
   emptyTranscript,
   MANAGER_ID,
@@ -81,7 +78,7 @@ import { steerInjectActions } from "./app-steer"
 import { dropQueued, withRunningClock } from "./app-stream"
 import { loadOpenedThread, type OpenThreadStream } from "./app-open"
 import { turnControlActions } from "./app-turn-controls"
-import { applyThreadListing } from "./app-thread-list"
+import { applyThreadListing, newThreadPins, threadListActions, type ThreadPins } from "./app-thread-list"
 import {
   bumpFollowups,
   dropMatchingFollowups,
@@ -119,6 +116,7 @@ export interface AppState extends ScheduleSlice {
   models: ModelInfo[]
   modelsRevision?: number
   threads: Thread[]
+  threadPins: ThreadPins
   activeId?: string
   freshThreadId?: string
   rejectedEdit?: { threadId: string; seq: number; text: string; removeImageIds?: string[]; planningOnly?: boolean }
@@ -289,6 +287,7 @@ function switchConversation(
 export const useApp = create<AppState>((set, get, store) => ({
   models: [],
   threads: [],
+  threadPins: newThreadPins(),
   creatingThread: false,
   modelSettingsPending: false,
   setModelSettingsPending: (modelSettingsPending) => set({ modelSettingsPending }),
@@ -324,6 +323,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     // The theme menu works before /api/meta answers. A choice made meanwhile
     // is newer than whatever the reply carries.
     const themeChoice = themeChoices()
+    const baseline = get()
     try {
       const [meta, models, threads] = await Promise.all([
         api.meta().then((meta) => {
@@ -341,7 +341,10 @@ export const useApp = create<AppState>((set, get, store) => ({
         api.threads(),
         useProjects.getState().refresh(),
       ])
-      set({ meta, ...modelCatalog(models), threads })
+      if (get().threadPins.generation !== baseline.threadPins.generation) return
+      set((s) => ({
+        meta, ...modelCatalog(models), threads: applyThreadListing(s, threads, baseline),
+      }))
       await get().refreshSchedules()
       // Home page on launch. Nothing is selected: sidebar order is not
       // a remembered conversation.
@@ -355,22 +358,10 @@ export const useApp = create<AppState>((set, get, store) => ({
     }
   },
 
-  refreshThreads: async () => {
-    const baseline = get().threads
-    try {
-      const incoming = await api.threads()
-      set((s) => ({
-        threads: applyThreadListing(s.threads, incoming, s.activeId, s.status, baseline),
-      }))
-    } catch (e) {
-      set({ error: message(e) })
-    }
-    await get().refreshSchedules()
-  },
-
   /** Keep folder progress current without toasting on a dropped packet. */
   syncThreads: async () => {
-    const { threads: baseline, meta: baselineMeta, models: baselineModels, modelsRevision } = get()
+    const baseline = get()
+    const { meta: baselineMeta, models: baselineModels, modelsRevision } = baseline
     try {
       const [incoming, meta] = await Promise.all([
         api.threads(),
@@ -378,13 +369,16 @@ export const useApp = create<AppState>((set, get, store) => ({
       ])
       if (meta?.startup === "ready") void resumeThemeMigration(themeStore)
       const listed = meta && await modelCatalogForRevision(meta.models_revision, modelsRevision)
+      if (get().threadPins.generation !== baseline.threadPins.generation) return
       if (meta && dataGenerationChanged(baselineMeta?.data_generation, meta.data_generation)) {
         await useProjects.getState().refresh({ revision: meta.projects_revision })
+        if (get().threadPins.generation !== baseline.threadPins.generation) return
         clearAskSubmissions()
         set((s) => {
           const still = s.activeId != null && incoming.some((row) => row.id === s.activeId)
           return {
             threads: incoming,
+            threadPins: newThreadPins(),
             meta,
             ...(listed && s.models === baselineModels ? modelCatalog(listed) : {}),
             ...(still ? {} : {
@@ -402,7 +396,7 @@ export const useApp = create<AppState>((set, get, store) => ({
         currentMeta?.model_policy?.mode === meta?.model_policy?.mode
       const publish = meta && (currentMeta === baselineMeta || (sameMode && currentMeta?.models_revision === meta.models_revision))
       set((s) => ({
-        threads: applyThreadListing(s.threads, incoming, s.activeId, s.status, baseline),
+        threads: applyThreadListing(s, incoming, baseline),
         ...(publish ? { meta } : {}),
         ...(publish && listed && s.models === baselineModels ? modelCatalog(listed) : {}),
       }))
@@ -547,31 +541,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     }
   },
 
-  pinThread: async (id, pinned) => {
-    try {
-      const updated = await api.patchThread(id, { pinned })
-      set((s) => ({
-        threads: s.threads.map((t) => (t.id === id ? {
-          ...t,
-          pinned: updated.pinned,
-          pinned_at: updated.pinned_at,
-        } : t)),
-      }))
-    } catch (e) {
-      set({ error: message(e) })
-    }
-  },
-
-  renameThread: async (id, title) => {
-    try {
-      const updated = await api.patchThread(id, { title })
-      set((s) => ({
-        threads: s.threads.map((t) => (t.id === id ? updated : t)),
-      }))
-    } catch (e) {
-      set({ error: message(e) })
-    }
-  },
+  ...threadListActions(set, get, message),
 
   deleteThread: async (id) => {
     try {
@@ -587,17 +557,6 @@ export const useApp = create<AppState>((set, get, store) => ({
       }
     } catch (e) {
       set({ error: message(e) })
-    }
-  },
-
-  reorderThreads: async (ids) => {
-    set({ threads: applyPinnedOrder(get().threads, ids) })
-    try {
-      const listed = await api.reorderThreads(ids)
-      set({ threads: listed })
-    } catch (e) {
-      set({ error: message(e) })
-      await get().refreshThreads()
     }
   },
 
@@ -813,7 +772,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       }
       const updated = await api.patchThread(id, { goal: text })
       set((s) => ({
-        threads: s.threads.map((t) => (t.id === id ? { ...t, ...updated } : t)),
+        threads: s.threads.map((t) => (t.id === id ? mergeThreadPatch(t, updated) : t)),
         error: undefined,
       }))
       return true
@@ -829,7 +788,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     try {
       const updated = await api.patchThread(id, { goal: text, goal_edit: true })
       set((s) => ({
-        threads: s.threads.map((t) => (t.id === id ? { ...t, ...updated } : t)),
+        threads: s.threads.map((t) => (t.id === id ? mergeThreadPatch(t, updated) : t)),
         error: undefined,
       }))
       return true
@@ -846,7 +805,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       const updated = await api.patchThread(id, { goal_resume: true })
         set((s) => ({
           threads: setThreadRunning(
-            s.threads.map((t) => (t.id === id ? { ...t, ...updated } : t)),
+            s.threads.map((t) => (t.id === id ? mergeThreadPatch(t, updated) : t)),
             id,
             Boolean(updated.running),
           ),
@@ -875,7 +834,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     try {
       const got = await api.compactThread(id)
       set((s) => ({
-        threads: s.threads.map((t) => (t.id === id ? { ...t, ...got.thread } : t)),
+        threads: s.threads.map((t) => (t.id === id ? mergeThreadPatch(t, got.thread) : t)),
         usage: got.usage ?? s.usage,
         error: undefined,
       }))

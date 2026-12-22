@@ -590,6 +590,23 @@ describe("Sidebar pin and folders", () => {
     expect(recents.getByRole("button", { name: open ? "More" : "Conversations" })).toHaveFocus()
   })
 
+  it.each(["Enter", "Escape"])("clears row menu state after leaving rename with %s", (key) => {
+    setDeskDest("chats")
+    render(<Sidebar {...noop} threads={[thread("th_1", "Original")]} />)
+    const more = screen.getByRole("button", { name: "More" })
+    fireEvent.mouseEnter(more)
+    fireEvent.keyDown(more, { key: "ArrowDown" })
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    const input = screen.getByRole("textbox")
+    fireEvent.change(input, { target: { value: "Updated" } })
+    fireEvent.keyDown(input, { key })
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+    expect(screen.getByTestId("thread-row")).not.toHaveClass("bg-sidebar-accent/60")
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
+    if (key === "Enter") expect(noop.onRename).toHaveBeenCalledWith("th_1", "Updated")
+    else expect(noop.onRename).not.toHaveBeenCalled()
+  })
+
   it("shows a row-local More tooltip and dismisses it on leave or keyboard menu open", () => {
     setDeskDest("chats")
     render(<Sidebar threads={[thread("th_1", "Loose")]} {...noop} />)

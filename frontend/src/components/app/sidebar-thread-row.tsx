@@ -65,6 +65,10 @@ export function SidebarThreadRow({
   const showMoreTooltip = Boolean(tooltipAnchor) && !menuOpen
   const source = thread.schedule_source
   const canPin = Boolean(onPin)
+  const closeRowMenu = () => {
+    setMenuOpen(false)
+    setTooltipAnchor(undefined)
+  }
 
   if (editing) {
     const commit = () => {
@@ -149,7 +153,7 @@ export function SidebarThreadRow({
           <DropdownMenu
             onOpenChange={(open) => {
               setMenuOpen(open)
-              if (open) setTooltipAnchor(undefined)
+              setTooltipAnchor(undefined)
             }}
           >
             <DropdownMenuTrigger asChild>
@@ -192,6 +196,7 @@ export function SidebarThreadRow({
                     if (thread.pinned && keyboardMenu.current && moreButton.current) {
                       onKeyboardUnpin?.(moreButton.current)
                     }
+                    closeRowMenu()
                     onPin?.(thread.id, !thread.pinned)
                   }}
                 >
@@ -201,6 +206,8 @@ export function SidebarThreadRow({
               ) : null}
               <DropdownMenuItem
                 onSelect={() => {
+                  // Entering the editor unmounts the menu before its close callback.
+                  closeRowMenu()
                   setDraft(thread.title)
                   setEditing(true)
                 }}
@@ -208,11 +215,17 @@ export function SidebarThreadRow({
                 <Pencil />
                 {t("sidebar.rename")}
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => openConversationExport(thread.id)}>
+              <DropdownMenuItem onSelect={() => {
+                closeRowMenu()
+                openConversationExport(thread.id)
+              }}>
                 <Share2 />
                 {t("export.open")}
               </DropdownMenuItem>
-              <DropdownMenuItem destructive onSelect={() => onDelete(thread.id)}>
+              <DropdownMenuItem destructive onSelect={() => {
+                closeRowMenu()
+                onDelete(thread.id)
+              }}>
                 <Trash2 />
                 {t("sidebar.delete")}
               </DropdownMenuItem>

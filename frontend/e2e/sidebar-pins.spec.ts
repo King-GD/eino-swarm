@@ -253,6 +253,25 @@ test("pins, folds, reloads and unpins either copy without affecting project pins
   await expect(secondPin).toHaveCount(0)
   expect(await ids(recents)).toEqual(original)
 
+  await expect(secondRecent).not.toHaveAttribute("aria-current", "true")
+  await chats.hover()
+  const idle = await secondRecent.evaluate(el => getComputedStyle(el).backgroundColor)
+  for (const [key, name, saved, screenshotName] of [
+    ["Enter", "待办清单更新", "待办清单更新", "13-rename-saved"],
+    ["Escape", "这次修改应取消", "待办清单更新", "14-rename-cancelled"],
+  ]) {
+    await openMenu(page, secondRecent)
+    await item(page, "重命名").click()
+    const editor = recents.getByRole("textbox")
+    await editor.fill(name)
+    await editor.press(key)
+    await expect(secondRecent.getByTestId("row-label")).toHaveText(saved)
+    await chats.hover()
+    await expect(secondRecent).toHaveCSS("background-color", idle)
+    await expect(more(secondRecent)).toHaveCSS("opacity", "0")
+    await screenshot(page, info, screenshotName)
+  }
+
   await openMenu(page, firstPin)
   await item(page, "取消置顶").click()
   await expect(pinned).toHaveCount(0)

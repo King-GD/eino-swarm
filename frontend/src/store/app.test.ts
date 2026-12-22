@@ -45,6 +45,7 @@ beforeEach(() => {
   fake.metaBody = undefined
   useApp.setState({
     threads: [],
+    threadPins: useApp.getInitialState().threadPins,
     modelsRevision: undefined,
     activeId: undefined,
     status: { running: false },
