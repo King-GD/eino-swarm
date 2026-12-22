@@ -180,6 +180,7 @@ test("English UI translates Chinese and explains English selections in context",
     await expect(page.getByLabel("1 annotation")).toHaveCount(0)
     await page.screenshot({ path: info.outputPath("selection-english-ui.png") })
     await menu.getByRole("menuitem", { name: "Add to chat" }).click()
+    await page.getByTestId("selection-note-confirm").click()
     await page.getByLabel("1 annotation").hover()
     await expect(page.getByTestId("quote-snippet")).toContainText(phrase)
     await expect(page.getByTestId("quote-snippet")).not.toContainText(chinese)

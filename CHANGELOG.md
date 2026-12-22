@@ -24,6 +24,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   user-bubble band (`max-w-[85%]`) with composer-matched framing and
   auto-growing height instead of collapsing to a narrow fixed-row box.
 
+- Desktop quote comments keep keyboard focus styling and survive input method
+  cancellation and provider changes. Selecting text in an opened annotation
+  restores message actions on desktop.
+
+- The quote framing model check now verifies that placing a comment before its
+  quotation violates the required block order.
+- Long model names truncate before the composer controls wrap. When space
+  runs out, the actions wrap without overlapping other controls. Overflowing
+  inspector tabs move into a `More` menu that preserves status colors.
+
 - Quality scope auditing now maps `tools/native_*.ps1` to the offline tools
   checks so tracked native Windows helper scripts do not fail unrelated CI runs.
 
@@ -126,8 +136,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The paired-phone side chat test waits for the main turn's question and
   matching tool call before comparing history. A late main-turn event could
   otherwise make `make test-go` report an unrelated side chat change.
+- Resizing the desktop window keeps unfinished quote comments. Conversation
+  Find reveals matching quotations and comments. Long quotations no longer
+  crowd later comments out of the latest task preview in side chat.
 
 ### Added
+
+- PC 端选中对话内容加入对话时，可通过选区旁的悬浮输入框为每条引用添加评论。桌面草稿和已发送消息以计数标签收起引用。手机保留原来的内联引用流程，并可读取桌面消息中的评论。发送协议在 `<selected_text>` 后按需附带 `<selected_text_note>`，兼容旧消息。
 
 - Trace shows model finish reasons, Responses status, request IDs and
   whether a structured function signal reached the model adapter. Older

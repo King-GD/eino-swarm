@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { contentTypeClass } from "@/lib/chrome-type"
 import { resizeComposerArea } from "@/lib/composer-chrome"
-import { afterImeSettles, enterSendsMessage } from "@/lib/ime"
+import { afterImeSettles, enterSendsMessage, imeOwnsKey } from "@/lib/ime"
 import { formatQuotedMessage, parseQuotedMessage } from "@/lib/quote"
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
@@ -91,8 +91,8 @@ export function UserMessageEditor({
       {quoted.quotes.length > 0 ? (
         <ul className="mb-2 flex flex-col gap-1.5">
           {quoted.quotes.map((q, i) => (
-            <li key={`${i}-${q.slice(0, 24)}`}>
-              <QuoteSnippet index={i} text={q} />
+            <li key={`${i}-${q.text.slice(0, 24)}`}>
+              <QuoteSnippet index={i} text={q.text} note={q.note} />
             </li>
           ))}
         </ul>
@@ -123,6 +123,7 @@ export function UserMessageEditor({
           })
         }}
         onKeyDown={(e) => {
+          if (imeOwnsKey(e.nativeEvent, composingRef.current)) return
           if (e.key === "Escape") {
             e.preventDefault()
             onCancelEdit?.()

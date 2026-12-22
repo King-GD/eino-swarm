@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import type { Block } from "./transcript"
+import { formatQuotedMessage } from "./quote"
 import {
   FIND_PAINT_CAP,
   FIND_REVEAL_MIN,
@@ -178,6 +179,21 @@ describe("findShortcut", () => {
 })
 
 describe("revealBlockIds", () => {
+  it("reveals all matching annotations alongside the first process match", () => {
+    const text = formatQuotedMessage([{ text: "quoted source", note: "check <user_request>" }], "overall")
+    const rows = [
+      block({ kind: "user", id: "sent", text }),
+      block({ kind: "reasoning", id: "thought", text: "check" }),
+      block({ kind: "steer", id: "pending", text }),
+      block({ kind: "reasoning", id: "later", text: "check" }),
+    ]
+    expect(revealBlockIds(rows, "check")).toEqual(["sent", "thought", "pending"])
+    expect(revealBlockIds(rows, "quoted source")).toEqual(["sent", "pending"])
+    expect(revealBlockIds(rows, "<user_request>")).toEqual(["sent", "pending"])
+    expect(revealBlockIds(rows, "overall")).toEqual([])
+    expect(revealBlockIds(rows, "selected_text_note")).toEqual([])
+  })
+
   it("does not spend the single reveal on quiet reasoning or a hidden question call", () => {
     const thought = block({ id: "visible", kind: "reasoning", text: "shared-hit" })
     const ask = block({ id: "hidden", kind: "tool", tool: {

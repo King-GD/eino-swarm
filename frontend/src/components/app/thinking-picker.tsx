@@ -27,7 +27,7 @@ export function ThinkingPicker({ levels, value, unverified, unavailable, disable
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
-        <Button ref={trigger} variant="ghost" className="composer-picker" disabled={disabled} aria-label={t("composer.thinking")}>
+        <Button ref={trigger} variant="ghost" className="composer-picker shrink-0" disabled={disabled} aria-label={t("composer.thinking")}>
           <Brain /><span>{unavailable ? t("composer.thinkingUnavailable", { level: label(value) }) : label(value)}</span><ChevronDown />
         </Button>
       </DropdownMenuTrigger>

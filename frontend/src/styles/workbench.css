@@ -213,7 +213,8 @@ html[data-palette=fofa] [data-composer-box] > .composer-toolbar {
   padding-bottom: 10px;
 }
 .wb-composer-actions > .relative:has(> .composer-picker) {
-  display: flex; align-items: center; max-width: min(100%, 14rem);
+  display: flex; align-items: center; justify-content: flex-end;
+  contain: inline-size; min-width: 6rem; flex: 1 1 auto; max-width: 14rem;
 }
 html[data-palette=fofa][data-font-size=ui][data-ui-font-size=medium] [data-composer-stage]:has(.wb-welcome) [data-slot=composer-input] {
   font-size: 16px;
@@ -303,8 +304,6 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 .wb-agent-name { display: flex; align-items: baseline; gap: 5px; }
 @container (max-width: 520px) {
   .wb-ideas { gap: 2px; }
-  .composer-toolbar { row-gap: 4px; }
-  .wb-composer-actions { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
 }
 /* These widths mirror src/lib/breakpoints.ts; breakpoints.test.ts checks them. */
 @media (max-width: 1119px) {
