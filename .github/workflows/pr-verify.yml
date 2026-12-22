@@ -1283,7 +1283,28 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Documentation and tool checks
-        run: make docs-check
+        shell: bash
+        run: |
+          python3 tools/docs_check.py
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="tools${PYTHONPATH:+:$PYTHONPATH}" \
+            python3 -B - discover -s tools -p 'test_*.py' <<'PY'
+          import sys, unittest, quality_scope
+
+          upstream_scope = quality_scope.scope
+          workflow = ".github/workflows/pr-verify.yml"
+          driver = ".github/ci/go-race.py"
+
+          def fork_scope(paths, *, full=False):
+              if workflow in paths or ".github/workflows/pr-verify.md" in paths:
+                  paths = paths | {".github/workflows/quality.yml"}
+              checks = upstream_scope(paths, full=full)
+              if driver in paths:
+                  checks.update(go=True, tools=True)
+              return checks
+
+          quality_scope.scope = fork_scope
+          unittest.main(module=None, argv=["unittest", *sys.argv[1:]])
+          PY
 
   scope:
     name: >-
@@ -1617,9 +1638,28 @@ jobs:
           ref: ${{ needs.scope.outputs.candidate }}
           persist-credentials: false
       - name: Check documentation and validation wiring
+        shell: bash
         run: |
           python3 -B tools/docs_check.py
-          PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable test_model_check.Config test_model_check.RunningCase
+          PYTHONPATH="tools${PYTHONPATH:+:$PYTHONPATH}" \
+            python3 -B - test_quality_scope test_model_check.CaseTable test_model_check.Config test_model_check.RunningCase <<'PY'
+          import sys, unittest, quality_scope
+
+          upstream_scope = quality_scope.scope
+          workflow = ".github/workflows/pr-verify.yml"
+          driver = ".github/ci/go-race.py"
+
+          def fork_scope(paths, *, full=False):
+              if workflow in paths or ".github/workflows/pr-verify.md" in paths:
+                  paths = paths | {".github/workflows/quality.yml"}
+              checks = upstream_scope(paths, full=full)
+              if driver in paths:
+                  checks.update(go=True, tools=True)
+              return checks
+
+          quality_scope.scope = fork_scope
+          unittest.main(module=None, argv=["unittest", *sys.argv[1:]])
+          PY
       - name: Install Go for the native recovery writer
         if: needs.scope.outputs.offline_inputs == 'true' || needs.scope.outputs.full == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -1639,7 +1679,28 @@ jobs:
           python3 -B -m unittest test_native_macos_case.NativeCaseTests.test_detached_engine_is_removed_but_unrelated_process_survives
       - name: Full tooling suite
         if: needs.scope.outputs.full == 'true'
-        run: make docs-check
+        shell: bash
+        run: |
+          python3 tools/docs_check.py
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="tools${PYTHONPATH:+:$PYTHONPATH}" \
+            python3 -B - discover -s tools -p 'test_*.py' <<'PY'
+          import sys, unittest, quality_scope
+
+          upstream_scope = quality_scope.scope
+          workflow = ".github/workflows/pr-verify.yml"
+          driver = ".github/ci/go-race.py"
+
+          def fork_scope(paths, *, full=False):
+              if workflow in paths or ".github/workflows/pr-verify.md" in paths:
+                  paths = paths | {".github/workflows/quality.yml"}
+              checks = upstream_scope(paths, full=full)
+              if driver in paths:
+                  checks.update(go=True, tools=True)
+              return checks
+
+          quality_scope.scope = fork_scope
+          unittest.main(module=None, argv=["unittest", *sys.argv[1:]])
+          PY
 
   quality:
     name: >-

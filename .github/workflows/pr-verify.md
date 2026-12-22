@@ -111,10 +111,12 @@ sync or replace **Sync gate**.
 | Manual without PR number | Full quality suite on the selected revision |
 
 The scope step verifies HEAD and passes its exact SHA to all four
-test jobs. Its Python adapter treats `pr-verify.yml` as workflow infrastructure
-and selects Go and tooling for `go-race.py`. It runs the upstream inventory
-audit before selecting checks. Running the upstream script directly without
-this adapter still reports the two fork files.
+test jobs. Its Python adapter treats `pr-verify.yml` and `pr-verify.md` as
+workflow infrastructure and selects Go and tooling for `go-race.py`. It runs
+the upstream inventory audit before selecting checks. The `tools` job and the
+`Documentation and Python tools` job apply the same in-process `fork_scope`
+adapter before invoking `unittest.main`. Running the upstream script or unit
+tests directly without this adapter still reports the two fork files.
 
 ## Reviewed upstream Quality
 
@@ -191,7 +193,7 @@ records its candidate in its summary. Its own execution is serialized in the
 | Go formatting | `make fmt-check` on Linux so formatting regressions report in seconds without using a macOS slot. |
 | Go race tests | Nine lanes: seven on Linux (`engine-1`–`engine-4` splitting `internal/engine`, `store` owning `internal/store` + `internal/backup`, `server` owning `internal/server`, `rest` owning every other cross-platform package) and two parallel `macos-15` lanes (`darwin-cli` running `cmd/zwai` prewarm + `cmd/zwai` race tests; `darwin-pkg` running untagged `make vet`, `go build ./...`, `frontend`, `internal/desktop`, `internal/desktop/pack`, `internal/update`, `internal/lease`, plus every automatically discovered darwin-only test in `internal/engine` and the macOS-only update HTTP test in `internal/server`). |
 | Model checks (TLC 1/3–3/3) | Three `ubuntu-24.04` shards splitting `tools/model_check.py --list` deterministically with completeness verification and the pinned `tla2tools.jar` SHA-256 check. Every case runs; no case is skipped or allowed to fail. |
-| Documentation and Python tools | `make docs-check` on `macos-15`. |
+| Documentation and Python tools | `tools/docs_check.py` and the `tools` `unittest` suite on `macos-15` (applying the in-process `fork_scope` adapter). |
 
 The upstream merge-tree job of the old `ci/verify` workflow is removed: the
 sync gate replaces it, and the fork no longer merges upstream inside a PR.
