@@ -76,6 +76,7 @@ type App struct {
 	Logger *slog.Logger
 
 	hostUpdate *update.HostService
+	updater    *update.Service
 	hostTrial  atomic.Bool
 
 	addr      string
@@ -171,7 +172,7 @@ func New(opts Options) (*App, error) {
 	a := &App{
 		Config: cfg, Store: st, Pool: pool, Engine: eng, Server: srv,
 		Remote: host, Peers: peers, Search: idx, Logger: logger, addr: addr,
-		startupCtx: startupCtx, startupStop: startupStop, hostListener: opts.HostListener,
+		startupCtx: startupCtx, startupStop: startupStop, hostListener: opts.HostListener, updater: updater,
 	}
 	a.hostTrial.Store(opts.HostUpdateTrial)
 	if !opts.HostUpdateTrial {

@@ -3,12 +3,15 @@ package update
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"debug/pe"
 	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/LubyRuffy/eino-swarm/internal/atomicfile"
 )
 
 // A PE header is sufficient for the structural checks. Version probes and
@@ -53,6 +56,29 @@ func windowsArchive(t *testing.T, body []byte, mode os.FileMode, names ...string
 	return b.Bytes()
 }
 
+func extractWindowsArchiveAt(source, target string) error {
+	archive, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+	staged, err := extractWindowsExecutable(archive, target, "arm64", "1.2.4")
+	if err != nil {
+		return err
+	}
+	return staged.file.Close()
+}
+
+func protectStagedWindowsFixture(t *testing.T, path string, body []byte) *windowsStaged {
+	t.Helper()
+	file, err := atomicfile.OpenProtected(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = file.Close() })
+	return &windowsStaged{file: file, build: windowsBuildAtFile(file, "1.2.4"), digest: sha256.Sum256(body)}
+}
+
 func TestWindowsArchiveRejectsOtherFilesArchitecturesAndExecutableKinds(t *testing.T) {
 	const gui = pe.IMAGE_SUBSYSTEM_WINDOWS_GUI
 	good := windowsPE(t, "arm64", gui, "1.2.4")
@@ -88,7 +114,7 @@ func TestWindowsArchiveRejectsOtherFilesArchitecturesAndExecutableKinds(t *testi
 			if err := os.WriteFile(source, tc.payload, 0600); err != nil {
 				t.Fatal(err)
 			}
-			if err := extractWindowsExecutable(source, target, "arm64"); err == nil {
+			if err := extractWindowsArchiveAt(source, target); err == nil {
 				t.Fatal("accepted malformed Windows release")
 			}
 			if _, err := os.Lstat(filepath.Join(dir, "zwai.exe")); !errors.Is(err, os.ErrNotExist) {
@@ -104,10 +130,10 @@ func TestWindowsArchiveRejectsOtherFilesArchitecturesAndExecutableKinds(t *testi
 	if err := os.WriteFile(source, zipBytes, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := extractWindowsExecutable(source, target, "arm64"); err != nil {
+	if err := extractWindowsArchiveAt(source, target); err != nil {
 		t.Fatal(err)
 	}
-	if err := extractWindowsExecutable(source, target, "arm64"); !errors.Is(err, os.ErrExist) {
+	if err := extractWindowsArchiveAt(source, target); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("clobbered stage: %v", err)
 	}
 	body, err := os.ReadFile(target)

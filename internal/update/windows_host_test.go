@@ -14,11 +14,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/LubyRuffy/eino-swarm/internal/atomicfile"
 	"github.com/LubyRuffy/eino-swarm/internal/lease"
 )
 
@@ -65,7 +67,12 @@ func newWindowsFixture(t *testing.T, arch string) *windowsFixture {
 			return &http.Response{StatusCode: 200, ContentLength: int64(len(f.archive)), Body: io.NopCloser(bytes.NewReader(f.archive))}, nil
 		},
 		verifyWindowsVersion: func(ctx context.Context, path, version string) error {
-			body, err := os.ReadFile(path)
+			reader, err := atomicfile.Open(path)
+			if err != nil {
+				return err
+			}
+			defer reader.Close()
+			body, err := io.ReadAll(reader)
 			if err != nil || !bytes.Equal(body, f.next) || version != "1.2.4" || filepath.Dir(filepath.Dir(path)) != filepath.Dir(f.exe) {
 				return errors.New("unexpected staged Windows executable")
 			}
@@ -127,7 +134,12 @@ func windowsStatus(t *testing.T, h *HostService, stage string) HostUpdate {
 
 func checkWindowsBytes(t *testing.T, path string, want []byte) {
 	t.Helper()
-	body, err := os.ReadFile(path)
+	file, err := atomicfile.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	body, err := io.ReadAll(file)
 	if err != nil || !bytes.Equal(body, want) {
 		t.Fatalf("wrong file %s, bytes=%d, err=%v", path, len(body), err)
 	}
@@ -317,6 +329,15 @@ func TestPairedWindowsRefusesMissingAndChangedDigests(t *testing.T) {
 					}
 					if mode == "changed install" {
 						path = f.exe
+					}
+					if mode == "staged image changed" && runtime.GOOS == "windows" {
+						if err := os.Rename(path, path+".original"); err == nil {
+							t.Fatal("renamed protected staged executable")
+						}
+						if err := os.WriteFile(path, f.original, 0755); err == nil {
+							t.Fatal("rewrote protected staged executable")
+						}
+						return errors.New("protected staged executable refused mutation")
 					}
 					if err := os.Rename(path, path+".original"); err != nil {
 						t.Fatal(err)

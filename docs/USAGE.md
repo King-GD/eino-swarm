@@ -1897,11 +1897,11 @@ center shows them only after sign-in. See
 
 Released macOS and Windows apps check for updates at launch and every six hours while
 open. Returning to the window or reconnecting the network checks again when
-due. Background failures stay quiet. A newer Mac installer shows a compact
-update icon with a dot in the bottom-left navigation rail. Clicking it opens a
-single-line pill with **Update** and a dismiss (**×**) button. Clicking
-**Update** closes the pill immediately, downloads and replaces this `zwai.app`,
-and reopens it with the same data directory. While checking, downloading,
+due. Background failures stay quiet. A newer compatible installer shows an
+update icon with a dot in the bottom-left navigation rail. Click it and choose
+**Update and restart** to confirm. The app downloads and verifies the package,
+replaces the installed `zwai.app` or `zwai.exe`, and reopens with the same data
+directory. While checking, downloading,
 installing, or restarting, the rail icon draws a circular progress ring
 (indeterminate while preparing or when the installer size is unknown, a real
 percentage arc during download, and a full ring during installation and
@@ -1912,13 +1912,16 @@ failure retries the confirmed version. A failed check retries the check.
 **Menu → Check for updates** checks immediately and opens the popover. A launch-command failure restores the previous
 app and leaves its window open. Two engines using different data directories
 still share one installer lock for this app. A competing install reports busy.
-Separate app bundles can update independently. Installation requires
-confirmation. Windows amd64 and arm64 builds are separate downloads,
+Separate installations can update independently. Windows amd64 and arm64 builds are separate downloads,
 `zwai-<version>-windows-<arch>.zip`. Extract the ZIP and double-click
 `zwai.exe` with the app icon to open the desktop without an extra console.
 The window needs the WebView2 runtime.
 
-When you confirm an update on a paired phone, the Mac reopens the app
+On Windows, if the old window stays open and asks you to finish restarting,
+open the updated `zwai.exe` from its installation folder. If you started it
+from the command line, reuse the same arguments.
+
+When you confirm an update on a paired phone, the Mac or Windows app reopens
 automatically. If an old window still has an update icon, opening it
 checks whether the restart is already underway. Wait for the phone to
 confirm completion before starting another update.
@@ -1945,10 +1948,10 @@ On Windows, run the extracted executable in a writable local NTFS folder.
 Older builds need a manual update to a compatible version first.
 
 On Windows, **Menu → Check for updates** looks for the ZIP that matches the
-running application. **Download ZIP** opens it in the system browser. Extract
-the download, quit the app, then replace the old `zwai.exe` with the extracted
-file. Windows and Linux builds do not use the macOS installer. An unversioned
-development build shows a short neutral notice on manual check.
+running application. When an older release requires a manual update,
+**Download ZIP** opens the official archive in the system browser. Extract it,
+quit the app, then replace the old `zwai.exe` with the extracted file. An
+unversioned development build shows a short neutral notice on manual check.
 
 Android sideload builds offer **Update** on the phone and install from GitHub
 Releases. iOS beta builds update through TestFlight. The app does not show

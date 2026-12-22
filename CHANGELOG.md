@@ -8,6 +8,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Windows desktop updates install and restart in the app through the same
+  confirmation, real download progress and retry controls as macOS.
+  The desktop and paired phone share the Windows installer and its lock. If
+  Windows is still waiting for the restart after one minute, the old window
+  shows how to open the installed executable.
+
 - Android and iOS accept shared text and links in zwai. Select a paired
   computer and project, review the message and start a new conversation.
   Subsequent shares remember the destination.

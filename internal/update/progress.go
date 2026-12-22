@@ -14,6 +14,7 @@ type Progress struct {
 	DownloadedBytes int64  `json:"downloaded_bytes"`
 	TotalBytes      int64  `json:"total_bytes"`
 	Error           string `json:"error,omitempty"`
+	RestartVersion  string `json:"restart_version,omitempty"`
 }
 
 // ProgressReporter optionally supplements Checker without changing the
@@ -24,6 +25,14 @@ type ProgressReporter interface {
 
 // Progress returns an independent snapshot safe to poll while Apply runs.
 func (s *Service) Progress() Progress {
+	p := s.installProgress()
+	if p.Stage == "restarting" && s.windows != nil {
+		return s.windows.observeDesktopRestart(p)
+	}
+	return p
+}
+
+func (s *Service) installProgress() Progress {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snapshot := s.progress

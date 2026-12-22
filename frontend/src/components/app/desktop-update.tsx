@@ -45,7 +45,7 @@ export function DesktopUpdateControl() {
       onChange: (next) => {
         setPhase(next)
         if (next.kind === "hidden") setOpen(false)
-        else if ((next.kind === "error" || next.kind === "unsupported") && !hasBlockingOverlay(container.current)) {
+        else if ((next.kind === "error" || next.kind === "unsupported" || next.kind === "restartPending") && !hasBlockingOverlay(container.current)) {
           autoOpened.current = true
           setOpen(true)
         }
@@ -83,7 +83,7 @@ export function DesktopUpdateControl() {
   const percent = working && phase.progress && phase.progress.total_bytes > 0
     ? Math.min(100, Math.floor(phase.progress.downloaded_bytes / phase.progress.total_bytes * 100))
     : undefined
-  const mayWrap = phase.kind === "error" || phase.kind === "unsupported" || manualDownload
+  const mayWrap = phase.kind === "error" || phase.kind === "unsupported" || phase.kind === "restartPending" || manualDownload
 
   return (
     <div
@@ -391,6 +391,7 @@ function phaseText(phase: DesktopUpdatePhase, t: Translate): string {
       })
     }
     case "restarting": return t("update.restarting")
+    case "restartPending": return phase.message || t("update.restartPending")
     case "unsupported":
       if (phase.reason === "development") return t("update.unsupportedDev")
       if (phase.reason === "temporary_mac_app") return t("update.temporaryMacApp")

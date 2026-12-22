@@ -31,7 +31,7 @@ func DarwinAssetName(version, arch string) string {
 }
 
 // WindowsAssetName is the zip attached to a release for one Windows arch.
-// The zip's only file is zwai.exe. Local desktop checks expose a manual download.
+// The zip's only file is zwai.exe.
 func WindowsAssetName(version, arch string) string {
 	return "zwai-" + Canonical(version) + "-windows-" + arch + ".zip"
 }
@@ -110,7 +110,15 @@ func archFor(goos, goarch string) string {
 
 // Probe only a digest-verified, platform-validated staged executable.
 func verifyExecutableVersion(parent context.Context, path, version string) error {
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	return verifyExecutableVersionWithin(parent, path, version, 10*time.Second)
+}
+
+func verifyWindowsExecutableVersion(parent context.Context, path, version string) error {
+	return verifyExecutableVersionWithin(parent, path, version, 30*time.Second)
+}
+
+func verifyExecutableVersionWithin(parent context.Context, path, version string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "--version")
 	cmd.Dir = filepath.Dir(path)
