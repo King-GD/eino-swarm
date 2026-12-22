@@ -20,6 +20,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Cloud tool activity now uses distinct icons for in-progress, completed,
+  failed and cancelled requests while keeping the theme status colors.
+  In-progress local and cloud tool rows both show a spinning indicator in the
+  theme's running color.
 - Desktop quote comments keep keyboard focus styling and survive input method
   cancellation and provider changes. Selecting text in an opened annotation
   restores message actions on desktop.

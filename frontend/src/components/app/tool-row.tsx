@@ -69,7 +69,7 @@ export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
       summary={
         <>
           {tool.pending ? (
-            <Loader2 className="size-3.5 shrink-0 animate-spin" />
+            <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin text-running motion-reduce:animate-none" />
           ) : view.failed ? (
             <AlertTriangle className="size-3.5 shrink-0 text-destructive" />
           ) : (
