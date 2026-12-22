@@ -340,6 +340,39 @@ describe("user message actions", () => {
     expect(screen.queryByRole("button", { name: "Copy message" })).toBeNull()
     expect(screen.getByRole("button", { name: "Edit message" })).toBeInTheDocument()
   })
+
+  it("keeps the inline editor right-aligned within the user-bubble column and auto-grows with the draft", () => {
+    render(
+      <Transcript
+        state={twoTurns()}
+        loaded
+        onSelectAgent={() => {}}
+        onResendUser={() => {}}
+      />,
+    )
+    const bubbleWrapper = screen.getByText("alpha").closest("[data-testid=user-message]")!.parentElement!
+    expect(bubbleWrapper).toHaveClass("max-w-[85%]")
+    expect(bubbleWrapper).not.toHaveClass("w-full")
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit message" })[0])
+    const editor = screen.getByTestId("user-message-editor")
+    expect(editor).toHaveClass("w-full")
+    expect(editor.parentElement).toHaveClass("w-full", "max-w-[85%]", "items-end")
+
+    const box = editor.querySelector("textarea")!
+    let measured = 148
+    Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => measured })
+
+    fireEvent.change(box, { target: { value: "line 1\nline 2\nline 3\nline 4\nline 5" } })
+    expect(box.style.height).toBe("148px")
+    expect(box).toHaveClass("composer-scroll-fit")
+    expect(box).not.toHaveClass("thin-scrollbar")
+
+    measured = 480
+    fireEvent.change(box, { target: { value: "very long draft\n".repeat(30) } })
+    expect(box.style.height).toBe("320px")
+    expect(box).toHaveClass("thin-scrollbar")
+  })
 })
 
 function fireCopyEvent() {

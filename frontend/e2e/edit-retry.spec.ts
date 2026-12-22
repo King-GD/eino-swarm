@@ -35,6 +35,19 @@ with sqlite3.connect(sys.argv[1]) as db:
     response.url().endsWith(`/api/threads/${thread}/turns`) && response.request().method() === "POST")
   await messages.first().hover()
   await page.getByRole("button", { name: "Edit message" }).first().click()
+  await expect(editor).toBeVisible()
+  const [columnBox, editorBox] = await Promise.all([
+    page.locator(".wb-thread-scroll > .content-column").first().boundingBox(),
+    editor.boundingBox(),
+  ])
+  expect(columnBox).not.toBeNull()
+  expect(editorBox).not.toBeNull()
+  // Inline editor resolves its target width instead of collapsing to the
+  // textarea's intrinsic width, while staying right-aligned within the user
+  // bubble band rather than spanning the full conversation column.
+  expect(editorBox!.width).toBeGreaterThanOrEqual(400)
+  expect(editorBox!.width).toBeLessThanOrEqual(columnBox!.width * 0.85 + 2)
+  expect(Math.abs((editorBox!.x + editorBox!.width) - (columnBox!.x + columnBox!.width))).toBeLessThan(4)
   await draft.fill(edited)
   reject(true)
   try {
