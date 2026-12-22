@@ -20,6 +20,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- In LOCAL mode, personal conversations now use the signed-in Gateway's
+  translator by default. An explicit translation choice takes precedence.
+  Settings show the current default and restoring it follows Gateway changes.
+
 - Desktop and Web inline message editing now fills the right-aligned
   user-bubble band (`max-w-[85%]`) with composer-matched framing and
   auto-growing height instead of collapsing to a narrow fixed-row box.

@@ -3198,9 +3198,14 @@ receives no tools.
 
 With no running turn, the request uses the conversation's provider, model, and
 reasoning effort. While the latest turn is running and both its provider and
-model are set, that turn's selection is used instead. An enabled account
-`translation` role replaces either choice. Legacy role-off configurations keep
-the conversation model. A negotiated Gateway denial blocks translation.
+model are set, that turn's selection is used instead. Gateway conversations
+resolve the translator on their own source, including legacy role-off
+behavior. For a personal provider, a saved LOCAL `translation` binding
+wins. Otherwise, while signed in, the client uses the original Gateway
+catalog's translation assignment or the preset if that is the only source.
+`model_policy.defaults.translation` in metadata and settings exposes this
+default separately from saved bindings. Denied or missing assignments do
+not cause a retry on a different service. Paired phones use the same rule.
 The call budget is 60 seconds. At most two translations
 run at once.
 

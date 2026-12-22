@@ -459,7 +459,16 @@ owner; credential renewal keeps that scope, changing accounts does not reuse it.
 A LOCAL binding may name a signed-in catalog with a `gateway:` provider id. That
 id is still not a `models.providers` entry. After sign-out the binding stays
 stored and execution fails closed instead of using a personal provider with the
-same model name. An absent binding does not inherit a gateway preset.
+same model name.
+
+For a personal conversation, an explicit LOCAL `translation` binding wins.
+Otherwise the signed-in Gateway's translation assignment applies even if the
+user pinned a personal `conversation` model. The original Gateway catalog
+takes priority when present. When only a preset is present, its translator
+applies. A missing assignment or denied grant on the chosen source makes
+translation unavailable. A signed-out user with no translation binding
+keeps the conversation model. Gateway conversations retain their source
+and authorization checks.
 Each scope maps supported roles such as `conversation`, `compact`, `translation`,
 `composer_prediction`, `embedding`, `transcription`, `speech`, `ocr`, `image` and `decisions` to `{provider_id, model}`. Settings does not
 list `decisions`; that role is a background call. Missing roles follow the

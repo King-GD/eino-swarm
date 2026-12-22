@@ -443,6 +443,13 @@ stops that reading.
 Turn on **Translation** in **Settings → Models → Optional AI features**.
 In an open conversation, highlight text and choose **Translate**.
 
+When signed in, a chat using a personal provider sends the selection and
+nearby text to the Gateway translation model by default. To keep translation
+local, choose your local model in **Translation**. **Use default** follows
+the latest Gateway assignment. When signed out with no saved
+translator, translation follows the conversation model. Chats using a Gateway catalog
+keep that catalog's translation policy.
+
 - In the English interface, select Chinese to get a natural English translation.
   A Chinese sentence can include English names and commands.
 - Select English in the English interface for a plain English explanation

@@ -204,7 +204,9 @@ route and player as completed answers. The main language of the selected text
 chooses the Chinese or English voice for the whole selection. An unset language
 voice or a selection without a clear language match uses the default voice.
 When translation is enabled on the paired PC, **Translate** uses the phone's
-interface language and the PC's translation role or current conversation model.
+interface language and the PC's translation settings. A local chat uses the
+PC's signed-in Gateway translator unless the user chose a translation model.
+When signed out with no override, the PC uses the conversation model.
 In English, select Chinese to translate it into English. Select an English
 word, phrase or sentence to see its meaning in context in both languages,
 then other common meanings where applicable and bilingual examples. In

@@ -26,3 +26,58 @@ func TestLegacyTranslationFallbackDoesNotBypassNegotiatedDenial(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalTranslationFollowsGatewayOnlyUntilPinned(t *testing.T) {
+	cfg := config.Default()
+	cfg.Product.Mode = config.ProductModeLocal
+	local := config.ModelRef{ProviderID: cfg.Models.Default, Model: "local-chat"}
+	p := New(cfg)
+	check := func(want config.ModelRef, configured bool) {
+		t.Helper()
+		got, ok := p.ConversationRoleSelection("translation", local.ProviderID, local.ProviderID, local.Model)
+		if got != want || ok != configured {
+			t.Fatalf("translation got %+v/%t want %+v/%t", got, ok, want, configured)
+		}
+	}
+	check(local, false)
+	preset := accountSourceFor(t, "https://gateway.invalid/preset", "private", "conversation")
+	preset.SetRoles([]AccountRole{{ID: "translation", Enabled: true}})
+	preset.SetModelPolicy(false, nil)
+	preset.SetCapabilities(roleManifest("translation", "chat_completions", false))
+	p.SetAccountSource(preset)
+	check(config.ModelRef{ProviderID: preset.id, Model: "translation"}, true)
+	disabled := accountSourceFor(t, "https://gateway.invalid/preset", "private", "conversation")
+	disabled.SetRoles([]AccountRole{{ID: "translation", Enabled: false}})
+	p.SetAccountSource(disabled)
+	check(config.ModelRef{}, true)
+	p.SetAccountSource(preset)
+	setGateway := func(name string, grant bool) {
+		t.Helper()
+		src, err := NewAccountSource("gateway:original", "Direct", "https://gateway.invalid/direct", "private", Catalog{Names: []string{"chat"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.SetCatalogGroup("original")
+		src.SetModelPolicy(true, map[string]string{"translation": name})
+		caps := roleManifest("translation", "responses", true)
+		caps.Authorized = grant
+		src.SetCapabilities(caps)
+		p.SetLocalAccountSources([]*AccountSource{preset, src})
+	}
+	setGateway("first", true)
+	check(config.ModelRef{ProviderID: "gateway:original", Model: "first"}, true)
+	cfg.Models.Bindings = map[string]map[string]config.ModelRef{config.ProductModeLocal: {"translation": local}}
+	setGateway("second", true)
+	check(local, true)
+	if got := p.ModelPolicy().Defaults["translation"]; got.Model != "second" {
+		t.Fatalf("default overwritten by pin: %+v", got)
+	}
+	delete(cfg.Models.Bindings[config.ProductModeLocal], "translation")
+	check(config.ModelRef{ProviderID: "gateway:original", Model: "second"}, true)
+	setGateway("second", false)
+	check(config.ModelRef{}, true)
+	setGateway("", true)
+	check(config.ModelRef{}, true)
+	p.SetAccountSource(nil)
+	check(local, false)
+}
