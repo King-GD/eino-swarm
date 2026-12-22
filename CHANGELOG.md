@@ -20,6 +20,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- macOS 安装包保留旧版更新器需要的 `zwai.app`，并将 Dock 和 Finder 的显示名本地化为 FOFA One。
+
 - Quality scope auditing now maps `tools/native_*.ps1` to the offline tools
   checks so tracked native Windows helper scripts do not fail unrelated CI runs.
 

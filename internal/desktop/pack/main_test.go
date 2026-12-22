@@ -33,7 +33,7 @@ func TestModuleRootFindsThisCheckout(t *testing.T) {
 	}
 }
 
-func TestMacReleaseZipContainsFinderIcon(t *testing.T) {
+func TestMacReleaseZipContainsFinderIconAndDisplayName(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "source")
 	if err := os.WriteFile(exe, []byte("test executable"), 0o755); err != nil {
@@ -52,7 +52,11 @@ func TestMacReleaseZipContainsFinderIcon(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer zr.Close()
-	for _, name := range []string{"zwai.app/Contents/Info.plist", "zwai.app/Contents/Resources/AppIcon.icns"} {
+	for _, name := range []string{
+		"zwai.app/Contents/Info.plist",
+		"zwai.app/Contents/Resources/AppIcon.icns",
+		"zwai.app/Contents/Resources/en.lproj/InfoPlist.strings",
+	} {
 		f, err := zr.Open(name)
 		if err != nil {
 			t.Fatalf("installable ZIP misses %s: %v", name, err)
@@ -67,6 +71,9 @@ func TestMacReleaseZipContainsFinderIcon(t *testing.T) {
 		}
 		if strings.HasSuffix(name, ".icns") && (len(data) < 8 || string(data[:4]) != "icns") {
 			t.Fatal("installable ZIP lacks a valid ICNS header")
+		}
+		if strings.HasSuffix(name, ".strings") && string(data) != "\"CFBundleDisplayName\" = \"FOFA One\";\n" {
+			t.Fatalf("installable ZIP has the wrong localized display name: %q", data)
 		}
 	}
 }
