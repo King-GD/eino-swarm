@@ -855,6 +855,13 @@ The engine owns `composer_drafts` and scoped `composer_draft_blobs`. A browser
 origin is not a persistence identity: restarting the engine may change its
 loopback port. A snapshot transaction saves text, quotations, attachment metadata
 and new original bytes under `thread:<id>`, `new:<project-id>` or `new:home`.
+Each quotation is a `{ text, note? }` annotation. The note is persisted with
+the snapshot, paired immediately after that quotation as `<selected_text_note>`
+on the shared PC/phone wire format, and restored by resend and history editing.
+The phone does not add a separate note editor: it renders notes received from
+the PC and keeps them when the overall request is edited. Side-chat previews
+prefer the overall request; without one they extract notes in order within the
+bounded 4096-character preview, without changing the original event text.
 Desktop and Web enter a new draft by closing the previous conversation's
 stream and clearing its active selection. Reopening the same draft reuses
 its text, attachments and optional model preferences. On first submission,
@@ -3318,6 +3325,11 @@ and tagged onto the next send as `<selected_text>` / `<user_request>` so the
 model can tell a highlight from the instruction (`frontend/src/lib/quote.ts`,
 `frontend/src/lib/selection.ts`). When spoken output is enabled and ready, the
 same menu reads the settled selection through the shared player.
+An annotation comment stays paired with its selected text and serializes as the
+immediately following `<selected_text_note>` block. Quote chips and comments
+are display-only references for graph evidence; the rendered overall request
+body remains the selectable evidence source. The shared parser consumes these
+blocks in order so literal reserved tags remain escaped and recoverable.
 Desktop, Web and paired phones use `frontend/src/lib/selection-language.ts`
 to choose a translation mode from the reader's resolved interface language
 and highlighted text. In English, Chinese selections translate into English

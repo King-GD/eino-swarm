@@ -881,8 +881,8 @@ func TestManagerPromptIsGenericAndGrounded(t *testing.T) {
 	if !strings.Contains(prompt, "lists attached files") {
 		t.Fatal("the prompt must say files named on a message are this request's uploads")
 	}
-	if !strings.Contains(prompt, "<selected_text>") || !strings.Contains(prompt, "<user_request>") {
-		t.Fatal("the prompt must say how a quoted highlight is tagged on the user message")
+	if !strings.Contains(prompt, "<selected_text>") || !strings.Contains(prompt, "<selected_text_note>") || !strings.Contains(prompt, "<user_request>") {
+		t.Fatal("the prompt must say how a quoted highlight and its per-quote note are tagged on the user message")
 	}
 	if !strings.Contains(prompt, "save time or improve quality") {
 		t.Fatal("the manager must spawn when a swarm would save time or improve quality")

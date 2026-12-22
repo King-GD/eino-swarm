@@ -20,6 +20,7 @@ import { graphZh } from "./messages-graph"
 import { distillZh } from "./messages-distill"
 import { goalZh } from "./messages-goal"
 import { fileWorkbenchZh } from "./messages-file-workbench"
+import { quoteZh } from "./messages-quote"
 
 import type { en } from "./messages-en"
 
@@ -45,6 +46,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...remoteLoginZh,
   ...draftZH,
   ...fileWorkbenchZh,
+  ...quoteZh,
   "startup.failed": "有 {failed} 个会话恢复失败，请查看 Trace 或日志。",
   "startup.restoring": "正在恢复未完成任务 {completed}/{total}",
   ...generationZh,
@@ -177,6 +179,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "toast.dismiss": "关闭",
 
   "composer.placeholder": "描述你想完成的事。需要时它会委派出去。",
+  "composer.placeholderWithQuotes": "补充整体要求（可选），或直接发送…",
   "composer.predictionHint": "按 Tab 填入。回车才会发送。",
   "composer.suggestionsLabel": "下一步建议",
   "composer.suggestionsLoading": "正在生成下一步建议…",
@@ -281,20 +284,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "slash.compact": "压缩这次会话的上下文",
   "slash.full": "已用 {pct}%",
 
-  "quote.chipOne": "1 条引用",
-  "quote.chipMany": "{n} 条引用",
-  "quote.selected": "选中的文本",
-  "quote.edit": "编辑选中的文本 {n}",
-  "quote.remove": "移除选中的文本 {n}",
-
-  "selection.menu": "选区",
-  "selection.add": "加入对话",
-  "selection.sideChat": "在侧聊中提问",
-  "selection.translate": "翻译",
-  "selection.translating": "正在翻译…",
-  "selection.translation": "译文",
-  "selection.translateFailed": "翻译失败，请重试。",
-  "selection.translateTooLong": "选区过长，请缩短后再翻译。",
   "sideChat.title": "侧聊",
   "sideChat.open": "打开侧聊",
   "sideChat.close": "关闭侧聊",

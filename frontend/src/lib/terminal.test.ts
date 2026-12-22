@@ -22,7 +22,7 @@ describe("terminal quotations", () => {
     expect(text).toContain('Initial directory: "/tmp/work \\n"')
     expect(text).toContain('Shell: "/bin/shell"')
     expect(parseQuotedMessage(formatQuotedMessage([text], "Investigate"))).toEqual({
-      quotes: [text], body: "Investigate",
+      quotes: [{ text }], body: "Investigate",
     })
   })
 
