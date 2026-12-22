@@ -1,15 +1,16 @@
 /** Desktop update states and actions, shared by both locale catalogs. */
 export const updateEN = {
-  "update.available": "Version {version} is available. Update?",
+  "update.available": "Version {version} is available.",
   "update.pillAvailable": "Update v{version}",
   "update.later": "Not now",
-  "update.upgrade": "Update",
+  "update.upgrade": "Update and restart",
   "update.windows": "Windows v{version} is available",
   "update.windowsReplace": "Extract the ZIP, then quit the app before replacing zwai.exe.",
   "update.downloadZip": "Download ZIP",
   "update.checking": "Checking the latest version",
   "update.current": "This is the latest version",
   "update.restarting": "Installing the update. FOFA One will reopen.",
+  "update.restartPending": "Open the updated zwai.exe from the installation folder to finish restarting. If you started it from the command line, reuse the same arguments.",
   "update.working": "Downloading the update",
   "update.preparing": "Preparing the update",
   "update.installing": "Installing the update",
@@ -28,16 +29,17 @@ export const updateEN = {
 } as const
 
 export const updateZH: { [K in keyof typeof updateEN]: string } = {
-  "update.available": "有新版本 {version}，是否升级？",
+  "update.available": "有新版本 {version}。",
   "update.pillAvailable": "新版本 v{version}",
   "update.later": "暂不",
-  "update.upgrade": "升级",
+  "update.upgrade": "升级并重启",
   "update.windows": "Windows 新版本 v{version}",
   "update.windowsReplace": "下载并解压后，先退出应用，再替换 zwai.exe。",
   "update.downloadZip": "下载 ZIP",
   "update.checking": "正在检查最新版本",
   "update.current": "已是最新版本",
   "update.restarting": "正在安装更新，FOFA One 会重新打开。",
+  "update.restartPending": "请从安装目录打开已更新的 zwai.exe 完成重启。如果之前通过命令行启动，请沿用原启动参数。",
   "update.working": "正在下载更新",
   "update.preparing": "正在准备更新",
   "update.installing": "正在安装更新",

@@ -73,11 +73,13 @@ func TestWindowsReplacementWhileTheOriginalImageIsMapped(t *testing.T) {
 	}
 	rejected := errors.New("launch declined")
 	f.service.Open = func(path string) error {
-		checkWindowsBytes(t, path, f.next)
+		if !matchesWindowsFile(path, windowsBuildAt(path, "1.2.4")) {
+			t.Fatal("protected published image is unavailable")
+		}
 		checkWindowsBytes(t, w.backup(firstHostOperation), bin)
 		return rejected
 	}
-	if err := w.replace(job, staged, windowsBuildAt(staged, "1.2.4")); !errors.Is(err, rejected) {
+	if err := w.replace(ctx, job, protectStagedWindowsFixture(t, staged, f.next)); !errors.Is(err, rejected) {
 		t.Fatalf("did not reach launch with the original mapped: %v", err)
 	}
 	if !w.eligible() {
@@ -92,7 +94,7 @@ func TestWindowsReplacementWhileTheOriginalImageIsMapped(t *testing.T) {
 	}
 	f.service.Open = func(string) error { return nil }
 	next := windowsBuildAt(staged, "1.2.4")
-	if err := w.replace(job, staged, next); err != nil {
+	if err := w.replace(ctx, job, protectStagedWindowsFixture(t, staged, f.next)); err != nil {
 		t.Fatal(err)
 	}
 	if !matchesWindowsFile(w.exe, next) || !matchesWindowsFile(w.backup(firstHostOperation), w.running) || w.eligible() {

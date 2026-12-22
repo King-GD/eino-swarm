@@ -15,7 +15,7 @@ const downloading: DesktopUpdateProgress = {
 }
 
 function setup() {
-  const pending = deferred<{ status: string }>()
+  const pending = deferred<{ status: string; restart_version?: string }>()
   const check = vi.fn().mockResolvedValue({ status: "available", offer: { version: "1.2.4" } })
   const install = vi.fn().mockReturnValue(pending.promise)
   const progress = vi.fn().mockResolvedValue(downloading)
@@ -48,6 +48,30 @@ describe("desktop installation progress", () => {
     expect(controller.phase.kind).toBe("restarting")
     const calls = progress.mock.calls.length
     await vi.advanceTimersByTimeAsync(2000)
+    expect(progress).toHaveBeenCalledTimes(calls)
+    controller.dispose()
+  })
+
+  it("observes the accepted Windows launch without offering to reinstall on expiry", async () => {
+    vi.useFakeTimers()
+    const { controller, progress, pending, install } = setup()
+    await controller.checkManually()
+    controller.install()
+    progress.mockResolvedValue({ ...downloading, stage: "restarting", restart_version: "1.2.4" })
+    pending.resolve({ status: "restarting", restart_version: "1.2.4" })
+    await settle()
+    expect(controller.phase.kind).toBe("restarting")
+    progress.mockResolvedValue({ ...downloading, stage: "pending", restart_version: "another-version" })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(controller.phase.kind).toBe("restarting")
+    progress.mockResolvedValue({ ...downloading, stage: "pending", restart_version: "1.2.4" })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(controller.phase.kind).toBe("restartPending")
+    const calls = progress.mock.calls.length
+    controller.retry()
+    controller.install()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(install).toHaveBeenCalledTimes(1)
     expect(progress).toHaveBeenCalledTimes(calls)
     controller.dispose()
   })

@@ -52,7 +52,7 @@ for (const arch of ["amd64", "arm64"]) {
     await expect(notice.getByRole("status")).toContainText("Windows")
     await expect(notice).not.toContainText("macOS")
     await expect(notice).toContainText("zwai.exe")
-    await expect(notice.getByRole("button", { name: "Update", exact: true })).toHaveCount(0)
+    await expect(notice.getByRole("button", { name: "Update and restart", exact: true })).toHaveCount(0)
     const link = notice.getByRole("link", { name: "Download ZIP" })
     await expect(link).toHaveAttribute("href", href)
     // Wait for the placement to settle after the compact checking state.
@@ -96,7 +96,7 @@ test("a long-lived desktop checks again after six hours and foreground events do
   expect(urls).toHaveLength(1)
   await page.clock.fastForward(1)
   const trigger = page.getByTestId("desktop-update-trigger")
-  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available. Update?")
+  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available.")
   await expect(page.getByTestId("desktop-update-popover")).toHaveCount(0)
   await trigger.click()
   const popover = page.getByTestId("desktop-update-popover")
@@ -120,14 +120,14 @@ test("online retries an initial failure and later background errors preserve the
   await expect(page.getByTestId("desktop-update")).toHaveCount(0)
   await page.evaluate(() => window.dispatchEvent(new Event("online")))
   const trigger = page.getByTestId("desktop-update-trigger")
-  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available. Update?")
+  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available.")
   expect(checks).toBe(2)
   await page.clock.fastForward(sixHours)
   await expect.poll(() => checks).toBe(3)
-  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available. Update?")
+  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available.")
   await foreground(page)
   await expect.poll(() => checks).toBe(4)
-  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available. Update?")
+  await expect(trigger).toHaveAttribute("aria-label", "Version 9.9.9 is available.")
   await foreground(page)
   expect(checks).toBe(4)
 })
@@ -144,7 +144,7 @@ test("a Mac window opens its cached offer after a phone restart without starting
   await page.getByTestId("desktop-update-trigger").click()
   const notice = page.getByTestId("desktop-update-popover")
   await expect(notice.getByRole("status")).toContainText("will reopen")
-  await expect(notice.getByRole("button", { name: /Retry|^Update$/ })).toHaveCount(0)
+  await expect(notice.getByRole("button", { name: /Retry|^Update and restart$/ })).toHaveCount(0)
   expect(calls).toEqual(["GET /api/update", "GET /api/update/progress"])
 })
 
@@ -167,11 +167,11 @@ test("temporary Mac copies withdraw stale installs and explain where to reopen",
   await page.goto("/?shell=desktop")
   await page.getByTestId("desktop-update-trigger").click()
   const notice = page.getByTestId("desktop-update-popover")
-  await notice.getByRole("button", { name: "Update", exact: true }).click()
+  await notice.getByRole("button", { name: "Update and restart", exact: true }).click()
   for (const manual of [false, true]) {
     if (manual) await manualCheck(page)
     await expect(notice.getByRole("status")).toContainText(/temporary copy.*Applications/)
-    await expect(notice.getByRole("button", { name: /Retry|^Update$/ })).toHaveCount(0)
+    await expect(notice.getByRole("button", { name: /Retry|^Update and restart$/ })).toHaveCount(0)
     await notice.getByRole("button", { name: "Close update notice" }).click()
     await expect(page.getByTestId("desktop-update")).toHaveCount(0)
   }
@@ -248,7 +248,7 @@ test("a pending install blocks checks and keeps only one explicitly confirmed in
   const notice = page.getByTestId("desktop-update")
   const popover = page.getByTestId("desktop-update-popover")
   await page.getByTestId("desktop-update-trigger").click()
-  await popover.getByRole("button", { name: "Update", exact: true }).click()
+  await popover.getByRole("button", { name: "Update and restart", exact: true }).click()
   await expect(popover).toHaveCount(0)
   await expect(notice.getByRole("progressbar")).toBeVisible()
   await expect(notice.getByRole("status")).toHaveText("Downloading the update")
@@ -260,7 +260,7 @@ test("a pending install blocks checks and keeps only one explicitly confirmed in
   expect(checks).toBe(1)
   expect(installs).toBe(1)
   await expect(popover.getByRole("status")).toHaveText("Downloading the update")
-  await expect(popover.getByRole("button", { name: "Update", exact: true })).toHaveCount(0)
+  await expect(popover.getByRole("button", { name: "Update and restart", exact: true })).toHaveCount(0)
   await finish()
   await expect(popover.getByRole("status")).toHaveText("Installing the update. FOFA One will reopen.")
 })
@@ -299,7 +299,7 @@ test("a browser tab does not check or offer desktop updates", async ({ page }) =
 
 // Keep the install response pending while the real controller polls changing
 // backend snapshots. GET check counts exclude those independent observations.
-async function installationFeed(page: Page) {
+async function installationFeed(page: Page, release: { status: string; offer: { version: string; asset_name?: string } } = offer) {
   const state = {
     checks: 0,
     versions: [] as string[],
@@ -315,11 +315,12 @@ async function installationFeed(page: Page) {
       if (state.failPoll) await route.abort("failed")
       else await route.fulfill({ json: state.progress })
     } else if (request.method() === "POST") {
+      expect(request.postDataJSON()).toEqual({ version: "9.9.9" })
       state.versions.push(request.postDataJSON().version)
       pending.push(route)
     } else {
       state.checks++
-      await route.fulfill({ json: offer })
+      await route.fulfill({ json: release })
     }
   })
   return {
@@ -342,17 +343,27 @@ async function expectRed(locator: Locator, property: "color" | "backgroundColor"
   expect(red).toBeGreaterThan(blue * 2)
 }
 
-test("an install failure is red in both themes and retries the confirmed version without another check", async ({ page }) => {
+test("a Windows install stays in the app, shows a failure and retries the confirmed version", async ({ page }) => {
   await clock(page)
-  const feed = await installationFeed(page)
+  const feed = await installationFeed(page, {
+    ...offer,
+    offer: { ...offer.offer, asset_name: "zwai-9.9.9-windows-arm64.zip" },
+  })
+  const external: string[] = []
+  await page.route("**/api/open", route => {
+    external.push(route.request().url())
+    return route.abort()
+  })
+  page.on("popup", popup => external.push(popup.url()))
   await page.goto("/?shell=desktop")
   const notice = page.getByTestId("desktop-update")
   const popover = page.getByTestId("desktop-update-popover")
   await page.getByTestId("desktop-update-trigger").click()
-  await popover.getByRole("button", { name: "Update", exact: true }).click()
+  await expect(popover.getByRole("link", { name: "Download ZIP" })).toHaveCount(0)
+  await popover.getByRole("button", { name: "Update and restart", exact: true }).press("Enter")
   await expect(notice.getByRole("status")).toHaveText("Downloading the update · 25% (1.0 KB / 4.0 KB)")
   await expect(notice.getByRole("progressbar", { name: "Update download progress" })).toHaveAttribute("aria-valuenow", "25")
-  await feed.finish(409, { error: "update download timed out" })
+  await feed.finish(503, { error: "update download timed out" })
   await expect(popover.getByRole("alert")).toHaveText("update download timed out")
   const stoppedPolls = feed.state.polls
   await page.clock.fastForward(2000)
@@ -379,6 +390,7 @@ test("an install failure is red in both themes and retries the confirmed version
   const finishedPolls = feed.state.polls
   await page.clock.fastForward(2000)
   expect(feed.state.polls).toBe(finishedPolls)
+  expect(external).toEqual([])
 })
 
 test("download observations show real bytes, tolerate polling failure and distinguish unknown size from installation", async ({ page }) => {
@@ -388,7 +400,7 @@ test("download observations show real bytes, tolerate polling failure and distin
   const notice = page.getByTestId("desktop-update")
   const popover = page.getByTestId("desktop-update-popover")
   await page.getByTestId("desktop-update-trigger").click()
-  await popover.getByRole("button", { name: "Update", exact: true }).click()
+  await popover.getByRole("button", { name: "Update and restart", exact: true }).click()
   await expect(notice.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "25")
   feed.state.progress = { ...feed.state.progress, downloaded_bytes: 3072 }
   await page.clock.fastForward(500)
@@ -423,4 +435,58 @@ test("download observations show real bytes, tolerate polling failure and distin
   const stoppedPolls = feed.state.polls
   await page.clock.fastForward(2000)
   expect(feed.state.polls).toBe(stoppedPolls)
+})
+
+test("Windows observes an accepted restart after reload and explains recovery when handoff is still pending", async ({ page }) => {
+  await clock(page)
+  let installs = 0
+  let waiting = false
+  let expired = false
+  let polls = 0
+  await page.route("**/api/update**", async route => {
+    const request = route.request()
+    const restart = { restart_version: "9.9.9" }
+    if (request.method() === "POST") {
+      expect(request.postDataJSON()).toEqual({ version: "9.9.9" })
+      installs++
+      waiting = true
+      await route.fulfill({ json: { status: "restarting", ...restart } })
+    } else if (new URL(request.url()).pathname.endsWith("/progress")) {
+      polls++
+      await route.fulfill({ json: {
+        stage: waiting ? expired ? "pending" : "restarting" : "idle",
+        downloaded_bytes: 0, total_bytes: 0, ...restart,
+      } })
+    } else {
+      await route.fulfill({ json: waiting ? { status: expired ? "pending" : "restarting", ...restart } : {
+        status: "available", offer: { version: "9.9.9", asset_name: "zwai-9.9.9-windows-amd64.zip" },
+      } })
+    }
+  })
+
+  await page.goto("/?shell=desktop")
+  const notice = page.getByTestId("desktop-update")
+  const popover = page.getByTestId("desktop-update-popover")
+  const restarting = "Installing the update. FOFA One will reopen."
+  await page.getByTestId("desktop-update-trigger").click()
+  await popover.getByRole("button", { name: "Update and restart" }).click()
+  await expect(notice.getByRole("status")).toHaveText(restarting)
+  await expect.poll(() => installs).toBe(1)
+
+  await page.reload()
+  await expect(notice.getByRole("status")).toHaveText(restarting)
+  const previousPolls = polls
+  expired = true
+  await page.clock.fastForward(1500)
+  const instruction = /Open the updated zwai.exe from the installation folder/
+  await expect(popover.getByRole("status")).toHaveText(instruction)
+  await expect(popover.getByRole("button", { name: /Retry|Update and restart/ })).toHaveCount(0)
+  expect(polls).toBeGreaterThan(previousPolls)
+  const finalPolls = polls
+  await page.clock.fastForward(1500)
+  expect(polls).toBe(finalPolls)
+
+  await page.reload()
+  await expect(popover.getByRole("status")).toHaveText(instruction)
+  expect(installs).toBe(1)
 })

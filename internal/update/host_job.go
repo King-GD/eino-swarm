@@ -68,6 +68,14 @@ func OpenHostJob(dataDir, id string) (*HostJob, error) {
 	if err != nil {
 		return nil, err
 	}
+	job, err := readHostJob(path)
+	if err == nil && job.info.OperationID != strings.ToLower(id) {
+		return nil, errors.New("invalid host update receipt")
+	}
+	return job, err
+}
+
+func readHostJob(path string) (*HostJob, error) {
 	raw, err := atomicfile.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrHostUpdateNotFound
@@ -80,7 +88,7 @@ func OpenHostJob(dataDir, id string) (*HostJob, error) {
 		return nil, fmt.Errorf("decode host update receipt: %w", err)
 	}
 	info := record.HostUpdate
-	if record.Windows != nil && record.Mac != nil || info.OperationID != strings.ToLower(id) || Canonical(info.Version) != info.Version ||
+	if record.Windows != nil && record.Mac != nil || !hostOperationID.MatchString(info.OperationID) || Canonical(info.Version) != info.Version ||
 		info.Version == "" || !hostUpdateStage(info.Stage) {
 		return nil, errors.New("invalid host update receipt")
 	}
