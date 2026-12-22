@@ -12,11 +12,9 @@ import {
   CircleAlert,
   ChevronRight,
   Loader2,
-  Pencil,
   Users,
 } from "lucide-react"
 import {
-  Children,
   memo,
   useCallback,
   useEffect,
@@ -30,7 +28,6 @@ import { CompactNotice } from "@/components/app/compact-notice"
 import { CloudToolNotice } from "@/components/app/cloud-tool-notice"
 import { isScheduleNotice, ScheduleNotice } from "@/components/app/schedule-notice"
 import { MemoMarkdown } from "@/components/app/markdown"
-import { bindGraphTextSource } from "@/lib/graph/corrections"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -46,7 +43,7 @@ import {
 } from "@/components/app/transcript-session"
 import { hasTurnProcess } from "@/components/app/work-fold"
 import { QueuedSteers } from "@/components/app/queued-steers"
-import { QuotedMessageBody, QuoteSnippet } from "@/components/app/quoted-message"
+import { QuotedMessageBody } from "@/components/app/quoted-message"
 import { TurnNav } from "@/components/app/turn-nav"
 import { CopyButton } from "@/components/app/copy-button"
 import { TranscriptError } from "@/components/app/transcript-error"
@@ -60,14 +57,10 @@ import { useTranscriptFind } from "@/lib/use-transcript-find"
 import { useHistoryWindow } from "@/lib/use-history-window"
 import { TURN_NAV_MIN, resolveTurnNavItems } from "@/lib/turn-nav"
 import { useTurnJump } from "@/lib/use-turn-jump"
-import { cn, formatDuration, formatMessageTime } from "@/lib/utils"
-import { contentTypeClass } from "@/lib/chrome-type"
-import { afterImeSettles, enterSendsMessage } from "@/lib/ime"
-import { displayQuotedText, formatQuotedMessage, parseQuotedMessage } from "@/lib/quote"
+import { cn, formatDuration } from "@/lib/utils"
 import { agentRosterLabel, agentRosterText } from "@/lib/agent-label"
 import { useRetryInput } from "@/lib/use-retry-input"
 import { useT, type Translate } from "@/lib/use-t"
-import { Textarea } from "@/components/ui/textarea"
 import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
 import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
@@ -76,10 +69,19 @@ import { turnSlices } from "@/lib/turn-boundary"
 import { visibleGoalNotices } from "@/lib/goal-notice"
 import { projectGatewayDelegations } from "@/lib/gateway-delegations"
 import { visibleModelRequestNotices } from "@/lib/model-request-blocked"
+import { bindGraphTextSource } from "@/lib/graph/corrections"
+import { MessageMeta } from "@/components/app/transcript-message-meta"
+import { UserMessage } from "@/components/app/transcript-user-message"
 
 export { Reasoning } from "@/components/app/transcript-reasoning"
 
 const EMPTY_BLOCKS: Block[] = []
+
+function graphEvidenceBody(node: Element | null, threadId: string | undefined, block: Block) {
+  bindGraphTextSource(node, threadId && block.turnId && !block.streaming && !block.quiet
+    ? { threadId, turnId: block.turnId, seq: block.seq, rawText: block.text }
+    : undefined)
+}
 
 function rewindHidesEdit(cut: TranscriptState["rewindCut"], seq: number): boolean {
   return Boolean(cut && seq >= cut.from && seq <= cut.through)
@@ -345,6 +347,7 @@ export function Transcript({
           {liveAt < 0 && activity && <Heartbeat {...activity} />}
           <QueuedSteers
             blocks={queued}
+            revealIds={revealIds}
             threadId={threadId}
             onPreempt={() => void preempt()}
             onRetract={(seq) => void retractSteer(seq)}
@@ -360,7 +363,7 @@ export function Transcript({
           size="icon"
           data-testid="jump-to-latest"
           aria-label={t("transcript.jumpLatest")}
-          className="absolute left-1/2 -translate-x-1/2 z-20 rounded-full bg-background shadow-sm motion-safe:animate-pop-in bottom-[calc(var(--composer-pad)+0.75rem)]"
+          className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-background shadow-sm motion-safe:animate-pop-in bottom-[calc(var(--composer-pad)+0.75rem)]"
           onClick={jumpToLatest}
         >
           <ChevronDown />
@@ -417,12 +420,11 @@ const BlockView = memo(function TranscriptBlockView({
       return (
         <UserMessage
           block={block}
+          reveal={reveal}
           threadId={threadId}
           editing={editing}
           editDraft={editDraft}
-          onBeginEdit={
-            onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined
-          }
+          onBeginEdit={onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined}
           onCancelEdit={onCancelEdit}
           onResend={onResendUser}
         />
@@ -441,7 +443,7 @@ const BlockView = memo(function TranscriptBlockView({
                 images={block.images}
                 className={block.text ? "mb-1" : undefined}
               />
-              {block.text ? <QuotedMessageBody text={block.text} /> : null}
+              {block.text ? <QuotedMessageBody text={block.text} reveal={reveal} /> : null}
             </div>
           </div>
         </div>
@@ -542,53 +544,6 @@ const BlockView = memo(function TranscriptBlockView({
       )
   }
 })
-
-/** Clock + actions sit under the request and the last finished answer.
- *  Height is reserved; pointers fade the ink in. Touch keeps it up.
- *  Named `/msg` because Disclosure already owns `group`. */
-const MESSAGE_META_CLASS =
-  "mt-0.5 flex h-5 shrink-0 items-center gap-0 overflow-hidden whitespace-nowrap text-[10px] leading-none text-muted-foreground pointer-events-none opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 group-focus-within/msg:pointer-events-auto group-focus-within/msg:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-
-function MessageMeta({
-  at,
-  timeTestId,
-  timeFirst,
-  children,
-}: {
-  at: string
-  timeTestId: string
-  timeFirst?: boolean
-  children?: ReactNode
-}) {
-  const stamped = formatMessageTime(at)
-  const stamp = stamped ? (
-    <time
-      data-testid={timeTestId} data-slot="message-time"
-      dateTime={at}
-      title={at}
-      className="px-0.5 tabular-nums"
-    >
-      {stamped}
-    </time>
-  ) : null
-  // Two `{cond ? node : null}` children are an array of nulls, which is
-  // truthy. Children.toArray drops those so an empty row does not mount.
-  const hasActions = Children.toArray(children).length > 0
-  if (!stamp && !hasActions) return null
-  return (
-    <div data-testid="message-meta" data-slot="message-meta" data-find-ignore="" className={MESSAGE_META_CLASS}>
-      {timeFirst ? stamp : null}
-      {children}
-      {timeFirst ? null : stamp}
-    </div>
-  )
-}
-
-function graphEvidenceBody(node: Element | null, threadId: string | undefined, block: Block) {
-  bindGraphTextSource(node, threadId && block.turnId && !block.streaming && !block.quiet
-    ? { threadId, turnId: block.turnId, seq: block.seq, rawText: block.text }
-    : undefined)
-}
 
 function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAnswer }: {
   block: Block; threadId?: string; showClock?: boolean; finalAnswer?: boolean; completion?: ReactNode; onReadAnswer: () => void
@@ -817,170 +772,5 @@ export function StatusDot({ status }: { status: AgentState["status"] }) {
         status === "running" && "animate-breathe",
       )}
     />
-  )
-}
-
-function UserMessage({
-  block,
-  threadId,
-  editing,
-  editDraft,
-  onBeginEdit,
-  onCancelEdit,
-  onResend,
-}: {
-  block: Block
-  threadId?: string
-  editing?: boolean
-  editDraft?: { text: string; removeImageIds?: string[] }
-  onBeginEdit?: () => void
-  onCancelEdit?: () => void
-  onResend?: (text: string, seq: number, removeImageIds?: string[]) => void
-}) {
-  const t = useT()
-  const quoted = parseQuotedMessage(block.text)
-  const [draft, setDraft] = useState(
-    quoted.quotes.length > 0 ? quoted.body : block.text,
-  )
-  const [removed, setRemoved] = useState<string[]>([])
-  const images = block.images?.filter((image) => !removed.includes(image.id))
-  const composingRef = useRef(false)
-  const cancelIme = useRef<(() => void) | null>(null)
-  useEffect(() => {
-    if (!editing) return
-    setRemoved(editDraft?.removeImageIds ?? [])
-    const text = editDraft?.text ?? block.text
-    const next = parseQuotedMessage(text)
-    setDraft(next.quotes.length > 0 ? next.body : text)
-  }, [editing, editDraft, block.text])
-  useEffect(() => () => cancelIme.current?.(), [])
-
-  const submit = () => {
-    const next = parseQuotedMessage(block.text)
-    const payload =
-      next.quotes.length > 0 ? formatQuotedMessage(next.quotes, draft) : draft
-    if (!payload.trim() && !images?.length) return
-    onCancelEdit?.()
-    if (removed.length) onResend?.(payload, block.seq, removed)
-    else onResend?.(payload, block.seq)
-  }
-
-  return (
-    <div className="mb-2 mt-6 flex w-full min-w-0 justify-end first:mt-0" data-turn-nav={block.turnId}>
-      <div className="group/msg flex min-w-0 max-w-[85%] flex-col items-end">
-        {editing ? (
-          <div
-            data-testid="user-message-editor"
-            className="w-[min(100%,28rem)] rounded-2xl border border-border bg-secondary px-3 py-2"
-          >
-            <InputThumbs
-              threadId={threadId}
-              images={images}
-              onRemove={(id) => setRemoved((ids) => [...ids, id])}
-              className={draft || quoted.quotes.length > 0 ? "mb-2" : undefined}
-            />
-            {quoted.quotes.length > 0 ? (
-              <ul className="mb-2 flex flex-col gap-1.5">
-                {quoted.quotes.map((q, i) => (
-                  <li key={`${i}-${q.slice(0, 24)}`}>
-                    <QuoteSnippet index={i} text={q} />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <Textarea
-              autoFocus
-              data-edit-draft="true"
-              aria-label={t("transcript.editMessage")}
-              value={draft}
-              rows={4}
-              className={cn(
-                contentTypeClass,
-                "min-h-18 border-0 bg-transparent px-1 py-1 text-secondary-foreground shadow-none focus-visible:ring-0",
-              )}
-              onChange={(e) => setDraft(e.target.value)}
-              onCompositionStart={() => {
-                cancelIme.current?.()
-                composingRef.current = true
-              }}
-              onCompositionEnd={() => {
-                cancelIme.current?.()
-                cancelIme.current = afterImeSettles(() => {
-                  composingRef.current = false
-                  cancelIme.current = null
-                })
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.preventDefault()
-                  onCancelEdit?.()
-                  return
-                }
-                if (!enterSendsMessage(e.nativeEvent, composingRef.current)) return
-                e.preventDefault()
-                submit()
-              }}
-            />
-            <div className="mt-2 flex justify-end gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={onCancelEdit}>
-                {t("transcript.cancelEdit")}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  !draft.trim() &&
-                  quoted.quotes.length === 0 &&
-                  !images?.length
-                }
-                onClick={submit}
-              >
-                {t("transcript.resend")}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <div
-              data-testid="user-message"
-              className={cn(
-                contentTypeClass,
-                "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5",
-              )}
-            >
-              <InputThumbs
-                threadId={threadId}
-                images={block.images}
-                className={block.text ? "mb-2" : undefined}
-              />
-              {block.text ? <div ref={(node) => graphEvidenceBody(node, threadId, block)}><QuotedMessageBody text={block.text} /></div> : null}
-            </div>
-            <MessageMeta at={block.at} timeTestId="user-message-time" timeFirst>
-              {block.text ? (
-                <CopyButton
-                  text={displayQuotedText(block.text)}
-                  aria-label={t("transcript.copyMessage")}
-                  size="icon-2xs"
-                  className="text-muted-foreground"
-                />
-              ) : null}
-              {onBeginEdit && block.seq > 0 ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-2xs"
-                  aria-label={t("transcript.editMessage")}
-                  title={t("transcript.editMessage")}
-                  className="text-muted-foreground"
-                  onClick={onBeginEdit}
-                >
-                  <Pencil className="size-3" />
-                </Button>
-              ) : null}
-            </MessageMeta>
-          </>
-        )}
-      </div>
-    </div>
   )
 }

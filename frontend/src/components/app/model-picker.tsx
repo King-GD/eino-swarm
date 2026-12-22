@@ -237,7 +237,7 @@ export function ModelPicker({
       : null
 
   return (
-    <div ref={wrapRef} className="relative min-w-0 max-w-full" onKeyDown={(event) => {
+    <div ref={wrapRef} className="relative min-w-0 max-w-full flex-[0_1_auto]" onKeyDown={(event) => {
       if (!open || event.key !== "Escape") return
       event.stopPropagation()
       setOpen(false)
@@ -251,10 +251,10 @@ export function ModelPicker({
         aria-label={accessibleName ?? t("composer.model")}
         aria-expanded={locked ? undefined : open && !disabled}
         aria-haspopup={locked ? undefined : "listbox"}
-        title={locked ? undefined : unavailable ? t("model.unavailable") : undefined}
+        title={!locked && unavailable ? t("model.unavailable") : label}
         data-unavailable={!locked && unavailable ? "true" : undefined}
         className={cn(
-          "inline-flex h-7 max-w-[min(100%,14rem)] items-center gap-1.5 rounded-md px-2 disabled:opacity-50",
+          "inline-flex h-7 min-w-0 max-w-[min(100%,14rem)] items-center gap-1.5 rounded-md px-2 disabled:opacity-50",
           !locked && "hover:bg-accent",
           chromeTypeClass,
           controlledOpen !== undefined && "composer-picker",
@@ -269,7 +269,7 @@ export function ModelPicker({
       >
         {controlledOpen !== undefined ? <Box aria-hidden="true" /> : null}
         <span className="truncate">{label}</span>
-        {locked ? null : <ChevronDown className="size-3.5 text-muted-foreground" />}
+        {locked ? null : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
       </button>
       {menu}
     </div>

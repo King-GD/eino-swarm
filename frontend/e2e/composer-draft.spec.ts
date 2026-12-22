@@ -145,6 +145,7 @@ test("restores the complete draft and exact attachment bytes without crossing co
   await waitForIdle(page)
   await page.getByTestId("user-message").getByText("earlier context", { exact: true }).selectText()
   await page.getByRole("menuitem", { name: "Add to chat" }).click()
+  await page.getByTestId("selection-note-input").press("Enter")
   await expect(page.getByLabel("1 annotation")).toBeVisible()
   await composer(page).fill("  preserved 中文 draft  ")
   await page.getByTestId("file-input").setInputFiles({ name: "draft-bytes.bin", mimeType: "application/octet-stream", buffer: attachment })
@@ -230,6 +231,7 @@ for (const command of ["goal", "plan"] as const) {
     await waitForIdle(page)
     await page.getByTestId("user-message").getByText("context for the pending command", { exact: true }).selectText()
     await page.getByRole("menuitem", { name: "Add to chat" }).click()
+    await page.getByTestId("selection-note-input").press("Enter")
     await expect(page.getByLabel("1 annotation")).toBeVisible()
     const text = `/${command} Inspect the assigned operation.`
     await composer(page).fill(text)

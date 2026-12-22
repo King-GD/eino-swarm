@@ -1,4 +1,5 @@
 import type { GraphLink, GraphSubject } from "./types"
+import { escapeQuoteTags, quoteWireOffset } from "../quote-wire"
 
 export type GraphCorrectionAction = "add" | "edit" | "replace" | "withdraw"
 
@@ -55,6 +56,8 @@ export interface GraphCorrectionDraft {
 
 interface BoundMessage extends Omit<GraphCorrectionSourceDraft, "quote" | "offsets"> {
   threadId: string
+  displayText?: string
+  displayStart?: number
 }
 
 const messageSources = new WeakMap<Element, BoundMessage>()
@@ -81,7 +84,24 @@ export function readGraphTextSource(range: Range, quote: string): (GraphCorrecti
   const start = bound(range.startContainer)
   const end = bound(range.endContainer)
   if (!start || start.element !== end?.element || !quote.trim()) return undefined
-  const draft = { ...start.source, quote }
+  const { displayText, displayStart, ...source } = start.source
+  const draft = { ...source, quote }
+  if (displayText !== undefined) {
+    if (displayStart === undefined || start.element.textContent !== displayText) return undefined
+    const encodedDisplay = escapeQuoteTags(displayText)
+    if (source.rawText.slice(displayStart, displayStart + encodedDisplay.length) !== encodedDisplay) return undefined
+    const prefix = range.cloneRange()
+    prefix.selectNodeContents(start.element)
+    prefix.setEnd(range.startContainer, range.startOffset)
+    const offset = prefix.toString().length
+    const rawStart = displayStart + quoteWireOffset(displayText, offset)
+    const rawEnd = displayStart + quoteWireOffset(displayText, offset + quote.length)
+    const rawQuote = escapeQuoteTags(quote)
+    if (displayText.slice(offset, offset + quote.length) === quote && source.rawText.slice(rawStart, rawEnd) === rawQuote) {
+      return { ...draft, quote: rawQuote, offsets: { start: rawStart, end: rawEnd } }
+    }
+    return undefined
+  }
   if (start.element.textContent !== draft.rawText) return draft
 
   // Plain transcript bodies retain the exact saved text. Their DOM range

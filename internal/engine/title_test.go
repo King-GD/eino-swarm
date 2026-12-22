@@ -321,13 +321,19 @@ func TestTitleKeepsLiteralTagsInTheirOwnBlock(t *testing.T) {
 		"prefix " + request:      "prefix " + request,
 		quote + " suffix":        quote + " suffix",
 		quote + "\n\n" + quote:   "<user_request>nested</user_request> <user_request>nested</user_request>",
-		"<selected_text>\n</  selected_text>\n</selected_text>":               "</ selected_text>",
-		"<selected_text>\n< user_request>x</ user_request>\n</selected_text>": "<user_request>x</user_request>",
-		"<selected_text>unfinished":                                           "<selected_text>unfinished",
-		"<user_request>unfinished":                                            "<user_request>unfinished",
-		request:                                                               "actual",
-		request + "\n\n" + quote:                                              request + "\n\n" + quote,
-		"":                                                                    "",
+		"<selected_text>\n</  selected_text>\n</selected_text>":                                                                                       "</ selected_text>",
+		"<selected_text>\n< user_request>x</ user_request>\n</selected_text>":                                                                         "<user_request>x</user_request>",
+		"<selected_text>\nsource\n</selected_text>\n<selected_text_note>\nwhy this?\n</selected_text_note>":                                           "why this?",
+		"<selected_text>\nsource\n</selected_text>\n<selected_text_note>\nwhy this?\n</selected_text_note>\n\n" + request:                             "actual",
+		"<selected_text>\nfirst\n</selected_text>\n<selected_text_note>\ncheck a\n</selected_text_note>\n\n<selected_text>\nsecond\n</selected_text>": "check a",
+		"<selected_text>\nsource\n</selected_text>\n<selected_text_note>\nkeep </ selected_text_note> literal\n</selected_text_note>":                 "keep </selected_text_note> literal",
+		"<selected_text>\nsource\n</selected_text>\n<selected_text_note>\n   \n</selected_text_note>":                                                 "source",
+		"<selected_text>\nsource\n</selected_text>\n<selected_text_note>\nunfinished":                                                                 "<selected_text>\nsource\n</selected_text>\n<selected_text_note>\nunfinished",
+		"<selected_text>unfinished": "<selected_text>unfinished",
+		"<user_request>unfinished":  "<user_request>unfinished",
+		request:                     "actual",
+		request + "\n\n" + quote:    request + "\n\n" + quote,
+		"":                          "",
 	} {
 		if got := plainUserText(input); got != want {
 			t.Errorf("plainUserText(%q) = %q, want %q", input, got, want)
@@ -345,6 +351,13 @@ func TestTitleFromQuotedMessageUsesTheRequest(t *testing.T) {
 	}
 	if strings.Contains(titleInput(tagged, "ready"), "<selected_text>") {
 		t.Fatal("the namer must not see the quote tags")
+	}
+	noted := "<selected_text>\nalpha beta\n</selected_text>\n<selected_text_note>\nexplain this\n</selected_text_note>"
+	if got := titleFrom(noted); got != "explain this" {
+		t.Fatalf("titleFrom(noted)=%q", got)
+	}
+	if got := titleInput(noted, "ready"); !strings.Contains(got, "User: explain this") || strings.Contains(got, "<selected_text") {
+		t.Fatalf("title input leaked tags for noted quote: %q", got)
 	}
 	legacy := "Selected text:\nalpha beta\n\ndo this"
 	if got := titleFrom(legacy); got != "do this" {
