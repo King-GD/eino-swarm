@@ -74,20 +74,24 @@ test("switches the model in the composer and keeps it after a reload", async ({
       await page.setViewportSize({ width, height: 900 })
       await expect(sidebar).toHaveAttribute("aria-expanded", width === 1440 ? "true" : "false")
       // The sidebar can move the composer between browser calls. Measure the
-      // toolbar and both controls during the same layout calculation.
-      const { left, right, controls } = await toolbar.evaluate((element) => {
+      // toolbar and controls during the same layout calculation.
+      const { left, right, attachTop, controls } = await toolbar.evaluate((element) => {
         const { left, right } = element.getBoundingClientRect()
+        const attach = element.querySelector(`button[aria-label="Attach files"]`)
+        if (!attach) throw new Error("Composer control missing: Attach files")
+        const attachTop = attach.getBoundingClientRect().top
         const controls = ["Model", "Send"].map((label) => {
           const button = element.querySelector(`.wb-composer-actions button[aria-label="${label}"]`)
           if (!button) throw new Error(`Composer control missing: ${label}`)
-          const { left, right } = button.getBoundingClientRect()
-          return { label, left, right }
+          const { left, right, top } = button.getBoundingClientRect()
+          return { label, left, right, top }
         })
-        return { left, right, controls }
+        return { left, right, attachTop, controls }
       })
       for (const control of controls) {
         expect(control.left, `${control.label} left edge at ${width}px`).toBeGreaterThanOrEqual(left)
         expect(control.right, `${control.label} right edge at ${width}px`).toBeLessThanOrEqual(right)
+        expect(Math.abs(control.top - attachTop), `${control.label} stays on single row at ${width}px`).toBeLessThanOrEqual(4)
       }
     }
     await picker.click()

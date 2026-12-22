@@ -20,6 +20,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Long model names truncate before the composer controls wrap. When space
+  runs out, the actions wrap without overlapping other controls. Overflowing
+  inspector tabs move into a `More` menu that preserves status colors.
+
 - Quality scope auditing now maps `tools/native_*.ps1` to the offline tools
   checks so tracked native Windows helper scripts do not fail unrelated CI runs.
 
