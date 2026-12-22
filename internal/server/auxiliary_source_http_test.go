@@ -25,6 +25,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
+	"github.com/LubyRuffy/eino-swarm/internal/remote"
 	"github.com/LubyRuffy/eino-swarm/internal/server"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
@@ -61,6 +62,14 @@ type auxiliaryGatewayFixture struct {
 
 func (f *auxiliaryGatewayFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
+	if r.URL.Path == "/personal/chat/completions" && r.Method == http.MethodPost && r.Header.Get("Authorization") == "" {
+		var body struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		slashReply(w, false, map[string]any{"role": "assistant", "content": body.Model}, "stop")
+		return
+	}
 	if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer fixture-device" {
 		t.Errorf("unexpected gateway request %s %s", r.Method, r.URL.Path)
 		w.WriteHeader(http.StatusBadRequest)
@@ -185,6 +194,8 @@ func auxiliaryHTTP(t *testing.T) (*server.Server, *engine.Engine, *auxiliaryGate
 		c.Product.Mode = config.ProductModeLocal
 		c.UI.WelcomeDismissed = true
 		c.Swarm.SelectionTranslation = true
+		row := &c.Models.Providers[0]
+		row.BaseURL, row.APIKey, row.Model = upstream.URL+"/personal", "", "own-chat"
 		c.Speech.Output.Enabled = true
 		c.Speech.Output.Format = "wav"
 		c.Speech.Input.Enabled = true
@@ -236,7 +247,7 @@ func auxiliaryHTTP(t *testing.T) (*server.Server, *engine.Engine, *auxiliaryGate
 	preset := makeSource(auxPresetID, auxPresetPath, "third_party", map[string]string{
 		"conversation": "conversation", "title": "title", "translation": "translation", "speech": "speech", "transcription": "transcription", "decisions": "decisions",
 	})
-	native := makeSource(auxNativeID, auxNativePath, "gateway", map[string]string{
+	native := makeSource(auxNativeID, auxNativePath, "original", map[string]string{
 		"conversation": "direct-chat", "title": "direct-title", "translation": "direct-translate", "speech": "direct-voice", "transcription": "direct-asr", "decisions": "direct-decision",
 	})
 	pool := provider.New(cfg)
@@ -371,4 +382,78 @@ func TestAuxiliarySourceBrowserFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-done
+}
+
+// The local conversation binding must never stand in for an explicit translator.
+func TestLocalConversationUsesSignedInTranslationDefault(t *testing.T) {
+	app, eng, _ := auxiliaryHTTP(t)
+	var localCalls atomic.Int32
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		localCalls.Add(1)
+		var input struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			t.Error(err)
+		}
+		slashReply(w, false, map[string]any{"role": "assistant", "content": input.Model}, "stop")
+	}))
+	defer local.Close()
+	var personal string
+	if err := eng.Config().Update(func(c *config.Config) error {
+		row := &c.Models.Providers[0]
+		row.Model, row.BaseURL, row.APIKey = "own-chat", local.URL, ""
+		personal = row.ID
+		c.Models.Bindings[config.ProductModeLocal]["conversation"] = config.ModelRef{ProviderID: personal, Model: row.Model}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(app.Handler())
+	defer ts.Close()
+	h := &harness{t: t, srv: ts}
+	thread := h.json("POST", "/api/threads", map[string]string{"title": "Local", "provider_id": personal, "model": "own-chat"}, http.StatusCreated)["thread"].(map[string]any)
+	path := "/api/threads/" + thread["id"].(string) + "/translation"
+	translate := func(want string, localCount int32) {
+		t.Helper()
+		got := h.json("POST", path, map[string]string{"text": "input", "translation_mode": "bilingual"}, http.StatusOK)
+		if got["text"] != want || localCalls.Load() != localCount {
+			t.Fatalf("translation=%v local calls=%d, want %q and %d", got, localCalls.Load(), want, localCount)
+		}
+	}
+	translate("Native translation", 0)
+	phone := remote.Handle(eng, config.RemoteConfig{}, remote.Request{ID: "selected", Op: remote.OpTranslateSelection, ThreadID: thread["id"].(string), Text: "source", TranslationMode: "bilingual"}, "relay", "paired")
+	if !phone.OK || phone.Translation != "Native translation" || localCalls.Load() != 0 {
+		t.Fatalf("paired translation = %q, code = %q", phone.Translation, phone.Code)
+	}
+	for _, url := range []string{"/api/meta", "/api/settings"} {
+		view := h.json("GET", url, nil, http.StatusOK)
+		if url == "/api/settings" {
+			view = view["settings"].(map[string]any)
+		}
+		policy := view["model_policy"].(map[string]any)
+		defaults, _ := policy["defaults"].(map[string]any)
+		ref, _ := defaults["translation"].(map[string]any)
+		if ref["model"] != "direct-translate" || ref["provider_id"] != auxNativeID {
+			t.Fatalf("translation default on %s: %v", url, ref)
+		}
+	}
+	pin := func(model string) {
+		t.Helper()
+		if err := eng.Config().Update(func(c *config.Config) error {
+			bindings := c.Models.Bindings[config.ProductModeLocal]
+			if model == "" {
+				delete(bindings, "translation")
+			} else {
+				bindings["translation"] = config.ModelRef{ProviderID: personal, Model: model}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pin("own-translation")
+	translate("own-translation", 1)
+	pin("")
+	translate("Native translation", 1)
+	eng.Providers().SetAccountSource(nil)
+	translate("own-chat", 2)
 }

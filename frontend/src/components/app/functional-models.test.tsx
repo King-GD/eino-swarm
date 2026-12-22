@@ -25,7 +25,13 @@ it("keeps explicit role choices and restores following the gateway default", () 
   expect(restored.models.bindings).toEqual({})
   rerender(<FunctionalModelField role="translation" settings={restored} onChange={onChange} />)
   expect(screen.queryByLabelText("Translation Model")).toBeNull()
-  expect(screen.getByText(/server-translation/)).toBeTruthy()
+  expect(screen.getByLabelText("Translation Provider")).toHaveTextContent("Follow Gateway default · server-translation")
+  restored.model_policy = { ...restored.model_policy!, defaults: undefined }
+  rerender(<FunctionalModelField role="translation" settings={restored} onChange={onChange} />)
+  expect(screen.getByLabelText("Translation Provider")).toHaveTextContent("Follow the conversation model")
+  restored.model_policy = { ...restored.model_policy, account_sources: { "gateway:owner": undefined } }
+  rerender(<FunctionalModelField role="translation" settings={restored} onChange={onChange} />)
+  expect(screen.getByLabelText("Translation Provider")).toHaveTextContent("Unavailable")
 })
 
 it("does not offer the background decisions role", () => {
