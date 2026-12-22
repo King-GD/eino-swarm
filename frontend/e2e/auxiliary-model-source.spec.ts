@@ -88,7 +88,7 @@ test("a personal conversation follows the signed-in translator until explicitly 
     await openSettings()
     await expect(picker).toContainText("own-chat")
     expect(await translate()).toBe("own-chat")
-    await page.getByRole("group", { name: "Translation", exact: true }).getByRole("button", { name: "Use default" }).click()
+    await page.locator('[data-settings-key="model-translation"]').getByRole("button", { name: "Use default" }).click()
     await expect.poll(async () => (await (await request.get("/api/settings")).json()).settings.models.bindings.translation).toBeUndefined()
     await openSettings()
     await expect(picker).toContainText("Follow Gateway default · direct-translate")
@@ -97,5 +97,51 @@ test("a personal conversation follows the signed-in translator until explicitly 
   } finally {
     await request.put("/api/settings", { data: { models: { bindings: settings.models.bindings } } })
     await request.delete("/api/threads/" + thread.id)
+  }
+})
+
+test("functional models expose independent Gateway defaults even with the features off", async ({ page, request }) => {
+  test.skip(process.env.ZWAI_E2E_AUXILIARY_SOURCE !== "1", "requires the auxiliary-source gateway fixture")
+  const read = async () => (await (await request.get("/api/settings")).json()).settings
+  const original = await read()
+  const roles = [
+    ["title", "Conversation title", "direct-title"],
+    ["composer_prediction", "Input prediction", "direct-chat"],
+    ["compact", "Context compression", "direct-compact"],
+    ["translation", "Translation", "direct-translate"],
+  ] as const
+  const open = async () => {
+    await page.goto("/")
+    await page.getByRole("button", { name: "Settings", exact: true }).click()
+    await page.getByRole("tab", { name: "Models", exact: true }).click()
+  }
+  const field = (role: string) => page.locator(`[data-settings-key="model-${role}"]`)
+  try {
+    expect((await request.put("/api/settings", { data: { swarm: {
+      ...original.swarm, auto_title: false, composer_predictions: false, selection_translation: false,
+    } } })).ok()).toBeTruthy()
+    await open()
+    for (const [role, label, name] of roles) {
+      const picker = field(role).getByLabel(label + " Provider", { exact: true })
+      await expect(picker).toContainText("Follow Gateway default · " + name)
+      await picker.click()
+      await page.getByRole("option", { name: /own-chat/ }).click()
+      await expect.poll(async () => (await read()).models.bindings[role]?.model).toBe("own-chat")
+    }
+    await open()
+    for (const [role, label] of roles) {
+      await expect(field(role).getByLabel(label + " Provider", { exact: true })).toContainText("own-chat")
+      await field(role).getByRole("button", { name: "Use default" }).click()
+      await expect.poll(async () => (await read()).models.bindings[role]).toBeUndefined()
+    }
+    await open()
+    for (const [role, label, name] of roles) {
+      await expect(field(role).getByLabel(label + " Provider", { exact: true })).toContainText("Follow Gateway default · " + name)
+    }
+    const saved = await read()
+    expect(saved.models.bindings.conversation).toEqual(original.models.bindings.conversation)
+    expect(saved.swarm).toMatchObject({ auto_title: false, composer_predictions: false, selection_translation: false })
+  } finally {
+    await request.put("/api/settings", { data: { swarm: original.swarm, models: { bindings: original.models.bindings } } })
   }
 })

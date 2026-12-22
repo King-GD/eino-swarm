@@ -69,19 +69,15 @@ func (p *Pool) localExecution() bool {
 func (p *Pool) ModelPolicy() ModelPolicy {
 	if p.cfg.ProductSnapshot().Resolved() == config.ProductModeLocal {
 		sources := map[string]*SourceCapabilities{}
-		var translator *AccountSource
+		var auxiliary *AccountSource
 		for _, source := range p.effectiveLocalAccountSources() {
 			sources[source.id] = cloneCapabilities(source.capabilities)
 			// A personal conversation has no account source to inherit. Prefer
 			// the original Gateway over a separately billed preset. Select the
 			// source before checking its grant so denial cannot change billing.
-			if translator == nil || source.catalogGroup == "original" {
-				translator = source
+			if auxiliary == nil || source.catalogGroup == "original" {
+				auxiliary = source
 			}
-		}
-		var defaults map[string]config.ModelRef
-		if ref := translator.translationDefault(); ref.Model != "" {
-			defaults = map[string]config.ModelRef{"translation": ref}
 		}
 		status := ""
 		if primary := p.account.Load(); primary != nil && primary.negotiated {
@@ -93,7 +89,7 @@ func (p *Pool) ModelPolicy() ModelPolicy {
 		return ModelPolicy{
 			CapabilityStatus: status, AccountSources: sources, Mode: "local",
 			Configurable: true, Ready: true, Scope: config.ProductModeLocal,
-			Defaults: defaults, Bindings: p.cfg.ModelsSnapshot().Bindings[config.ProductModeLocal],
+			Defaults: auxiliary.auxiliaryDefaults(), Bindings: p.cfg.ModelsSnapshot().Bindings[config.ProductModeLocal],
 			FunctionalCatalogs: p.functionalCatalogs(),
 		}
 	}
@@ -234,10 +230,20 @@ func (p *Pool) RoleSelection(role, fallbackProvider, fallbackModel string) (conf
 	if ref, ok := p.cfg.ModelsSnapshot().Bindings[policy.Scope][role]; ok {
 		return ref, true
 	}
-	if role == "translation" && policy.Mode == "local" && src == nil && len(policy.AccountSources) > 0 {
-		// A missing or revoked translation grant is not permission to send
-		// the selection to a different service.
-		return policy.Defaults[role], true
+	if policy.Mode == "local" && src == nil {
+		if role == "title" || role == "compact" {
+			if ref, pinned := p.legacyAuxiliaryPin(role, fallbackProvider); pinned {
+				return ref, true
+			}
+		}
+		if len(policy.AccountSources) == 0 {
+			return config.ModelRef{ProviderID: fallbackProvider, Model: fallbackModel}, false
+		}
+		switch role {
+		case "translation", "title", "compact", config.ComposerPredictionRole:
+			// Missing or revoked grants cannot redirect private text elsewhere.
+			return policy.Defaults[role], true
+		}
 	}
 	if src != nil {
 		if name := src.defaults[role]; name != "" {
@@ -267,7 +273,7 @@ func (p *Pool) ConversationRoleSelection(role, sourceID, fallbackProvider, fallb
 		return config.ModelRef{}, true
 	}
 	configurable := !src.managed && (!src.negotiated || src.capabilities.Capabilities[role].Configurable)
-	if configurable && role != "title" {
+	if configurable && (role != "title" || p.localExecution()) {
 		scope := src.bindingScope()
 		if p.localExecution() {
 			scope = config.ProductModeLocal

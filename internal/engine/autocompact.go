@@ -7,7 +7,6 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/workerstate"
@@ -35,7 +34,6 @@ type autoCompact struct {
 	turnID     string
 	providerID string
 	modelName  string
-	sourceID   string
 	scheduled  bool
 	keep       int
 	// force is a one-shot. A context-length rejection proved the endpoint
@@ -65,9 +63,7 @@ func (e *Engine) newAutoCompact(threadID, turnID string, th *store.Thread) *auto
 		keep:     e.cfg.SwarmSnapshot().CompactKeep(),
 	}
 	if th != nil {
-		ac.sourceID = th.ProviderID
-		fbProvider, fbModel := e.cfg.SwarmSnapshot().ResolveCompact(th.ProviderID, th.Model)
-		ac.providerID, ac.modelName = e.applyRoleModel(th.ProviderID, "compact", fbProvider, fbModel)
+		ac.providerID, ac.modelName = e.compactModel(th.ProviderID, th.Model)
 	}
 	return ac
 }
@@ -189,17 +185,11 @@ func (m *autoCompact) summarizer(ctx context.Context) (model.BaseChatModel, erro
 	if m.model != nil {
 		return m.model, nil
 	}
-	recorder := m.engine.callRecorder(m.threadID, m.turnID)
-	var builder func(string, string) model.BaseChatModel
-	var err error
-	if strings.HasPrefix(m.sourceID, config.AccountSourcePrefix) {
-		if m.providerID == "" || m.modelName == "" {
-			return nil, provider.ErrModelPolicy
-		}
-		builder, err = m.engine.pool.RoleModelBuilder(ctx, m.providerID, m.modelName, "", recorder, "compact")
-	} else {
-		builder, err = m.engine.pool.ModelBuilder(ctx, m.providerID, m.modelName, "", recorder)
+	if m.providerID == "" {
+		return nil, provider.ErrModelPolicy
 	}
+	recorder := m.engine.callRecorder(m.threadID, m.turnID)
+	builder, err := m.engine.pool.RoleModelBuilder(ctx, m.providerID, m.modelName, "", recorder, "compact")
 	if err != nil {
 		return nil, err
 	}

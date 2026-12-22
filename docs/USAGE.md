@@ -8,11 +8,17 @@ behavior boundaries in [FEATURES](FEATURES.md) and [CONTRACTS](CONTRACTS.md).
 ## Optional AI features
 
 Open **Settings → Models → Optional AI features**. Each feature has its own
-switch. When a feature offers a model choice, the choice sits below the switch
-while the feature is on.
+switch. Use **Settings → Models → Functional models** to choose models for
+**Conversation title**, **Input prediction**, **Context compression** and
+**Translation**. These choices remain visible when a feature is off.
 
-Automatic naming starts enabled and uses the Gateway title model or the local
-default conversation model. Next-input suggestions, selection translation,
+When signed in, personal chats use the Gateway for these four functions by
+default. This can send the opening message, recent exchanges, older context
+for compression and rolling summaries or selected text to the Gateway.
+Choose a local model for any of these functions to keep its input on your device. **Use default** restores the current
+Gateway assignment without changing your main chat model.
+
+Automatic naming starts enabled. Next-input suggestions, selection translation,
 Voice input and Read aloud start off on a new install. The work graph starts
 enabled. The manager records findings and to-do updates during normal work.
 Supported file and Web receipts from new turns are also added automatically.
@@ -445,7 +451,7 @@ In an open conversation, highlight text and choose **Translate**.
 
 When signed in, a chat using a personal provider sends the selection and
 nearby text to the Gateway translation model by default. To keep translation
-local, choose your local model in **Translation**. **Use default** follows
+local, choose your local model in **Functional models → Translation**. **Use default** follows
 the latest Gateway assignment. When signed out with no saved
 translator, translation follows the conversation model. Chats using a Gateway catalog
 keep that catalog's translation policy.

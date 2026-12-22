@@ -18,9 +18,9 @@ test("optional AI features switch inline and speech settings expand in place", a
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true })
     await dialog.getByRole("tab", { name: "Models", exact: true }).click()
     await expect(dialog.getByRole("heading", { name: "Optional AI features" })).toBeVisible()
-    // The enabled naming feature explains which model it uses, in place.
-    await expect(dialog.getByRole("group", { name: "Name conversations automatically", exact: true })
-      .getByText("Uses the default conversation model from local settings.")).toBeVisible()
+    for (const name of ["Conversation title", "Translation", "Input prediction", "Context compression"]) {
+      await expect(dialog.getByLabel(name + " Provider", { exact: true })).toBeVisible()
+    }
     for (const [label, field] of swarmFeatures) {
       // No drawer: the row owns the switch and there is nothing to configure.
       await expect(dialog.getByRole("button", { name: `Configure ${label}`, exact: true })).toHaveCount(0)

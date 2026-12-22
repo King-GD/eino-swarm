@@ -162,8 +162,7 @@ func (e *Engine) CompactThread(threadID string) (*store.Thread, error) {
 		}
 		through = th.CompactThroughSeq
 	} else if summary == "" {
-		fbProvider, fbModel := e.cfg.SwarmSnapshot().ResolveCompact(th.ProviderID, th.Model)
-		providerID, model := e.applyRoleModel(th.ProviderID, "compact", fbProvider, fbModel)
+		providerID, model := e.compactModel(th.ProviderID, th.Model)
 		if providerID == "" {
 			e.recordCompact(threadID, turnID, "", provider.ErrModelPolicy.Error())
 			return nil, provider.ErrModelPolicy

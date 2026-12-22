@@ -393,8 +393,8 @@ test("pins a suggestion model inline when more than one name is listed", async (
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true })
     await dialog.getByRole("tab", { name: "Models" }).click()
     const feature = dialog.getByRole("group", { name: "Suggest a next step", exact: true })
-    const picker = feature.getByRole("combobox", { name: "Model", exact: true })
-    await expect(picker).toHaveCount(0)
+    const picker = dialog.getByLabel("Input prediction Provider", { exact: true })
+    await expect(picker).toBeVisible()
     await feature.getByRole("switch", { name: "Suggest a next step", exact: true }).setChecked(true)
     await expect(picker).toContainText("Follow the conversation model")
     await picker.click()
@@ -409,7 +409,7 @@ test("pins a suggestion model inline when more than one name is listed", async (
     await page.reload()
     await page.getByRole("button", { name: "Settings" }).click()
     await dialog.getByRole("tab", { name: "Models" }).click()
-    await expect(feature.getByLabel("Model Model", { exact: true })).toHaveValue("beta")
+    await expect(dialog.getByLabel("Input prediction Model", { exact: true })).toHaveValue("beta")
   } finally {
     await request.put("/api/settings", {
       data: { models: settings.models, swarm: settings.swarm },
@@ -438,7 +438,7 @@ test("model selectors share one width and keep a long name identifiable", async 
     await dialog.getByRole("tab", { name: "Models", exact: true }).click()
     const feature = dialog.getByRole("group", { name: "Suggest a next step", exact: true })
     await feature.getByRole("switch", { name: "Suggest a next step", exact: true }).setChecked(true)
-    const picker = feature.getByRole("combobox", { name: "Model", exact: true })
+    const picker = dialog.getByLabel("Input prediction Provider", { exact: true })
     await expect(picker).toContainText("Follow the conversation model")
     await picker.focus()
     await page.keyboard.press("Enter")

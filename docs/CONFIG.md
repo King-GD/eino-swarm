@@ -461,21 +461,23 @@ id is still not a `models.providers` entry. After sign-out the binding stays
 stored and execution fails closed instead of using a personal provider with the
 same model name.
 
-For a personal conversation, an explicit LOCAL `translation` binding wins.
-Otherwise the signed-in Gateway's translation assignment applies even if the
-user pinned a personal `conversation` model. The original Gateway catalog
-takes priority when present. When only a preset is present, its translator
-applies. A missing assignment or denied grant on the chosen source makes
-translation unavailable. A signed-out user with no translation binding
-keeps the conversation model. Gateway conversations retain their source
-and authorization checks.
-Each scope maps supported roles such as `conversation`, `compact`, `translation`,
+For a personal conversation, a LOCAL binding for `title`, `compact`,
+`translation` or `composer_prediction` wins. Legacy title and compact
+settings are next. Otherwise the signed-in Gateway supplies each default,
+even with an explicit personal `conversation` model. Predictions use the
+Gateway conversation capability. The original Gateway catalog takes
+priority over a separate preset. A denied grant on that source blocks the
+call. Without a login or override, titles use the local default and the
+other three use the current conversation model. Gateway conversations
+retain their source and authorization checks.
+
+Each scope maps supported roles such as `conversation`, `title`, `compact`, `translation`,
 `composer_prediction`, `embedding`, `transcription`, `speech`, `ocr`, `image` and `decisions` to `{provider_id, model}`. Settings does not
 list `decisions`; that role is a background call. Missing roles follow the
 latest gateway default. **Use default** removes the override; server defaults are
 never copied into the saved map. Existing conversation-specific selections remain
-explicit selections. LOCAL retains its compression and voice fallbacks. An existing `title` binding
-is retained for file compatibility. Automatic naming resolves the default title source directly.
+explicit selections. In **Functional models**, changing or resetting the
+title or compression model also clears its older settings.
 
 The Settings API projects only the current scope as `models.bindings`; its PUT
 replaces that scope's map and accepts a bindings-only body. Other scopes survive.
@@ -530,16 +532,16 @@ Runtime limits and model-call defaults for the swarm.
 | `manager_max_iterations` | `200` | iterations for the manager. Lower it and complex plans get truncated mid-way; the manager also spends turns waiting for workers. Reaching the cap **pauses** the turn and asks whether to add another slice of this size, rather than failing with eino's iteration error. On desktop and web, that pause and a later stop open Settings → Swarm → Manager tool rounds and focus this field. The continuation already offered keeps the size recorded on the pause; the next pause reads the saved value. A paired phone names this PC setting and does not edit it. For `classification_deferred`, the card explains why answer verification paused and hides the round counts and settings link. The event retains `limit` as the number of rounds already used. |
 | `progress_interval_seconds` | `5` | how often a running turn emits a progress pulse. It is the only thing that moves while every agent sits in a slow tool call, so a higher value makes a busy run look stuck for longer. Zero or negative falls back to the default; pulses cannot be switched off. Settings does not show it. |
 | `delta_coalesce_ms` | `50` | how long streamed tokens wait to be sent as one event. A token every few milliseconds would redraw the whole UI; one pulse per interval keeps the screen moving without a frame per token. Zero or negative falls back to the default. Settings does not show it. |
-| `auto_title` | `true` | Automatically names new conversations and untitled waits. Gateway mode uses its preset naming model. LOCAL uses the configured default conversation model. Off leaves the placeholder. A title the user typed is preserved. |
-| `composer_predictions` | `false` | After a visible reply, request up to three next-input suggestions. The default source is the Gateway conversation model in Gateway mode or the current conversation model in LOCAL. A scoped `composer_prediction` binding selects a different permitted model. Existing files without the key retain the previous enabled behavior. Off stops the extra request. |
+| `auto_title` | `true` | Automatically names new conversations and untitled waits. The signed-in default is the Gateway title model. Off leaves the placeholder. A title the user typed is preserved. |
+| `composer_predictions` | `false` | After a visible reply, request up to three next-input suggestions. The default source is the Gateway conversation model when signed in or the current conversation model when signed out. A scoped `composer_prediction` binding selects a different permitted model. Existing files without the key retain the previous enabled behavior. Off stops the extra request. |
 | `graph` | `true` | Enables graph context, evidence-backed writes chosen by the manager, the Work records panel and explicit extraction. Older `graph_auto_record`, `work_ledger` and `knowledge` keys are ignored. See [Work graph](GRAPH.md). |
 | `selection_translation` | `false` | Enables the text-selection translation action and its HTTP and phone RPC requests. Existing files without the key keep the action enabled subject to model capability. |
 | `incremental_execution` | `false` | opt-in guidance for ordinary manager implementation turns to start with a small runnable increment and verify each requested requirement. Configure in YAML or through the Settings API. Omitted or `null` in a settings save preserves the stored choice. An explicit boolean replaces it. Invalid types return `400` before changing the configuration. Model behavior and benchmark gains require measurement. |
 | `default_reasoning_effort` | `""` | default reasoning level for model calls that do not specify one. Empty preserves existing call defaults. Explicit per-call levels, including a conversation's chosen level, take priority. Supports `none` (off) / `low` / `medium` / `high`. Values are trimmed/lowercased and unsupported strings normalize to empty. Configure in YAML or through the Settings API. Omitted or `null` preserves the stored choice. An explicit empty string clears it. Non-string values return `400` before changing live or saved configuration. A new worker pins its effective level when selected. Restoring a worker retains its saved level, including an empty legacy binding. |
-| `title_provider` | empty | Legacy title pin retained in the config. Automatic naming uses the product default. |
-| `title_model` | empty | Legacy title pin retained in the config. Automatic naming uses the product default. |
-| `compact_provider` | empty | Endpoint `/compact` calls. Empty follows the conversation's provider. A deleted id is cleared on load. |
-| `compact_model` | empty | model name `/compact` calls. Same pin rules as `title_model`. Pin one in Settings → Models. |
+| `title_provider` | empty | Legacy LOCAL naming provider. An explicit title binding wins. |
+| `title_model` | empty | Legacy LOCAL naming model. A provider alone uses its configured model. |
+| `compact_provider` | empty | Legacy LOCAL provider for compression and rolling session briefings. A deleted id is cleared on load. |
+| `compact_model` | empty | Legacy LOCAL compression model. An explicit compact binding wins. |
 | `context_char_budget` | `80000` | rune count treated as 100% full on the `/compact` hint when the model has not reported a token window. Zero or negative is repaired to the default. Settings does not show it. |
 | `compact_keep_messages` | `6` | recent user/assistant replay messages that stay verbatim after `/compact` or auto-compact. The rest become the briefing. Zero or negative is repaired to the default. |
 | `auto_compact_tokens` | `80000` | Prompt-token trigger for an unknown model window. For scheduled checks (automatic and Run now), including account models, this also caps the known-window trigger on each manager request. Ordinary turns with known windows use the window-based trigger below. This setting controls when folding starts, not the advertised model window or a hard maximum for every request. Older replayable tool results are cleared first; if that is not enough, older messages become a briefing and the recent tail stays. The briefing prefers the rolling session memory (refreshed from the event log, newest events that fit a hard rune cap, tool results clipped harder than answers); the same pin as `/compact` (`compact_provider` / `compact_model`) does the summary only when that is empty, and that summarizer call is itself newest-first under the same rune cap. A briefing that is a transcript dump or pasted tool JSON is refused: the thread fields stay, the `compacted` / `session_memory` event carries `err`, and a stored dump is not copied into the next manager prompt. A failed session-memory refresh stamps the token watermark so the next Generate does not resend the same payload. Zero or negative is repaired to the default so a long ReAct loop cannot silently skip compression. The briefing is streamed; silence uses that endpoint's `timeout_seconds` (idle), same as any other model call. Session-memory refresh uses that same idle timeout, not a 15s cap. |

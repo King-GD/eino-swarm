@@ -12,6 +12,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
+	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 )
 
@@ -301,12 +302,26 @@ func (e *Engine) acquireSessionMemory(ctx context.Context, threadID string) (fun
 
 func (e *Engine) refreshSessionMemory(ctx context.Context, refresh sessionMemoryRefresh) error {
 	th := refresh.thread
-	resolved, err := e.pool.StoredConversationModel(th.ProviderID, th.Model)
-	if err != nil {
-		return e.finishSessionMemoryRefresh(refresh, "", err.Error(), err)
+	// A successful refresh supplies the briefing directly to auto-compact.
+	// LOCAL must honor the same compression choice on both paths. Managed
+	// sessions keep their existing conversation-based briefing contract.
+	buildCtx := provider.WithChatDiscoveryRecovery(ctx)
+	recorder := e.callRecorder(th.ID, refresh.turnID)
+	var builder func(string, string) model.BaseChatModel
+	var err error
+	if e.cfg.ProductSnapshot().Resolved() == config.ProductModeLocal {
+		id, name := e.compactModel(th.ProviderID, th.Model)
+		if id == "" {
+			return e.finishSessionMemoryRefresh(refresh, "", provider.ErrModelPolicy.Error(), provider.ErrModelPolicy)
+		}
+		builder, err = e.pool.RoleModelBuilder(buildCtx, id, name, "", recorder, "compact")
+	} else {
+		resolved, resolveErr := e.pool.StoredConversationModel(th.ProviderID, th.Model)
+		if resolveErr != nil {
+			return e.finishSessionMemoryRefresh(refresh, "", resolveErr.Error(), resolveErr)
+		}
+		builder, err = e.pool.ModelBuilder(buildCtx, resolved.ID, resolved.Model, "", recorder)
 	}
-	builder, err := e.pool.ModelBuilder(provider.WithChatDiscoveryRecovery(ctx), resolved.ID, resolved.Model, "",
-		e.callRecorder(th.ID, refresh.turnID))
 	if err != nil {
 		return e.finishSessionMemoryRefresh(refresh, "", err.Error(), err)
 	}
