@@ -1,6 +1,8 @@
 package update
 
 import (
+	"os"
+
 	"github.com/LubyRuffy/eino-swarm/internal/atomicfile"
 	"github.com/LubyRuffy/eino-swarm/internal/lease"
 	"golang.org/x/sys/windows"
@@ -12,6 +14,10 @@ func windowsBuildAt(path, version string) lease.Build {
 		return lease.Build{}
 	}
 	defer file.Close()
+	return windowsBuildAtFile(file, version)
+}
+
+func windowsBuildAtFile(file *os.File, version string) lease.Build {
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info); err != nil {
 		return lease.Build{}

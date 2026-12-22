@@ -519,14 +519,14 @@ This is the current user-facing capability map. The code and tests named below a
 
 - Windows 换版交接以实际进程退出为准。仍有其他程序保留已退出引擎的句柄时，新引擎也能接替。关联 `C-027`，验证见 `internal/lease/lease_windows_test.go` 和 `cmd/zwai/engine_startup_forward_test.go`。
 
-- Windows 桌面启动、每六小时及菜单检查更新时，按正在运行的架构查找较新的 ZIP。点击下载后由系统浏览器打开该版本的地址，退出应用后手动替换程序。契约见 `C-024`，验证见 `internal/update/windows_feed_test.go` 和 `frontend/e2e/desktop-update.spec.ts`。
+- Windows 桌面启动、每六小时及菜单检查更新时，按正在运行的架构查找较新的 ZIP。正式版点击「升级并重启」后在应用内下载、显示实际进度、校验并替换 `zwai.exe`，随后在原数据目录重启。旧版手动更新提供「下载 ZIP」。契约见 `C-024`，验证见 `internal/update/windows_desktop_test.go` 和 `frontend/e2e/desktop-update.spec.ts`。
 
 - 目的：在 Mac 桌面应用里自动发现并确认安装新版本；使用者：Mac 桌面用户；入口：启动、每六小时、到期后的恢复前台／联网检查，以及菜单 Check for updates；输入：本仓库最近一个含同架构 `zwai-<version>-darwin-<arch>.zip` 的 Release；输出：确认后替换当前应用，以同一数据目录和离线模式打开新实例，关闭已登记的旧窗口，解压后 Finder 显示与 Dock 一致的 ZWAI 图标；前置条件：运行的是带数字版本号的 `zwai.app`；失败表现：自动检查保持安静，手动检查与安装显示可重试错误，启动命令失败恢复旧应用；关联契约：`C-010`, `C-024`；实现证据：`internal/update`, `frontend/src/lib/desktop-update.ts`, `frontend/src/components/app/desktop-update.tsx`, `frontend/e2e/desktop-update.spec.ts`, `internal/desktop/pack`, `internal/desktop/bundle_darwin.go`。
 
 - 更新安装以应用包为互斥范围，跨不同数据目录的引擎/进程返回 busy；启动失败保留并恢复旧包，延迟清理仅处理该次安装独有的备份。证据：`internal/update`, `internal/update/bundle_lock_test.go`；契约：`C-024`。
 - 下载显示已接收字节；总量已知时显示百分比，未知时不伪造百分比，随后显示安装与重启阶段。检查和安装错误使用红色警示；安装失败保留已确认版本，重试直接安装该版本，检查失败重试检查。进度读取暂时失败不结束进行中的安装。入口：左侧栏底部工具栏更新图标（含环形下载进度与轻量确认浮层）、`GET /api/update/progress`；实现证据：`internal/update`, `internal/server/update.go`, `frontend/src/lib/desktop-update.ts`, `frontend/src/components/app/desktop-update.tsx`, `frontend/src/components/app/dest-rail.tsx`, `frontend/e2e/desktop-update.spec.ts`；契约：`C-024`。
 - 配对手机可通过「菜单 → 检查这台主机的更新」刷新所选 Mac 的正式版本。确认主机名和版本后，Mac 校验安装包，更新并重新打开同一份 zwai.app。手机按原操作 ID 继续查询，只有目标程序完成恢复并重新连上才显示成功。开发构建、受系统隔离的临时应用或恢复副本不提供安装。实现见 `internal/update/mac_host.go`、`internal/app/app.go` 和 `mobile/src/lib/use-host-update.ts`。
-- Windows 用户在可写的本地 NTFS 目录中运行支持远程升级的正式版 `zwai.exe` 后，可在已配对的手机上选择电脑，打开「菜单 → 检查这台主机的更新」，核对主机名和版本后确认。电脑校验 x64 或 ARM64 安装包，保存任务进度并重启。手机重连后继续查看本次升级，目标文件和版本匹配且恢复就绪后才显示完成。桌面菜单仍提供手动下载。契约见 `C-024`，实现与验证见 `internal/update/windows_host.go`、`internal/update/windows_host_test.go` 和 `mobile/e2e/host-update.spec.ts`。
+- Windows 用户在可写的本地 NTFS 目录中运行支持远程升级的正式版 `zwai.exe` 后，可在已配对的手机上选择电脑，打开「菜单 → 检查这台主机的更新」，核对主机名和版本后确认。电脑校验 x64 或 ARM64 安装包，保存任务进度并重启。手机重连后继续查看本次升级，目标文件和版本匹配且恢复就绪后才显示完成。桌面和手机共用 Windows 安装器与安装目标锁。契约见 `C-024`，实现与验证见 `internal/update/windows_host.go`、`internal/update/windows_host_test.go` 和 `mobile/e2e/host-update.spec.ts`。
 - Linux 正式包在符合条件的 Web 终端启动时提供一次性启用入口，也可运行 `zwai host-install`。用户确认并授权后，程序安装独立的 systemd 开机服务并接管原数据目录和配对。旧内核可用带挂载校验的文件描述符访问，旧文件系统可通过带日志的目录移动恢复中断。自动交接需要 pidfd，缺少它的主机在首次安装时须先通过原启动器停止引擎。systemd 219 使用安装器生成的服务。已配对手机随后可确认升级。守护进程保留端口和旧版数据，候选版由原手机验证后正式启用。中断未确认的试运行会恢复旧版，已确认版本重新启动后保留现有工作。关联 `C-006`、`C-010`、`C-024`、`C-027`。证据见 `cmd/zwai/linux_host_install_linux_test.go`、`cmd/zwai/linux_supervisor_linux_test.go`、`internal/hostrecovery/data_linux_test.go` 和 `mobile/e2e/host-update.spec.ts`。
 
 ### F-210 Pair a phone with a PC
@@ -805,7 +805,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 - Linux amd64/arm64 Web/CLI 包：`make linux-release` 生成 `zwai-<version>-linux-<arch>.tar.gz`（`amd64`、`arm64`），只有 0755、little-endian ELF64 且机器类型与文件名架构匹配的 `zwai`，包含前端，默认 Web 模式；不包含原生桌面窗口。批次显式包含 linux 才发布，旧行不新增交付义务。关联契约：`C-010`；证据：`tools/release_linux.py`、`tools/test_release_linux.py`、`cmd/zwai/default_shell_server_test.go`。
 
-- Windows amd64 与 arm64 桌面 zip：入口是 `make windows-release`，以及批次工作集包含 windows 时的 `tools/release.py`。两份 zip 的唯一文件都是对应架构的 `zwai.exe`；缺一、不是 zip、或 PE 机器类型与文件名不符时不上传。没有 windows 字段的旧台账行不会因此变成待发布。应用内更新仍只安装 macOS zip。关联契约：`C-010`；实现证据：`internal/desktop/winpack`、`internal/update/version.go`、`internal/release/publish.go`、`tools/release.py`、`tools/test_release_windows.py`。
+- Windows amd64 与 arm64 桌面 zip：入口是 `make windows-release`，以及批次工作集包含 windows 时的 `tools/release.py`。两份 zip 的唯一文件都是对应架构的 `zwai.exe`；缺一、不是 zip、或 PE 机器类型与文件名不符时不上传。没有 windows 字段的旧台账行不会因此变成待发布。Windows 和 macOS 桌面使用相应平台的 ZIP 更新。关联契约：`C-010`；实现证据：`internal/desktop/winpack`、`internal/update/version.go`、`internal/release/publish.go`、`tools/release.py`、`tools/test_release_windows.py`。
 
 - 初始原生 readiness 对已完整落证且精确匹配当前调用的 `AXRole`／`kAXErrorCannotComplete` 可在原共享期限内重新取得完整 snapshot；失败图不进入窗口／输入证明，其他未知与输入失败不重试。helper 保留严格 Role／Children 首错和当前进程 AX 消息默认上限。关联契约：`C-031`；证据：`tools/native_macos_smoke.py`、`tools/native_macos_ax.m`、`tools/test_native_macos_initial_observation.py`；来源：Issue #135。
 

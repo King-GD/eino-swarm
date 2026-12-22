@@ -72,7 +72,14 @@ func writeAppBundle(exe, appDir, version string) error {
 	if err := os.MkdirAll(macOSDir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(appDir, "Contents", "Info.plist"), []byte(macInfoPlist(version)), 0o644); err != nil {
+	// Older updaters require zwai.app. For that bundle, macOS uses the
+	// localized name when the base display name matches the filename.
+	localizeDisplayName := filepath.Base(appDir) == macBundleName+".app"
+	displayName := DisplayName
+	if localizeDisplayName {
+		displayName = macBundleName
+	}
+	if err := os.WriteFile(filepath.Join(appDir, "Contents", "Info.plist"), []byte(macInfoPlist(version, displayName)), 0o644); err != nil {
 		return err
 	}
 	resourcesDir := filepath.Join(appDir, "Contents", "Resources")
@@ -81,6 +88,16 @@ func writeAppBundle(exe, appDir, version string) error {
 	}
 	if err := os.WriteFile(filepath.Join(resourcesDir, "AppIcon.icns"), macAppIcon, 0o644); err != nil {
 		return err
+	}
+	if localizeDisplayName {
+		localizedDir := filepath.Join(resourcesDir, "en.lproj")
+		if err := os.MkdirAll(localizedDir, 0o755); err != nil {
+			return err
+		}
+		names := fmt.Sprintf("\"CFBundleDisplayName\" = %q;\n", DisplayName)
+		if err := os.WriteFile(filepath.Join(localizedDir, "InfoPlist.strings"), []byte(names), 0o644); err != nil {
+			return err
+		}
 	}
 	dest := filepath.Join(macOSDir, macBundleName)
 	if err := copyFile(exe, dest); err != nil {
@@ -95,7 +112,7 @@ func writeAppBundle(exe, appDir, version string) error {
 	return nil
 }
 
-func macInfoPlist(version string) string {
+func macInfoPlist(version, displayName string) string {
 	if version == "" {
 		version = "0.1"
 	}
@@ -114,7 +131,7 @@ func macInfoPlist(version string) string {
 	<key>CFBundleName</key>
 	<string>` + DisplayName + `</string>
 	<key>CFBundleDisplayName</key>
-	<string>` + DisplayName + `</string>
+	<string>` + displayName + `</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon.icns</string>
 	<key>CFBundlePackageType</key>

@@ -92,6 +92,9 @@ Web UI and needs neither Go nor Node on the target. The printed URL is local;
 remote access still requires the existing authenticated server configuration.
 See [Linux packaging and acceptance](docs/RELEASE.md#linux-amd64arm64-webcli-packages).
 
+On Mac and Windows desktop, select **Check for updates → Update and restart**
+to install a compatible release in the app. See the [update guide](docs/USAGE.md#updates).
+
 To update zwai from a paired phone, run a compatible release of `zwai.app`
 on Mac or extract and run `zwai.exe` in a writable folder on Windows.
 Select that computer on your phone, choose **Menu → Check this host for

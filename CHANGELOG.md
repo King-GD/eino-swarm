@@ -12,6 +12,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   Each pin keeps its regular list position, and the section folds independently
   of pinned project topics.
 
+- Windows desktop updates install and restart in the app through the same
+  confirmation, real download progress and retry controls as macOS.
+  The desktop and paired phone share the Windows installer and its lock. If
+  Windows is still waiting for the restart after one minute, the old window
+  shows how to open the installed executable.
+
 - Android and iOS accept shared text and links in zwai. Select a paired
   computer and project, review the message and start a new conversation.
   Subsequent shares remember the destination.
@@ -23,6 +29,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   guest candidate and retains per-round readiness, timing and cleanup evidence.
 
 ### Fixed
+
+- macOS 安装包保留旧版更新器需要的 `zwai.app`，并将 Dock 和 Finder 的显示名本地化为 FOFA One。
 
 - Personal chats now use the signed-in Gateway by default for automatic
   titles, input prediction and manual or automatic compression. Functional
@@ -41,6 +49,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   failed and cancelled requests while keeping the theme status colors.
   In-progress local and cloud tool rows both show a spinning indicator in the
   theme's running color.
+
 - Desktop quote comments keep keyboard focus styling and survive input method
   cancellation and provider changes. Selecting text in an opened annotation
   restores message actions on desktop.

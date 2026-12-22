@@ -40,7 +40,7 @@ describe("desktop update checks", () => {
     page_url: root + "tag/v1.2.4", asset_url: root + "download/v1.2.4/" + name,
   }
 
-  it("keeps a Windows offer out of installation and progress, including on retry", async () => {
+  it("keeps a download-only Windows offer out of installation and progress, including on retry", async () => {
     const { controller, check, install, dismissVersion } = setup()
     check.mockResolvedValue({ status: "available", offer: windows })
     await controller.autoCheck()
@@ -54,6 +54,21 @@ describe("desktop update checks", () => {
     expect(controller.phase).toMatchObject({ kind: "available", downloadURL: windows.asset_url })
   })
 
+  it("installs an eligible Windows offer with the shared version-only request", async () => {
+    const { controller, check, install } = setup()
+    const result = deferred<{ status: string }>()
+    check.mockResolvedValue({ status: "available", offer: { ...windows, download_only: false } })
+    install.mockReturnValue(result.promise)
+    await controller.autoCheck()
+    expect(controller.phase).toEqual({ kind: "available", version: "1.2.4" })
+    controller.install()
+    controller.install()
+    expect(install.mock.calls).toEqual([["1.2.4"]])
+    result.resolve({ status: "restarting" })
+    await settle()
+    expect(controller.phase).toEqual({ kind: "restarting" })
+  })
+
   it.each([
     { asset_url: undefined }, { asset_url: "javascript:alert(1)" }, { asset_url: "not a URL" },
     { asset_url: windows.asset_url.replace("github.com", "example.invalid") },
@@ -61,7 +76,7 @@ describe("desktop update checks", () => {
     { asset_url: windows.asset_url.replace("LubyRuffy", "other") },
     { asset_url: windows.asset_url + "?redirect=invalid" }, { version: "1.2.3" },
     { asset_name: name.replace("arm64", "amd64") }, { asset_name: undefined },
-    { asset_name: name.replace("windows", "darwin") }, { download_only: false },
+    { asset_name: name.replace("windows", "darwin") },
   ])("refuses a malformed manual download %o", async (change) => {
     const { controller, check, install } = setup()
     check.mockResolvedValue({ status: "available", offer: { ...windows, ...change } })

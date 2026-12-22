@@ -381,7 +381,8 @@ export interface DesktopUpdateOffer {
 }
 
 export interface DesktopUpdate {
-  status: "current" | "available" | "restarting" | "unsupported" | "error"
+  status: "current" | "available" | "restarting" | "pending" | "unsupported" | "error"
+  restart_version?: string
   reason?: string
   current?: string
   message?: string
@@ -389,7 +390,8 @@ export interface DesktopUpdate {
 }
 
 export interface DesktopUpdateProgress {
-  stage: "idle" | "checking" | "downloading" | "installing" | "restarting" | "error"
+  stage: "idle" | "checking" | "downloading" | "installing" | "restarting" | "pending" | "error"
+  restart_version?: string
   version?: string
   downloaded_bytes: number
   total_bytes: number
@@ -474,7 +476,7 @@ export const api = {
     request<DesktopUpdate>("/api/update" + (fresh ? "?fresh=1" : "")),
 
   installDesktopUpdate: (version: string) =>
-    request<{ status: string }>("/api/update", {
+    request<{ status: string; restart_version?: string }>("/api/update", {
       method: "POST",
       body: JSON.stringify({ version }),
     }),

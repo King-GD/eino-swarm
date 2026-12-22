@@ -37,6 +37,11 @@ func (a *App) Restore(ctx context.Context) error {
 	}
 	a.Engine.FinishRestore()
 	a.restored = true
+	if a.updater != nil {
+		if err := a.updater.ReconcileWindowsDesktop(); err != nil {
+			a.Logger.Warn("could not confirm the Windows desktop update", "err", err)
+		}
+	}
 	a.Logger.Info("engine startup", "phase", "unfinished_runs_restored", "duration_ms", time.Since(started).Milliseconds())
 	a.Search.Start()
 	a.noteRetentionDone = make(chan struct{})
