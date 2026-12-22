@@ -302,9 +302,9 @@ function AppShell() {
   }, [])
 
   const addQuote = useCallback(
-    (text: string) => {
+    (text: string, note?: string) => {
       const draft = currentComposerDraft()
-      void draft.load().then(() => draft.update({ quotes: appendQuote(draft.getSnapshot().draft.quotes, text) })).catch(() => undefined)
+      void draft.load().then(() => draft.update({ quotes: appendQuote(draft.getSnapshot().draft.quotes, text, undefined, note) })).catch(() => undefined)
       focusComposer()
     },
     [focusComposer],

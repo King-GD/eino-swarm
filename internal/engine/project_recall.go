@@ -50,7 +50,7 @@ func citedProjectRecords(merged store.MergedGraphRecords) []memory.RecallRecord 
 			continue
 		}
 		if ref := source(link.ID, link.Version, link.Evidence); ref != "" {
-			records = append(records, memory.RecallRecord{Source: ref, Text: from + " → " + link.Rel + " → " + to})
+			records = append(records, memory.RecallRecord{Source: ref, Text: from + " → " + link.Rel + " → " + to, Relation: link.Rel})
 		}
 	}
 	return records

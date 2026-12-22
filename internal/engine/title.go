@@ -268,9 +268,9 @@ func sanitizeTitle(raw string) string {
 }
 
 // plainUserText is what a sidebar label should name: the human's request,
-// not the <selected_text> / <user_request> wrapper that travels with a
-// quoted send. Tags in a highlight are unescaped so a stray closer cannot
-// hide the request.
+// not the <selected_text> / <selected_text_note> / <user_request> wrapper
+// that travels with a quoted send. Tags in a highlight or note are unescaped
+// so a stray closer cannot hide the request.
 func plainUserText(text string) string {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -280,6 +280,7 @@ func plainUserText(text string) string {
 		return plainLegacyQuote(text)
 	}
 	var quotes []string
+	var notes []string
 	rest := text
 	for strings.HasPrefix(rest, "<selected_text>") {
 		quote, tail, found := strings.Cut(strings.TrimPrefix(rest, "<selected_text>"), "</selected_text>")
@@ -287,7 +288,20 @@ func plainUserText(text string) string {
 			return text
 		}
 		quotes = append(quotes, decodeQuoteBlock(quote))
+		if noteRest, ok := strings.CutPrefix(tail, "\n<selected_text_note>"); ok {
+			note, afterNote, foundNote := strings.Cut(noteRest, "</selected_text_note>")
+			if !foundNote {
+				return text
+			}
+			if decoded := decodeQuoteBlock(note); decoded != "" {
+				notes = append(notes, decoded)
+			}
+			tail = afterNote
+		}
 		if tail == "" {
+			if len(notes) > 0 {
+				return strings.Join(notes, " ")
+			}
 			return strings.Join(quotes, " ")
 		}
 		rest, found = strings.CutPrefix(tail, "\n\n")
@@ -306,7 +320,7 @@ func plainUserText(text string) string {
 
 const legacySelectedLabel = "Selected text:"
 
-var escapedQuoteTag = regexp.MustCompile(`<(/?) ( *)(selected_text|user_request)>`)
+var escapedQuoteTag = regexp.MustCompile(`<(/?) ( *)(selected_text_note|selected_text|user_request)>`)
 
 func decodeQuoteBlock(text string) string {
 	return escapedQuoteTag.ReplaceAllString(strings.TrimSpace(text), `<${1}${2}${3}>`)

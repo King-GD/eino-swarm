@@ -855,6 +855,13 @@ The engine owns `composer_drafts` and scoped `composer_draft_blobs`. A browser
 origin is not a persistence identity: restarting the engine may change its
 loopback port. A snapshot transaction saves text, quotations, attachment metadata
 and new original bytes under `thread:<id>`, `new:<project-id>` or `new:home`.
+Each quotation is a `{ text, note? }` annotation. The note is persisted with
+the snapshot, paired immediately after that quotation as `<selected_text_note>`
+on the shared PC/phone wire format, and restored by resend and history editing.
+The phone does not add a separate note editor: it renders notes received from
+the PC and keeps them when the overall request is edited. Side-chat previews
+prefer the overall request; without one they extract notes in order within the
+bounded 4096-character preview, without changing the original event text.
 Desktop and Web enter a new draft by closing the previous conversation's
 stream and clearing its active selection. Reopening the same draft reuses
 its text, attachments and optional model preferences. On first submission,
@@ -3318,6 +3325,11 @@ and tagged onto the next send as `<selected_text>` / `<user_request>` so the
 model can tell a highlight from the instruction (`frontend/src/lib/quote.ts`,
 `frontend/src/lib/selection.ts`). When spoken output is enabled and ready, the
 same menu reads the settled selection through the shared player.
+An annotation comment stays paired with its selected text and serializes as the
+immediately following `<selected_text_note>` block. Quote chips and comments
+are display-only references for graph evidence; the rendered overall request
+body remains the selectable evidence source. The shared parser consumes these
+blocks in order so literal reserved tags remain escaped and recoverable.
 Desktop, Web and paired phones use `frontend/src/lib/selection-language.ts`
 to choose a translation mode from the reader's resolved interface language
 and highlighted text. In English, Chinese selections translate into English
@@ -3508,6 +3520,21 @@ keys. The store uses the persisted task binding and paired file operations to
 omit agent-written process files from the graph and record their source keys as
 processed. The same check applies to model batches. Restore can continue pending
 work and clear retires it. The worker has no model or tool execution path.
+
+A file-backed store has a single writer and a separate read-only SQLite
+connection for the pending scan, receipt pages and replay anchor lookups.
+Private in-memory stores keep one connection. File classification groups
+paired tool receipts by conversation within each transaction, retains the
+ordered paths and checks human references once per source conversation.
+Each graph commit still checks ownership, pending state and evidence in the
+writer transaction. No file classification survives that transaction.
+
+After three page deadlines without progress, the worker defers that turn
+for 15 seconds. Repeated failures double the delay up to five minutes.
+New completions wake the worker for other turns. It waits without a database
+connection or admission, and shutdown cancels the wait. A fresh engine or
+a new backup generation starts from the durable pending rows.
+
 An explicit merge validates the selected project against current task
 membership and copies the curated task graph in one transaction. It reuses
 identity matching and additive writes and uses a project revision as its receipt.
@@ -3729,6 +3756,12 @@ resolvable sources in the recent explicit merges. A 250 ms database deadline
 bounds the optional graph lookup. A failed lookup omits that input. The
 manager and worker prompt builders share the selection, which requires no
 extra model call. Reconstruction uses the stored turn request.
+
+Eligible project links carry their original predicate separately in memory.
+If the first selection yields no complete record, `internal/memory` matches
+Chinese and English aliases against that field and packs links under the
+same budget. The predicate field is excluded from JSON. Recall never parses
+arrows in display text or rewrites link identities or evidence.
 
 On overflow, project recall preserves the first fitting match and breaks
 remaining score ties by serialized character cost. Selection and presentation

@@ -6,6 +6,7 @@ import { useApp } from "@/store/app"
 import type { TranscriptState } from "@/lib/transcript"
 import { emptyTranscript } from "@/lib/transcript"
 import { formatQuotedMessage } from "@/lib/quote"
+import { readGraphTextSource } from "@/lib/graph/corrections"
 
 describe("user message actions", () => {
   afterEach(() => {
@@ -195,6 +196,22 @@ describe("user message actions", () => {
     expect(screen.getByText("alpha")).toBeInTheDocument()
   })
 
+  it("leaves Escape to the IME while editing a user message", () => {
+    render(
+      <Transcript
+        state={quotedTurn()}
+        loaded
+        onSelectAgent={() => {}}
+        onResendUser={() => {}}
+      />,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }))
+    const box = screen.getByTestId("user-message-editor").querySelector("textarea")!
+    fireEvent.compositionStart(box)
+    fireEvent.keyDown(box, { key: "Escape", isComposing: true, keyCode: 229 })
+    expect(screen.getByTestId("user-message-editor")).toBeInTheDocument()
+  })
+
   it("copies chips plus the request, not the wire tags", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
@@ -223,11 +240,71 @@ describe("user message actions", () => {
       />,
     )
     const row = screen.getByTestId("user-message")
+    expect(row).toHaveTextContent("1 annotation")
+    expect(row).toHaveTextContent("do this")
+    fireEvent.mouseEnter(screen.getByTestId("quoted-message"))
     expect(row).toHaveTextContent("Selected text:")
     expect(row).toHaveTextContent("alpha beta")
-    expect(row).toHaveTextContent("do this")
     expect(row).not.toHaveTextContent("<selected_text>")
     expect(row).not.toHaveTextContent("<user_request>")
+  })
+
+  it("does not treat opened annotation text as graph evidence", () => {
+    const { activeId } = useApp.getState()
+    const state = quotedTurn()
+    state.agents.manager.blocks[0].text = formatQuotedMessage([{ text: "passage", note: "comment" }], "")
+    useApp.setState({ activeId: "source-thread" })
+    try {
+      render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      fireEvent.click(screen.getByTestId("quoted-message-chip"))
+      const range = document.createRange()
+      range.selectNodeContents(screen.getByText("comment"))
+      expect(readGraphTextSource(range, range.toString())).toBeUndefined()
+    } finally {
+      act(() => useApp.setState({ activeId }))
+    }
+  })
+
+  it("renders Markdown inside a quoted user request while keeping the annotation chip separate", () => {
+    const body = "**check** [guide](https://example.com)\n\n| Item |\n| --- |\n| Value |"
+    const state = quotedTurn()
+    state.agents.manager.blocks[0].text = formatQuotedMessage(
+      [{ text: "**literal**", note: "review this" }],
+      body,
+    )
+    const { activeId } = useApp.getState()
+    useApp.setState({ activeId: "source-thread" })
+    try {
+      render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      const message = screen.getByTestId("user-message")
+      expect(message.querySelector('[data-testid="quoted-message-chip"]')).toHaveTextContent("1 annotation")
+      expect(screen.getByRole("strong")).toHaveTextContent("check")
+      expect(screen.getByRole("link", { name: "guide" })).toHaveAttribute("href", "https://example.com")
+      expect(screen.getByRole("table")).toBeVisible()
+      expect(screen.getByRole("cell")).toHaveTextContent("Value")
+      const range = document.createRange()
+      range.selectNodeContents(screen.getByRole("strong"))
+      expect(readGraphTextSource(range, range.toString())).toBeUndefined()
+    } finally {
+      act(() => useApp.setState({ activeId }))
+    }
+  })
+
+  it("does not bind graph evidence for legacy quoted messages", () => {
+    const state = quotedTurn()
+    state.agents.manager.blocks[0].text = "Selected text:\n<user_request>\nalpha\n</user_request>\n\nalpha"
+    const { activeId } = useApp.getState()
+    useApp.setState({ activeId: "source-thread" })
+    try {
+      render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      const body = screen.getByTestId("user-message").querySelector(".md")
+      expect(body).not.toBeNull()
+      const range = document.createRange()
+      range.selectNodeContents(body!)
+      expect(readGraphTextSource(range, "alpha")).toBeUndefined()
+    } finally {
+      act(() => useApp.setState({ activeId }))
+    }
   })
 
   it("edits the request without dumping the quote tags into the box", () => {

@@ -1018,6 +1018,25 @@ that removing the guards produces the expected counterexamples.
 newly completed rounds. Its seeded failures admit old or ambiguous receipts,
 resurrect cleared data, apply one receipt twice, or hold the answer. Its
 reachability check exercises resumed recording after replacement.
+
+`TestFirstSendWhileGraphProjectionReadsHistory` holds an automatic replay
+anchor transaction across HTTP conversation creation and first delivery.
+The acknowledgement must arrive before that read is released or expires.
+`TestGraphProvenanceScansEachThreadOnce` counts receipt and human-reference
+queries across same-named files with different histories. The graph reader
+tests check read-only access, writer progress, in-memory stores and closure.
+`TestProjectionTimeout` cases cover repeated notifications, bounded delays,
+automatic retry, later work, store replacement and shutdown.
+
+For a latency comparison, use identical private copies of the same pending
+conversation and its original event IDs, turns and graph tables. Run the
+offline provider and start timing after the first provenance query begins.
+Time conversation creation through the HTTP delivery acknowledgement, then
+check every returned turn ID against its saved message and terminal status.
+Count unfinished source rows separately. In a headless browser measure Enter
+through delivery and through the first visible user message. These timings
+exclude upstream model latency. Keep personal fixtures out of the repository.
+
 `TestOrdinaryWorkRecordsSettleOnlyTheVerifiedAction` exercises the actual
 Registry and HTTP provider path through opening, starting and settling an
 action, with incomplete proof, stale version and duplicate-row counterexamples.
@@ -8648,7 +8667,7 @@ when the next turn starts, a listener read while another goroutine binds it.
 window: the EventSource is cancelled instead of waited out for five seconds.
 `TestTruncateDoesNotBusyAgainstAWriter` is why editing a sent message does
 not fail with `SQLITE_BUSY` while the previous turn is still flushing events
-(the database is one connection).
+(all writes share one connection).
 `TestListFilesReturnsEveryDirectChild` is why opening one directory shows
 every child there, even when a sibling directory is large.
 `TestMissedHandoffReachesTheWaitingManager` is why a worker that

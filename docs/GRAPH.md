@@ -361,6 +361,14 @@ identify the project record, version and source event. They do not authorize
 task graph writes. A shared source in review details indicates that two
 records cite the same event. It does not prove that their claims agree.
 
+Project recall first searches project knowledge and eligible graph records
+using the original query. If no complete match fits the character budget,
+a local Chinese and English alias lookup selects eligible links by their
+original predicate. The same budget and tie rules apply. Each selected link
+keeps its direction, wording, ID, version and event reference. Distinct links
+stay separate even if their predicates share an alias. The lookup leaves
+graph storage, evidence and task-to-project merge rules unchanged.
+
 - **HTTP** — see [API.md](API.md): `GET /api/threads/:id/graph`,
   `GET /api/projects/:id/graph`, `POST /api/threads/:id/graph/merge`,
   `POST /api/threads/:id/graph/extract`, `POST /api/threads/:id/graph/enrich`,
