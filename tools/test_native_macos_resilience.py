@@ -280,13 +280,80 @@ class ResilienceTests(unittest.TestCase):
             self.assertEqual(resilience.submit(context, text, 1, result), turn)
         self.assertEqual(result["turn_ids"], ["turn-new"])
 
+    def test_native_attachment_press_dispatches_localized_menu_labels(self):
+        app = self.root / "zwai.app"
+        app_pid = 7
+        case_id = "a" * 32
+        for language, expected in (
+            ("en", ("Add files and tools", "Add files")),
+            ("zh", ("添加文件与工具", "添加文件")),
+        ):
+            with self.subTest(language=language):
+                context = dict(app=app, app_pid=app_pid, case_id=case_id, helper="/helper",
+                               native_language=language, evidence=self.root)
+                with mock.patch.object(resilience.runner, "process_identity",
+                                       return_value=([str(app / "Contents/MacOS/zwai")], case_id)), \
+                        mock.patch.object(resilience, "_run_native_helper") as helper, \
+                        mock.patch.object(resilience, "_native_action_receipt"):
+                    helper.side_effect = lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, b"{}", b"")
+                    resilience.native(context, "press", "Add files and tools")
+                    resilience.native(context, "snapshot", "Add files")
+                    resilience.native(context, "press", "Add files")
+                self.assertEqual(helper.call_args_list, [
+                    mock.call(["/helper", action, str(app_pid), label], capture_output=True, timeout=8)
+                    for action, label in (("press", expected[0]), ("snapshot", expected[1]), ("press", expected[1]))
+                ])
+
+    def test_native_receipts_record_the_command_budget_for_success_failure_and_timeout(self):
+        app = self.root / "zwai.app"
+        context = dict(app=app, app_pid=7, case_id="a" * 32, helper="/helper", evidence=self.root)
+        argv = ["/helper", "choose-file", "7", "/private/test.bin"]
+        timeout = 2.25
+        expired = subprocess.TimeoutExpired(argv, timeout, output=b"partial", stderr=b"deadline")
+        outcomes = (
+            (subprocess.CompletedProcess(argv, 0, b"{}", b""), None),
+            (subprocess.CompletedProcess(argv, 2, b"", b"refused"), OSError),
+            (expired, subprocess.TimeoutExpired),
+        )
+        for response, error in outcomes:
+            with self.subTest(error=error), tempfile.TemporaryDirectory(dir=self.root) as folder:
+                context["evidence"] = Path(folder)
+                deadline = mock.Mock()
+                deadline.remaining.return_value = timeout
+                with mock.patch.object(resilience.runner, "process_identity", return_value=(
+                    [str(app / "Contents/MacOS/zwai")], context["case_id"]
+                )), mock.patch.object(resilience, "_run_native_helper", return_value=response) as helper:
+                    if isinstance(response, BaseException):
+                        helper.side_effect = response
+                    if error is None:
+                        resilience.native(context, "choose-file", argv[-1], deadline=deadline)
+                    else:
+                        with self.assertRaises(error) as caught:
+                            resilience.native(context, "choose-file", argv[-1], deadline=deadline)
+                        if error is subprocess.TimeoutExpired:
+                            self.assertIs(caught.exception, expired)
+                    helper.assert_called_once_with(argv, capture_output=True, timeout=timeout)
+                (receipt,) = context["evidence"].glob("native-actions/*/receipt.json")
+                self.assertEqual(json.loads(receipt.read_text())["timeout_seconds"], timeout)
+                detail = context["evidence"] / ("native-timeout.json" if error is subprocess.TimeoutExpired else "native-result.json")
+                self.assertEqual(json.loads(detail.read_text())["timeout_seconds"], timeout)
+
     def test_quiet_saved_draft_uses_durable_readback_after_real_attachment_sheet(self):
         import hashlib
         context=dict(case_id="a"*32,app_pid=7,workspace=self.root,evidence=self.root)
-        state=dict(text="",files=[],dialogs=0,choices=0,panel_ready=False)
+        state=dict(text="",files=[],dialogs=0,choices=0,panel_ready=False,menu_observations=0,presses=[])
         def draft(ctx):return dict(text=state["text"],files=list(state["files"]),quotes=[],state="editing")
-        def native(ctx,action="snapshot",value=""):
+        deadlines=[]
+        def native(ctx,action="snapshot",value="",*,deadline=None):
+            if deadline is not None:deadlines.append(deadline)
             if action=="fill":state["text"]=value;return dict(filled=True)
+            if action=="press":
+                if value=="Add files":self.assertEqual(state["menu_observations"],2)
+                state["presses"].append(value)
+            if action=="snapshot" and value=="Add files":
+                self.assertEqual(state["presses"],["Add files and tools"])
+                state["menu_observations"]+=1
+                return dict(case_id=ctx["case_id"],pid=7,has_web_area=True,button_ready=state["menu_observations"]==2)
             if action=="dialogs":
                 state["dialogs"]+=1;state["panel_ready"]=state["dialogs"]>=2
                 return dict(case_id=context["case_id"],pid=7,rows=[dict(AXRole="AXSheet")] if state["panel_ready"] else [])
@@ -303,8 +370,34 @@ class ResilienceTests(unittest.TestCase):
                 mock.patch.object(resilience.time,"sleep"):
             row=resilience.collect_draft(context,5)
         self.assertEqual(state["dialogs"],2);self.assertEqual(state["choices"],1)
+        self.assertEqual(state["presses"],["Add files and tools","Add files"])
+        self.assertEqual(len(deadlines),6);self.assertTrue(all(item is deadlines[0] for item in deadlines))
         self.assertEqual(len(row["files"]),2)
         self.assertEqual(resilience.read_json(self.root/"attachment-panel-ready.json")["rows"][0]["AXRole"],"AXSheet")
+
+    def test_attachment_menu_wait_does_not_press_a_missing_or_foreign_button(self):
+        for result, expected in (
+            (dict(case_id="a"*32, pid=7, has_web_area=True, button_ready=False), TimeoutError),
+            (dict(case_id="b"*32, pid=7, has_web_area=True, button_ready=True), RuntimeError),
+            (dict(case_id="a"*32, pid=8, has_web_area=True, button_ready=True), RuntimeError),
+        ):
+            with self.subTest(result=result):
+                context=dict(case_id="a"*32,app_pid=7,workspace=self.root,evidence=self.root)
+                clock=[0.0]
+                def observe(ctx,action,value="",*,deadline=None):
+                    if action=="snapshot":return result
+                    if action=="press" and value=="Add files and tools":return dict(pressed=value)
+                    if action=="fill":return dict(filled=True)
+                    self.fail("unexpected native input: "+action+" "+value)
+                def sleep(seconds):
+                    clock[0]+=seconds
+                with mock.patch.object(resilience,"native",side_effect=observe) as native, \
+                        mock.patch.object(resilience.time,"monotonic",side_effect=lambda:clock[0]), \
+                        mock.patch.object(resilience.time,"sleep",side_effect=sleep):
+                    with self.assertRaises(expected):
+                        resilience.collect_draft(context,1)
+                presses=[call.args[2] for call in native.call_args_list if call.args[1]=="press"]
+                self.assertEqual(presses,["Add files and tools"])
 
     def test_collection_retains_durable_readback_without_repeating_native_input(self):
         import copy
@@ -314,8 +407,10 @@ class ResilienceTests(unittest.TestCase):
                 context=dict(case_id="a"*32,app_pid=7,workspace=root,evidence=root)
                 state=dict(text="",files=[],pasted=False,reads=0,snapshots=0)
                 actions=[];problem=OSError("isolated "+mode+" observation failed")
-                def native(ctx,action="snapshot",value=""):
-                    actions.append(action)
+                def native(ctx,action="snapshot",value="",*,deadline=None):
+                    actions.append((action,value) if action=="press" or value=="Add files" else action)
+                    if action=="snapshot" and value=="Add files":
+                        return dict(case_id=ctx["case_id"],pid=7,has_web_area=True,button_ready=True)
                     if action=="fill":state["text"]=value
                     if action=="dialogs":return dict(case_id=ctx["case_id"],pid=7,rows=[dict(AXRole="AXSheet")])
                     if action=="choose-file":
@@ -361,9 +456,9 @@ class ResilienceTests(unittest.TestCase):
                     else:
                         with self.assertRaises(TimeoutError) as caught:resilience.collect_draft(context,1)
                         if mode in ("api_error","native_error","ack_error"):self.assertIs(caught.exception.__cause__,problem)
-                self.assertEqual(actions[:5],["fill","press","dialogs","choose-file","paste-file"])
+                self.assertEqual(actions[:7],["fill",("press","Add files and tools"),("snapshot","Add files"),("press","Add files"),"dialogs","choose-file","paste-file"])
                 self.assertEqual(actions.count("paste-file"),1)
-                self.assertEqual(actions[5:],["snapshot"]*state["snapshots"])
+                self.assertEqual(actions[7:],["snapshot"]*state["snapshots"])
                 if mode in ("text","state","count","hash","kind","api_error","interrupt","paste_error"):
                     self.assertEqual(state["snapshots"],0)
                 elif mode in ("success","ack_transient","quiet"):self.assertEqual(state["snapshots"],3 if mode=="ack_transient" else 2)
@@ -419,8 +514,10 @@ class ResilienceTests(unittest.TestCase):
                 problem={"timeout":TimeoutError,"api":OSError,"interrupt":KeyboardInterrupt}.get(kind,RuntimeError)("private business detail")
                 cause=ValueError("original upstream cause");problem.__cause__=cause
                 write_error=OSError("private write detail")
-                def native(ctx,action="snapshot",value=""):
+                def native(ctx,action="snapshot",value="",*,deadline=None):
                     if action=="fill":state["text"]=value
+                    if action=="snapshot" and value=="Add files":
+                        return dict(case_id=ctx["case_id"],pid=7,has_web_area=True,button_ready=True)
                     if action=="dialogs":return dict(case_id=ctx["case_id"],pid=7,rows=[dict(AXRole="AXSheet")])
                     if action in ("choose-file","paste-file"):
                         state["files"].append(dict(kind="file" if action=="choose-file" else "image",sha256=resilience.sha256(Path(value))))
@@ -429,7 +526,7 @@ class ResilienceTests(unittest.TestCase):
                 def draft(ctx):return dict(text=state["text"],state="editing",files=list(state["files"]))
                 def wait(check,deadline):
                     state["waits"]+=1;value=check()
-                    if state["waits"]==3 and kind!="success":raise problem
+                    if state["waits"]==4 and kind!="success":raise problem
                     return value
                 def write(path,value):
                     if Path(path).name==target:failed.append(path);raise write_error

@@ -345,9 +345,30 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 .composer-picker > svg:last-child { width: 11px; opacity: .65; }
 .composer-picker[aria-expanded=true] { color: var(--wb-ink); background: var(--wb-wash); }
 .composer-picker:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 1px; }
-[data-composer-popup] { border: 1px solid var(--wb-seam); border-radius: var(--wb-menu-radius); background: hsl(var(--popover)); box-shadow: var(--wb-overlay-shadow); animation: none; }
+[data-composer-popup], .composer-add-surface { border: 1px solid var(--wb-seam); border-radius: var(--wb-menu-radius); background: hsl(var(--popover)); box-shadow: var(--wb-overlay-shadow); animation: none; }
+[data-composer-popup=tools][role=dialog] { border: 0; background: transparent; box-shadow: none; }
+.composer-add-surface { border-radius: 13px; }
+.composer-add-surface [role=menuitemcheckbox] {
+  --action-hover-bg: var(--composer-tool-track);
+  --action-pressed-bg: var(--composer-tool-track);
+}
+.composer-add-surface [role=menuitemcheckbox][data-state=checked] { --composer-tool-track: var(--color-primary); }
+.composer-add-surface [role=menuitemcheckbox][data-state=unchecked] { --composer-tool-track: var(--switch-track-off,hsl(var(--input))); }
+.composer-add[aria-expanded=true] { color: var(--wb-ink); background: var(--wb-wash); }
+.composer-add-tooltip {
+  z-index: 90;
+  overflow: visible;
+  border-radius: 8px;
+  background: var(--composer-add-tooltip-bg);
+  color: var(--composer-add-tooltip-ink);
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  font-weight: 600;
+  white-space: nowrap;
+}
 [data-composer-popup=thinking] { min-width: 175px; overflow-y: auto; padding: 5px; }
-[data-composer-popup] :is([role=menuitemradio],[role=menuitemcheckbox],[cmdk-item]) { min-height: 30px; border-radius: 6px; font-size: var(--chrome-font-size); }
+[data-composer-popup]:not([data-composer-popup=tools]) :is([role=menuitemradio],[role=menuitemcheckbox],[cmdk-item]) { min-height: 30px; border-radius: 6px; font-size: var(--chrome-font-size); }
 [data-composer-popup] [role=menuitemradio][aria-checked=true] { color: var(--wb-ink); }
 [data-composer-popup] [data-highlighted], [data-composer-popup] [cmdk-item][data-selected=true] { background: var(--wb-wash); }
 

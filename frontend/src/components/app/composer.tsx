@@ -4,7 +4,7 @@ import { ComposerContextMeter, ComposerSlashMenu } from "./composer-widgets"
 import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
 import { afterBrandLaunch } from "@/lib/brand-launch"
-import { LoaderCircle, Paperclip, ShieldCheck, Square } from "lucide-react"
+import { LoaderCircle, ShieldCheck, Square } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
 import { useComposerDraft } from "@/lib/use-composer-draft"
@@ -13,7 +13,7 @@ import { composerDelivery, filesForSend } from "@/lib/composer-delivery"
 
 import { ComposerAttachments } from "@/components/app/composer-attachments"
 import { ComposerQuotes } from "@/components/app/composer-quotes"
-import { ComposerTools } from "@/components/app/composer-tools"
+import { ComposerAddMenu } from "@/components/app/composer-add-menu"
 import { DeliveryMenu } from "@/components/app/delivery-menu"
 import { ModelPicker } from "@/components/app/model-picker"
 import { GoalBanner } from "@/components/app/goal-banner"
@@ -264,7 +264,6 @@ export function Composer({
   const [slashRejected, setSlashRejected] = useState<"attachments" | "side">()
   const submittingRef = useRef(false)
   const requiresPlanning = Boolean(durable.snapshot?.draft.planning_only && !planMode)
-  const draftNeedsAttention = requiresPlanning || Boolean(durable.snapshot && (durable.snapshot.error || durable.snapshot.conflict || durable.snapshot.draft.state === "uncertain"))
   const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
   const quoted = durable.snapshot?.draft.quotes ?? quotes ?? []
   // The eligible prediction object, gated on everything that makes a ghost
@@ -577,7 +576,7 @@ export function Composer({
       <div
         ref={dockRef}
         data-testid="composer-dock" data-slot="composer-dock"
-        aria-disabled={(disabled && !restoreStop && (readOnly || !draftNeedsAttention)) || undefined}
+        aria-disabled={readOnly || creatingThread || undefined}
         className={cn(
           "relative z-10 content-column content-gutter pb-3",
           readOnly ? "pointer-events-none opacity-60" : disabled ? "pointer-events-none" : "pointer-events-auto",
@@ -859,24 +858,10 @@ export function Composer({
                 e.target.value = ""
               }}
             />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="shrink-0"
-                  disabled={disabled}
-                  onClick={() => fileRef.current?.click()}
-                  aria-label={t("composer.attach")}
-                >
-                  <Paperclip />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t("composer.attachHint")}</TooltipContent>
-            </Tooltip>
-
-            <ComposerTools
+            <ComposerAddMenu
               disabled={readOnly || creatingThread}
+              attachDisabled={disabled}
+              onAttach={() => fileRef.current?.click()}
               open={composerMenu === "tools"}
               onOpenChange={(next) => showComposerMenu("tools", next)}
             />

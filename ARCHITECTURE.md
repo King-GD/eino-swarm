@@ -3437,9 +3437,10 @@ not a fake 0%, but the arc still grows on a saturating curve scaled by the
 compact character budget so the control is not a dead empty circle. The Trace
 tab repeats the same snapshot under the turn summary.
 Dropping files onto the composer (`frontend/src/lib/composer-drop.ts`) is the
-same split as paste vs paperclip: images become vision thumbs, other files
-become workspace attachments. Dragging leaves the composer unchanged until
-drop. Folders are skipped. On send, those workspace files are named on the user
+same attachment split as pasting files or choosing **+ → Add files**: images
+become vision thumbs, and other files become workspace attachments. Dragging
+leaves the composer unchanged until drop. Folders are skipped. On send, those
+workspace files are named on the user
 message (`files: ["uploads/…"]` on `POST /turns`) so the model reads this
 request's uploads first instead of scavenging leftovers already in `uploads/`.
 Tool rows are not a JSON dump: `frontend/src/lib/tool-view.ts` picks the primary
