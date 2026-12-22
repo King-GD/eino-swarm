@@ -608,6 +608,92 @@ for (const theme of ["light", "dark"] as const) {
   })
 }
 
+for (const layout of [
+  { name: "expanded", start: { width: 1440, height: 900 }, resize: { width: 1280, height: 860 }, expanded: "true" },
+  { name: "collapsed", start: { width: 900, height: 720 }, resize: { width: 860, height: 700 }, expanded: "false" },
+] as const) {
+  test(`the launch exit fades in place with the ${layout.name} sidebar artwork visible through a resize`, async ({ page }) => {
+    await page.setViewportSize(layout.start)
+    await page.route("**/api/update*", route => route.fulfill({ json: { status: "current" } }))
+    await page.addInitScript(() => {
+      type Exit = {
+        start: number; end: number; frames: number; hidden: number; resizedCovered: boolean
+        calls: { target: string; keyframes: string; delay: number; duration: number }[]
+      }
+      const exit: Exit = { start: 0, end: 0, frames: 0, hidden: 0, resizedCovered: false, calls: [] }
+      ;(window as unknown as { __launchExit: Exit }).__launchExit = exit
+      addEventListener("resize", () => {
+        if (exit.start && document.querySelector(".fofa-one-launch")) exit.resizedCovered = true
+      })
+      const shown = (element: Element) => {
+        if (element.getBoundingClientRect().width <= 0) return false
+        let opacity = 1
+        for (let node: Element | null = element; node && node !== document.body; node = node.parentElement) {
+          const style = getComputedStyle(node)
+          if (style.visibility !== "visible" || style.display === "none") return false
+          opacity *= Number(style.opacity)
+        }
+        return opacity > 0.99
+      }
+      const sample = () => {
+        exit.frames++
+        const logo = Array.from(document.querySelectorAll(".wb-brand img")).some(shown)
+        const badge = Array.from(document.querySelectorAll(".wb-brand .fofa-alpha")).some(shown)
+        if (!logo || !badge) exit.hidden++
+        if (document.querySelector(".fofa-one-launch")) requestAnimationFrame(sample)
+        else exit.end = performance.now()
+      }
+      const animate = Element.prototype.animate
+      Element.prototype.animate = function (keyframes, options) {
+        if (this.closest(".fofa-one-launch")) {
+          const timing = typeof options === "object" ? options : {}
+          exit.calls.push({
+            target: this.className,
+            keyframes: JSON.stringify(keyframes),
+            delay: Number(timing.delay ?? 0),
+            duration: Number(timing.duration ?? options ?? 0),
+          })
+          if (!exit.start) {
+            exit.start = performance.now()
+            sample()
+          }
+        }
+        return animate.call(this, keyframes, options)
+      }
+    })
+    await page.goto(`/?shell=desktop&pid=${layout.name === "expanded" ? 9010 : 9011}`)
+    await expect(page.locator(".fofa-one-launch")).toBeVisible()
+    await expect(page.getByTestId("conversation-list")).toHaveAttribute("data-expanded", layout.expanded)
+    await page.waitForFunction(() => (window as unknown as { __launchExit: { start: number } }).__launchExit.start > 0, null, { timeout: 8000 })
+    await page.setViewportSize(layout.resize)
+    await expect(page.locator(".fofa-one-launch")).toHaveCount(0)
+    await page.waitForFunction(() => (window as unknown as { __launchExit: { end: number } }).__launchExit.end > 0)
+
+    const exit = await page.evaluate(() => (window as unknown as { __launchExit: unknown }).__launchExit) as {
+      start: number; end: number; frames: number; hidden: number; resizedCovered: boolean
+      calls: { target: string; keyframes: string; delay: number; duration: number }[]
+    }
+    const lockup = exit.calls.find(call => call.target.includes("fofa-launch-lockup"))
+    const cover = exit.calls.find(call => call.target.includes("fofa-one-launch"))
+    expect(lockup).toBeTruthy()
+    expect(cover).toBeTruthy()
+    expect(exit.calls.map(call => call.keyframes).join()).not.toContain("translate")
+    // The wordmark scales down slightly while it fades.
+    const scales = [...lockup!.keyframes.matchAll(/scale\(([\d.]+)\)/g)].map(match => Number(match[1]))
+    expect(scales.at(-1)).toBeGreaterThan(0.9)
+    expect(scales.at(-1)).toBeLessThan(1)
+    // The cover starts dissolving before the wordmark has finished fading.
+    expect(cover!.delay).toBeGreaterThan(0)
+    expect(cover!.delay).toBeLessThan(lockup!.duration)
+    // A resize while the cover is still up does not cut the exit short.
+    expect(exit.resizedCovered).toBe(true)
+    expect(exit.end - exit.start).toBeGreaterThanOrEqual((cover!.delay + cover!.duration) * 0.9)
+    // The sidebar logo and badge stay fully visible on every sampled frame.
+    expect(exit.frames).toBeGreaterThan(3)
+    expect(exit.hidden).toBe(0)
+  })
+}
+
 test("FOFA light sidebar keeps the Alpha badge superscripted and matches the Settings rail surface", async ({ page }) => {
   await pinTheme(page, "light", { palette: "fofa" })
   await page.goto("/")

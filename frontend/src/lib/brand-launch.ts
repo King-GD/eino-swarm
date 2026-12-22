@@ -4,13 +4,10 @@ const STORAGE_KEY = "fofa-one-launch"
 const RECOVERY_PARAMS = ["recovery", "recovery_thread", "recovery_project", "recovery_draft"] as const
 /** Hard stop: the cover always closes, even if an animation never settles. */
 const CEILING_MS = 5000
-
-export interface RectLike {
-  left: number
-  top: number
-  width: number
-  height: number
-}
+/** Exit: the wordmark and its badge leave together, then the cover dissolves
+ *  over a workbench that is already in place. Nothing travels across the page. */
+const MARK_EXIT = { duration: 200, easing: "cubic-bezier(.22,1,.36,1)", fill: "forwards" } as const
+const COVER_EXIT = { duration: 280, delay: 140, easing: "cubic-bezier(.65,0,.35,1)", fill: "forwards" } as const
 
 /** Recovery successors and reloads within the same desktop window skip the splash. */
 export function isRecoveryLaunch(search: string): boolean {
@@ -38,15 +35,6 @@ export function shouldPlayBrandLaunch(
     // Storage may be disabled. A launch can still play once in the current document.
   }
   return true
-}
-
-/** The final 383 × 100 wordmark is drawn at (127.2, 102.12), scaled 1.738,
- *  within the 920 × 370 launch SVG. Match its optical centre to the sidebar slot. */
-export function computeLandingTransform(from: RectLike, to: RectLike) {
-  const scale = Math.min(to.width / 383, to.height / 100) / (1.738 * from.width / 920)
-  const dx = to.left + to.width / 2 - (from.left + from.width * 0.5)
-  const dy = to.top + to.height / 2 - (from.top + from.height * 189.02 / 370)
-  return { dx, dy, scale }
 }
 
 function safeSessionStorage(): Pick<Storage, "getItem" | "setItem"> | undefined {
@@ -117,12 +105,23 @@ export function showBrandLaunch() {
 
   let started = false
   let finished = false
-  let target: HTMLImageElement | undefined
   let frame = 0
   let holdTimer = 0
   const themeWatch = new MutationObserver(() => {
+    if (finished) return
     const next = wordmark()
-    if (!started && !finished && image.getAttribute("src") !== next) image.src = next
+    if (image.getAttribute("src") === next) return
+    // A swapped wordmark replays from its first frame. Once the exit has
+    // started the cover already shows the new theme, so close instead of
+    // leaving an old-theme mark on it.
+    if (started) finish()
+    else {
+      // The hold belongs to the wordmark that was loading; restart it when
+      // the swapped one loads.
+      clearTimeout(holdTimer)
+      cancelAnimationFrame(frame)
+      image.src = next
+    }
   })
 
   const finish = () => {
@@ -132,14 +131,12 @@ export function showBrandLaunch() {
     clearTimeout(ceiling)
     clearTimeout(holdTimer)
     cancelAnimationFrame(frame)
-    target?.classList.remove("wb-logo-arriving")
     try {
       cover.close()
     } catch {
       // Already closed.
     }
     cover.remove()
-    window.removeEventListener("resize", onResize)
     motion?.removeEventListener("change", finish)
     themeWatch.disconnect()
     if (pendingRestores === restores) pendingRestores = null
@@ -189,12 +186,10 @@ export function showBrandLaunch() {
     held.clear()
     if (finished) keys.abort()
   }
-  const onResize = () => { if (started) finish() }
 
   window.addEventListener("keydown", onKeyDown, { capture: true, signal: keys.signal })
   window.addEventListener("keyup", onKeyUp, { capture: true, signal: keys.signal })
   window.addEventListener("blur", onBlur, { signal: keys.signal })
-  window.addEventListener("resize", onResize)
   motion?.addEventListener("change", finish)
   cover.addEventListener("click", finish)
   cover.addEventListener("cancel", event => {
@@ -208,35 +203,16 @@ export function showBrandLaunch() {
     started = true
     clearTimeout(deadline)
     clearTimeout(holdTimer)
+    if (typeof lockup.animate !== "function" || typeof cover.animate !== "function") {
+      finish()
+      return
+    }
     try {
-      target = Array.from(document.querySelectorAll<HTMLImageElement>(".wb-brand img"))
-        .find(img => img.getBoundingClientRect().width > 0 && img.complete && img.naturalWidth > 0)
-      const from = image.getBoundingClientRect()
-      const to = target?.getBoundingClientRect()
-      cover.classList.add("is-leaving")
-      if (!target || !to || !from.width || typeof lockup.animate !== "function") {
-        if (typeof cover.animate === "function") {
-          cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, fill: "forwards" })
-            .finished.then(finish, finish)
-        } else {
-          finish()
-        }
-        return
-      }
-
-      const { dx, dy, scale } = computeLandingTransform(from, to)
-      const collapsed = !target.matches(".wb-logo-light, .wb-logo-dark")
-      if (collapsed) {
-        target.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 145, delay: 515, fill: "backwards" })
-        image.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 145, delay: 515, fill: "forwards" })
-      } else {
-        target.classList.add("wb-logo-arriving")
-      }
-      const landing = lockup.animate([
-        { transform: "translate(0,0) scale(1)" },
-        { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
-      ], { duration: 660, easing: "cubic-bezier(.42,.03,.16,1)", fill: "forwards" })
-      landing.finished.then(finish, finish)
+      lockup.animate([
+        { opacity: 1, transform: "scale(1)" },
+        { opacity: 0, transform: "scale(0.96)" },
+      ], MARK_EXIT)
+      cover.animate([{ opacity: 1 }, { opacity: 0 }], COVER_EXIT).finished.then(finish, finish)
     } catch (error) {
       console.error(error)
       finish()

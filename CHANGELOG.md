@@ -31,6 +31,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   search button, and the FOFA light sidebar uses the same subtle grey rail
   surface as Settings instead of pure white.
 
+- The desktop launch exit no longer flies the wordmark across the window to
+  the sidebar. The wordmark and its `Alpha` badge now fade out together, and
+  the cover begins dissolving just before they finish, revealing the workbench
+  in place. The badge no longer detaches, and the exit looks the same with the
+  sidebar expanded or collapsed.
+
 - macOS 安装包保留旧版更新器需要的 `zwai.app`，并将 Dock 和 Finder 的显示名本地化为 FOFA One。
 
 - Personal chats now use the signed-in Gateway by default for automatic
