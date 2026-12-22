@@ -74,15 +74,18 @@ func selectionTranslationFailure(err error) (int, gin.H) {
 			"code":  "selection_translation_disabled",
 		}
 	}
+	detail := engine.DescribeTranslationFailure(err)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return http.StatusGatewayTimeout, gin.H{
-			"error": "The translation timed out.",
-			"code":  "selection_translation_timeout",
+			"error":               "The translation timed out.",
+			"translation_failure": detail,
+			"code":                "selection_translation_timeout",
 		}
 	}
 	// Keep provider response bodies out of the public response.
 	return http.StatusBadGateway, gin.H{
-		"error": "The translation could not be completed.",
-		"code":  "selection_translation_unavailable",
+		"error":               "The translation could not be completed.",
+		"translation_failure": detail,
+		"code":                "selection_translation_unavailable",
 	}
 }

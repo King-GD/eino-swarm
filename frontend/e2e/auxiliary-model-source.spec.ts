@@ -59,3 +59,43 @@ test("read aloud follows the conversation across preset and direct Gateway billi
   await read("gateway:fixture-preset", 402)
   await expect(current).toHaveAttribute("data-id", threadId!)
 })
+
+test("a personal conversation follows the signed-in translator until explicitly overridden", async ({ page, request }) => {
+  test.skip(process.env.ZWAI_E2E_AUXILIARY_SOURCE !== "1", "requires the auxiliary-source gateway fixture")
+  const { settings } = await (await request.get("/api/settings")).json()
+  const personal = settings.models.providers.find((row: { model: string }) => row.model === "own-chat")
+  const created = await request.post("/api/threads", { data: { title: "Personal", provider_id: personal.id, model: personal.model } })
+  expect(created.ok()).toBeTruthy()
+  const { thread } = await created.json()
+  const translate = async () => {
+    const response = await request.post("/api/threads/" + thread.id + "/translation", { data: { text: "input", translation_mode: "bilingual" } })
+    expect(response.ok()).toBeTruthy()
+    return (await response.json()).text
+  }
+  const openSettings = async () => {
+    await page.goto("/")
+    await page.getByRole("button", { name: "Settings", exact: true }).click()
+    await page.getByRole("tab", { name: "Models", exact: true }).click()
+  }
+  try {
+    await openSettings()
+    const picker = page.getByLabel("Translation Provider", { exact: true })
+    await expect(picker).toContainText("Follow Gateway default · direct-translate")
+    expect(await translate()).toBe("Native translation")
+    await picker.click()
+    await page.getByRole("option", { name: /own-chat/ }).click()
+    await expect.poll(async () => (await (await request.get("/api/settings")).json()).settings.models.bindings.translation?.model).toBe("own-chat")
+    await openSettings()
+    await expect(picker).toContainText("own-chat")
+    expect(await translate()).toBe("own-chat")
+    await page.getByRole("group", { name: "Translation", exact: true }).getByRole("button", { name: "Use default" }).click()
+    await expect.poll(async () => (await (await request.get("/api/settings")).json()).settings.models.bindings.translation).toBeUndefined()
+    await openSettings()
+    await expect(picker).toContainText("Follow Gateway default · direct-translate")
+    expect(await translate()).toBe("Native translation")
+    expect((await (await request.get("/api/threads/" + thread.id)).json()).thread.provider_id).toBe(personal.id)
+  } finally {
+    await request.put("/api/settings", { data: { models: { bindings: settings.models.bindings } } })
+    await request.delete("/api/threads/" + thread.id)
+  }
+})

@@ -1,3 +1,4 @@
+import { translationFailureZh } from "./translation-failure"
 import { scheduledResultZh } from "./scheduled-result-notice"
 import { conversationExportZh } from "./messages-conversation-export"
 import { toolNamesZh } from "./messages-tool-names"
@@ -41,6 +42,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...mcpZH,
   ...backoffZh,
   ...scheduleAnswerSettingsZh,
+  ...translationFailureZh,
   ...scheduledResultZh,
   ...desktopAccountZh,
   ...remoteLoginZh,

@@ -443,6 +443,13 @@ stops that reading.
 Turn on **Translation** in **Settings → Models → Optional AI features**.
 In an open conversation, highlight text and choose **Translate**.
 
+When signed in, a chat using a personal provider sends the selection and
+nearby text to the Gateway translation model by default. To keep translation
+local, choose your local model in **Translation**. **Use default** follows
+the latest Gateway assignment. When signed out with no saved
+translator, translation follows the conversation model. Chats using a Gateway catalog
+keep that catalog's translation policy.
+
 - In the English interface, select Chinese to get a natural English translation.
   A Chinese sentence can include English names and commands.
 - Select English in the English interface for a plain English explanation
@@ -464,6 +471,12 @@ Add to chat do not receive the extra text. Results use the full width of the
 selection menu and scroll when needed. Translation starts no conversation
 turn. Switching languages or changing the selection clears the old result.
 The offline app echoes the selection.
+
+If translation fails, the menu shows the reason when available. A first-byte
+timeout means the service did not start its reply within the displayed wait.
+A non-streaming model may still be generating the answer. Increase the
+model’s first-byte timeout or choose a faster model. Translation has a
+separate 60-second total limit. Select **Translate** again to retry.
 
 ### Generate an image in chat
 

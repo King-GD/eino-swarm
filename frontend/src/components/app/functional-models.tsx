@@ -76,6 +76,12 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
     </SettingsRow>
   }
   const fallback = settings.model_policy?.defaults?.[role]
+  const defaultLabel = role === "translation"
+    ? fallback ? "aiFeatures.gatewayModel"
+      : settings.model_policy?.mode === "gateway" || Object.keys(settings.model_policy?.account_sources ?? {}).length
+        ? "modelPolicy.unavailable" : "aiFeatures.conversationModel"
+    : prediction ? (settings.model_policy?.mode === "gateway" ? "aiFeatures.gatewayModel" : "aiFeatures.conversationModel")
+    : role === "embedding" && !fallback ? "modelPolicy.defaultOff" : "modelPolicy.default"
   const legacy = role === "embedding" && !fallback && settings.search?.embedding_model?.trim()
     ? { provider_id: settings.search.embedding_provider || settings.models.default, model: settings.search.embedding_model } : undefined
   const ref = (settings.models.bindings ?? settings.model_policy?.bindings)?.[binding] ?? legacy
@@ -106,7 +112,7 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
         }
       }}>
       {role === "embedding" ? <SelectItem value="__disabled">{t("modelPolicy.off")}</SelectItem> : null}
-      <SelectItem value="__default">{t(prediction ? settings.model_policy?.mode === "gateway" ? "aiFeatures.gatewayModel" : "aiFeatures.conversationModel" : role === "embedding" && !fallback ? "modelPolicy.defaultOff" : "modelPolicy.default")}{fallback ? ` · ${fallback.model}` : ""}</SelectItem>
+      <SelectItem value="__default">{t(defaultLabel)}{fallback ? ` · ${fallback.model}` : ""}</SelectItem>
       {sections.map(section => <SelectGroup key={section.key}>
         {sections.length > 1 ? <SelectLabel>{section.title}</SelectLabel> : null}
         {section.choices.map(choice => {

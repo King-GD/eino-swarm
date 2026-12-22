@@ -204,7 +204,9 @@ route and player as completed answers. The main language of the selected text
 chooses the Chinese or English voice for the whole selection. An unset language
 voice or a selection without a clear language match uses the default voice.
 When translation is enabled on the paired PC, **Translate** uses the phone's
-interface language and the PC's translation role or current conversation model.
+interface language and the PC's translation settings. A local chat uses the
+PC's signed-in Gateway translator unless the user chose a translation model.
+When signed out with no override, the PC uses the conversation model.
 In English, select Chinese to translate it into English. Select an English
 word, phrase or sentence to see its meaning in context in both languages,
 then other common meanings where applicable and bilingual examples. In
@@ -215,6 +217,9 @@ above the composer. Translate includes up to 240 characters on each side of the 
 the same paragraph to help distinguish meanings. Changing phone language
 clears the result. If the PC only supports the original Chinese output,
 requesting an English translation or bilingual explanation prompts an update.
+Translation errors show the cause reported by the paired PC, including the
+timeout stage and configured wait when available. If the phone times out
+waiting for the PC itself, check the link. Tap **Translate** again to retry.
 Results stay in the scrollable panel and create no turn or quote. Read aloud
 and Add to chat still use only the highlighted text.
 PCs without translation support show an update message. Closing the panel,

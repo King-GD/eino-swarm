@@ -36,7 +36,12 @@ func handleSelectionTranslation(ctx context.Context, eng *engine.Engine, req Req
 		case errors.Is(err, context.Canceled):
 			code = "selection_translation_cancelled"
 		}
-		return fail(req.ID, path, sessionID, code, "The translation could not be completed.")
+		resp := fail(req.ID, path, sessionID, code, "The translation could not be completed.")
+		if code == "selection_translation_unavailable" || code == "selection_translation_timeout" {
+			detail := engine.DescribeTranslationFailure(err)
+			resp.TranslationFailure = &detail
+		}
+		return resp
 	}
 	resp := okBase(req.ID, path, sessionID)
 	resp.Translation = text

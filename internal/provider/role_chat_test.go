@@ -49,7 +49,7 @@ func TestCompleteFixedChatHidesTheUpstreamBody(t *testing.T) {
 	src.SetRoles([]AccountRole{{ID: "title", Enabled: true}})
 	p.SetAccountSource(src)
 	_, err := p.CompleteFixedChat(context.Background(), src.ID(), "title", "system", "source", 0)
-	if err == nil || strings.Contains(err.Error(), secret) {
+	if HTTPStatus(err) != http.StatusBadGateway || strings.Contains(err.Error(), secret) {
 		t.Fatalf("error %v", err)
 	}
 }

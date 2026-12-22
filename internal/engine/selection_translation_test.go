@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -341,5 +342,56 @@ func TestEnabledTitleRoleUsesTheExclusiveNamingRoute(t *testing.T) {
 	}
 	if got := waitSideChatResult(t, paths); got != "/naming" {
 		t.Fatalf("enabled title role path = %q", got)
+	}
+}
+
+func TestSelectionTranslationRunningPersonalTurnUsesGatewayResponses(t *testing.T) {
+	var calls atomic.Int32
+	e := newSideChatHTTPEngine(t, config.APIModeChatCompletions, func(w http.ResponseWriter, r *http.Request, req sideChatWireRequest) {
+		count := calls.Add(1)
+		if r.URL.Path != "/gateway/responses" || req.Model != "translator" || r.Header.Get("Authorization") != "Bearer token" ||
+			len(req.Tools) != 0 || !strings.Contains(string(req.Input), "bilingual") {
+			t.Errorf("unexpected translation route %s model=%q tools=%d", r.URL.Path, req.Model, len(req.Tools))
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if count > 1 {
+			http.Error(w, "private", http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"result"}]}]}`))
+	})
+	e.cfg.Product.Mode = config.ProductModeLocal
+	e.cfg.Swarm.SelectionTranslation = true
+	personal := e.cfg.Models.Providers[0]
+	thread, err := e.CreateThread("translation", personal.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.CreateTurn(&store.Turn{ThreadID: thread.ID, Status: store.TurnRunning, ProviderID: personal.ID, Model: personal.Model}); err != nil {
+		t.Fatal(err)
+	}
+	publish := func(allowed bool) {
+		src := accountCatalog(t, personal.BaseURL+"/gateway", "chat")
+		src.SetModelPolicy(true, map[string]string{"translation": "translator"})
+		src.SetCapabilities(&provider.SourceCapabilities{Authorized: true, Available: true, Configurable: true, Capabilities: map[string]provider.RoleCapability{
+			"translation":  {Supported: true, Available: allowed, Configurable: true, Endpoints: []string{config.APIModeResponses}},
+			"conversation": {Supported: true, Available: true, Configurable: true, Endpoints: []string{config.APIModeChatCompletions}},
+		}})
+		e.pool.SetAccountSource(src)
+	}
+	request := func() (string, error) {
+		return e.TranslateSelectionRequest(t.Context(), thread.ID, SelectionTranslationInput{Text: "source", Mode: "bilingual"})
+	}
+	publish(true)
+	if text, err := request(); err != nil || text != "result" {
+		t.Fatalf("default = %q, %v", text, err)
+	}
+	if _, err := request(); provider.HTTPStatus(err) != http.StatusTooManyRequests || calls.Load() != 2 {
+		t.Fatalf("gateway error = %v calls=%d", err, calls.Load())
+	}
+	publish(false)
+	if _, err := request(); !errors.Is(err, provider.ErrModelPolicy) || calls.Load() != 2 {
+		t.Fatalf("denied = %v calls=%d", err, calls.Load())
 	}
 }

@@ -1,3 +1,4 @@
+import { translationFailureEn } from "./translation-failure"
 import { scheduledResultEn } from "./scheduled-result-notice"
 import { conversationExportEn } from "./messages-conversation-export"
 import { toolNamesEn } from "./messages-tool-names"
@@ -40,6 +41,7 @@ export const en = {
   ...mcpEN,
   ...backoffEn,
   ...scheduleAnswerSettingsEn,
+  ...translationFailureEn,
   ...scheduledResultEn,
   ...desktopAccountEn,
   ...remoteLoginEn,

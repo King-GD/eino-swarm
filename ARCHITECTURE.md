@@ -1117,6 +1117,14 @@ for both indexing and queries. A conversation model selection leaves that
 binding in effect. A Gateway embedding binding uses the selected embedding
 source's own authorization.
 
+For a personal conversation, LOCAL resolves selection translation separately
+from the chat binding. The translation override takes priority. Otherwise
+the pool projects the signed-in translator in `ModelPolicy.Defaults` from the
+original Gateway catalog, or the preset if there is no original catalog.
+An unavailable translator on the selected source cannot trigger a request
+to a different provider. When signed out with no override, the conversation
+model handles translation. This rule applies only to user-initiated translation.
+
 Explicit functional bindings live under `models.bindings[scope]`. Gateway scopes
 hash origin, source and owner, independently of credential renewal. Missing entries
 follow the latest server defaults; restoring defaults removes the override. All

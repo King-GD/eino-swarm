@@ -22,6 +22,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - macOS 安装包保留旧版更新器需要的 `zwai.app`，并将 Dock 和 Finder 的显示名本地化为 FOFA One。
 
+- In LOCAL mode, personal conversations now use the signed-in Gateway's
+  translator by default. An explicit translation choice takes precedence.
+  Settings show the current default and restoring it follows Gateway changes.
+
 - Desktop and Web inline message editing now fills the right-aligned
   user-bubble band (`max-w-[85%]`) with composer-matched framing and
   auto-growing height instead of collapsing to a narrow fixed-row box.
@@ -40,6 +44,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Long model names truncate before the composer controls wrap. When space
   runs out, the actions wrap without overlapping other controls. Overflowing
   inspector tabs move into a `More` menu that preserves status colors.
+
+- Desktop, Web and paired phones explain selection translation failures.
+  Timeouts identify the wait and its duration when known. Model service
+  errors show safe status information and recovery steps in English or Chinese.
 
 - Quality scope auditing now maps `tools/native_*.ps1` to the offline tools
   checks so tracked native Windows helper scripts do not fail unrelated CI runs.
