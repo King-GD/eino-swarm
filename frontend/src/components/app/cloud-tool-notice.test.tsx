@@ -61,7 +61,7 @@ describe("CloudToolNotice", () => {
     expect(diagnostic).toHaveTextContent(/^Tool failed at the gateway\.$/)
     expect(container).not.toHaveTextContent(/data_005|Gateway activity|limit|50/)
     expect(screen.getByRole("status")).not.toHaveClass("border")
-    expect(container.querySelector("svg")).toHaveClass("lucide-cloud", "text-failed")
+    expect(container.querySelector("svg")).toHaveClass("lucide-triangle-alert", "text-failed")
     const previous = useApp.getState().locale
     try {
       act(() => useApp.setState({ locale: "zh" }))
@@ -71,6 +71,22 @@ describe("CloudToolNotice", () => {
       expect(container).not.toHaveTextContent(/unrelated|Sample Industries|Gateway activity/)
     } finally {
       act(() => useApp.setState({ locale: previous }))
+    }
+  })
+  it.each([
+    ["started", "lucide-loader-circle", "text-running", true],
+    ["running", "lucide-loader-circle", "text-running", true],
+    ["completed", "lucide-cloud", "text-done", false],
+    ["failed", "lucide-triangle-alert", "text-failed", false],
+    ["cancelled", "lucide-ban", "text-muted-foreground", false],
+  ] as const)("uses a distinct %s icon and status color for the request lifecycle", (status, iconClass, colorClass, spinning) => {
+    const { container } = render(<CloudToolNotice block={gatewayBlock({ status })} />)
+    const icon = container.querySelector("svg")
+    expect(icon).toHaveClass(iconClass, colorClass)
+    if (spinning) {
+      expect(icon).toHaveClass("animate-spin", "motion-reduce:animate-none")
+    } else {
+      expect(icon).not.toHaveClass("animate-spin")
     }
   })
   it.each([

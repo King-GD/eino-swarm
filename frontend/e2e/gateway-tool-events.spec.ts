@@ -40,7 +40,10 @@ test("desktop localizes Gateway aliases and omits parameters for account/audit t
   }
 
   await expect(icp.locator("p")).toHaveText([`Check ICP filing information · ${query} · In progress`])
+  await expect(icp.locator("svg.lucide-loader-circle")).toHaveClass(/\btext-running\b/)
+  await expect(icp.locator("svg.lucide-loader-circle")).toHaveClass(/\banimate-spin\b/)
   await expect(company.locator("p").first()).toHaveText(completedCompany)
+  await expect(company.locator("svg.lucide-cloud")).toHaveClass(/\btext-done\b/)
   const publishedParameters = company.locator("details")
   await publishedParameters.locator("summary").click()
   await expect(publishedParameters.locator("pre")).toBeVisible()
@@ -64,7 +67,8 @@ test("desktop localizes Gateway aliases and omits parameters for account/audit t
   expect(Math.max(...linePositions) - Math.min(...linePositions)).toBeLessThanOrEqual(1)
   await expect(icp).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
   await expect(icp).toHaveCSS("border-top-width", "0px")
-  await expect(icp.locator("svg.lucide-cloud")).toHaveClass(/\btext-failed\b/)
+  await expect(icp.locator("svg.lucide-triangle-alert")).toHaveClass(/\btext-failed\b/)
+  await expect(icp.locator("svg.lucide-triangle-alert")).not.toHaveClass(/\banimate-spin\b/)
   await expectAuditWithoutParameters()
   await page.screenshot({ path: info.outputPath("after-icp-timeout.png"), animations: "disabled" })
   await reloadOpenConversation(page)

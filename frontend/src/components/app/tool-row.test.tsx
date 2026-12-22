@@ -37,6 +37,23 @@ describe("ToolRow", () => {
     expect(stamp).toHaveAttribute("datetime", block.at)
   })
 
+  it("shows a running-colored spinner while pending, terminal on completion, and warning on failure", () => {
+    const pending = toolBlock({ pending: true })
+    const { container, rerender } = render(<ToolRow block={pending} defaultCollapsed />)
+    const pendingIcon = container.querySelector("svg")
+    expect(pendingIcon).toHaveClass("lucide-loader-circle", "animate-spin", "text-running", "motion-reduce:animate-none")
+
+    rerender(<ToolRow block={toolBlock({ pending: false, result: JSON.stringify({ exit_code: 0, stdout: "ok", stderr: "", failed: false }) })} defaultCollapsed />)
+    const doneIcon = container.querySelector("svg")
+    expect(doneIcon).toHaveClass("lucide-terminal")
+    expect(doneIcon).not.toHaveClass("animate-spin", "text-running")
+
+    rerender(<ToolRow block={toolBlock({ pending: false, failed: true, result: JSON.stringify({ exit_code: 1, stdout: "", stderr: "boom", failed: true }) })} defaultCollapsed />)
+    const failedIcon = container.querySelector("svg")
+    expect(failedIcon).toHaveClass("lucide-triangle-alert", "text-destructive")
+    expect(failedIcon).not.toHaveClass("animate-spin", "text-running")
+  })
+
   it("shows a real MCP progress snapshot as text and replaces it with the terminal result", () => {
     const block = toolBlock({ name: "mcp_local_check_012345abcdef", args: "{}", pending: true })
     const { rerender } = render(<ToolRow block={block} defaultCollapsed />)
