@@ -55,6 +55,22 @@ async function openMenu(page: Page, target: Locator) {
   await expect(menu(page)).toBeVisible()
 }
 
+function settledBackgroundColor(target: Locator) {
+  return target.evaluate(async el => {
+    // getAnimations flushes pending style changes before reporting CSS transitions.
+    // Recheck after waiting in case another style change replaced a transition.
+    while (true) {
+      const transitions = el.getAnimations().filter(animation =>
+        animation instanceof CSSTransition &&
+        animation.transitionProperty === "background-color" &&
+        animation.playState !== "finished",
+      )
+      if (transitions.length === 0) return getComputedStyle(el).backgroundColor
+      await Promise.allSettled(transitions.map(transition => transition.finished))
+    }
+  })
+}
+
 async function screenshot(page: Page, info: TestInfo, name: string) {
   if (record) await page.screenshot({ path: info.outputPath(`${name}.png`), animations: "disabled" })
 }
@@ -111,7 +127,7 @@ test("pins, folds, reloads and unpins either copy without affecting project pins
   await expect(more(firstRecent)).not.toHaveAttribute("title")
   await expect(more(firstRecent)).toHaveCSS("opacity", "0")
   await expect(more(firstRecent)).toHaveCSS("pointer-events", "none")
-  const normal = await firstRecent.evaluate(el => getComputedStyle(el).backgroundColor)
+  const normal = await settledBackgroundColor(firstRecent)
   await firstRecent.hover()
   await expect(firstRecent).not.toHaveCSS("background-color", normal)
   await expect(secondRecent).toHaveCSS("background-color", normal)
@@ -210,8 +226,10 @@ test("pins, folds, reloads and unpins either copy without affecting project pins
   await expectMoreTooltip(page)
   await screenshot(page, info, "07-more-tooltip-dark")
   await firstPin.getByTestId("row-label").click()
+  await expect(firstPin).toHaveAttribute("aria-current", "true")
+  await expect(firstRecent).toHaveAttribute("aria-current", "true")
   await chats.hover()
-  const selectedDark = await firstPin.evaluate(el => getComputedStyle(el).backgroundColor)
+  const selectedDark = await settledBackgroundColor(firstPin)
   await firstPin.hover()
   await expect(firstPin).not.toHaveCSS("background-color", selectedDark)
   await expect(firstRecent).toHaveCSS("background-color", selectedDark)
@@ -255,7 +273,7 @@ test("pins, folds, reloads and unpins either copy without affecting project pins
 
   await expect(secondRecent).not.toHaveAttribute("aria-current", "true")
   await chats.hover()
-  const idle = await secondRecent.evaluate(el => getComputedStyle(el).backgroundColor)
+  const idle = await settledBackgroundColor(secondRecent)
   for (const [key, name, saved, screenshotName] of [
     ["Enter", "待办清单更新", "待办清单更新", "13-rename-saved"],
     ["Escape", "这次修改应取消", "待办清单更新", "14-rename-cancelled"],
@@ -285,7 +303,7 @@ test("pins, folds, reloads and unpins either copy without affecting project pins
   await expect(firstRecent).toHaveAttribute("aria-current", "true")
   await chats.hover()
   await expect(more(firstPin)).toHaveCSS("opacity", "0")
-  const selected = await firstPin.evaluate(el => getComputedStyle(el).backgroundColor)
+  const selected = await settledBackgroundColor(firstPin)
   await firstPin.hover()
   await expect(firstPin).not.toHaveCSS("background-color", selected)
   await expect(firstRecent).toHaveCSS("background-color", selected)
