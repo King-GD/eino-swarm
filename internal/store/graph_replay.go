@@ -51,7 +51,7 @@ func (r GraphReplayReceipt) JoinKey(threadID string) string {
 func (s *Store) GraphReplayAnchor(ctx context.Context, threadID, relation string) (string, error) {
 	prefix := graphLocalJoinReceiptPrefix + threadID + ":"
 	var anchor string
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.graphRead(ctx).Transaction(func(tx *gorm.DB) error {
 		curation, err := curateGraph(tx, threadID)
 		if err != nil {
 			return err

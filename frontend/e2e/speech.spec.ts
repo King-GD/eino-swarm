@@ -287,7 +287,7 @@ test("read aloud points to the account when billing is declined", async ({ page,
 
 for (const recordingFormat of ["auto", "wav"] as const) {
 test(`speech ${recordingFormat} settings gate real recording, preserve edits and read a completed answer`, async ({ page, request }) => {
-  const previous = (await (await request.get("/api/settings")).json()).settings.speech
+  const { speech: previous, ui } = (await (await request.get("/api/settings")).json()).settings
   let receive!: (audio: { data: string; mime: string; size: number }) => void
   const received = new Promise<{ data: string; mime: string; size: number }>((resolve) => { receive = resolve })
   let release!: () => void
@@ -316,7 +316,7 @@ test(`speech ${recordingFormat} settings gate real recording, preserve edits and
   if (!address || typeof address === "string") throw new Error("Fixture did not listen")
   const baseURL = `http://127.0.0.1:${address.port}/v1`
   try {
-    const configured = await request.put("/api/settings", { data: { speech: {
+    const configured = await request.put("/api/settings", { data: { ui: { ui_font_size: "large" }, speech: {
       input: { enabled: false, source: "custom", base_url: baseURL, model: "fixture-asr", recording_format: recordingFormat, device_id: recordingFormat === "auto" ? "removed-input" : "" },
       output: { enabled: true, source: "custom", base_url: baseURL, model: "fixture-tts", format: "wav" },
       limits: { chunk_chars: 64 },
@@ -340,6 +340,22 @@ test(`speech ${recordingFormat} settings gate real recording, preserve edits and
     await expect(page.getByTestId("voice-input-control").getByRole("status")).toHaveText("0:01")
     await page.getByLabel("Finish and transcribe").click()
     const captured = await received
+    const viewport = page.viewportSize()!
+    await page.setViewportSize({ width: 360, height: 820 })
+    await expect(page.locator("html")).toHaveAttribute("data-ui-font-size", "large")
+    const toolbar = page.locator(".composer-toolbar")
+    await expect(toolbar.getByRole("button", { name: "Model", exact: true })).toBeVisible()
+    await expect(toolbar.getByTestId("voice-input-control").getByRole("status")).toHaveText("Transcribing…")
+    await expect(toolbar.getByLabel("Cancel voice input")).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => toolbar.evaluate(bar => {
+      const bounds = bar.getBoundingClientRect()
+      const controls = Array.from(bar.querySelectorAll<HTMLElement>('.wb-composer-actions :is(button, [role=status])'))
+      return controls.filter(control => {
+        const rect = control.getBoundingClientRect()
+        return rect.left < bounds.left - 1 || rect.right > bounds.right + 1 || control.scrollWidth > control.clientWidth + 1
+      }).map(control => control.getAttribute("aria-label") || control.textContent)
+    })).toEqual([])
+    await page.setViewportSize(viewport)
     expect(captured.size).toBeGreaterThan(100)
     expect(captured.mime).toMatch(/^audio\//)
     const decoded = await page.evaluate(async ({ data }) => {
@@ -374,7 +390,7 @@ test(`speech ${recordingFormat} settings gate real recording, preserve edits and
     expect(spoken.join(" ")).not.toContain("https://")
   } finally {
     release()
-    await request.put("/api/settings", { data: { speech: previous } })
+    await request.put("/api/settings", { data: { speech: previous, ui: { ui_font_size: ui.ui_font_size } } })
     upstream.closeAllConnections()
     await new Promise<void>((resolve) => upstream.close(() => resolve()))
   }

@@ -22,7 +22,7 @@ type GraphLocalSource struct {
 // and turns that ended without a durable completion are never selected.
 func (s *Store) NextGraphLocalSource(ctx context.Context, after GraphLocalSource, manager string) (GraphLocalSource, error) {
 	var source GraphLocalSource
-	err := s.db.WithContext(ctx).Raw(`
+	err := s.graphRead(ctx).Raw(`
 		SELECT t.id AS turn_id, t.thread_id, t.seq AS turn_seq, terminal.seq AS terminal_seq
 		FROM turns t JOIN threads th ON th.id = t.thread_id
 		JOIN events terminal ON terminal.id = (
@@ -44,7 +44,7 @@ func (s *Store) NextGraphLocalSource(ctx context.Context, after GraphLocalSource
 // An ambiguous pair, including a second result, cannot establish observation.
 func (s *Store) GraphLocalReceipts(ctx context.Context, source GraphLocalSource, after GraphReplayReceipt, names []string, limit int) ([]GraphReplayReceipt, error) {
 	var rows []GraphReplayReceipt
-	err := s.db.WithContext(ctx).Raw(`
+	err := s.graphRead(ctx).Raw(`
 		WITH receipt_pairs AS (
 			SELECT MAX(CASE WHEN kind = 'tool_call' THEN id END) AS call_id,
 				MAX(CASE WHEN kind = 'tool_result' THEN id END) AS result_id

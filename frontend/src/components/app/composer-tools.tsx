@@ -267,7 +267,7 @@ export function ComposerTools({
           disabled={disabled}
           data-testid="composer-tools"
           aria-label={t("composer.tools")}
-          className={cn(chromeTypeClass, "composer-picker")}
+          className={cn(chromeTypeClass, "composer-picker shrink-0")}
         >
           <Wrench />
           {t("composer.tools")}<ChevronDown />

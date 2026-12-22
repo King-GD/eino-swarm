@@ -323,6 +323,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "panel.files": "文件",
   "panel.trace": "追踪",
   "panel.memory": "记忆",
+  "panel.moreTabs": "更多标签",
   "panel.memoryNew": "新",
   "panel.back": "返回代理列表",
   "panel.prompt": "查看系统提示词",

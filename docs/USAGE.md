@@ -1307,7 +1307,10 @@ ordered to-do list. Open **Work records** in the right inspector to read it. The
 graph is on top and the to-dos are below. The legend in the graph's upper-right
 corner lists the kinds currently drawn, with a color swatch for each. A node is
 one thing of a catalog kind. A real subject is still drawn when it has no
-supported relationship. **Full screen** opens the graph large enough to read.
+supported relationship. When the right inspector is too narrow to show every
+tab, choose a hidden tab from **More**. The selected tab stays visible, and
+hidden tabs return to the tab strip when the inspector is widened. **Full screen**
+opens the graph large enough to read.
 Arrows show direction. Open a node to see its recorded relationships. Each to-do shows its state in text, and completion needs
 evidence of that specific action. New GitHub repository roots appear as code
 repositories. GitHub issue and file pages appear as URLs.
@@ -1517,6 +1520,11 @@ Matching uses words and adjacent pairs of Chinese characters. An oversized parag
 few skill summaries may change with the request. Keep essential instructions
 in the always-included notes. To make a task finding eligible, confirm it
 with evidence and use **Merge into project**. Graph tools must also be on.
+
+If no matching paragraph or graph record fits, zwai also checks Chinese
+and English aliases for project relationships. The agent sees each matching
+relationship in its original wording with its own source reference. This
+local lookup uses the same space and makes no extra model request.
 
 When space runs out, the first fitting match keeps its space. Among
 the remaining records with equal scores, shorter records go first.
