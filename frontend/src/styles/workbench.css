@@ -374,6 +374,12 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
   font: 700 11px/1.12 -apple-system, BlinkMacSystemFont, sans-serif;
   letter-spacing: 0; white-space: nowrap;
 }
+[data-workspace-sidebar][data-expanded=true] > .wb-brand { overflow-x: clip; overflow-y: visible; }
+[data-workspace-sidebar][data-expanded=true] > .wb-brand > [role=img] { align-items: flex-start; gap: 1px; }
+[data-workspace-sidebar][data-expanded=true] .fofa-alpha {
+  margin-top: -5px; padding: .18em .42em .2em; border-radius: .38em;
+  font-size: 8px; line-height: 1;
+}
 [data-workspace-sidebar][data-expanded=false] > .wb-brand {
   flex-direction: column; gap: 2px; padding-block: 2px;
 }

@@ -607,3 +607,96 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.locator("#welcome-title")).toBeVisible()
   })
 }
+
+test("FOFA light sidebar keeps the Alpha badge superscripted and matches the Settings rail surface", async ({ page }) => {
+  await pinTheme(page, "light", { palette: "fofa" })
+  await page.goto("/")
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
+  const sidebar = page.getByTestId("conversation-list")
+  const brand = sidebar.locator(".wb-brand")
+  const logo = brand.locator("img:visible")
+  const badge = brand.getByRole("img", { name: "FOFA One Alpha" }).getByText("Alpha")
+  const search = brand.getByRole("button", { name: "Search conversations" })
+  const newChat = sidebar.getByRole("button", { name: "New conversation", exact: true })
+
+  async function expectSuperscript() {
+    await expect(sidebar).toHaveAttribute("data-expanded", "true")
+    await expect(logo).toBeVisible()
+    await expect(badge).toBeVisible()
+    await logo.evaluate((img: HTMLImageElement) => img.decode())
+    await expect(async () => {
+      const [sbBox, brandBox, logoBox, badgeBox, searchBox, newChatBox] = await Promise.all([
+        sidebar.boundingBox(),
+        brand.boundingBox(),
+        logo.boundingBox(),
+        badge.boundingBox(),
+        search.boundingBox(),
+        newChat.boundingBox(),
+      ])
+      expect(sbBox && brandBox && logoBox && badgeBox && searchBox && newChatBox).toBeTruthy()
+      expect(badgeBox!.x).toBeGreaterThanOrEqual(logoBox!.x + logoBox!.width - 2)
+      expect(badgeBox!.x + badgeBox!.width).toBeLessThan(searchBox!.x)
+      expect(searchBox!.x).toBeGreaterThanOrEqual(brandBox!.x)
+      expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(brandBox!.x + brandBox!.width + 0.5)
+      expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(brandBox!.x + brandBox!.width + 0.5)
+      expect(badgeBox!.y).toBeLessThan(logoBox!.y)
+      expect(badgeBox!.y).toBeGreaterThanOrEqual(sbBox!.y)
+      expect(badgeBox!.height).toBeLessThan(logoBox!.height * 0.55)
+      expect(badgeBox!.y + badgeBox!.height).toBeLessThan(logoBox!.y + logoBox!.height / 2)
+      expect(brandBox!.y + brandBox!.height).toBeLessThanOrEqual(newChatBox!.y)
+    }).toPass({ timeout: 4000 })
+  }
+
+  await expectSuperscript()
+
+  // FOFA light sidebar surface matches Settings rail and separates from the white conversation canvas.
+  const readRgb = (el: Element) => {
+    const canvas = document.createElement("canvas")
+    canvas.width = 1
+    canvas.height = 1
+    const ctx = canvas.getContext("2d")!
+    ctx.fillStyle = getComputedStyle(el).backgroundColor
+    ctx.fillRect(0, 0, 1, 1)
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
+  }
+  const [sidebarBg, surfaceBg] = await Promise.all([
+    sidebar.evaluate(readRgb),
+    page.locator(".wb-conversation-surface").evaluate(readRgb),
+  ])
+  expect(sidebarBg).not.toEqual(surfaceBg)
+
+  await page.getByTestId("dest-rail").getByRole("button", { name: "Settings" }).click()
+  const settingsRail = page.locator("[data-settings-rail]")
+  await expect(settingsRail).toBeVisible()
+  const settingsRailBg = await settingsRail.evaluate(readRgb)
+  expect(sidebarBg).toEqual(settingsRailBg)
+  await page.getByRole("button", { name: "Back to app" }).click()
+  await expect(sidebar).toBeVisible()
+
+  // Navigation items remain interactive and highlight cleanly.
+  await search.click()
+  const palette = page.getByRole("dialog").filter({ has: page.getByRole("combobox") })
+  await expect(palette).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(palette).toHaveCount(0)
+
+  const projects = page.getByTestId("dest-projects")
+  const chats = page.getByTestId("dest-chats")
+  await projects.click()
+  await expect(projects).toHaveAttribute("aria-current", "page")
+  await chats.click()
+  await expect(chats).toHaveAttribute("aria-current", "page")
+  await newChat.click()
+  await expect(page.locator("#welcome-title")).toBeVisible()
+
+  // Collapse, expand, and reload keep the superscript badge aligned without clipping or overflow.
+  const toggle = page.locator("[data-sidebar-toggle]")
+  await toggle.click()
+  await expect(sidebar).toHaveAttribute("data-expanded", "false")
+  await expect(badge).toBeVisible()
+  await toggle.click()
+  await expectSuperscript()
+  await page.reload()
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
+  await expectSuperscript()
+})

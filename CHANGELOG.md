@@ -26,6 +26,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The expanded sidebar now places a compact `Alpha` superscript badge at the
+  top-right of the FOFA One wordmark without clipping or colliding with the
+  search button, and the FOFA light sidebar uses the same subtle grey rail
+  surface as Settings instead of pure white.
+
 - macOS 安装包保留旧版更新器需要的 `zwai.app`，并将 Dock 和 Finder 的显示名本地化为 FOFA One。
 
 - Personal chats now use the signed-in Gateway by default for automatic

@@ -65,7 +65,7 @@ describe("system theme changes while the app is open", () => {
     vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
       const style = getStyle(element, pseudo)
       if (element.hasAttribute("data-workspace-sidebar")) {
-        const light = root.dataset.palette === "fofa" ? "rgb(255, 255, 255)" : "rgb(247, 247, 248)"
+        const light = root.dataset.palette === "fofa" ? "rgb(248, 248, 249)" : "rgb(247, 247, 248)"
         style.backgroundColor = root.classList.contains("dark") ? "rgb(19, 19, 22)" : light
       }
       return style
@@ -84,7 +84,7 @@ describe("system theme changes while the app is open", () => {
       act(() => useApp.getState().setTheme("light"))
       await expectColour([247, 247, 248])
       act(() => useApp.getState().setAppearance({ palette: "fofa" }, { persist: false }))
-      await expectColour([255, 255, 255])
+      await expectColour([248, 248, 249])
       view.unmount()
       postMessage.mockClear()
       root.dataset.palette = "zwai"

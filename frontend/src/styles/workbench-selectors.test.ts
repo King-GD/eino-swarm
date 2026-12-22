@@ -27,4 +27,19 @@ describe("workbench stylesheets", () => {
   it.each(sheets)("%s needs no !important", (_, css) => {
     expect(css).not.toContain("!important")
   })
+
+  it("scopes the expanded sidebar Alpha superscript without altering the launch or rail badge", () => {
+    const css = sheets[0][1]
+    expect(css).toMatch(/\[data-workspace-sidebar\]\[data-expanded=true\] > \.wb-brand \{[^}]*overflow-x: clip;[^}]*overflow-y: visible;/)
+    expect(css).toMatch(/\[data-workspace-sidebar\]\[data-expanded=true\] \.fofa-alpha \{[^}]*font-size: 8px;/)
+    expect(css).toMatch(/\[data-workspace-sidebar\]\[data-expanded=false\] \.fofa-alpha \{[^}]*font-size: 9px;/)
+  })
+
+  it("keeps the FOFA light sidebar tinted rather than pure white", () => {
+    const palettes = readFileSync(path.resolve(__dirname, "palettes.css"), "utf8")
+    const fofaLight = palettes.match(/html\[data-palette="fofa"\]\s*\{[\s\S]*?\n  \}/)?.[0]
+    expect(fofaLight).toBeTruthy()
+    expect(fofaLight).toMatch(/--sidebar:\s*[^;]+;/)
+    expect(fofaLight).not.toMatch(/--sidebar:\s*0 0% 100%;/)
+  })
 })
