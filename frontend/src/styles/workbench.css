@@ -10,6 +10,8 @@
   --wb-menu-radius: 12px;
   --wb-active: color-mix(in srgb, hsl(var(--foreground)) 7%, hsl(var(--sidebar)));
   --wb-paper: hsl(var(--card));
+  --wb-sidebar-tooltip-bg: #fff;
+  --wb-sidebar-tooltip-ink: #111;
 }
 .dark { --wb-overlay-shadow: 0 8px 24px hsl(0 0% 0% / .32); }
 /* FOFA tints actions with its cyan; the other palettes stay neutral. */
@@ -90,6 +92,18 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 .wb-nav-content { padding-top: 4px; --sidebar-list-px: 8px; }
 .wb-nav-content .sidebar-section-label { text-transform: none; letter-spacing: 0; }
 .wb-nav-content [aria-current=true] { background: hsl(var(--sidebar-accent)); }
+@media (hover: hover) {
+  .wb-nav-content .sidebar-row[aria-current=true]:hover {
+    background: color-mix(in srgb, hsl(var(--sidebar-accent)) 94%, hsl(var(--foreground)));
+  }
+}
+.wb-sidebar-more-tooltip {
+  border: 1px solid var(--wb-sidebar-tooltip-ink);
+  background: var(--wb-sidebar-tooltip-bg);
+  color: var(--wb-sidebar-tooltip-ink);
+  border-radius: 0;
+  box-shadow: none;
+}
 .wb-columns { background: hsl(var(--sidebar)); }
 .wb-conversation-surface {
   overflow: clip;

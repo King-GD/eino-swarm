@@ -30,18 +30,16 @@ export function threadSections(
 
 export type SidebarBuckets = {
   pinned: Thread[]
+  pinnedRecents: Thread[]
   recents: Thread[]
   byProject: Record<string, Thread[]>
 }
 
-/** Split the sidebar the way Codex does: pinned topics to watch, project
- *  folders, and Recents for conversations that belong to no project.
- *
- *  Each group sorts on its own `sort_rank`. Recents and a project can both
- *  have a row ranked 1000 after separate drags; a global rank would interleave
- *  them and the folders would lie. */
+/** Pins appear above the conversation's own list. Drag ranks still apply
+ *  independently to Recents and each project folder. */
 export function sidebarBuckets(threads: Thread[]): SidebarBuckets {
-  const pinned = orderPinned(threads.filter((th) => th.pinned))
+  const pinned = orderPinned(threads.filter((th) => th.pinned && th.project_id))
+  const pinnedRecents = orderPinned(threads.filter((th) => th.pinned && !th.project_id))
   const recents = orderGroup(threads.filter((th) => !th.project_id))
   const byProject: Record<string, Thread[]> = {}
   for (const th of threads) {
@@ -53,7 +51,7 @@ export function sidebarBuckets(threads: Thread[]): SidebarBuckets {
   for (const id of Object.keys(byProject)) {
     byProject[id] = orderGroup(byProject[id])
   }
-  return { pinned, recents, byProject }
+  return { pinned, pinnedRecents, recents, byProject }
 }
 
 function orderPinned(threads: Thread[]): Thread[] {

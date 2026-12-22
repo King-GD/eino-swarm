@@ -63,10 +63,15 @@ export function mergeThreadList(
   const reconciled = baseline ? incoming.map((row) => {
     const now = current.get(row.id)
     const started = before.get(row.id)
-    // A response that began before a new result/read/rewind cannot undo it.
-    // A real server rewind still applies when the local fields did not change.
-    if (!now || (now.completed_seq === started?.completed_seq && now.unread === started?.unread)) return row
-    return { ...row, completed_seq: now.completed_seq, unread: now.unread }
+    if (!now) return row
+    // Keep writes made during the request. Otherwise the server listing wins.
+    if (now.completed_seq !== started?.completed_seq || now.unread !== started?.unread) {
+      row = { ...row, completed_seq: now.completed_seq, unread: now.unread }
+    }
+    if (now.pinned !== started?.pinned || now.pinned_at !== started?.pinned_at) {
+      row = { ...row, pinned: now.pinned, pinned_at: now.pinned_at }
+    }
+    return row
   }) : incoming
   const named = preferNamedTitles(local, reconciled)
   if (!overlay) return named

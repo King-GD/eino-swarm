@@ -76,8 +76,8 @@ LOCAL direct Chat has independent voice settings in its personal model services.
 ## The window
 
 The left rail switches between **Projects** (the default), **Conversations**
-and **Scheduled**. Projects holds pinned topics and project
-folders. Conversations is the list of threads that belong to no project.
+and **Scheduled**. Projects holds project folders and pinned project topics.
+Conversations holds standalone threads, with its own **Pinned** section.
 Launch and reload show the home page and select no conversation. Restart
 leaves the rail where you left it. The saved language and palette take effect
 when settings arrive. The Projects sidebar shows its empty hint once the
@@ -1261,6 +1261,13 @@ opens the home draft in **Conversations**. Hover a project and use the
 new-conversation control on its row for a project draft. Click a folder to collapse its
 topics. On **Projects**, click **Pinned** or **Projects** to fold that
 section. Pin a topic from the row menu to keep it in **Pinned**.
+
+On **Conversations**, hover a row or move keyboard focus to **More**, then
+choose **Pin**. It appears in **Pinned** above the list, newest pin first, and
+keeps its place in the regular list. Click **Pinned** to fold or unfold it.
+Pinning a conversation opens that section, and the browser remembers its
+fold state separately from **Projects**. Pins persist across reloads.
+Choose **Unpin** from either copy to remove it from **Pinned**.
 
 The sidebar lists each project's conversations under its name. A folder, and
 Conversations, shows the five conversations active in the last seven days.

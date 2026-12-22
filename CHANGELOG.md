@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Desktop and Web can pin standalone conversations above the Conversations list.
+  Each pin keeps its regular list position, and the section folds independently
+  of pinned project topics.
+
 - Android and iOS accept shared text and links in zwai. Select a paired
   computer and project, review the message and start a new conversation.
   Subsequent shares remember the destination.

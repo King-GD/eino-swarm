@@ -551,7 +551,11 @@ export const useApp = create<AppState>((set, get, store) => ({
     try {
       const updated = await api.patchThread(id, { pinned })
       set((s) => ({
-        threads: s.threads.map((t) => (t.id === id ? { ...t, ...updated } : t)),
+        threads: s.threads.map((t) => (t.id === id ? {
+          ...t,
+          pinned: updated.pinned,
+          pinned_at: updated.pinned_at,
+        } : t)),
       }))
     } catch (e) {
       set({ error: message(e) })

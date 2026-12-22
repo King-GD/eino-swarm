@@ -1,5 +1,6 @@
+import * as Tooltip from "@radix-ui/react-tooltip"
 import { Clock, MoreHorizontal, Pencil, Pin, PinOff, Share2, Trash2 } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -40,6 +41,7 @@ export function SidebarThreadRow({
   onRename,
   onDelete,
   onPin,
+  onKeyboardUnpin,
 }: {
   thread: Thread
   active: boolean
@@ -51,12 +53,18 @@ export function SidebarThreadRow({
   onRename: (id: string, title: string) => void
   onDelete: (id: string) => void
   onPin?: (id: string, pinned: boolean) => void
+  onKeyboardUnpin?: (trigger: HTMLButtonElement) => void
 }) {
   const t = useT()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(thread.title)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [tooltipAnchor, setTooltipAnchor] = useState<HTMLButtonElement>()
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const keyboardMenu = useRef(false)
+  const showMoreTooltip = Boolean(tooltipAnchor) && !menuOpen
   const source = thread.schedule_source
-  const canPin = Boolean(onPin && thread.project_id)
+  const canPin = Boolean(onPin)
 
   if (editing) {
     const commit = () => {
@@ -96,12 +104,14 @@ export function SidebarThreadRow({
       aria-current={active ? "true" : undefined}
       className={cn(
         sidebarRowClass,
+        "group/thread",
         source && "h-auto! flex-wrap gap-y-0",
         drag && "data-[dragging=true]:cursor-grabbing",
         "data-[dragging=true]:opacity-60 data-[over=true]:bg-sidebar-accent",
         active
           ? "bg-sidebar-accent text-foreground"
           : "text-sidebar-foreground hover:bg-sidebar-accent/60",
+        !active && menuOpen && "bg-sidebar-accent/60",
       )}
     >
       <button
@@ -129,47 +139,99 @@ export function SidebarThreadRow({
           {thread.title || t("sidebar.untitled")}
         </span>
       </button>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            data-no-drag
-            className="opacity-0 transition-opacity group-hover:opacity-100 data-[state=open]:opacity-100"
-            title={t("sidebar.more")}
-            aria-label={t("sidebar.more")}
-          >
-            <MoreHorizontal />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {canPin ? (
-            <DropdownMenuItem
-              onSelect={() => onPin?.(thread.id, !thread.pinned)}
-            >
-              {thread.pinned ? <PinOff /> : <Pin />}
-              {thread.pinned ? t("sidebar.unpin") : t("sidebar.pin")}
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem
-            onSelect={() => {
-              setDraft(thread.title)
-              setEditing(true)
+      <Tooltip.Provider disableHoverableContent>
+        <Tooltip.Root
+          open={showMoreTooltip}
+          onOpenChange={(open) => {
+            if (!open) setTooltipAnchor(undefined)
+          }}
+        >
+          <DropdownMenu
+            onOpenChange={(open) => {
+              setMenuOpen(open)
+              if (open) setTooltipAnchor(undefined)
             }}
           >
-            <Pencil />
-            {t("sidebar.rename")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => openConversationExport(thread.id)}>
-            <Share2 />
-            {t("export.open")}
-          </DropdownMenuItem>
-          <DropdownMenuItem destructive onSelect={() => onDelete(thread.id)}>
-            <Trash2 />
-            {t("sidebar.delete")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Tooltip.Trigger asChild>
+                <Button
+                  ref={moreButton}
+                  variant="ghost"
+                  size="icon-xs"
+                  data-no-drag
+                  data-sidebar-thread-more={thread.id}
+                  className={cn(
+                    "pointer-events-none opacity-0 transition-opacity",
+                    "group-hover/thread:pointer-events-auto group-hover/thread:opacity-100",
+                    "focus-visible:pointer-events-auto focus-visible:opacity-100",
+                    "data-[state=open]:pointer-events-auto data-[state=open]:opacity-100",
+                    "pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
+                  )}
+                  aria-label={t("sidebar.more")}
+                  onMouseEnter={(event) => { if (!menuOpen) setTooltipAnchor(event.currentTarget) }}
+                  onMouseLeave={() => setTooltipAnchor(undefined)}
+                  onKeyDown={() => { keyboardMenu.current = true }}
+                  onPointerDown={() => { keyboardMenu.current = false }}
+                >
+                  <MoreHorizontal />
+                </Button>
+              </Tooltip.Trigger>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              onKeyDownCapture={() => { keyboardMenu.current = true }}
+              onPointerDownCapture={() => { keyboardMenu.current = false }}
+              onPointerDownOutside={() => { keyboardMenu.current = false }}
+              onCloseAutoFocus={(event) => {
+                if (!keyboardMenu.current) event.preventDefault()
+              }}
+            >
+              {canPin ? (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    if (thread.pinned && keyboardMenu.current && moreButton.current) {
+                      onKeyboardUnpin?.(moreButton.current)
+                    }
+                    onPin?.(thread.id, !thread.pinned)
+                  }}
+                >
+                  {thread.pinned ? <PinOff /> : <Pin />}
+                  {thread.pinned ? t("sidebar.unpin") : t("sidebar.pin")}
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                onSelect={() => {
+                  setDraft(thread.title)
+                  setEditing(true)
+                }}
+              >
+                <Pencil />
+                {t("sidebar.rename")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openConversationExport(thread.id)}>
+                <Share2 />
+                {t("export.open")}
+              </DropdownMenuItem>
+              <DropdownMenuItem destructive onSelect={() => onDelete(thread.id)}>
+                <Trash2 />
+                {t("sidebar.delete")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Tooltip.Portal>
+            <Tooltip.Content
+              side="bottom"
+              align="end"
+              sideOffset={4}
+              collisionPadding={2}
+              collisionBoundary={tooltipAnchor?.closest("[data-sidebar-thread-scroll]") ?? undefined}
+              className="wb-sidebar-more-tooltip pointer-events-none z-50 whitespace-nowrap px-1.5 py-0.5 text-xs"
+            >
+              {t("sidebar.more")}
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      </Tooltip.Provider>
       {source ? <SidebarScheduleSource source={source} onOpen={onOpen} /> : null}
     </div>
   )
