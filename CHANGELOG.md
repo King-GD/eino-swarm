@@ -31,6 +31,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   settings inputs free of extra accent borders or outlines beyond the text
   caret.
 
+- Removed auto right margins from the work-record graph toolbar scope selector
+  and replay status so wrapped toolbar controls stay consistently left-aligned
+  without leaving a wide gap on the first row.
+
 - Work graph updates report up to four citation problems together. The
   agent can correct a finding and a to-do in one retry, with separate
   guidance for missing and repeated quotes.

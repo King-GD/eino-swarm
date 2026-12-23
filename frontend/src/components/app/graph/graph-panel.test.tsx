@@ -208,7 +208,9 @@ describe("the work-record panel", () => {
     expect(screen.getByRole("button", { name: "Enrich from text" })).toBeDisabled()
     expect(screen.queryByText("Adding supported tool results from completed rounds…")).toBeNull()
     rerender(<GraphPanel threadId="th" running replayMode="local" onExtract={onExtract} />)
-    expect(screen.getByText("Adding supported tool results from completed rounds…")).toBeTruthy()
+    const status = screen.getByText("Adding supported tool results from completed rounds…")
+    expect(status).toBeTruthy()
+    expect(status).not.toHaveClass("mr-auto")
     rerender(<GraphPanel projectId="pj" onExtract={onExtract} />)
     expect(screen.queryByRole("button", { name: "Project graph" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Replay into the graph" })).toBeNull()
@@ -224,6 +226,7 @@ describe("the work-record panel", () => {
     const { unmount } = render(<GraphPanel threadId="th" projectId="pj" onExtract={onExtract} />)
     await screen.findByText("Check the repository")
     expect(screen.getByRole("button", { name: "Current task" })).toHaveAttribute("aria-haspopup", "menu")
+    expect(screen.getByRole("button", { name: "Current task" })).not.toHaveClass("mr-auto")
     expect(screen.queryByRole("button", { name: "Project graph" })).toBeNull()
     expect(graphAPI.project).not.toHaveBeenCalled()
 
