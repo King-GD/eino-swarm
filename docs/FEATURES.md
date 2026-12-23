@@ -126,6 +126,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-120 Conversations and projects
 
+- 桌面/Web「对话」页从独立对话的「更多」菜单置顶或取消置顶。置顶对话同时保留原列表位置，并按置顶时间列在本页的「置顶」分组。项目内的置顶对话显示在「项目」页。两处分组独立记忆折叠状态，置顶独立对话时展开其分组。列表刷新保留请求期间已保存的置顶状态。实现／验证：`frontend/src/lib/sidebar-groups.ts`、`frontend/src/lib/sidebar-collapse.ts`、`frontend/src/components/app/sidebar.tsx`、`frontend/src/store/app.test.ts`、`frontend/src/components/app/sidebar.test.tsx`、`frontend/e2e/sidebar-pins.spec.ts`。
+
 - PC 历史上滚：用户和开发模式均按上一条用户输入或主管正文翻页。较早思考和工具默认显示摘要，点击展开后按范围读取；最新消息的明细随首屏加载。首次打开即显示会话的子 Agent 名单，选择某个子 Agent 时读取独立日志。关联契约 `C-003`；实现／验证：`internal/server/log_history.go`、`frontend/src/lib/use-history-window.ts`、`frontend/e2e/message-history.spec.ts`。
 
 - 新任务的工作目录在创建时固定；项目选择仍决定共享资料和记忆，移动任务或编辑项目目录不会搬迁任务文件。托管父目录被替换为链接时，拒绝沿链接创建任务、打开项目文件或终端，清理不进入链接目标。关联 `C-052`；实现 `internal/engine/task_workspace.go`，验证 `internal/engine/task_workspace_test.go`。

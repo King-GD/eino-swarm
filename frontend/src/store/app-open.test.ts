@@ -16,7 +16,7 @@ const fake = vi.hoisted(() => ({ subscriptions: [] as Array<{ id: string; since:
 vi.mock("@/lib/api", async (importOriginal) => ({
   ApiError: (await importOriginal<typeof import("@/lib/api")>()).ApiError,
   api: {
-    thread: vi.fn(), turns: vi.fn(), followups: vi.fn(), threadLog: vi.fn(), startTurn: vi.fn(),
+    thread: vi.fn(), patchThread: vi.fn(), turns: vi.fn(), followups: vi.fn(), threadLog: vi.fn(), startTurn: vi.fn(),
     files: vi.fn(async () => ({ workspace: "", files: [] })),
     schedules: vi.fn(async () => ({ schedules: [], unread: 0 })), threads: vi.fn(async () => []),
   },
@@ -56,6 +56,7 @@ beforeEach(() => {
   vi.mocked(api.followups).mockResolvedValue([])
   vi.mocked(api.threadLog).mockImplementation(async (id) => ({ events: [event(id)], has_more: false }))
   useApp.setState({ activeId: undefined, threads: [thread("a"), thread("b")], transcript: emptyTranscript(),
+    threadPins: useApp.getInitialState().threadPins,
     status: { running: false }, turns: [], followups: [], loaded: false, usage: undefined, error: undefined,
     scheduleInboxOpen: false,
   })
@@ -95,6 +96,25 @@ describe("opening a conversation without waiting for context replay", () => {
       closeSettings()
       visibility.mockRestore()
     }
+  })
+
+  it("accepts opened metadata while rejecting a pin snapshot from before an ABA write", async () => {
+    const unpinned = thread("a", { pinned: false })
+    const pinned = thread("a", { pinned: true, pinned_at: "2026-12-22T07:00:00.000Z" })
+    const detail = deferred<Detail>()
+    vi.mocked(api.thread).mockReturnValueOnce(detail.promise)
+    vi.mocked(api.patchThread).mockResolvedValueOnce(pinned).mockResolvedValueOnce(unpinned)
+    useApp.setState({ threads: [unpinned] })
+
+    const opening = useApp.getState().openThread("a")
+    expect(api.thread).toHaveBeenCalledWith("a")
+    await useApp.getState().pinThread("a", true)
+    await useApp.getState().pinThread("a", false)
+    detail.resolve({ thread: { ...pinned, provider_id: "from-detail" }, status: { running: false } })
+    await opening
+    expect(useApp.getState().threads[0]).toMatchObject({
+      pinned: false, pinned_at: undefined, provider_id: "from-detail",
+    })
   })
 
   it("starts all reads together and paints the tail while other reads are pending", async () => {

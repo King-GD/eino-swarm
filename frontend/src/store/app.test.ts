@@ -45,6 +45,7 @@ beforeEach(() => {
   fake.metaBody = undefined
   useApp.setState({
     threads: [],
+    threadPins: useApp.getInitialState().threadPins,
     modelsRevision: undefined,
     activeId: undefined,
     status: { running: false },
@@ -756,6 +757,37 @@ describe("sidebar running", () => {
     expect(useApp.getState().threads.find((t) => t.id === "th_old")?.running).toBe(
       true,
     )
+  })
+
+  it.each([true, false])("keeps a saved pin=%s when the previous poll finishes late", async (pinned) => {
+    const pinnedAt = "2026-12-22T07:00:00.000Z"
+    const old = {
+      ...listed("th_old", false, ""),
+      pinned: !pinned,
+      pinned_at: pinned ? undefined : pinnedAt,
+    }
+    const savedAt = pinned ? pinnedAt : undefined
+    const { pinned_at: _oldTime, ...withoutPinTime } = old
+    const saved = pinned ? { ...withoutPinTime, pinned, pinned_at: pinnedAt } : { ...withoutPinTime, pinned }
+    useApp.setState({ threads: [old] })
+    let finishListing!: (rows: Awaited<ReturnType<typeof api.threads>>) => void
+    const listing = vi.spyOn(api, "threads").mockReturnValueOnce(new Promise((resolve) => { finishListing = resolve }))
+    const patch = vi.spyOn(api, "patchThread").mockResolvedValueOnce(saved)
+    try {
+      const polling = useApp.getState().syncThreads()
+      await useApp.getState().pinThread(old.id, pinned)
+      expect(useApp.getState().threads[0].pinned_at).toBe(savedAt)
+      finishListing([{ ...old, running: true }])
+      await polling
+      expect(useApp.getState().threads[0]).toMatchObject({ pinned, pinned_at: savedAt, running: true })
+
+      fake.listedThreads = [old]
+      await useApp.getState().syncThreads()
+      expect(useApp.getState().threads[0]).toMatchObject({ pinned: !pinned, pinned_at: old.pinned_at })
+    } finally {
+      listing.mockRestore()
+      patch.mockRestore()
+    }
   })
 
   it("does not toast when a background listing fetch fails", async () => {

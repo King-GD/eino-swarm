@@ -27,11 +27,12 @@ export function SidebarSection({
   children?: ReactNode
 }) {
   return (
-    <section className={sidebarSectionClass} data-testid={testId}>
+    <section className={sidebarSectionClass} data-testid={testId} data-sidebar-section={testId}>
       <div className="group flex h-(--sidebar-section-label-height) items-center pr-1">
         <button
           type="button"
           aria-expanded={open}
+          data-sidebar-section-toggle
           onClick={onToggle}
           className={sidebarSectionLabelClass}
         >

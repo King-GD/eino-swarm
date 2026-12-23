@@ -215,7 +215,7 @@ function ProjectRow({
     !busy &&
     threads.some((thread) => Boolean(waitingIds?.has(thread.id)))
   return (
-    <div className={sidebarStackClass} data-testid="project-wrap" data-id={project.id}>
+    <div className={sidebarStackClass} data-testid="project-wrap" data-id={project.id} data-sidebar-project={project.id}>
       <div
         {...drag}
         data-testid="project-row"
@@ -233,6 +233,7 @@ function ProjectRow({
             onSelect(project.id)
           }}
           aria-expanded={open}
+          data-sidebar-project-toggle
           className="flex min-w-0 flex-1 items-center gap-1 text-left"
         >
           <SidebarKindSlot testId="project-kind">

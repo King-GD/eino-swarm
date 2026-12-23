@@ -5,12 +5,12 @@
 const FOLDER_KEY = "zwai.sidebar.project-expanded"
 const SECTION_KEY = "zwai.sidebar.section-expanded"
 
-export const SECTION_IDS = ["pinned", "projects", "recents"] as const
+export const SECTION_IDS = ["pinned", "projects", "pinnedRecents", "recents"] as const
 export type SectionId = (typeof SECTION_IDS)[number]
 export type SectionExpanded = Record<SectionId, boolean>
 
 export function defaultSectionExpanded(): SectionExpanded {
-  return { pinned: true, projects: true, recents: true }
+  return { pinned: true, projects: true, pinnedRecents: true, recents: true }
 }
 
 export function isProjectExpanded(
@@ -80,8 +80,8 @@ export function writeProjectExpanded(map: Record<string, boolean>): void {
   }
 }
 
-/** Pinned / Projects / Recents fold independently of the folders inside
- *  them. Missing or garbage storage is open, matching a first visit. */
+/** Each sidebar section folds independently. Missing or invalid preferences
+ *  leave that section open, including sections added after an earlier visit. */
 export function readSectionExpanded(): SectionExpanded {
   const out = defaultSectionExpanded()
   try {

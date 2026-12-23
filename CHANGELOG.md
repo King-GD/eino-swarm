@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Desktop and Web can pin standalone conversations above the Conversations list.
+  Each pin keeps its regular list position, and the section folds independently
+  of pinned project topics.
+
 - Windows desktop updates install and restart in the app through the same
   confirmation, real download progress and retry controls as macOS.
   The desktop and paired phone share the Windows installer and its lock. If
