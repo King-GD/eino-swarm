@@ -17,7 +17,7 @@ func (e *Engine) CancelSchedule(id string) error {
 		// An inbox edit can move an independent job onto a conversation after
 		// the read above. Refuse that changed destination rather than cancelling
 		// a thread wake without recording the human's authority.
-		row, err = e.store.CancelScheduleAtDestination(id, row.Kind, row.ThreadID)
+		row, err = e.store.CancelIndependentScheduleAtDestination(id, row.Kind, row.ThreadID)
 		if err != nil || row == nil {
 			return err
 		}

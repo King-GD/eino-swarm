@@ -266,6 +266,11 @@ func (e *Engine) scheduleWakeContextJSON(ctx context.Context, threadID, turnID, 
 	in.ThreadID = threadID
 	in.OriginThreadID = threadID
 	in.CreatedBy = store.ScheduleCreatedManager
+	th, err := e.store.GetThreadContext(ctx, threadID)
+	if err != nil {
+		return goalScheduleFailure(err), nil
+	}
+	in.ProjectID = th.ProjectID
 	// The tool schema has no id. A leftover one is only honored when it
 	// names a live wait on this conversation, because a previous tool
 	// result showed that id. Anything else is not a name: follow the
@@ -353,6 +358,7 @@ func (e *Engine) replaceThreadWake(threadID, id string, in ScheduleInput, scope 
 	}
 	fields := map[string]any{
 		"prompt":      in.Prompt,
+		"project_id":  in.ProjectID,
 		"delay_s":     in.DelayS,
 		"every_s":     in.EveryS,
 		"cron":        in.Cron,

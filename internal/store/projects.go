@@ -221,6 +221,12 @@ func (s *Store) SetThreadProject(threadID, projectID string) error {
 		if thread.ProjectID == projectID {
 			return nil
 		}
+		// A wake follows its target when project membership changes.
+		if err := tx.Model(&Schedule{}).
+			Where("kind = ? AND thread_id = ?", ScheduleThread, threadID).
+			UpdateColumn("project_id", projectID).Error; err != nil {
+			return fmt.Errorf("store: update wake project: %w", err)
+		}
 		return nil
 	})
 }

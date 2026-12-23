@@ -50,7 +50,7 @@ func (e *Engine) threadDestination(p ScheduleFields) (map[string]any, error) {
 	return map[string]any{
 		"kind":       store.ScheduleThread,
 		"thread_id":  threadID,
-		"project_id": "",
+		"project_id": th.ProjectID,
 	}, nil
 }
 
