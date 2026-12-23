@@ -35,6 +35,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   settings inputs free of extra accent borders or outlines beyond the text
   caret.
 
+- Removed auto right margins from the work-record graph toolbar scope selector
+  and replay status so wrapped toolbar controls stay consistently left-aligned
+  without leaving a wide gap on the first row.
+
 - The manager can cite earlier short tool results on its first graph write
   even after four newer results. Its instructions clarify how to record work
   outcomes and when a relationship needs two declared subjects. When
