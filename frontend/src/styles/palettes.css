@@ -268,8 +268,8 @@
     --user-bubble-fill: color-mix(in srgb, hsl(var(--primary)) 15%, hsl(var(--card)));
     --user-bubble-ink: hsl(var(--foreground));
 
-    /* White rail against the #f9fafb canvas, like FOFA's white nav. */
-    --sidebar: 0 0% 100%;
+    /* Match the subtle light rail of Settings against the white card canvas. */
+    --sidebar: 234 7% 97.5%;
     --sidebar-foreground: 202 12% 41%;
     --sidebar-accent: 204 20% 95%;
     --sidebar-border: 223 18% 92%;

@@ -389,10 +389,8 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 .fofa-one-launch::backdrop { background: transparent; }
 .fofa-one-launch::before {
   content: ""; position: absolute; inset: 0;
-  background: hsl(var(--background)); opacity: 1;
-  transition: opacity 550ms cubic-bezier(.35,0,.2,1) 35ms;
+  background: hsl(var(--background));
 }
-.fofa-one-launch.is-leaving::before { opacity: 0; }
 .fofa-alpha {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   padding: .22em .5em .26em; border-radius: .42em;
@@ -400,13 +398,19 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
   font: 700 11px/1.12 -apple-system, BlinkMacSystemFont, sans-serif;
   letter-spacing: 0; white-space: nowrap;
 }
+[data-workspace-sidebar][data-expanded=true] > .wb-brand { overflow-x: clip; overflow-y: visible; }
+[data-workspace-sidebar][data-expanded=true] > .wb-brand > [role=img] { align-items: flex-start; gap: 1px; }
+[data-workspace-sidebar][data-expanded=true] .fofa-alpha {
+  margin-top: -5px; padding: .18em .42em .2em; border-radius: .38em;
+  font-size: 8px; line-height: 1;
+}
 [data-workspace-sidebar][data-expanded=false] > .wb-brand {
   flex-direction: column; gap: 2px; padding-block: 2px;
 }
 [data-workspace-sidebar][data-expanded=false] .fofa-alpha { font-size: 9px; padding-inline: .38em; }
 .fofa-launch-lockup {
   position: relative; width: min(72vw, 920px);
-  transform-origin: 50% 51.0865%; will-change: transform;
+  transform-origin: 50% 51.0865%; will-change: transform, opacity;
   pointer-events: auto; cursor: pointer;
 }
 .fofa-launch-lockup img { display: block; width: 100%; height: auto; }
@@ -415,6 +419,4 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
   animation: fofa-alpha-enter .24s ease-out 1.6s backwards;
 }
 @keyframes fofa-alpha-enter { from { opacity: 0; } }
-.fofa-one-launch.is-leaving .fofa-alpha { opacity: 0; transition: opacity .2s ease; }
-.wb-brand .wb-logo-arriving { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .fofa-one-launch { display: none; } }
