@@ -26,6 +26,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and web conversations keep each question and your answer visible
+  while the agent continues working and after the work details collapse.
+
 - macOS 安装包保留旧版更新器需要的 `zwai.app`，并将 Dock 和 Finder 的显示名本地化为 FOFA One。
 
 - Personal chats now use the signed-in Gateway by default for automatic
