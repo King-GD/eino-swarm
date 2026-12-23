@@ -62,6 +62,9 @@ const settingsScrollTab =
  *  draft keeps its notice until the next edit answers it. */
 const SAVED_NOTICE_MS = 2500
 
+/** How long a deep-linked settings row keeps its landing wash before fading out. */
+const LANDED_HIGHLIGHT_MS = 2200
+
 function sections(t: Translate) {
   const speechKeys = `${speechSettingsSearch} ${speechVoiceLabels.map(label => t(label)).join(" ")} ${t("speech.advanced")} ${t("speech.recordingFormat")} ${t("speech.duration")} ${t("speech.inputTimeout")} ${t("speech.outputTimeout")} ${t("speech.outputFormat")} ${t("speech.streamFormat")} ${t("speech.speed")}`
   return [
@@ -209,6 +212,19 @@ export function SettingsDialog({
   // One landing per open. Settings writes and the search box both re-render
   // this sheet; focusing again would yank the caret back to the deep link.
   const landedFocus = useRef("")
+  const landedRow = useRef<HTMLElement | null>(null)
+  const landedTimer = useRef<number | undefined>(undefined)
+
+  const clearLanded = () => {
+    if (landedTimer.current !== undefined) {
+      window.clearTimeout(landedTimer.current)
+      landedTimer.current = undefined
+    }
+    if (landedRow.current) {
+      delete landedRow.current.dataset.settingsLanded
+      landedRow.current = null
+    }
+  }
 
   // `invalid` is a draft the sheet refuses to submit (a rejected tool JSON,
   // for example). It reads the same as a failed write, but it must not claim a
@@ -287,7 +303,10 @@ export function SettingsDialog({
   }, [locale])
 
   useEffect(() => {
-    return () => persistRef.current?.dispose()
+    return () => {
+      clearLanded()
+      persistRef.current?.dispose()
+    }
   }, [])
 
   const apply = (next: Settings, nextLocale = localeRef.current) => {
@@ -422,6 +441,7 @@ export function SettingsDialog({
   useEffect(() => {
     if (!open) {
       landedFocus.current = ""
+      clearLanded()
       return
     }
     if (!focusKey || !settings || landedFocus.current === focusKey) return
@@ -429,9 +449,13 @@ export function SettingsDialog({
       `[data-settings-key="${CSS.escape(focusKey)}"]`,
     )
     if (!(row instanceof HTMLElement)) return
+    clearLanded()
+    row.dataset.settingsLanded = "true"
+    landedRow.current = row
+    landedTimer.current = window.setTimeout(clearLanded, LANDED_HIGHLIGHT_MS)
     row.scrollIntoView({ block: "center" })
-    const input = row.querySelector("input")
-    if (input instanceof HTMLElement) input.focus({ preventScroll: true })
+    const control = row.querySelector("input, textarea") ?? row.querySelector("[role=combobox], button")
+    if (control instanceof HTMLElement) control.focus({ preventScroll: true })
     landedFocus.current = focusKey
   }, [open, focusKey, settings, page])
 

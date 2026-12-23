@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -851,5 +853,75 @@ describe("inline speech settings", () => {
     expect(within(input).queryByDisplayValue("http://speech.invalid/v1")).toBeNull()
     fireEvent.click(configure)
     expect(within(input).getByDisplayValue("http://speech.invalid/v1")).toBeVisible()
+  })
+})
+
+describe("deep-link landing highlight", () => {
+  it("highlights a deep-linked settings row briefly without adding a permanent focus-within ring on normal edits", async () => {
+    const view = renderDialog({ initialSection: "swarm", focusKey: "max_turns" })
+    const input = await screen.findByLabelText("Sub-agent tool rounds")
+    const row = input.closest("[data-settings-key='max_turns']") as HTMLElement
+    expect(row).not.toBeNull()
+    expect(row).not.toHaveClass("focus-within:ring-2")
+    expect(row).toHaveAttribute("data-settings-landed", "true")
+    expect(document.activeElement).toBe(input)
+
+    // Editing the setting must not drop the landing highlight early.
+    fireEvent.change(input, { target: { value: "240" } })
+    expect(row).toHaveAttribute("data-settings-landed", "true")
+
+    await waitFor(() => expect(row).not.toHaveAttribute("data-settings-landed"), { timeout: 3000 })
+
+    // Reopening normally and focusing the input leaves the row unhighlighted.
+    view.rerender(dialogNode({ open: false }))
+    view.rerender(dialogNode({ open: true, initialSection: "swarm" }))
+    const normalInput = await screen.findByLabelText("Sub-agent tool rounds")
+    const normalRow = normalInput.closest("[data-settings-key='max_turns']") as HTMLElement
+    fireEvent.focus(normalInput)
+    expect(normalRow).not.toHaveAttribute("data-settings-landed")
+    expect(normalRow).not.toHaveClass("focus-within:ring-2")
+  })
+
+  it("keeps visible keyboard focus outlines on comboboxes, readonly fields, and non-text inputs", () => {
+    const css = readFileSync(path.resolve(__dirname, "../../styles/settings-workbench.css"), "utf8")
+    const visibleRule = css.match(/\[data-settings-workbench\]\s*:is\(([^)]+)\):focus-visible\s*\{\s*outline:\s*2px solid var\(--wb-ink\)/)
+    const caretRule = css.match(/([^{}]+)\{\s*outline:\s*2px solid transparent;\s*box-shadow:\s*none;\s*\}/)
+    expect(visibleRule).not.toBeNull()
+    expect(caretRule).not.toBeNull()
+    const visibleSelector = visibleRule![1]
+      .split(",")
+      .map((part) => `[data-settings-workbench] ${part.trim()}`)
+      .join(", ")
+    const caretSelector = caretRule![1]
+      .split(",")
+      .map((part) => part.trim().replace(/:focus-visible$/, ""))
+      .join(", ")
+
+    const host = document.createElement("div")
+    host.setAttribute("data-settings-workbench", "")
+    host.innerHTML = [
+      `<input data-id="number" type="number" />`,
+      `<input data-id="text" type="text" />`,
+      `<textarea data-id="textarea"></textarea>`,
+      `<input data-id="readonly-input" type="text" readonly />`,
+      `<textarea data-id="readonly-textarea" readonly></textarea>`,
+      `<button data-id="combobox" type="button" role="combobox"></button>`,
+      `<input data-id="file" type="file" />`,
+      `<input data-id="checkbox" type="checkbox" />`,
+      `<input data-id="radio" type="radio" />`,
+    ].join("")
+    document.body.appendChild(host)
+    try {
+      const byId = (id: string) => host.querySelector(`[data-id="${id}"]`)!
+      for (const id of ["number", "text", "textarea"]) {
+        expect(byId(id).matches(caretSelector), id).toBe(true)
+      }
+      for (const id of ["readonly-input", "readonly-textarea", "combobox", "file", "checkbox", "radio"]) {
+        expect(byId(id).matches(visibleSelector), `${id} keeps visible outline`).toBe(true)
+        expect(byId(id).matches(caretSelector), `${id} is not suppressed`).toBe(false)
+      }
+    } finally {
+      host.remove()
+    }
   })
 })
