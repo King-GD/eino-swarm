@@ -172,9 +172,14 @@ func (t *graphTool) InvokableRun(ctx context.Context, args string, _ ...tool.Opt
 		var citation *store.GraphCitationError
 		if errors.As(err, &citation) && len(citation.Passages) > 0 {
 			passageAliases(ctx).offer(citation.Passages)
-			return encodeGraph(map[string]any{
-				"ok": false, "error": err.Error(), "source_ref": citation.SourceRef, "passages": citation.Passages,
-			})
+			reply := map[string]any{"ok": false, "error": err.Error(), "source_ref": citation.SourceRef, "passages": citation.Passages}
+			if len(citation.AlsoCheck) > 0 {
+				for _, issue := range citation.AlsoCheck {
+					passageAliases(ctx).offer(issue.Passages)
+				}
+				reply["also_check"] = citation.AlsoCheck
+			}
+			return encodeGraph(reply)
 		}
 		if isGraphFeedback(err) {
 			return askToolFailure("%s", err), nil

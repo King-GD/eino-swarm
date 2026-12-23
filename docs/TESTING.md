@@ -1059,6 +1059,14 @@ of the table, changed arguments, new calls and replaced source bytes.
 `TestGraphCitationRepairReturnsOnlyTheVerifiedSourceAndRollsBack` compares
 the offered excerpts with an explicit scoped read and rejects foreign
 agents, generations, receipt scopes and the current call.
+`TestGraphCitationRepairChecksOnlyBoundedVerifiedAlternatives` covers the
+extra checks across all four collections, their limits and source isolation.
+`TestGraphCitationRepairWarnsWhenTheOfferedSourcePredatesTheTodo` checks
+the freshness hint on both refusal paths, refusal of a valid but stale
+quote and a successful status change using a later receipt.
+`TestGraphHistoryRepairsSubjectAndTodoInOneRetry` sends a missing quote and
+a repeated quote in one batch. It verifies both choices in the next HTTP
+request, one revision on retry and redaction in events and messages.
 `TestGraphTodoWriteUsesTheModelContractAndExactToolEvidence` inspects required
 citations in the actual Chat request and commits a to-do on the first write
 with a provider-supplied description and a decoded JSON quote. It checks the
