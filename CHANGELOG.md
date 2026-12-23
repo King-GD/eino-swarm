@@ -209,6 +209,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop and Web group file attachments and tool switches in the composer’s
+  add menu. The tool pane fits smaller windows, and Tool settings waits for
+  pending switches to save before opening.
+
 - 项目上下文没有找到能放入提示的记录时，会用中英文关系别名补查已合并的图谱。补查保留原始关系和来源，不合并记录。
 
 - 小改动只做针对性测试，通过后提交并推送到 `main`。发版前对最终候选版本执行完整测试流程。

@@ -742,16 +742,31 @@ and enabling `python_runner` after the turn started does not mount it.
 single remote tool off: `list_tools` omits it, `call_tool` returns
 `tool_switched_off` without executing, and turning it back on uses the same
 session. A directly mounted name follows the same switch on the next model
-request and does not run. `frontend/e2e/composer-tools.spec.ts` checks the open menu sits above
-the composer, keeps each compact switch clear of the scrollbar, closes the
-thinking-level menu when Tools opens and the reverse, groups
-built-in tools together and starts them open, starts each MCP connection
-folded, filters by name, shows an enabled connection as its own group rather
-than a server switch, leaves a Settings-disabled server out, clears Read file,
-reloads, and restores the original tool settings. Tool settings at the bottom
-of the menu opens Settings → Tools on the Built-in tab. The FOFA theme
-regression checks white switch thumbs in the compact menu and in Settings,
-including checked and unchecked states across dark and light modes.
+request and does not run.
+
+`frontend/e2e/composer-tools.spec.ts` opens the real multi-file chooser from
+the add menu and verifies that the selected draft file survives reload. It
+checks tooltip text, keyboard dismissal, pointer travel and arrow placement.
+At 1440×900, 1024×600, 828×714 and 390×550 it measures text clipping, viewport
+overflow, menu overlap, switch clearance and toolbar hit targets on the home
+and saved conversation screens. They also hover the Full access badge while
+the pane is open. The tests cover leaving a hover preview, locking it open on
+click, a second click to close it, drill-in and Back, and keyboard focus return.
+Unit tests cover navigation to switches and descriptions, rollback, and merging
+server snapshots with queued local changes.
+Search checks the eight built-in items, the Python match, clearing and the empty
+state. The MCP case covers enabled, disabled, loading, failed and empty servers
+and persists a remote switch across reload. With a settings write held, the
+full Settings page must wait for the queue, then reflect all eight switches.
+The test changes each switch back in Settings and verifies the reopened
+composer. FOFA screenshots cover light and dark mode. The picker and responsive
+specs also verify that the new entry keeps the composer frame stable, remains
+mutually exclusive with the model and thinking pickers and fits the toolbar.
+The native draft resilience scenario presses the localized add trigger,
+observes the enabled file action on the same case and PID, then presses it
+once and waits for the identified file chooser sheet under the shared deadline.
+The AX helper tests cover exact, unique, enabled buttons that support AXPress,
+including WebKit popup buttons. Action receipts record the actual child timeout.
 
 The SDK HTTP progress regression holds the final response until the client
 observes the matched notification. It also checks that progress cannot cross

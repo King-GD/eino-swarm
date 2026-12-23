@@ -442,7 +442,7 @@ def _run_native_helper(argv, **options):
     return subprocess.run(argv, **options)
 
 
-def _native_action_receipt(context, action, argv, started_at, elapsed_seconds, result=None, error=None):
+def _native_action_receipt(context, action, argv, timeout, started_at, elapsed_seconds, result=None, error=None):
     source = result if result is not None else error
     streams = {}
     for key in ("stdout", "stderr"):
@@ -456,7 +456,7 @@ def _native_action_receipt(context, action, argv, started_at, elapsed_seconds, r
     invocation = directory / uuid.uuid4().hex
     invocation.mkdir(mode=0o700)
     atomic_json(invocation / "receipt.json", dict(streams, schema=1, action=action,
-        case_id=context["case_id"], pid=context["app_pid"], requested_argv=argv, timeout_seconds=8,
+        case_id=context["case_id"], pid=context["app_pid"], requested_argv=argv, timeout_seconds=timeout,
         started_at=started_at, elapsed_seconds=elapsed_seconds,
         returncode=result.returncode if result is not None else None,
         exception_type=type(error).__name__ if error is not None else None,
@@ -466,13 +466,13 @@ def _native_action_receipt(context, action, argv, started_at, elapsed_seconds, r
         atomic_json(context["evidence"] / "native-timeout.json", dict(
             stdout_base64=streams["stdout"]["base64"], stderr_base64=streams["stderr"]["base64"],
             type=type(error).__name__, action=action, case_id=context["case_id"], requested_argv=argv,
-            exception_argv=error.cmd, timeout_seconds=error.timeout,
+            exception_argv=error.cmd, timeout_seconds=timeout,
             stdout_is_none=error.stdout is None, stderr_is_none=error.stderr is None))
     elif action == "choose-file" and result is not None:
         text = {key: value.decode("utf-8", "replace") if isinstance(value, bytes) else value
                 for key, value in (("stdout", result.stdout), ("stderr", result.stderr))}
         atomic_json(context["evidence"] / "native-result.json", dict(text, case_id=context["case_id"],
-                    action=action, argv=result.args, returncode=result.returncode))
+                    action=action, argv=result.args, timeout_seconds=timeout, returncode=result.returncode))
 
 
 def _warn_native_evidence(action, error):
@@ -483,20 +483,24 @@ def _warn_native_evidence(action, error):
         pass  # A closed diagnostic stream cannot replace the helper's failure.
 
 
-def native(context, action="snapshot", value=""):
+def native(context, action="snapshot", value="", *, deadline=None):
     argv, marker = runner.process_identity(context["app_pid"])
     if marker != context["case_id"] or not argv or not Path(argv[0]).is_relative_to(context["app"].parent):
         raise RuntimeError("native action lost its private case ownership")
-    if action == "press" and context.get("native_language") == "zh":
-        value = {"Send": "发送", "Attach files": "附加文件", "Conversations": "对话", "New conversation": "新对话"}.get(value, value)
+    if action in ("press", "snapshot") and context.get("native_language") == "zh":
+        value = {
+            "Send": "发送", "Add files and tools": "添加文件与工具", "Add files": "添加文件",
+            "Conversations": "对话", "New conversation": "新对话",
+        }.get(value, value)
     argv = [context["helper"], action, str(context["app_pid"]), value]
+    timeout = min(8, deadline.remaining()) if deadline is not None else 8
     started_at, started = time.time(), time.monotonic()
     try:
-        result = _run_native_helper(argv, capture_output=True, timeout=8)
+        result = _run_native_helper(argv, capture_output=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError, KeyboardInterrupt) as error:
         elapsed = time.monotonic() - started
         try:
-            _native_action_receipt(context, action, argv, started_at, elapsed, error=error)
+            _native_action_receipt(context, action, argv, timeout, started_at, elapsed, error=error)
         except (OSError, TypeError, ValueError) as write_error:
             _warn_native_evidence(action, write_error)
         if isinstance(error, subprocess.TimeoutExpired):
@@ -504,7 +508,7 @@ def native(context, action="snapshot", value=""):
         raise
     elapsed = time.monotonic() - started
     try:
-        _native_action_receipt(context, action, argv, started_at, elapsed, result=result)
+        _native_action_receipt(context, action, argv, timeout, started_at, elapsed, result=result)
     except (OSError, TypeError, ValueError) as write_error:
         if not result.returncode:
             raise
@@ -684,14 +688,25 @@ def collect_draft(context, timeout):
     image.write_bytes(fixture_png())
     text = "Unsent recovery input " + context["case_id"] + " 中文  "
     native(context, "fill", text)
-    native(context, "press", "Attach files")
+    attachment_deadline = Deadline(timeout)
+    native(context, "press", "Add files and tools", deadline=attachment_deadline)
+
+    def menu_ready():
+        row = native(context, "snapshot", "Add files", deadline=attachment_deadline)
+        if row.get("case_id") != context["case_id"] or row.get("pid") != context["app_pid"]:
+            raise RuntimeError("attachment menu observation belongs to another case")
+        return row.get("has_web_area") is True and row.get("button_ready") is True
+
+    wait_for(menu_ready, attachment_deadline)
+    native(context, "press", "Add files", deadline=attachment_deadline)
+
     def panel_ready():
-        row = native(context, "dialogs")
+        row = native(context, "dialogs", deadline=attachment_deadline)
         if row.get("case_id") != context["case_id"] or row.get("pid") != context["app_pid"]:
             raise RuntimeError("attachment panel observation belongs to another case")
         return row if any(item.get("AXRole") == "AXSheet" or item.get("AXSubrole") == "AXDialog"
                           for item in row.get("rows", [])) else None
-    panel = wait_for(panel_ready, Deadline(timeout))
+    panel = wait_for(panel_ready, attachment_deadline)
     atomic_json(context["evidence"] / "attachment-panel-ready.json", panel)
     if native(context, "choose-file", str(binary)).get("chosen") is not True:
         raise RuntimeError("native file selection was not confirmed")

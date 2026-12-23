@@ -633,6 +633,8 @@
     font-size: var(--ui-font-size, 13px);
     /* Native controls (select, scrollbars) follow the app theme, not the OS. */
     color-scheme: light;
+    --composer-add-tooltip-bg: #404040;
+    --composer-add-tooltip-ink: #ffffff;
   }
 
   html.dark {

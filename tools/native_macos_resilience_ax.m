@@ -41,13 +41,35 @@ static BOOL realWindow(id candidate, pid_t expectedPID) {
     if (role) CFRelease(role);
     return valid;
 }
+static BOOL buttonLabelMatches(AXUIElementRef button, NSString *value) {
+    return [string(attr(button, kAXTitleAttribute)) isEqual:value]
+        || [string(attr(button, kAXDescriptionAttribute)) isEqual:value];
+}
+static id pressButton(NSArray *buttons, NSString *label, NSUInteger *matches) {
+    id candidate = nil;
+    *matches = 0;
+    for (id button in buttons) {
+        if (!buttonLabelMatches((__bridge AXUIElementRef)button, label)) continue;
+        candidate = button;
+        ++*matches;
+    }
+    if (*matches != 1) return nil;
+    AXUIElementRef element = (__bridge AXUIElementRef)candidate;
+    id enabled = attr(element, kAXEnabledAttribute);
+    if ((__bridge CFTypeRef)enabled != kCFBooleanTrue) return nil;
+    CFArrayRef raw = NULL;
+    AXError status = AXUIElementCopyActionNames(element, &raw);
+    id actions = CFBridgingRelease(raw);
+    return status == kAXErrorSuccess && [actions isKindOfClass:NSArray.class] &&
+        [actions containsObject:(__bridge NSString *)kAXPressAction] ? candidate : nil;
+}
 static void collect(AXUIElementRef item, NSMutableArray *areas, NSMutableArray *buttons,
                     NSMutableString *text, NSUInteger *count, BOOL *web) {
     if (++*count > 20000 || text.length > 100000) return;
     NSString *role = string(attr(item, kAXRoleAttribute));
     if ([role isEqual:@"AXWebArea"]) *web = YES;
     if ([role isEqual:@"AXTextArea"]) [areas addObject:(__bridge id)item];
-    if ([role isEqual:@"AXButton"]) [buttons addObject:(__bridge id)item];
+    if ([role isEqual:@"AXButton"] || [role isEqual:@"AXPopUpButton"]) [buttons addObject:(__bridge id)item];
     for (id key in @[(__bridge id)kAXTitleAttribute, (__bridge id)kAXDescriptionAttribute, (__bridge id)kAXValueAttribute]) {
         NSString *value = string(attr(item, (__bridge CFStringRef)key));
         if (value.length) [text appendFormat:@"%@\n", value];
@@ -800,6 +822,10 @@ int main(int argc, const char **argv) { @autoreleasepool {
     NSMutableDictionary *result = [@{@"case_id": env(@"ZWAI_NATIVE_CASE_ID"), @"pid": @(pid),
         @"has_web_area": @(web), @"textareas": @(areas.count), @"values": values, @"text": text,
         @"window_id": native[0][(__bridge id)kCGWindowNumber], @"identity": identity(pid)} mutableCopy];
+    if ([action isEqual:@"snapshot"] && value.length) {
+        NSUInteger matches;
+        result[@"button_ready"] = @(pressButton(buttons, value, &matches) != nil);
+    }
     if ([action isEqual:@"fill"] || [action isEqual:@"press"] || [action isEqual:@"select-thread"]) {
         NSRunningApplication *running = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
         [running activateWithOptions:0];
@@ -821,18 +847,23 @@ int main(int argc, const char **argv) { @autoreleasepool {
         usleep(50000);
         type(pid, value);
         result[@"filled"] = @YES;
-    } else if ([action isEqual:@"press"] || [action isEqual:@"select-thread"]) {
-        BOOL thread = [action isEqual:@"select-thread"];
-        if (thread && (![value hasSuffix:env(@"ZWAI_NATIVE_CASE_ID")] || value.length > 200))
+    } else if ([action isEqual:@"press"]) {
+        NSUInteger matches;
+        id button = pressButton(buttons, value, &matches);
+        if (!button || AXUIElementPerformAction((__bridge AXUIElementRef)button, kAXPressAction))
+            { CFRelease(app); return fail([NSString stringWithFormat:@"native action %@ requires one enabled button with AXPress; matches=%lu", value, matches]); }
+        result[@"pressed"] = value;
+    } else if ([action isEqual:@"select-thread"]) {
+        if (![value hasSuffix:env(@"ZWAI_NATIVE_CASE_ID")] || value.length > 200)
             { CFRelease(app); return fail(@"native conversation selection requires its exact case title"); }
         NSMutableArray *matches = [NSMutableArray array];
+        NSString *suffix = [@" " stringByAppendingString:value];
         for (id button in buttons) {
             AXUIElementRef element = (__bridge AXUIElementRef)button;
-            NSString *suffix = [@" " stringByAppendingString:value];
-            if ([string(attr(element, kAXTitleAttribute)) isEqual:value]
-                || [string(attr(element, kAXDescriptionAttribute)) isEqual:value]
-                || (thread && (exactText(element, value, 0) || [string(attr(element, kAXTitleAttribute)) hasSuffix:suffix]
-                    || [string(attr(element, kAXDescriptionAttribute)) hasSuffix:suffix]))) [matches addObject:button];
+            if (![string(attr(element, kAXRoleAttribute)) isEqual:@"AXButton"]) continue;
+            if (buttonLabelMatches(element, value) || exactText(element, value, 0)
+                    || [string(attr(element, kAXTitleAttribute)) hasSuffix:suffix]
+                    || [string(attr(element, kAXDescriptionAttribute)) hasSuffix:suffix]) [matches addObject:button];
         }
         if (matches.count != 1 || AXUIElementPerformAction((__bridge AXUIElementRef)matches[0], kAXPressAction))
             { CFRelease(app); return fail([NSString stringWithFormat:@"native action %@ requires one enabled button; matches=%lu", value, matches.count]); }

@@ -31,6 +31,16 @@ describe("Composer locked", () => {
   })
 })
 
+it("allows tool settings during restoration while disabling file selection", async () => {
+  renderComposer({ restoring: true })
+  const user = userEvent.setup()
+  const add = screen.getByTestId("composer-add")
+  expect(add.closest('[aria-disabled="true"]')).toBeNull()
+  await user.click(add)
+  expect(screen.getByRole("button", { name: "Add files" })).toBeDisabled()
+  expect(screen.getByTestId("composer-tools")).toBeEnabled()
+})
+
 describe("Composer model switcher", () => {
   it("stays a switcher when only one model is ready", () => {
     renderComposer()
@@ -83,14 +93,15 @@ describe("Composer thinking level", () => {
     HTMLElement.prototype.hasPointerCapture ??= () => false
     HTMLElement.prototype.releasePointerCapture ??= () => undefined
     renderComposer()
-    await user.click(screen.getByRole("button", { name: "Tools" }))
+    await user.click(screen.getByTestId("composer-add"))
+    await user.click(await screen.findByTestId("composer-tools"))
     expect(await screen.findByTestId("composer-tools-menu")).toBeVisible()
     await user.click(screen.getByLabelText("Thinking level"))
     await waitFor(() => expect(screen.queryByTestId("composer-tools-menu")).toBeNull())
     expect(screen.getByRole("menuitemradio", { name: "High thinking" })).toBeVisible()
-    await user.click(screen.getByRole("button", { name: "Tools", hidden: true }))
-    await waitFor(() => expect(screen.queryByRole("option", { name: "High thinking" })).toBeNull())
-    expect(screen.getByTestId("composer-tools-menu")).toBeVisible()
+    await user.click(screen.getByTestId("composer-add"))
+    await waitFor(() => expect(screen.queryByRole("menuitemradio", { name: "High thinking" })).toBeNull())
+    expect(screen.getByTestId("composer-add-menu")).toBeVisible()
     vi.restoreAllMocks()
   })
 })
