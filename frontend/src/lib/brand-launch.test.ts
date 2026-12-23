@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   afterBrandLaunch,
-  computeLandingTransform,
   isRecoveryLaunch,
   shouldPlayBrandLaunch,
   showBrandLaunch,
@@ -74,15 +73,149 @@ describe("brand-launch", () => {
     expect(shouldPlayBrandLaunch("?shell=desktop&pid=202", false, sessionStorage)).toBe(true)
   })
 
-  it("computes optical landing transform cleanly", () => {
-    const result = computeLandingTransform(
-      { left: 100, top: 100, width: 920, height: 370 },
-      { left: 16, top: 40, width: 108, height: 28 },
-    )
-    expect(Number.isFinite(result.dx)).toBe(true)
-    expect(Number.isFinite(result.dy)).toBe(true)
-    expect(result.scale).toBeGreaterThan(0)
-    expect(result.scale).toBeLessThan(1)
+  // jsdom has no Web Animations. Record exit animations; only the cover's
+  // settles, and only when the test says so.
+  const stubAnimate = () => {
+    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, "animate")
+    let settle!: () => void
+    const settled = new Promise<void>((resolve) => { settle = resolve })
+    const calls: { target: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions }[] = []
+    Object.defineProperty(Element.prototype, "animate", {
+      configurable: true,
+      value(this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+        calls.push({ target: this, keyframes, options })
+        return { finished: this.matches(".fofa-one-launch") ? settled : new Promise(() => {}) }
+      },
+    })
+    const restore = () => {
+      if (descriptor) Object.defineProperty(Element.prototype, "animate", descriptor)
+      else delete (Element.prototype as { animate?: unknown }).animate
+    }
+    return { calls, settle, restore }
+  }
+
+  it("fades the wordmark and badge out together before dissolving the cover in place", async () => {
+    vi.useFakeTimers()
+    const { calls, settle, restore: unstub } = stubAnimate()
+    document.body.insertAdjacentHTML("beforeend", `<div class="wb-brand"><img class="wb-logo-light" alt=""></div>`)
+    try {
+      launch(380)
+      const restore = vi.fn()
+      afterBrandLaunch(restore)
+      vi.advanceTimersByTime(3500)
+      const lockup = calls.find((call) => call.target.matches(".fofa-launch-lockup"))
+      const fade = calls.find((call) => call.target.matches(".fofa-one-launch"))
+      expect(calls).toHaveLength(2)
+      expect(lockup?.target.querySelector(".fofa-alpha")).toBeTruthy()
+      expect(lockup?.keyframes.at(-1)).toMatchObject({ opacity: 0 })
+      // A slight scale-down, not a fade alone.
+      const scale = Number(/^scale\(([\d.]+)\)$/.exec(String(lockup?.keyframes.at(-1)?.transform))?.[1])
+      expect(scale).toBeGreaterThan(0.9)
+      expect(scale).toBeLessThan(1)
+      expect(fade?.keyframes.at(-1)).toMatchObject({ opacity: 0 })
+      // The cover starts dissolving only once the wordmark is mostly gone.
+      expect(Number(fade?.options.delay)).toBeGreaterThan(0)
+      expect(Number(fade?.options.delay)).toBeLessThan(Number(lockup?.options.duration))
+      // Nothing travels across the page, and the sidebar artwork stays put.
+      expect(JSON.stringify(calls.map((call) => call.keyframes))).not.toContain("translate")
+      const sidebarLogo = document.querySelector(".wb-brand img")!
+      expect(sidebarLogo.className).toBe("wb-logo-light")
+      expect(covered()).toBe(true)
+      expect(restore).not.toHaveBeenCalled()
+
+      settle()
+      await vi.waitFor(() => expect(covered()).toBe(false))
+      expect(restore).toHaveBeenCalledOnce()
+    } finally {
+      document.querySelector(".wb-brand")?.remove()
+      unstub()
+      vi.useRealTimers()
+    }
+  })
+
+  it("closes at the ceiling when the exit animation never settles", () => {
+    vi.useFakeTimers()
+    const { calls, restore: unstub } = stubAnimate()
+    try {
+      launch(382)
+      vi.advanceTimersByTime(3500)
+      expect(calls).toHaveLength(2)
+      vi.advanceTimersByTime(1499)
+      expect(covered()).toBe(true)
+      vi.advanceTimersByTime(1)
+      expect(covered()).toBe(false)
+    } finally {
+      unstub()
+      vi.useRealTimers()
+    }
+  })
+
+  it("restarts the hold when the saved theme swaps the wordmark before the exit", async () => {
+    vi.useFakeTimers()
+    const root = document.documentElement
+    root.classList.remove("dark")
+    document.getElementById("root")!.innerHTML = "<div></div>"
+    const frames = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(0)
+      return 0
+    })
+    const { calls, restore: unstub } = stubAnimate()
+    try {
+      launch(384)
+      const img = cover()!.querySelector("img")!
+      img.onload?.(new Event("load"))
+      vi.advanceTimersByTime(1900)
+      root.classList.add("dark")
+      await Promise.resolve()
+      expect(img.getAttribute("src")).toBe("/fofa-one-launch-dark.svg")
+      // The light wordmark's hold would have ended at 1920 ms.
+      vi.advanceTimersByTime(200)
+      expect(calls).toHaveLength(0)
+      img.onload?.(new Event("load"))
+      vi.advanceTimersByTime(1300)
+      expect(calls).toHaveLength(0)
+      // The fixed deadline still bounds a slow swapped wordmark.
+      vi.advanceTimersByTime(100)
+      expect(calls).toHaveLength(2)
+    } finally {
+      root.classList.remove("dark")
+      frames.mockRestore()
+      unstub()
+      vi.useRealTimers()
+    }
+  })
+
+  it("closes rather than keeping an old-theme mark when the theme lands during the exit", async () => {
+    vi.useFakeTimers()
+    const root = document.documentElement
+    root.classList.remove("dark")
+    const { calls, restore: unstub } = stubAnimate()
+    try {
+      launch(383)
+      const img = cover()!.querySelector("img")!
+      vi.advanceTimersByTime(3500)
+      expect(calls).toHaveLength(2)
+      expect(covered()).toBe(true)
+      root.classList.add("dark")
+      await vi.waitFor(() => expect(covered()).toBe(false))
+      expect(img.getAttribute("src")).toBe("/fofa-one-launch-light.svg")
+    } finally {
+      root.classList.remove("dark")
+      unstub()
+      vi.useRealTimers()
+    }
+  })
+
+  it("closes at once when the platform cannot animate the exit", () => {
+    vi.useFakeTimers()
+    try {
+      launch(381)
+      expect(covered()).toBe(true)
+      vi.advanceTimersByTime(3500)
+      expect(covered()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("opens the cover as a modal dialog", () => {

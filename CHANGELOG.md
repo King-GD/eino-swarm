@@ -38,6 +38,17 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   to `./` and `@/` so commands and filenames stay visible. Expanded commands
   and file diffs keep their original paths.
 
+- The expanded sidebar now places a compact `Alpha` superscript badge at the
+  top-right of the FOFA One wordmark without clipping or colliding with the
+  search button, and the FOFA light sidebar uses the same subtle grey rail
+  surface as Settings instead of pure white.
+
+- The desktop launch exit no longer flies the wordmark across the window to
+  the sidebar. The wordmark and its `Alpha` badge now fade out together, and
+  the cover begins dissolving just before they finish, revealing the workbench
+  in place. The badge no longer detaches, and the exit looks the same with the
+  sidebar expanded or collapsed.
+
 - Desktop and web conversations keep each question and your answer visible
   while the agent continues working and after the work details collapse.
 
