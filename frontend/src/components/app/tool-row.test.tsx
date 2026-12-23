@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
+import { ToolPathContext } from "./tool-paths"
+import { toolPaths } from "@/lib/tool-paths"
 import { ToolRow } from "./tool-row"
 import type { Block } from "@/lib/transcript"
 import { useApp } from "@/store/app"
@@ -29,6 +31,16 @@ const searchHits = JSON.stringify({
 })
 
 describe("ToolRow", () => {
+  it("shortens the live line but keeps original output when opened", () => {
+    const result = "saved /local/task/results/data.json"
+    const block = toolBlock({ pending: true, result })
+    render(<ToolPathContext value={toolPaths("/local/task")}><ToolRow block={block} /></ToolPathContext>)
+    const toggle = screen.getByRole("button")
+    expect(toggle).toHaveTextContent("saved ./results/data.json")
+    fireEvent.click(toggle)
+    expect(screen.getByTestId("tool-output")).toHaveTextContent(result)
+  })
+
   it("carries the tool's timestamp for the palette's log line", () => {
     const block = toolBlock({})
     render(<ToolRow block={block} defaultCollapsed />)

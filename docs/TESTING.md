@@ -9434,7 +9434,10 @@ Several things are tested here, some as pure logic and some in jsdom:
   paints it as a sibling of the path. An empty write is the path with
   no `+0`. A refused memory write puts the refusal on the collapsed
   row (`toolRowSummary`), not only inside the disclosure. Assertions
-  check structure, not any particular query.
+  check structure, not any particular query. `e2e/exec-preview.spec.ts`
+  uses real task and project roots with a scripted log to verify that the
+  shortened command and edit path fit the row, switching file scope keeps
+  the same shortcuts, and expanding and copying preserve original paths.
 - **`src/lib/edit-diff.ts`**: an `edit` call's `search_block` / `replace_block`
   (or apply_patch `patch`) becomes line hunks. Shared prefix/suffix stay
   context; the middle is an LCS (capped so a huge replace cannot freeze

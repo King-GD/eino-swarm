@@ -1,3 +1,4 @@
+import type { ToolPaths } from "./tool-paths"
 import { parseFileChange, type EditDiff } from "./edit-diff"
 import type { MessageKey } from "./i18n"
 import { memoryChangeView } from "./memory-diff"
@@ -47,7 +48,7 @@ export type ToolView = {
   diff?: EditDiff
 }
 
-export function summariseToolCall(name: string, args: string): string {
+export function summariseToolCall(name: string, args: string, paths?: ToolPaths): string {
   // A query can be a complete retired note. Keep old instructions out of the collapsed row.
   if (name === "read_project_topic") return ""
   const obj = parseObject(args)
@@ -61,7 +62,12 @@ export function summariseToolCall(name: string, args: string): string {
   }
   const keys = PRIMARY[name]
   if (keys) {
-    const parts = keys.map((k) => asText(obj[k])).filter(Boolean)
+    const parts = keys.map((k) => {
+      const value = asText(obj[k])
+      if (!paths) return value
+      if (k === "path" || k === "file_path" || (name === "glob" && k === "pattern")) return paths.path(value)
+      return k === "code" ? paths.inline(value) : value
+    }).filter(Boolean)
     if (parts.length) return flatten(parts.join(" · "))
     return ""
   }
@@ -86,7 +92,7 @@ export function execCommand(args: string): string {
 
 /** Separate a literal leading cd for display. Shell expansions, escapes and
  * other control operators stay in the command because their meaning is dynamic. */
-export function execPreview(command: string, args: string, workspace: string) {
+export function execPreview(command: string, args: string, paths: ToolPaths) {
   const prefix = /^[ \t]*cd[ \t]+(?:--[ \t]+)?(?:'([^'\r\n]+)'|"([^"\\$`!\r\n]+)"|([\w./+-]+))[ \t]*&&[ \t]*(?=[^&|#\s])/.exec(command)
   const target = prefix?.[1] ?? prefix?.[2] ?? prefix?.[3]
   const cwd = parseObject(args)?.cwd
@@ -94,16 +100,10 @@ export function execPreview(command: string, args: string, workspace: string) {
   // A relative cd following an explicit cwd needs both pieces of context.
   const literalCd = target && !target.startsWith("-") && (!base || target.startsWith("/"))
   const path = literalCd ? target : base
-  const windows = /^(?:[a-z]:|\\\\)/i.test(workspace)
-  const root = windows ? workspace.replaceAll("/", "\\").replace(/\\+$/, "") : workspace.replace(/\/+$/, "")
-  const normalized = windows ? path.replaceAll("/", "\\") : path
-  const separator = windows ? "\\" : "/"
-  const relative = root && normalized.startsWith(root + separator)
-    ? normalized.slice(root.length + 1) : undefined
+  const directory = paths.path(path)
   return {
-    command: literalCd && prefix ? command.slice(prefix[0].length) : command,
-    directory: !path || path === "." || (root && normalized === root)
-      ? undefined : relative === undefined ? path : relative ? "./" + relative : undefined,
+    command: paths.inline(literalCd && prefix ? command.slice(prefix[0].length) : command),
+    directory: !directory || directory === "." || directory === "./" ? undefined : directory,
   }
 }
 
@@ -122,11 +122,11 @@ export function imageToolFailed(result?: string, flagged?: boolean): boolean {
   return Boolean(flagged || (result && (errorPrefix(result) || parseObject(result)?.ok === false)))
 }
 
-export function viewTool(name: string, args: string, result?: string, flagged?: boolean): ToolView {
+export function viewTool(name: string, args: string, result?: string, flagged?: boolean, paths?: ToolPaths): ToolView {
   const memory = name === "memory" ? memoryChangeView(args, result, flagged) : undefined
   const diff = memory?.diff ?? parseFileChange(name, args)
   const noticeKey = memory?.noticeKey
-  const summary = summariseToolCall(name, args)
+  const summary = summariseToolCall(name, args, paths)
   const summaryKey = name === "query_history" && parseObject(args) && !summary ? "tool.historySchema" as const : undefined
   if (result === undefined) {
     return { summary, summaryKey, failed: Boolean(flagged), body: "", diff, noticeKey }

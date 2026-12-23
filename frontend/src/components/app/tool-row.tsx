@@ -5,7 +5,7 @@ import {
   Loader2,
   Terminal,
 } from "lucide-react"
-import { useMemo, useState, type ReactNode } from "react"
+import { useContext, useMemo, useState, type ReactNode } from "react"
 
 import { EditCountMarks } from "@/components/app/edit-diff"
 import { MarqueeText } from "@/components/app/marquee"
@@ -19,7 +19,7 @@ import { execCommand, execPreview, toolRowSummary, viewTool } from "@/lib/tool-v
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 import { cn, formatClockTime } from "@/lib/utils"
-import { useApp } from "@/store/app"
+import { ToolPathContext } from "./tool-paths"
 
 export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
   block: Block
@@ -29,7 +29,7 @@ export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
 }) {
   const t = useT()
   const tool = block.tool
-  const workspace = useApp((s) => tool?.name === "exec" ? s.taskWorkspace : undefined)
+  const paths = useContext(ToolPathContext)
   // null until they click. useState(pending) opened a live exec and then
   // left the dump on screen after it returned — a wall nobody asked for.
   // Exec/python_runner stay collapsed; the latest line rides the summary.
@@ -42,16 +42,16 @@ export function ToolRow({ block, reveal, elapsed, defaultCollapsed = false }: {
   const toolFailed = tool?.failed
   const view = useMemo(() => {
     if (toolName === undefined || toolArgs === undefined) return undefined
-    return viewTool(toolName, toolArgs, toolResult, toolFailed)
-  }, [toolName, toolArgs, toolResult, toolFailed])
+    return viewTool(toolName, toolArgs, toolResult, toolFailed, paths)
+  }, [toolName, toolArgs, toolResult, toolFailed, paths])
   if (!tool || !view) return null
   const summary = toolRowSummary({ ...view,
     summary: view.summaryKey ? t(view.summaryKey) : view.summary,
     error: view.errorKey ? t(view.errorKey) : view.error,
   })
   const command = tool.name === "exec" ? execCommand(tool.args) : ""
-  const preview = command.trim() ? execPreview(command, tool.args, workspace ?? "") : undefined
-  const liveLine = tool.pending && view.body ? lastLine(applyCarriageReturns(view.body)) : ""
+  const preview = command.trim() ? execPreview(command, tool.args, paths) : undefined
+  const liveLine = tool.pending && view.body ? paths.inline(lastLine(applyCarriageReturns(view.body))) : ""
   const mcpProgress = tool.pending && tool.writing === undefined && isMCPTool(tool.name)
     ? tool.progress ?? "" : undefined
   const pendingSummary = mcpProgress === undefined ? liveLine || summary : formatMCPProgress(mcpProgress, t)

@@ -1,6 +1,7 @@
 import { ChevronRight, Loader2 } from "lucide-react"
-import { useMemo, useState, type ReactNode } from "react"
+import { useContext, useMemo, useState, type ReactNode } from "react"
 
+import { ToolPathContext } from "./tool-paths"
 import { ProcessRows } from "./process-rows"
 import { Heartbeat, type TurnActivity } from "./heartbeat"
 import { SwapLine } from "@/components/app/swap-line"
@@ -84,7 +85,8 @@ export function TurnBlockList({
       : matchesProcessFind(item.block, needle, revealIds, t.locale))))
   const expanded = opened || found
   const setOpen = shared?.setOpen ?? (running ? setLiveOpen : setHistoryOpen)
-  const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale)[0] : undefined
+  const paths = useContext(ToolPathContext)
+  const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale, paths)[0] : undefined
   const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
     ? Math.round(elapsedMs / 1000) : undefined
   let label = t("transcript.processDetails")
