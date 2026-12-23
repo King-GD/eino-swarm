@@ -65,6 +65,28 @@ export function replaceStreaming(
       agent.blocks = blocks
       return
     }
+    // A cloud tool can arrive mid-thought. Drop stale echoes of the sealed
+    // prefix, and if the same stream appends new reasoning after cloud tools,
+    // open only the newly added tail below the cloud tools so order never flips.
+    const priorCloud = reasoningBeforeCloudTools(blocks, ev, kind)
+    if (priorCloud !== -1) {
+      const incoming = ev.text ?? ""
+      const prevText = blocks[priorCloud].text
+      if (incoming === prevText) {
+        agent.blocks = blocks
+        return
+      }
+      const nextText = prevText && incoming.startsWith(prevText)
+        ? incoming.slice(prevText.length).replace(/^\n+/, "")
+        : incoming
+      if (!nextText) {
+        agent.blocks = blocks
+        return
+      }
+      blocks.push({ ...block(ev, kind, nextText), streaming: true, id: openId(ev, kind) })
+      agent.blocks = blocks
+      return
+    }
     const draft = unfinishedDraft(blocks, ev, kind)
     if (draft !== -1) {
       blocks[draft] = { ...blocks[draft], text: ev.text ?? "", streaming: true }
@@ -92,6 +114,28 @@ export function replaceComplete(
     // tool_call seals the open bubble before this flush arrives. The draft
     // still has no stored seq; the flush belongs in it. A later message that
     // happens to repeat the same words is a new sentence and stays.
+    // A cloud tool can arrive mid-thought. Drop stale echoes of the sealed
+    // prefix, and if the same stream appends new reasoning after cloud tools,
+    // open only the newly added tail below the cloud tools so order never flips.
+    const priorCloud = reasoningBeforeCloudTools(blocks, ev, kind)
+    if (priorCloud !== -1) {
+      const incoming = ev.text ?? ""
+      const prevText = blocks[priorCloud].text
+      if (incoming === prevText) {
+        agent.blocks = blocks
+        return
+      }
+      const nextText = prevText && incoming.startsWith(prevText)
+        ? incoming.slice(prevText.length).replace(/^\n+/, "")
+        : incoming
+      if (!nextText) {
+        agent.blocks = blocks
+        return
+      }
+      blocks.push({ ...block(ev, kind, nextText), streaming: false })
+      agent.blocks = blocks
+      return
+    }
     const draft = unfinishedDraft(blocks, ev, kind)
     if (draft === -1) {
       blocks.push({ ...block(ev, kind, ev.text ?? "") })
@@ -196,6 +240,25 @@ function paragraphBeforeTools(
   return -1
 }
 
+function reasoningBeforeCloudTools(
+  blocks: Block[],
+  ev: SwarmEvent,
+  kind: "reasoning" | "answer",
+): number {
+  if (kind !== "reasoning") return -1
+  let sawCloudTool = false
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]
+    if (b.cloudTool) {
+      sawCloudTool = true
+      continue
+    }
+    if (sawCloudTool && b.kind === "reasoning" && !b.streaming && b.turnId === ev.turn_id) return i
+    return -1
+  }
+  return -1
+}
+
 export function closeStreaming(agent: AgentState, kind: "reasoning" | "answer") {
   const i = lastOpenIndex(agent.blocks, kind)
   if (i === -1) return
@@ -220,7 +283,7 @@ function lastOpenIndex(blocks: Block[], kind: BlockKind): number {
     }
     // A block of another kind closes the run: thinking then a tool call then
     // more thinking is two separate thinking blocks, not one.
-    if (blocks[i].kind === "tool" || blocks[i].kind === "spawn" || blocks[i].kind === "question") return -1
+    if (blocks[i].kind === "tool" || blocks[i].kind === "spawn" || blocks[i].kind === "question" || Boolean(blocks[i].cloudTool)) return -1
   }
   return -1
 }

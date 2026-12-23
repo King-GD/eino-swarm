@@ -297,6 +297,8 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
    overflow:clip then cuts the prose at the reading-column edge. */
 [data-slot=process-rows] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; overflow: clip; }
 [data-slot=process-rows][inert] { grid-template-rows: 0fr; opacity: 0; }
+[data-slot=thought-collapse] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; overflow: clip; }
+[data-slot=thought-collapse][inert] { grid-template-rows: 0fr; opacity: 0; }
 .wb-thread-work > button { width: fit-content; max-width: 100%; }
 .wb-live-work [data-swap-key] { width: auto; flex: 0 1 auto; }
 .wb-thread-work > div { margin-block: 5px 8px; }

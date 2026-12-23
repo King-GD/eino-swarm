@@ -41,6 +41,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and web conversations show live thoughts and tools inline on one
+  timeline without a duplicate outer activity header while running. Live
+  thoughts stream open with a static brain icon and shimmer, collapse smoothly
+  when done or superseded by local/cloud tools unless the reader is scrolling
+  or hovering inside the thought body, and keep continued unsegmented
+  same-stream thinking below completed cloud tools before folding the finished
+  turn into elapsed time.
+
 - C-038 now quotes `F-120` and records implementation evidence, so documentation
   checks accept the project-description contract.
 
