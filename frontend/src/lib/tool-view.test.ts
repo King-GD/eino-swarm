@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { toolPaths } from "./tool-paths"
 import { execCommand, execPreview, summariseToolCall, toolRowSummary, viewTool } from "./tool-view"
 
 describe("summariseToolCall", () => {
@@ -368,24 +369,24 @@ describe("execPreview", () => {
     ["cd /tmp/task && # comment", "cd /tmp/task && # comment", undefined],
     ["cd /tmp/task || make check", "cd /tmp/task || make check", undefined],
   ])("previews %s", (command, action, directory) => {
-    expect(execPreview(command, "{}", "/tmp/task root")).toEqual({ command: action, directory })
+    expect(execPreview(command, "{}", toolPaths("/tmp/task root"))).toEqual({ command: action, directory })
   })
 
   it("retains a relative cd when the call has a separate working directory", () => {
-    expect(execPreview("cd ./nested && make check", '{"cwd":"frontend"}', "/tmp/task")).toEqual({
+    expect(execPreview("cd ./nested && make check", '{"cwd":"frontend"}', toolPaths("/tmp/task"))).toEqual({
       command: "cd ./nested && make check", directory: "frontend",
     })
   })
 
   it("keeps POSIX backslashes literal and recognizes Windows separators", () => {
-    expect(execPreview("pwd", JSON.stringify({ cwd: "/tmp/task\\nested" }), "/tmp/task").directory)
+    expect(execPreview("pwd", JSON.stringify({ cwd: "/tmp/task\\nested" }), toolPaths("/tmp/task")).directory)
       .toBe("/tmp/task\\nested")
-    expect(execPreview("pwd", JSON.stringify({ cwd: "C:\\task/nested" }), "C:\\task").directory)
+    expect(execPreview("pwd", JSON.stringify({ cwd: "C:\\task/nested" }), toolPaths("C:\\task")).directory)
       .toBe("./nested")
   })
 
   it("shows the explicit cwd after the command", () => {
-    expect(execPreview("make check", '{"cwd":"frontend"}', "/tmp/task")).toEqual({
+    expect(execPreview("make check", '{"cwd":"frontend"}', toolPaths("/tmp/task"))).toEqual({
       command: "make check", directory: "frontend",
     })
   })
@@ -397,4 +398,43 @@ it("keeps retired wording and continuation tokens out of topic summaries", () =>
     expect(viewTool("read_project_topic", args, current)).toMatchObject({ summary: "", failed: false, body: current })
     expect(viewTool("read_project_topic", args, '{"success":false,"error":"changed"}')).toMatchObject({ summary: "", failed: true, error: "changed" })
   }
+})
+
+describe("workspace paths in compact previews", () => {
+  const project = "/tmp/build [x]+"
+  const task = project + "/tasks/current"
+
+  it("shortens every embedded task or project root, including assignments and quoted arguments", () => {
+    const command = `OUT="${task}/results" && cp '${project}/src/module.ts' "${task}/work"`
+    expect(execPreview(command, JSON.stringify({ cwd: project + "/src" }), toolPaths(task, project))).toEqual({
+      command: `OUT="./results" && cp '@/src/module.ts' "./work"`,
+      directory: "@/src",
+    })
+  })
+
+  it("keeps siblings, unrelated path components, URLs and relative paths", () => {
+    const command = "cat /tmp/box-old/a /other/tmp/box/b https://host/tmp/box/c ./tmp/box/d"
+    expect(execPreview(command, "{}", toolPaths("/tmp/box")).command).toBe(command)
+  })
+
+  it("handles Windows separators without treating POSIX backslashes as separators", () => {
+    expect(execPreview('type "C:/dev/app/file" "C:\\dev\\app\\other"', "{}", toolPaths("C:\\dev\\app")).command)
+      .toBe('type "./file" "./other"')
+    expect(execPreview("echo /app\\file /app/file", "{}", toolPaths("/app")).command).toBe("echo /app\\file ./file")
+  })
+})
+
+it("shortens file fields without changing the diff, search pattern or unrelated text", () => {
+  const paths = toolPaths("/project/task/", "/project")
+  const file_path = "/project/task/work/src/entry.ts"
+  const args = JSON.stringify({ file_path, content: "export {}" })
+  const view = viewTool("write", args, "ok", false, paths)
+  expect(view.summary).toBe("./work/src/entry.ts")
+  expect(view.diff?.path).toBe(file_path)
+  expect(summariseToolCall("read", args, paths)).toBe("./work/src/entry.ts")
+  expect(summariseToolCall("ls", '{"path":"/project/task-old"}', paths)).toBe("@/task-old")
+  expect(summariseToolCall("grep", '{"path":"/project/src","pattern":"/project/"}', paths)).toBe("/project/ · @/src")
+  expect(summariseToolCall("web_search", '{"query":"/project/src"}', paths)).toBe("/project/src")
+  expect(summariseToolCall("read", args, toolPaths())).toBe(file_path)
+  expect(summariseToolCall("read", args, toolPaths("/project", "/project"))).toBe("./task/work/src/entry.ts")
 })

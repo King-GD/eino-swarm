@@ -26,6 +26,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and web tool previews shorten the current task and project paths
+  to `./` and `@/` so commands and filenames stay visible. Expanded commands
+  and file diffs keep their original paths.
+
 - The expanded sidebar now places a compact `Alpha` superscript badge at the
   top-right of the FOFA One wordmark without clipping or colliding with the
   search button, and the FOFA light sidebar uses the same subtle grey rail

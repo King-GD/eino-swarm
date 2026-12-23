@@ -21,6 +21,7 @@ import { FindBar, useFindController } from "@/components/app/find-bar"
 import { ConversationExportHost } from "@/components/app/conversation-export"
 import { GraphCorrectionHost } from "@/components/app/graph/graph-correction-host"
 import type { PanelTab } from "@/components/app/panel"
+import { ToolPathProvider } from "@/components/app/tool-paths"
 import { AppPanel } from "@/components/app/app-panel"
 import { useRegisteredInspectorAutoOpen } from "@/components/app/inspector-panels"
 import { ProjectDialog } from "@/components/app/project-dialog"
@@ -127,7 +128,7 @@ function ShellColumns({ children }: { children: ReactNode }) {
       data-testid={scheduled ? "schedule-page" : undefined}
       aria-labelledby={scheduled ? "schedule-page-title" : undefined}
     >
-      {children}
+      <ToolPathProvider>{children}</ToolPathProvider>
     </div>
   )
 }

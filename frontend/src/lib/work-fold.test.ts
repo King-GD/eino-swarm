@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { Block } from "./transcript"
 import { t } from "./i18n"
+import { toolPaths } from "./tool-paths"
 import {
   fileLeaf,
   foldTurnItems,
@@ -519,4 +520,12 @@ describe("formatWorkTicker", () => {
       "Exec printf x",
     )
   })
+})
+
+it("keeps execution paths compact on the live activity line", () => {
+  const paths = toolPaths("/tasks/a", "/shared")
+  const args = JSON.stringify({ command: "ROOT=/tasks/a/work cat '/shared/readme'" })
+  const pending = { ...tool, tool: { ...tool.tool!, name: "exec", args, pending: true } }
+  expect(workTickerFrames([pending], true, "en", paths)[0].detail).toBe("ROOT=./work cat '@/readme'")
+  expect(pending.tool.args).toBe(args)
 })

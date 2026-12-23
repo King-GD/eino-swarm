@@ -1,3 +1,4 @@
+import type { ToolPaths } from "./tool-paths"
 import { lastLine } from "./carriage"
 import { toolDisplayName, type Locale, type MessageKey, type Vars } from "./i18n"
 import { formatMCPProgress, isMCPTool } from "./mcp-progress"
@@ -173,7 +174,7 @@ function planningFrame(anchor: string): WorkTickerFrame {
   }
 }
 
-function toolFrame(block: Block, locale: Locale): WorkTickerFrame | undefined {
+function toolFrame(block: Block, locale: Locale, paths?: ToolPaths): WorkTickerFrame | undefined {
   const tool = block.tool
   if (!tool) return undefined
   const name = toolDisplayName(tool.name, locale)
@@ -211,19 +212,17 @@ function toolFrame(block: Block, locale: Locale): WorkTickerFrame | undefined {
     }
   }
   if (tool.name === "exec" || tool.name === "python_runner") {
-    const cmd =
-      tool.name === "exec"
-        ? execCommand(tool.args)
-        : summariseToolCall(tool.name, tool.args)
+    const cmd = tool.name === "exec" ? execCommand(tool.args) : summariseToolCall(tool.name, tool.args, paths)
+    const preview = tool.name === "exec" && paths ? paths.inline(cmd) : cmd
     return {
       id,
       kind: "exec",
-      detail: flattenLine(cmd) || name,
+      detail: flattenLine(preview) || name,
       pending,
       failed,
     }
   }
-  const view = viewTool(tool.name, tool.args, tool.result, tool.failed)
+  const view = viewTool(tool.name, tool.args, tool.result, tool.failed, paths)
   const summary = toolRowSummary(view)
   return {
     id,
@@ -292,6 +291,7 @@ export function workTickerFrames(
   blocks: Block[],
   running = false,
   locale: Locale = "en",
+  paths?: ToolPaths,
 ): WorkTickerFrame[] {
   if (!running) return []
   let pendingTool: Block | undefined
@@ -304,7 +304,7 @@ export function workTickerFrames(
     }
   }
   if (pendingTool) {
-    const frame = toolFrame(pendingTool, locale)
+    const frame = toolFrame(pendingTool, locale, paths)
     return frame ? [frame] : []
   }
   if (streamingThought) return [thinkingFrame(streamingThought)]
