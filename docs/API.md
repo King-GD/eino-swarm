@@ -5064,9 +5064,12 @@ Responds `{"turn": {…}}` like `POST /api/threads/:id/turns`. The turn is
 conversation running a turn or in plan mode returns `409` with
 `code: "skipped_busy"`, as does an already claimed fire. This includes a
 reused standalone result conversation. A busy skip during selection
-preserves the remaining run budget. An early cron fire consumes that due
-slot (`next_run_at` becomes the occurrence after the one that was pending).
-An interval resets from now. A delay one-shot stays active during preparation.
+preserves the remaining run budget. For a `thread` wait, an early cron fire
+consumes that due slot (`next_run_at` becomes the occurrence after the one
+that was pending) and an interval resets from now. For a `standalone` task,
+a manual Run now while `next_run_at` is still in the future preserves that
+scheduled `next_run_at` while still recording `last_run_at` and `run_count`.
+A delay one-shot stays active during preparation.
 If the conversation becomes busy before admission, an eligible wait stays due
 and its run count stays unchanged. Successful admission marks it `done` and
 saves the bound run and turn together. The composer wait banner hides while

@@ -418,3 +418,118 @@ func TestStandaloneTargetLookupFailurePreservesRunBudget(t *testing.T) {
 		t.Fatalf("result lookup failure consumed an attempt: %+v, %v", got, err)
 	}
 }
+
+func TestStandaloneRunNowPreservesFutureNextRunAndAdvancesWhenDue(t *testing.T) {
+	t.Run("cron", func(t *testing.T) {
+		e := newTestEngineAt(t, t.TempDir())
+		clk := &fakeClock{t: time.Now().UTC()}
+		e.now = clk.Now
+
+		cronRow, err := e.CreateSchedule(ScheduleInput{
+			Kind: store.ScheduleStandalone, Title: "Daily check",
+			Prompt: scheduleWaitPrompt, Cron: "0 2 * * *",
+			CreatedBy: store.ScheduleCreatedHuman,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		originalCronNext := cronRow.NextRunAt
+		if !originalCronNext.After(clk.Now()) {
+			t.Fatalf("expected future cron slot, got %s", originalCronNext)
+		}
+
+		// Repeated manual runs before the scheduled slot must not skip upcoming days.
+		for attempt := 1; attempt <= 2; attempt++ {
+			clk.Advance(time.Minute)
+			turn, err := e.RunScheduleNow(cronRow.ID)
+			if err != nil {
+				t.Fatalf("manual run %d failed: %v", attempt, err)
+			}
+			waitForScheduleRun(t, e, turn.ScheduleRunID)
+			e.runtimeFor(turn.ThreadID).waitIdle(5 * time.Second)
+			got, err := e.GetSchedule(cronRow.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.NextRunAt.Equal(originalCronNext) {
+				t.Fatalf("manual run %d shifted standalone cron next_run_at: got %s, want %s", attempt, got.NextRunAt, originalCronNext)
+			}
+			if got.RunCount != attempt || got.LastRunAt == nil || !got.LastRunAt.Equal(clk.Now()) {
+				t.Fatalf("manual run %d did not record execution metadata: %+v", attempt, got)
+			}
+		}
+
+		// Automatic fire at the scheduled slot still advances normally to the next slot.
+		clk.Advance(originalCronNext.Sub(clk.Now()))
+		e.fireDueSchedules()
+		got, err := e.GetSchedule(cronRow.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.NextRunAt.After(originalCronNext) {
+			t.Fatalf("due automatic tick did not advance standalone cron: orig=%s got=%s", originalCronNext, got.NextRunAt)
+		}
+		runs := scheduleRuns(t, e, cronRow.ID)
+		if len(runs) != 3 {
+			t.Fatalf("expected 3 runs after due automatic tick, got %d", len(runs))
+		}
+		waitForScheduleRun(t, e, runs[2].ID)
+		e.runtimeFor(mustStandaloneThreadID(t, e, cronRow.ID)).waitIdle(5 * time.Second)
+	})
+
+	t.Run("interval_and_overdue", func(t *testing.T) {
+		e := newTestEngineAt(t, t.TempDir())
+		clk := &fakeClock{t: time.Now().UTC()}
+		e.now = clk.Now
+
+		intervalRow, err := e.CreateSchedule(ScheduleInput{
+			Kind: store.ScheduleStandalone, Title: "Hourly check",
+			Prompt: scheduleWaitPrompt, EveryS: 3600,
+			CreatedBy: store.ScheduleCreatedHuman,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		originalIntervalNext := intervalRow.NextRunAt
+		clk.Advance(5 * time.Minute)
+		turn, err := e.RunScheduleNow(intervalRow.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForScheduleRun(t, e, turn.ScheduleRunID)
+		e.runtimeFor(turn.ThreadID).waitIdle(5 * time.Second)
+		gotInterval, err := e.GetSchedule(intervalRow.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !gotInterval.NextRunAt.Equal(originalIntervalNext) {
+			t.Fatalf("manual run shifted standalone interval next_run_at: got %s, want %s", gotInterval.NextRunAt, originalIntervalNext)
+		}
+
+		// Manual Run now on an already-overdue standalone schedule advances past now so the ticker will not double-fire.
+		clk.Advance(originalIntervalNext.Add(10 * time.Minute).Sub(clk.Now()))
+		turn, err = e.RunScheduleNow(intervalRow.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitForScheduleRun(t, e, turn.ScheduleRunID)
+		e.runtimeFor(turn.ThreadID).waitIdle(5 * time.Second)
+		gotOverdue, err := e.GetSchedule(intervalRow.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantAfterOverdue := clk.Now().Add(time.Hour)
+		if !gotOverdue.NextRunAt.Equal(wantAfterOverdue) {
+			t.Fatalf("overdue manual run next_run_at=%s, want %s", gotOverdue.NextRunAt, wantAfterOverdue)
+		}
+	})
+}
+
+func mustStandaloneThreadID(t *testing.T, e *Engine, scheduleID string) string {
+	t.Helper()
+	th, err := e.Store().StandaloneFindingsThread(scheduleID, "")
+	if err != nil || th == nil {
+		t.Fatalf("missing standalone thread for %s: %v", scheduleID, err)
+	}
+	return th.ID
+}
