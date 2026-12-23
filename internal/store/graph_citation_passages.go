@@ -169,3 +169,44 @@ func graphJSONCitationPassages(text string, add func(string, int, string)) bool 
 	}
 	return decoder.Decode(new(json.RawMessage)) == io.EOF
 }
+
+const maxGraphPassageBodyBytes = 32 * 1024
+
+// Spend the former four-result allowance in request order (newest first).
+// A short result leaves room for earlier evidence. Never truncate or remap a
+// selector, and never expand providers' out-of-scope or unpaired results.
+func offerGraphModelPassages(sources []GraphEvidenceSource, calls []string, body func(string) string) {
+	const priorResults = 4
+	bytesLeft, choicesLeft := priorResults*graphPassageTextBudget, priorResults*graphPassageLimit
+	scanLeft := priorResults * maxGraphPassageBodyBytes
+	byCall := make(map[string]*GraphEvidenceSource, len(sources))
+	for i := range sources {
+		if id := sources[i].ToolCallID; id != "" {
+			byCall[id] = &sources[i]
+		}
+	}
+	for _, id := range calls {
+		source := byCall[id]
+		if source == nil {
+			continue
+		}
+		delete(byCall, id)
+		if bytesLeft == 0 || choicesLeft == 0 {
+			break
+		}
+		text := body(id)
+		if text == "" || len(text) > scanLeft {
+			continue
+		}
+		scanLeft -= len(text)
+		window := GraphCitationSource{ThreadID: source.evidence.ThreadID, TurnID: source.evidence.TurnID, Seq: source.Ref, Text: text}
+		for _, part := range graphToolCitationPassages(window, source.Ref) {
+			if choicesLeft == 0 || len(part.Text) > bytesLeft {
+				break
+			}
+			source.Passages = append(source.Passages, part)
+			bytesLeft -= len(part.Text)
+			choicesLeft--
+		}
+	}
+}

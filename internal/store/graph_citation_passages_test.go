@@ -284,3 +284,48 @@ func TestGraphOffersNeighboringRecordsWithinTheExistingTextBudget(t *testing.T) 
 		t.Fatalf("the menu used %d text bytes, budget is %d", bytes, graphPassageTextBudget)
 	}
 }
+
+func TestGraphModelPassageBudget(t *testing.T) {
+	full := strings.Repeat("x", graphPassageTextBudget)
+	many := strings.Repeat("x\n", graphPassageLimit)
+	padded := strings.Repeat(" ", maxGraphPassageBodyBytes-2) + "a"
+	for _, tc := range []struct {
+		name   string
+		bodies []string
+		want   []int
+	}{
+		{"text exhausted", []string{full, full, full, full, "z"}, []int{6, 6, 6, 6, 0}},
+		{"no partial selectors", []string{full, full, full, full[1:], "ab", "c"}, []int{6, 6, 6, 6, 0, 1}},
+		{"choices exhausted", []string{many, many, many, many, "z"}, []int{12, 12, 12, 12, 0}},
+		{"choice boundary", []string{many, many, many, "x", many}, []int{12, 12, 12, 1, 11}},
+		{"body scan", []string{"", padded, padded, padded, padded, "abcde", "z"}, []int{0, 1, 1, 1, 1, 0, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sources := make([]GraphEvidenceSource, len(tc.bodies))
+			calls := []string{"", "missing"}
+			bodies := map[string]string{}
+			for i, body := range tc.bodies {
+				id := fmt.Sprint(i)
+				ref := int64(len(sources) - i)
+				sources[ref-1] = GraphEvidenceSource{ToolCallID: id, Ref: ref, evidence: graph.Evidence{ThreadID: "t", TurnID: "r", Seq: ref}}
+				calls = append(calls, id, id)
+				bodies[id] = body
+			}
+			offerGraphModelPassages(sources, calls, func(id string) string {
+				body, ok := bodies[id]
+				if !ok {
+					t.Fatalf("duplicate or ineligible read %q", id)
+				}
+				delete(bodies, id)
+				return body
+			})
+			for i, n := range tc.want {
+				s := sources[len(sources)-1-i]
+				all := graphToolCitationPassages(GraphCitationSource{ThreadID: "t", TurnID: "r", Seq: s.Ref, Text: tc.bodies[i]}, s.Ref)
+				if len(s.Passages) != n || (n > 0 && !reflect.DeepEqual(s.Passages, all[:n])) {
+					t.Errorf("result %d got %d passages, want %d unchanged selectors", i, len(s.Passages), n)
+				}
+			}
+		})
+	}
+}
