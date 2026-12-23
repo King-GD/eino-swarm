@@ -26,6 +26,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Replaced the clipped `focus-within` border ring on deep-linked settings rows
+  with a brief edge-to-edge wash when jumping to an anchor, and kept focused
+  settings inputs free of extra accent borders or outlines beyond the text
+  caret.
+
 - Work graph updates report up to four citation problems together. The
   agent can correct a finding and a to-do in one retry, with separate
   guidance for missing and repeated quotes.
