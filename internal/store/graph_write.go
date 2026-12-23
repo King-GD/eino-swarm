@@ -248,7 +248,7 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 	for i, in := range batch.Subjects {
 		citations, err := w.selectItemEvidence(in.Citations)
 		if err != nil {
-			return fmt.Errorf("subjects[%d]: %w", i, err)
+			return w.itemCitationError(batch, "subjects", i, err)
 		}
 		in.Citations = citations
 		res, err := w.subject(graph.ClassifyRepositorySubject(in))
@@ -270,7 +270,7 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		}
 		citations, err := w.selectItemEvidence(in.Citations)
 		if err != nil {
-			return fmt.Errorf("todos[%d]: %w", i, err)
+			return w.itemCitationError(batch, "todos", i, err)
 		}
 		in.Citations = citations
 		res, err := w.todo(in)
@@ -290,7 +290,7 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		}
 		citations, err := w.selectItemEvidence(in.Citations)
 		if err != nil {
-			return fmt.Errorf("links[%d]: %w", i, err)
+			return w.itemCitationError(batch, "links", i, err)
 		}
 		in.Citations = citations
 		res, err := w.link(in)
@@ -309,7 +309,7 @@ func (w *graphWriter) apply(batch graph.Batch) error {
 		}
 		citations, err := w.selectItemEvidence(in.Citations)
 		if err != nil {
-			return fmt.Errorf("link_edits[%d]: %w", i, err)
+			return w.itemCitationError(batch, "link_edits", i, err)
 		}
 		res, err := w.reviseLink(graph.LinkInput{ID: in.ID, Version: in.Version, Status: in.Status, Attrs: in.Attrs, Citations: citations})
 		if err != nil {

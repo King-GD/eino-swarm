@@ -308,10 +308,24 @@ quote must occur once in the chosen passage and any separate source reference
 must agree with the ID. The host revalidates the exact source and byte range.
 Passage text is available to the calling model and omitted from graph tool
 diagnostics and persisted tool payloads.
-For a mismatched passage or missing or non-unique quote on a verified source, the
-refusal identifies the item and citation index and offers the same bounded
-passages as a source lookup. A missing or ineligible source yields no
-excerpts. Copy the offered passage ID only if its text supports the item.
+If the original passage ID is no longer visible, look up the source before
+writing. A direct quote can match both a command and its output. Choose the
+passage that proves the claim.
+
+For a mismatched passage or missing or non-unique quote on a verified source,
+the refusal identifies the item and citation index, distinguishes a missing
+literal from repeated text and offers the same passages as a source lookup.
+After this first failure an ordinary write checks up to 16 more citations in
+write order. Empty or oversized citation lists each consume one check.
+The optional `also_check` list identifies up to three more selection errors
+by path, reason and source ref. Each verified source provides excerpts once
+per reply. A missing or ineligible source yields no excerpts. These checks
+only diagnose citations. When a refused source is too old to establish a
+to-do status change on its own, the reply identifies the sequence number
+that new evidence must exceed. The checks do not apply later changes or
+validate versions.
+Correct the reported selections together and resubmit the supported batch.
+Copy an offered passage ID only if its text supports the item.
 The host checks the complete call and result within the caller's conversation,
 agent generation and receipt scope before storing the citation. A missing,
 invalid, or ambiguous required citation refuses the batch atomically.

@@ -3599,8 +3599,11 @@ Each ordinary manager run has a bounded map from short passage IDs to full
 selectors. It holds no excerpts. The writer hashes the submitted selector
 for receipt replay, expands exact matches and verifies the original source
 and range in storage. An invalid selection from a verified source can return
-the same bounded choices as a scoped source read. Diagnostic copies omit
-the excerpts.
+the same bounded choices as a scoped source read. On that refusal the
+ordinary writer checks a bounded number of later citations in the same
+transaction, sharing its verified source cache. It returns up to three more
+selection errors without applying later changes. The tool offers selectors
+once per source. Diagnostic copies omit all excerpts.
 When the model already has a tool result whose receipt is still being saved,
 the adapter waits briefly for publication and verifies it in storage before
 including its ref.

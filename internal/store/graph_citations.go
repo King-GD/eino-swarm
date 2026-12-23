@@ -38,6 +38,9 @@ type verifiedGraphSource struct {
 type GraphCitationError struct {
 	SourceRef int64
 	Passages  []GraphCitationPassage `json:"-"`
+	AlsoCheck []GraphCitationIssue   `json:"-"`
+	index     int
+	reason    string
 	cause     error
 }
 
@@ -49,8 +52,8 @@ func (w *graphWriter) citationRefusal(index int, ref int64, source verifiedGraph
 		return fmt.Errorf("%w: %s", graph.ErrInvalid, reason)
 	}
 	return &GraphCitationError{
-		SourceRef: ref,
-		Passages:  graphToolCitationPassages(source.window, ref),
+		SourceRef: ref, index: index, reason: reason,
+		Passages: graphToolCitationPassages(source.window, ref),
 		cause: fmt.Errorf(`%w: citations[%d]: %s. Choose a supporting passage from this result or read_graph({"sources":true,"source_ref":%d}). Copy only its passage ID into the citation. Omit an unsupported item`,
 			graph.ErrInvalid, index, reason, ref),
 	}
@@ -138,7 +141,15 @@ func (w *graphWriter) selectItemEvidence(citations []graph.Citation) ([]graph.Ci
 				start, quote = graphEncodedQuoteSpan(windowText, quote)
 			}
 			if start < 0 || strings.Contains(windowText[start+1:], quote) {
-				return nil, w.citationRefusal(i, ref, source, fmt.Sprintf("a quote must occur exactly once in source ref %d's selected window", ref))
+				reason := fmt.Sprintf("a quote must occur exactly once in source ref %d's selected window", ref)
+				if w.caller.ToolEvidenceOnly {
+					if start < 0 {
+						reason += " (exact text not found)"
+					} else {
+						reason += " (text occurs more than once)"
+					}
+				}
+				return nil, w.citationRefusal(i, ref, source, reason)
 			}
 		}
 		start += windowStart
@@ -339,7 +350,7 @@ func (w *graphWriter) verifyCitationTurn(turnID string) error {
 	return nil
 }
 
-func (w *graphWriter) requireNewerEvidence(prior ...[]graph.Evidence) error {
+func (w *graphWriter) latestEvidenceSeq(prior ...[]graph.Evidence) int64 {
 	var latest int64
 	for _, citations := range prior {
 		for _, evidence := range citations {
@@ -348,8 +359,16 @@ func (w *graphWriter) requireNewerEvidence(prior ...[]graph.Evidence) error {
 			}
 		}
 	}
+	return latest
+}
+
+func (w *graphWriter) requireNewerEvidence(prior ...[]graph.Evidence) error {
+	latest := w.latestEvidenceSeq(prior...)
 	if w.hasNewerEvidence(latest) {
 		return nil
+	}
+	if w.caller.ToolEvidenceOnly && w.caller.RequireItemCitations && latest > 0 {
+		return fmt.Errorf("%w: a correction needs newer evidence from this task. Cite a supporting result newer than source ref %d", graph.ErrConflict, latest)
 	}
 	return fmt.Errorf("%w: a correction needs newer evidence from this task", graph.ErrConflict)
 }
