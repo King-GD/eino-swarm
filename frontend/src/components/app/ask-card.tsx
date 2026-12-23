@@ -1,3 +1,4 @@
+import { Check } from "lucide-react"
 import { useId, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 
@@ -30,7 +31,13 @@ export function PendingAskDock() {
   )
 }
 
-export function AskCardView({ card, turnId }: { card: AskCard; turnId?: string }) {
+type AskCardProps = { card: AskCard; turnId?: string }
+
+export function AskCardView(props: AskCardProps) {
+  return props.card.pending ? <AskForm {...props} /> : <AnsweredQuestions card={props.card} />
+}
+
+function AskForm({ card, turnId }: AskCardProps) {
   const t = useT()
   const answerAsk = useApp((s) => s.answerAsk)
   const [picks, setPicks] = useState<Record<string, string>>({})
@@ -87,71 +94,75 @@ export function AskCardView({ card, turnId }: { card: AskCard; turnId?: string }
   return (
     <div
       data-testid="ask-card"
-      className={cn(
-        "relative my-3 w-full rounded-2xl border bg-card p-4 shadow-md",
-        card.pending && "border-[var(--ask-card-border,hsl(var(--ask)))]",
-      )}
+      className="relative my-3 w-full rounded-2xl border border-[var(--ask-card-border,hsl(var(--ask)))] bg-card p-4 shadow-md"
     >
       <div className="flex items-center gap-2">
-        {card.pending ? <AskMark className="size-3.5" pulse={false} /> : null}
-        <p
-          className={cn(
-            "text-(length:--chrome-font-size)",
-            card.pending ? "font-medium text-ask" : "text-muted-foreground",
-          )}
-        >
-          {card.pending ? t("ask.needsYou") : t(completeAskAnswers(card.questions, card.answers) ? "ask.answered" : "ask.unanswered")}
-        </p>
+        <AskMark className="size-3.5" pulse={false} />
+        <p className="text-(length:--chrome-font-size) font-medium text-ask">{t("ask.needsYou")}</p>
       </div>
-      {card.pending ? (
-        <p className="mt-1 text-xs text-muted-foreground">{t("ask.hint")}</p>
-      ) : null}
-      {card.pending ? (
-        <form
-          className="mt-3 flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit()
-          }}
-        >
-          {card.questions.map((q) => (
-            <AskQuestionBlock
-              key={q.id}
-              question={q}
-              pickId={picks[q.id]}
-              otherText={other[q.id] ?? ""}
-              busy={busy}
-              onPick={(optionId) => pick(q.id, optionId)}
-              onOther={(text) =>
-                setOther((prev) => ({ ...prev, [q.id]: text }))
-              }
-            />
-          ))}
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              disabled={busy || !ready}
-              data-testid="ask-submit"
-            >
-              {t("ask.submit")}
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <div className="mt-3 flex flex-col gap-3">
-          {card.questions.map((q) => (
-            <div key={q.id} className="rounded-xl border bg-background px-4 py-3">
-              {q.header ? (
-                <p className="text-xs text-muted-foreground"><StaticMarkdown text={q.header} inline /></p>
-              ) : null}
-              <div className="md wrap-anywhere text-(length:--chrome-font-size) font-medium"><StaticMarkdown text={q.prompt} /></div>
-              <p className="mt-2 text-(length:--chrome-font-size) text-muted-foreground">
-                <StaticMarkdown text={card.answers?.[q.id] ?? ""} inline />
-              </p>
-            </div>
-          ))}
+      <p className="mt-1 text-xs text-muted-foreground">{t("ask.hint")}</p>
+      <form
+        className="mt-3 flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        {card.questions.map((q) => (
+          <AskQuestionBlock
+            key={q.id}
+            question={q}
+            pickId={picks[q.id]}
+            otherText={other[q.id] ?? ""}
+            busy={busy}
+            onPick={(optionId) => pick(q.id, optionId)}
+            onOther={(text) =>
+              setOther((prev) => ({ ...prev, [q.id]: text }))
+            }
+          />
+        ))}
+        <div className="flex justify-end">
+          <Button
+            type="submit"
+            disabled={busy || !ready}
+            data-testid="ask-submit"
+          >
+            {t("ask.submit")}
+          </Button>
         </div>
-      )}
+      </form>
+    </div>
+  )
+}
+
+function AnsweredQuestions({ card }: { card: AskCard }) {
+  const t = useT()
+  const answered = completeAskAnswers(card.questions, card.answers)
+  return (
+    <div data-testid="ask-card" className="my-2 w-full rounded-xl border bg-card px-4 py-3 text-(length:--chrome-font-size)">
+      <p className="mb-1 text-xs text-muted-foreground">{t(answered ? "ask.answered" : "ask.unanswered")}</p>
+      <dl className="divide-y wrap-anywhere">
+        {card.questions.map((q) => {
+          const answer = card.answers?.[q.id]
+          const choice = q.options.find((o) => o.id !== ASK_OTHER_ID && o.label === answer)
+          return (
+            <div key={q.id} className="py-2 first:pt-0 last:pb-0">
+              <dt>
+                {q.header && <p className="text-xs text-muted-foreground"><StaticMarkdown text={q.header} inline /></p>}
+                <div className="md"><StaticMarkdown text={q.prompt} /></div>
+              </dt>
+              {answered && (
+                <dd className="mt-1 flex items-start gap-2 font-medium">
+                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+                  <span className="min-w-0 whitespace-pre-wrap">
+                    {choice ? <StaticMarkdown text={choice.label} inline /> : answer}
+                  </span>
+                </dd>
+              )}
+            </div>
+          )
+        })}
+      </dl>
     </div>
   )
 }

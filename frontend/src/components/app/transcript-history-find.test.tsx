@@ -298,6 +298,7 @@ it.each(
           answers: { region: selected.label, timing: "Wait for the canary" },
         },
       },
+      { ...common, id: "work", seq: 3, kind: "reasoning", text: "Reviewing traffic" },
       { ...common, id: "answer", seq: 4, kind: "answer", text: "Deployment complete" },
     ]
     const running = status === "running"
@@ -319,16 +320,24 @@ it.each(
     )
     const view = render(transcript(""))
     const fold = screen.getByTestId(running ? "work-fold" : "turn-process")
-    if (running) {
-      expect(fold).toHaveAttribute("aria-expanded", "true")
-      expect(screen.queryByTestId("ask-card")).not.toBeInTheDocument()
-      fireEvent.click(fold)
+    const checkAnswers = () => {
+      const card = screen.getByTestId("ask-card")
+      expect(card).toBeVisible()
+      expect(card).toHaveTextContent("Which cluster should receive traffic?")
+      expect(card).toHaveTextContent(selected.label)
+      expect(card).toHaveTextContent("When should traffic move?")
+      expect(card).toHaveTextContent("Wait for the canary")
+      expect(card).not.toHaveTextContent("Southern cluster")
+      expect(card.querySelector("button, textarea")).toBeNull()
     }
+    checkAnswers()
+    if (running) fireEvent.click(fold)
     expect(fold).toHaveAttribute("aria-expanded", "false")
+    checkAnswers()
 
     view.rerender(transcript(query))
-    expect(fold).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByTestId("ask-card")).toBeVisible()
+    expect(fold).toHaveAttribute("aria-expanded", "false")
+    checkAnswers()
     await waitFor(() => expect(onFindCount).toHaveBeenLastCalledWith(1))
 
     view.rerender(transcript("southern cluster"))
