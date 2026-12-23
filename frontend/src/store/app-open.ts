@@ -5,7 +5,7 @@ import { deskDest, listDestForThread, setDeskDest } from "@/lib/desk-nav"
 import { LIBRARY_ID } from "@/lib/library"
 import { subscribeEvents, type StreamHandlers } from "@/lib/stream"
 import type { TranscriptState } from "@/lib/transcript"
-import { setThreadRunning, upsertThread } from "@/lib/thread-title"
+import { keepThreadPin, setThreadRunning, upsertThread, type PinRead } from "@/lib/thread-title"
 import { logPageSize, type ThreadLog } from "@/lib/thread-log"
 import type { SwarmEvent, Thread, ThreadStatus } from "@/lib/types"
 import { queueEvent } from "./app-stream"
@@ -32,12 +32,19 @@ function afterCollectionDecline(status: ThreadStatus, transcript: TranscriptStat
 
 /** An opening snapshot may fill unchanged metadata, but cannot undo a live
  *  title, goal, completion or context mutation that arrived during its read. */
-function mergeOpenedThread(incoming: Thread, current: Thread | undefined, baseline: Thread | undefined, advanced: boolean): Thread {
+function mergeOpenedThread(
+  incoming: Thread, current: Thread | undefined, baseline: Thread | undefined, advanced: boolean, pinRead: PinRead,
+): Thread {
   if (!current) return incoming
   const merged = { ...current }
   for (const key of Object.keys(incoming) as Array<keyof Thread>) {
+    if (key === "pinned" || key === "pinned_at") continue
     if (current[key] !== baseline?.[key] || (advanced && key === "context_chars")) continue
     Object.assign(merged, { [key]: incoming[key] })
+  }
+  if (!keepThreadPin(current, baseline, pinRead)) {
+    merged.pinned = incoming.pinned
+    merged.pinned_at = incoming.pinned_at
   }
   return merged
 }
@@ -67,7 +74,7 @@ export async function loadOpenedThread(
   }
 
   const detail = api.thread(id).then(({ thread, status, usage }) => {
-    if (!current()) return
+    if (!current() || get().threadPins.generation !== baseline.threadPins.generation) return
     if (!keepList && deskDest() === guess) setDeskDest(listDestForThread(thread.project_id))
     set((s) => {
       const rewound = s.transcript.rewindCut !== baseline.transcript.rewindCut
@@ -81,7 +88,9 @@ export async function loadOpenedThread(
         openedStatus = { ...openedStatus, goal_verification: verification }
       }
       const effectiveStatus = askStatusFromTranscript(s.transcript, openedStatus)
-      const merged = mergeOpenedThread(thread, s.threads.find((row) => row.id === id), originalThread, stale)
+      const merged = mergeOpenedThread(thread, s.threads.find((row) => row.id === id), originalThread, stale, {
+        before: baseline.threadPins.versions, current: s.threadPins.versions,
+      })
       return {
         status: effectiveStatus,
         ...(s.usage === baseline.usage && !rewound ? { usage } : {}),

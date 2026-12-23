@@ -1,52 +1,110 @@
-import { ChevronDown, ChevronRight, Info, Wrench } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { Camera, ChevronLeft, ChevronRight, Code, FilePenLine, FilePlus2, FileText, Globe, Info, Plug, Search, Settings as SettingsIcon, Terminal, Wrench, X } from "lucide-react"
+import { useEffect, useId, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type RefObject } from "react"
 
-import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { api } from "@/lib/api"
 import { builtinToolCopy } from "@/lib/builtin-tool-copy"
-import { openSettings } from "@/store/settings-sheet"
-import { switchingComposerPopup, useComposerPopup } from "@/lib/use-composer-popup"
 import { filterRemoteTools, toolHoverText, toolMenuMatches, toolMenuQuery } from "@/lib/composer-menu"
-import { chromeTypeClass } from "@/lib/chrome-type"
-import { cn } from "@/lib/utils"
 import type { MCPServerView } from "@/lib/mcp-settings"
 import { catalogToolOn, mcpToolOn, withCatalogTool, withMCPTool } from "@/lib/tool-toggle"
 import type { Settings, ToolDescriptor } from "@/lib/types"
 import { useT } from "@/lib/use-t"
+import { cn } from "@/lib/utils"
 
 type RemoteTool = { name: string; description: string }
-type RemoteCatalog = { status: "loading" | "ready" | "error"; tools: RemoteTool[] }
+type RemoteCatalog = { status: "ready" | "error"; tools: RemoteTool[] }
+type PendingSwitch =
+  | { tool: ToolDescriptor; on: boolean }
+  | { serverId: string; name: string; on: boolean }
 
-function ToolHint({ label, text }: { label: string; text: string }) {
-  if (!text.trim()) return null
+// Icons decorate catalog entries. The API still controls which entries exist.
+const builtinIcons = new Map([
+  ["read", FileText], ["write", FilePlus2], ["edit", FilePenLine], ["exec", Terminal],
+  ["web_search", Search], ["web_fetch", Globe], ["python_runner", Code], ["screenshot", Camera],
+])
+
+const toolSwitchSelector = '[role="menuitemcheckbox"]'
+const menuItemSelector = `[role="menuitem"], ${toolSwitchSelector}`
+
+function navigateToolRows(event: KeyboardEvent<HTMLDivElement>) {
+  const { key, currentTarget, target } = event
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key) || event.nativeEvent.isComposing) return
+  const items = Array.from(currentTarget.querySelectorAll<HTMLElement>(menuItemSelector))
+  const active = (target as HTMLElement).closest<HTMLElement>(menuItemSelector)
+  const index = active ? items.indexOf(active) : -1
+  if (index < 0) return
+  const offset = key === "ArrowDown" ? 1 : -1
+  const next = key === "Home" ? 0 : key === "End" ? items.length - 1 : (index + offset + items.length) % items.length
+  event.preventDefault()
+  items[next].focus()
+}
+
+type ToolRowProps = {
+  title: string
+  detail: string
+  description: string
+  label: string
+  checked: boolean
+  icon: typeof Wrench
+  onChange: (checked: boolean) => void
+}
+
+function ToolRows({ label, rows }: { label: string; rows: ToolRowProps[] }) {
+  const [focused, setFocused] = useState<{ label: string; info: boolean }>()
+  const tabStop = rows.find((row) => row.label === focused?.label) ?? rows[0]
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          className="shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
-          onPointerDown={(event) => event.stopPropagation()}
-          onPointerUp={(event) => event.stopPropagation()}
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") event.stopPropagation()
-          }}
-        >
-          <Info className="size-3" />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="z-[90] max-w-64 whitespace-pre-line text-left">{text}</TooltipContent>
-    </Tooltip>
+    <div role="menu" aria-label={label} onKeyDown={navigateToolRows}>
+      {rows.map((row) => (
+        <ToolRow
+          key={row.label}
+          {...row}
+          tabStop={row === tabStop ? (focused?.label === row.label && focused.info && row.description ? "info" : "switch") : undefined}
+          onFocus={(info) => setFocused({ label: row.label, info })}
+        />
+      ))}
+    </div>
+  )
+}
+
+function ToolRow({ title, detail, description, label, checked, icon: Icon, onChange, tabStop, onFocus }: ToolRowProps & {
+  tabStop?: "switch" | "info"
+  onFocus: (info: boolean) => void
+}) {
+  const id = useId()
+  return (
+    <div role="none" className="flex min-w-0 items-center gap-1 rounded-md px-2 py-1.5 hover:bg-accent/50">
+      <label htmlFor={id} aria-hidden="true" className="flex min-w-0 cursor-pointer items-center gap-2 text-xs">
+        <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="truncate">{title}</span>
+      </label>
+      {description.trim() ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button" role="menuitem" aria-label={detail}
+              tabIndex={tabStop === "info" ? 0 : -1} onFocus={() => onFocus(true)}
+              className="shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+            >
+              <Info aria-hidden className="size-3" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="z-[90] max-w-64 whitespace-pre-line text-left">{description}</TooltipContent>
+        </Tooltip>
+      ) : null}
+      <Switch
+        id={id}
+        size="sm"
+        role="menuitemcheckbox"
+        aria-label={label}
+        tabIndex={tabStop === "switch" ? 0 : -1}
+        onFocus={() => onFocus(false)}
+        checked={checked}
+        onCheckedChange={onChange}
+        className="ml-auto"
+      />
+    </div>
   )
 }
 
@@ -55,179 +113,158 @@ function GroupToggle({ label, open, onToggle }: { label: string; open: boolean; 
     <button
       type="button"
       aria-expanded={open}
-      className="flex w-full items-center gap-1 rounded-sm px-2 py-1.5 text-left text-xs font-medium text-foreground hover:bg-accent"
+      className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-xs font-medium text-foreground hover:bg-accent"
       onClick={onToggle}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") event.stopPropagation()
-      }}
     >
-      <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+      <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
       <span className="truncate">{label}</span>
     </button>
   )
 }
 
-/** Built-in tools and each remote MCP tool, sent on the next model request.
- *  `open` is controlled when the composer also owns the thinking menu, so the
- *  two popovers cannot sit on top of each other. */
-export function ComposerTools({
-  disabled,
-  open: controlledOpen,
-  onOpenChange,
-}: {
-  disabled?: boolean
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
+export function ComposerTools({ id, filterRef, writes, onBack, onSettings, onPointerEnter, onPointerLeave, onInteract, style }: {
+  id: string
+  filterRef: RefObject<HTMLInputElement | null>
+  writes: { tail: Promise<boolean>; pending: number }
+  onBack?: () => void
+  onSettings: () => void
+  onPointerEnter?: ComponentProps<"section">["onPointerEnter"]
+  onPointerLeave?: ComponentProps<"section">["onPointerLeave"]
+  onInteract: () => void
+  style?: CSSProperties
 }) {
   const t = useT()
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const filterRef = useRef<HTMLInputElement>(null)
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
-  const open = controlledOpen ?? uncontrolledOpen
-  const openRef = useRef(open)
   const [query, setQuery] = useState("")
   const [folded, setFolded] = useState<Record<string, boolean>>({})
-  const placement = useComposerPopup(open, triggerRef)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<"composer.toolsLoadFailed" | "composer.toolsSaveFailed">()
   const [catalog, setCatalog] = useState<ToolDescriptor[]>([])
-  const [toolSettings, setToolSettings] = useState<Settings["tools"]>()
-  const [servers, setServers] = useState<MCPServerView[]>([])
+  const [savedTools, setSavedTools] = useState<Settings["tools"]>()
+  const [savedServers, setSavedServers] = useState<MCPServerView[]>([])
   const [remote, setRemote] = useState<Record<string, RemoteCatalog>>({})
-  const revision = useRef(0)
-  const inspectRevision = useRef(0)
-  const writes = useRef(Promise.resolve())
-  const inspects = useRef<AbortController[]>([])
-  const openingSettings = useRef(false)
+  const [pending, setPending] = useState(new Map<string, PendingSwitch>())
+  const enabledServerIDs = JSON.stringify(savedServers.filter((server) => server.enabled).map((server) => server.id).sort())
 
-  const stopInspects = () => {
-    inspects.current.forEach((controller) => controller.abort())
-    inspects.current = []
-  }
-
-  useEffect(() => stopInspects, [])
-
-  useEffect(() => {
-    if (openRef.current && !open) {
-      stopInspects()
-      setQuery("")
-    }
-    openRef.current = open
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    // Radix mounts and focuses the menu content after the portal commits.
-    const frame = requestAnimationFrame(() => filterRef.current?.focus({ preventScroll: true }))
-    return () => cancelAnimationFrame(frame)
-  }, [open])
-
-  const enqueue = (job: () => Promise<void>) => {
-    const run = writes.current.then(job, job)
-    writes.current = run.then(() => undefined, () => undefined)
-    return run
-  }
-
-  const inspectEnabled = (list: MCPServerView[]) => {
-    stopInspects()
-    const rev = ++inspectRevision.current
-    const enabled = list.filter((server) => server.enabled)
-    const initial: Record<string, RemoteCatalog> = {}
-    for (const server of enabled) initial[server.id] = { status: "loading", tools: [] }
-    setRemote(initial)
-    for (const server of enabled) {
-      const controller = new AbortController()
-      inspects.current.push(controller)
-      void api.inspectMCPServer(server.id, controller.signal)
-        .then((found) => {
-          if (inspectRevision.current !== rev || controller.signal.aborted) return
-          const tools = (found.tools ?? []).flatMap((tool) => tool.name
-            ? [{ name: tool.name, description: tool.description?.trim() ?? "" }]
-            : [])
-          setRemote((current) => ({ ...current, [server.id]: { status: "ready", tools } }))
-        })
-        .catch(() => {
-          if (inspectRevision.current !== rev || controller.signal.aborted) return
-          setRemote((current) => ({ ...current, [server.id]: { status: "error", tools: [] } }))
-        })
+  // Server replies can contain edits to other tools. Preserve only the latest
+  // unresolved intent for each switch on top of the confirmed snapshots.
+  let toolSettings = savedTools
+  let servers = savedServers
+  for (const change of pending.values()) {
+    if ("tool" in change) {
+      if (toolSettings) toolSettings = withCatalogTool(change.tool, change.on, toolSettings)
+    } else {
+      servers = servers.map((server) => server.id === change.serverId
+        ? { ...server, disabled_tools: withMCPTool(server.disabled_tools, change.name, change.on) }
+        : server)
     }
   }
 
-  const load = () => {
-    const rev = ++revision.current
-    setLoading(true)
-    setError("")
-    void Promise.all([api.tools(), api.mcpServers(), api.settings()])
-      .then(([tools, nextServers, settings]) => {
-        if (revision.current !== rev) return
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    async function load() {
+      try {
+        // A dismissal can unmount the pane while a write is still in flight.
+        await writes.tail
+        if (signal.aborted) return
+        const [tools, list, settings] = await Promise.all([api.tools(), api.mcpServers(), api.settings()])
+        if (signal.aborted) return
         setCatalog(tools.catalog)
-        setServers(nextServers)
-        setToolSettings(settings.tools)
-        inspectEnabled(nextServers)
+        setSavedTools(settings.tools)
+        setSavedServers(list)
+      } catch {
+        if (!signal.aborted) setError("composer.toolsLoadFailed")
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
+    }
+    void load()
+    return () => controller.abort()
+  }, [writes])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    setRemote({})
+    for (const id of JSON.parse(enabledServerIDs) as string[]) {
+      void api.inspectMCPServer(id, signal).then((found) => {
+        if (signal.aborted) return
+        const tools = (found.tools ?? []).flatMap((tool) => tool.name
+          ? [{ name: tool.name, description: tool.description?.trim() ?? "" }] : [])
+        setRemote((current) => ({ ...current, [id]: { status: "ready", tools } }))
+      }).catch(() => {
+        if (!signal.aborted) setRemote((current) => ({ ...current, [id]: { status: "error", tools: [] } }))
       })
-      .catch(() => {
-        if (revision.current === rev) setError(t("composer.toolsLoadFailed"))
+    }
+    return () => controller.abort()
+  }, [enabledServerIDs])
+
+  function enqueue(key: string, change: PendingSwitch, save: () => Promise<void>) {
+    setPending((current) => new Map(current).set(key, change))
+    if (!writes.pending) setError(undefined)
+    // A success later in the same batch must preserve an earlier failure.
+    const previous = writes.pending ? writes.tail : Promise.resolve(true)
+    writes.pending++
+    writes.tail = previous.then(async (earlierSaved) => {
+      let saved = earlierSaved
+      try {
+        await save()
+      } catch {
+        saved = false
+        setError("composer.toolsSaveFailed")
+      }
+      setPending((current) => {
+        if (current.get(key) !== change) return current
+        const next = new Map(current)
+        next.delete(key)
+        return next
       })
-      .finally(() => {
-        if (revision.current === rev) setLoading(false)
-      })
+      writes.pending--
+      return saved
+    })
   }
 
-  const toggleTool = (tool: ToolDescriptor, on: boolean) => {
-    const rev = ++revision.current
-    setToolSettings((current) => current ? withCatalogTool(tool, on, current) : current)
-    setError("")
-    void enqueue(async () => {
+  function toggleTool(tool: ToolDescriptor, on: boolean) {
+    enqueue(JSON.stringify([tool.name]), { tool, on }, async () => {
       try {
         const latest = await api.settings()
+        setSavedTools(latest.tools)
         const saved = await api.saveSettings({ tools: withCatalogTool(tool, on, latest.tools) })
-        if (revision.current === rev) setToolSettings(saved.tools)
-      } catch {
-        setError(t("composer.toolsSaveFailed"))
+        setSavedTools(saved.tools)
+      } catch (error) {
         const fresh = await api.settings().catch(() => undefined)
-        if (fresh && revision.current === rev) setToolSettings(fresh.tools)
+        if (fresh) setSavedTools(fresh.tools)
+        throw error
       }
     })
   }
 
-  const toggleRemote = (server: MCPServerView, name: string, on: boolean) => {
-    const rev = ++revision.current
-    setServers((current) => current.map((item) => item.id === server.id
-      ? { ...item, disabled_tools: withMCPTool(item.disabled_tools, name, on) }
-      : item))
-    setError("")
-    void enqueue(async () => {
+  function toggleRemote(serverId: string, name: string, on: boolean) {
+    enqueue(JSON.stringify([serverId, name]), { serverId, name, on }, async () => {
       try {
         const latest = await api.mcpServers()
-        const current = latest.find((item) => item.id === server.id)
-        if (!current) throw new Error("missing")
+        setSavedServers(latest)
+        const current = latest.find((item) => item.id === serverId)
+        if (!current) throw new Error("MCP server no longer exists")
         const saved = await api.saveMCPServer({
           id: current.id, name: current.name, transport: current.transport,
           command: current.command, args: current.args, url: current.url,
           enabled: current.enabled, timeout_seconds: current.timeout_seconds,
           disabled_tools: withMCPTool(current.disabled_tools, name, on),
         })
-        if (revision.current === rev) {
-          setServers((list) => list.map((item) => item.id === saved.id ? saved : item))
-        }
-      } catch {
-        setError(t("composer.toolsSaveFailed"))
+        setSavedServers(latest.map((item) => item.id === serverId ? saved : item))
+      } catch (error) {
         const fresh = await api.mcpServers().catch(() => undefined)
-        if (fresh && revision.current === rev) setServers(fresh)
+        if (fresh) setSavedServers(fresh)
+        throw error
       }
     })
   }
 
-  const groupOpen = (id: string, fallback: boolean) => {
-    if (Object.hasOwn(folded, id)) return folded[id]
-    if (toolMenuQuery(query) !== "") return true
-    return fallback
-  }
-  const toggleGroup = (id: string, fallback: boolean) => {
-    setFolded((current) => {
-      const open = Object.hasOwn(current, id) ? current[id] : toolMenuQuery(query) !== "" || fallback
-      return { ...current, [id]: !open }
-    })
+  const filtering = toolMenuQuery(query) !== ""
+  const groupOpen = (key: string, fallback: boolean) => folded[key] ?? (filtering || fallback)
+  const toggleGroup = (key: string, fallback: boolean) => {
+    setFolded((current) => ({ ...current, [key]: !groupOpen(key, fallback) }))
   }
 
   const builtin = catalog.flatMap((tool) => {
@@ -235,129 +272,106 @@ export function ComposerTools({
     return toolMenuMatches(query, [title, tool.title, tool.name]) ? [{ tool, title, summary }] : []
   })
   const enabledServers = servers.filter((server) => server.enabled)
-  const waiting = enabledServers.some((server) => remote[server.id]?.status === "loading")
+  const waiting = enabledServers.some((server) => !remote[server.id])
   const remoteGroups = enabledServers.flatMap((server) => {
     const found = remote[server.id]
     const label = server.name || server.id
     const filtered = filterRemoteTools(found?.tools ?? [], query, label, server.id)
-    const pending = found?.status !== "ready"
-    const showPending = pending && (toolMenuQuery(query) === "" || toolMenuMatches(query, [label, server.id]))
-    if (!filtered.shown && !showPending) return []
+    if (!filtered.shown) return []
     return [{ server, label, found, tools: filtered.tools }]
   })
-  const showNoMatch = toolMenuQuery(query) !== "" && builtin.length === 0 && remoteGroups.length === 0 && !waiting && !loading
-
-  const changeOpen = (next: boolean) => {
-    onOpenChange?.(next)
-    if (controlledOpen === undefined) setUncontrolledOpen(next)
-    if (next) load()
-    else {
-      stopInspects()
-      setQuery("")
-    }
-  }
+  const showNoMatch = filtering && builtin.length === 0 && remoteGroups.length === 0 && !waiting && !loading && error !== "composer.toolsLoadFailed"
 
   return (
-    <DropdownMenu modal={false} open={open} onOpenChange={changeOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          ref={triggerRef}
-          variant="ghost"
-          size="sm"
-          disabled={disabled}
-          data-testid="composer-tools"
-          aria-label={t("composer.tools")}
-          className={cn(chromeTypeClass, "composer-picker shrink-0")}
-        >
-          <Wrench />
-          {t("composer.tools")}<ChevronDown />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        side={placement.side}
-        data-composer-popup="tools"
-        align="start"
-        collisionPadding={8}
-        sideOffset={placement.sideOffset}
-        // Radix sets the variable after the first measure; unset, min() is
-        // invalid, max-height drops to none and a long list flips below.
-        style={{ maxHeight: `min(${placement.maxHeight}px, var(--radix-dropdown-menu-content-available-height, ${placement.maxHeight}px))` }}
-        data-testid="composer-tools-menu"
-        onCloseAutoFocus={(event) => {
-          if (!openingSettings.current && !switchingComposerPopup(triggerRef.current, "tools")) return
-          openingSettings.current = false
-          event.preventDefault()
-        }}
-        className="z-[80] flex w-80 flex-col overflow-hidden p-0"
-      >
-        <div className="space-y-1.5 border-b px-2 py-2">
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      data-testid="composer-tools-menu"
+      data-placement={onBack ? "drill-in" : "side"}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onFocus={onInteract}
+      onPointerDown={onInteract}
+      style={style}
+      className="composer-add-surface flex flex-col overflow-hidden"
+    >
+      <div className="shrink-0 space-y-1.5 border-b px-2 py-2">
+        <div className="flex min-h-6 items-center gap-1 px-0.5">
+          {onBack ? (
+            <button type="button" aria-label={t("composer.addBack")} onClick={onBack} className="rounded-md p-1 hover:bg-accent">
+              <ChevronLeft aria-hidden className="size-4" />
+            </button>
+          ) : null}
+          <h2 id={`${id}-title`} className="text-sm font-semibold">{t("composer.tools")}</h2>
+        </div>
+        <div className="relative">
+          <Search aria-hidden className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={filterRef}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setFolded({})
+            }}
             onKeyDown={(event) => {
-              if (event.key === "ArrowDown") {
-                const menu = filterRef.current?.closest("[role=menu]")
-                menu?.querySelector<HTMLElement>("[role=menuitemcheckbox]")?.focus()
-                event.preventDefault()
-              }
-              if (event.key !== "Escape") event.stopPropagation()
+              if (event.key !== "ArrowDown" || event.nativeEvent.isComposing) return
+              event.currentTarget.closest("section")?.querySelector<HTMLElement>(toolSwitchSelector)?.focus()
+              event.preventDefault()
             }}
             placeholder={t("composer.toolsSearch")}
             aria-label={t("composer.toolsSearch")}
             autoComplete="off"
-            className="h-8 px-2 text-xs"
+            className="h-8 pl-7 pr-7 text-xs"
           />
-          <p className="px-0.5 text-xs text-muted-foreground">{t("composer.toolsHint")}</p>
-          {error ? <p role="alert" className="px-0.5 text-xs text-destructive">{error}</p> : null}
+          {query ? (
+            <button
+              type="button"
+              aria-label={t("composer.toolsClearSearch")}
+              className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+              onClick={() => {
+                setQuery("")
+                setFolded({})
+                filterRef.current?.focus()
+              }}
+            >
+              <X aria-hidden className="size-3.5" />
+            </button>
+          ) : null}
         </div>
-        {/* Reserve the scrollbar so it cannot paint over the switch. */}
-        <TooltipProvider delayDuration={200}>
+        {error ? <p role="alert" className="px-0.5 text-xs text-destructive">{t(error)}</p> : null}
+      </div>
+      <TooltipProvider delayDuration={200}>
         <div
           data-testid="composer-tools-list"
-          className="min-h-0 overflow-y-auto px-1 py-1 pe-3"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-1"
           style={{ scrollbarGutter: "stable" }}
         >
-          {loading && catalog.length === 0 ? (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("composer.toolsLoading")}</p>
-          ) : null}
-          {showNoMatch ? (
-            <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("composer.toolsNoMatch")}</p>
-          ) : null}
+          {loading ? <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("composer.toolsLoading")}</p> : null}
+          {showNoMatch ? <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("composer.toolsNoMatch")}</p> : null}
           {builtin.length > 0 && toolSettings ? (
             <div role="group" aria-label={t("composer.toolsBuiltin")}>
-              <GroupToggle
-                label={t("composer.toolsBuiltin")}
-                open={groupOpen("builtin", true)}
-                onToggle={() => toggleGroup("builtin", true)}
-              />
-              {groupOpen("builtin", true) ? builtin.map(({ tool, title, summary }) => (
-                <DropdownMenuCheckboxItem
-                  key={tool.name}
-                  checked={catalogToolOn(tool, toolSettings)}
-                  onCheckedChange={(on) => toggleTool(tool, on)}
-                  onSelect={(event) => event.preventDefault()}
-                  aria-label={`${title} (${tool.name})`}
-                  className="w-full min-w-0 py-1 pr-3"
-                >
-                  <span className="flex min-w-0 items-center gap-1">
-                    <span className="truncate">{title}</span>
-                    <ToolHint label={t("composer.toolsDetail", { name: title })} text={toolHoverText(tool.name, summary)} />
-                  </span>
-                </DropdownMenuCheckboxItem>
-              )) : null}
+              <GroupToggle label={t("composer.toolsBuiltin")} open={groupOpen("builtin", true)} onToggle={() => toggleGroup("builtin", true)} />
+              {groupOpen("builtin", true) ? (
+                <ToolRows label={t("composer.toolsBuiltin")} rows={builtin.map(({ tool, title, summary }) => ({
+                  title, detail: t("composer.toolsDetail", { name: title }),
+                  description: toolHoverText(tool.name, summary), label: `${title} (${tool.name})`,
+                  checked: catalogToolOn(tool, toolSettings), icon: builtinIcons.get(tool.name) ?? Wrench,
+                  onChange: (on) => toggleTool(tool, on),
+                }))} />
+              ) : null}
             </div>
           ) : null}
-          {servers.length === 0 && !loading && toolMenuQuery(query) === "" ? (
+          {servers.length === 0 && !loading && error !== "composer.toolsLoadFailed" && !filtering ? (
             <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("composer.toolsNoMCP")}</p>
           ) : null}
           {remoteGroups.map(({ server, label, found, tools }, index) => {
-            const open = groupOpen(server.id, false)
+            const group = `mcp:${server.id}`
+            const open = groupOpen(group, false)
             return (
               <div key={server.id} role="group" aria-label={label}>
-                {builtin.length > 0 || index > 0 ? <DropdownMenuSeparator /> : null}
-                <GroupToggle label={label} open={open} onToggle={() => toggleGroup(server.id, false)} />
-                {open && found?.status === "loading" ? (
+                {builtin.length > 0 || index > 0 ? <hr aria-hidden="true" className="my-1 border-border" /> : null}
+                <GroupToggle label={label} open={open} onToggle={() => toggleGroup(group, false)} />
+                {open && !found ? (
                   <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("composer.toolsLoading")}</p>
                 ) : null}
                 {found?.status === "error" ? (
@@ -366,44 +380,33 @@ export function ComposerTools({
                 {open && found?.status === "ready" && found.tools.length === 0 ? (
                   <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("composer.toolsMCPEmpty")}</p>
                 ) : null}
-                {open ? tools.map((tool) => (
-                  <DropdownMenuCheckboxItem
-                    key={`${server.id}:${tool.name}`}
-                    checked={mcpToolOn(server.disabled_tools, tool.name)}
-                    onCheckedChange={(on) => toggleRemote(server, tool.name, on)}
-                    onSelect={(event) => event.preventDefault()}
-                    aria-label={`${label} (${tool.name})`}
-                    className="w-full min-w-0 py-1 pr-3"
-                  >
-                    <span className="flex min-w-0 items-center gap-1">
-                      <span className="truncate font-mono">{tool.name}</span>
-                      <ToolHint label={t("composer.toolsDetail", { name: tool.name })} text={tool.description} />
-                    </span>
-                  </DropdownMenuCheckboxItem>
-                )) : null}
+                {open && tools.length > 0 ? (
+                  <ToolRows label={label} rows={tools.map((tool) => ({
+                    title: tool.name, detail: t("composer.toolsDetail", { name: tool.name }),
+                    description: tool.description, label: `${label} (${tool.name})`,
+                    checked: mcpToolOn(server.disabled_tools, tool.name), icon: Plug,
+                    onChange: (on) => toggleRemote(server.id, tool.name, on),
+                  }))} />
+                ) : null}
               </div>
             )
           })}
-          {toolMenuQuery(query) === "" && servers.some((server) => !server.enabled) ? (
+          {!filtering && servers.some((server) => !server.enabled) ? (
             <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("composer.toolsMCPOff")}</p>
           ) : null}
         </div>
-        </TooltipProvider>
-        <div className="border-t p-1">
-          <button
-            type="button"
-            className="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-            onClick={() => {
-              openingSettings.current = true
-              changeOpen(false)
-              openSettings("tools")
-            }}
-          >
-            <span>{t("composer.toolsConfigure")}</span>
-            <ChevronRight className="size-3.5 shrink-0" />
-          </button>
-        </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </TooltipProvider>
+      <div className="shrink-0 border-t p-1">
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent"
+          onClick={onSettings}
+        >
+          <SettingsIcon aria-hidden className="size-3.5 shrink-0" />
+          <span>{t("composer.toolsConfigure")}</span>
+          <ChevronRight aria-hidden className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+        </button>
+      </div>
+    </section>
   )
 }

@@ -2817,9 +2817,11 @@ every conversation and groups them. Default order is
 `sort_rank` then last activity, then unranked (`0`) rows interleave by last
 activity with ranked ones. `sort_rank` `0` means never dragged — a stale
 unranked row does not sit above a ranked one that just ran. A drag writes a
-positive rank and pins relative order inside its group (Recents or one project). `pinned` is a separate flag: a
-project topic the user is tracking at the top of the sidebar, ordered by
-`pinned_at`. `running` is computed from the live runtimes in one pass, so the sidebar does
+positive rank and pins relative order inside its group (Recents or one project).
+`pinned` applies to project and standalone conversations. The sidebar adds each
+pin to the **Pinned** section of its own destination in descending `pinned_at`
+order. Each conversation also keeps its regular list position. `running` is
+computed from the live runtimes in one pass, so the sidebar does
 not poll per row. The desktop and web UI re-fetch this list every few seconds while the
 window is visible, so a turn that starts (or finishes) in the background still lights —
 or clears — the folder without opening that conversation. `awaiting_answer` is true on that same row while `ask_user` is blocked
@@ -3020,8 +3022,9 @@ concrete name is required. `reasoning_effort` is
 one of `""` (inherit), `none` (off), `low`, `medium` or `high`. An empty string clears
 the override, and any other value is rejected the same way an unknown provider
 is. An empty `project_id` takes the conversation out of its project; from then on
-it works in its own workspace again. `pinned` tracks a conversation at the top
-of the sidebar (`pinned_at` is set on pin and cleared on unpin). `goal` is the standing objective (empty
+it works in its own workspace again. Set `pinned` to `true` to pin a project or
+standalone conversation, or `false` to unpin it. The server sets `pinned_at` on
+pin and clears it on unpin. `goal` is the standing objective (empty
 clears it); it is recorded as a `goal` event, resets completion/block/cap/auto-continue
 counts, and is pursued from the next model round until `complete_goal`,
 `block_goal`, or a clear. The composer starts that round immediately when

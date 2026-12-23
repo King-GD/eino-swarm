@@ -49,6 +49,35 @@ export function threadListOverlay(
   }
 }
 
+export type ThreadPinVersion = {
+  reqSeq: number
+  committedPinVersion: number
+  pending: boolean
+}
+
+export type ThreadPinVersions = ReadonlyMap<string, ThreadPinVersion>
+
+export type PinRead = {
+  before: ThreadPinVersions
+  current: ThreadPinVersions
+}
+
+/** A version also detects a pin/unpin round trip whose final value matches
+ *  the baseline. A pending write keeps the last acknowledged local value. */
+export function keepThreadPin(now: Thread, started?: Thread, versions?: PinRead): boolean {
+  const latest = versions?.current.get(now.id)
+  const previous = versions?.before.get(now.id)
+  return Boolean(latest?.pending) ||
+    (latest?.committedPinVersion ?? 0) !== (previous?.committedPinVersion ?? 0) ||
+    now.pinned !== started?.pinned ||
+    now.pinned_at !== started?.pinned_at
+}
+
+/** Full receipts for other actions may carry a stale pin snapshot. */
+export function mergeThreadPatch(current: Thread, updated: Thread): Thread {
+  return { ...current, ...updated, pinned: current.pinned, pinned_at: current.pinned_at }
+}
+
 /** Reconcile a listing with the sidebar. Background rows trust
  *  `running` / `awaiting_answer` / `waiting` from GET /api/threads. The open
  *  conversation keeps `overlay` so a start/done/arm race cannot flicker. */
@@ -57,16 +86,22 @@ export function mergeThreadList(
   incoming: Thread[],
   overlay?: ThreadListOverlay,
   baseline?: Thread[],
+  pinRead?: PinRead,
 ): Thread[] {
   const current = new Map(local.map((row) => [row.id, row]))
   const before = new Map(baseline?.map((row) => [row.id, row]))
   const reconciled = baseline ? incoming.map((row) => {
     const now = current.get(row.id)
     const started = before.get(row.id)
-    // A response that began before a new result/read/rewind cannot undo it.
-    // A real server rewind still applies when the local fields did not change.
-    if (!now || (now.completed_seq === started?.completed_seq && now.unread === started?.unread)) return row
-    return { ...row, completed_seq: now.completed_seq, unread: now.unread }
+    if (!now) return row
+    // Keep writes made during the request. Otherwise the server listing wins.
+    if (now.completed_seq !== started?.completed_seq || now.unread !== started?.unread) {
+      row = { ...row, completed_seq: now.completed_seq, unread: now.unread }
+    }
+    if (keepThreadPin(now, started, pinRead)) {
+      row = { ...row, pinned: now.pinned, pinned_at: now.pinned_at }
+    }
+    return row
   }) : incoming
   const named = preferNamedTitles(local, reconciled)
   if (!overlay) return named

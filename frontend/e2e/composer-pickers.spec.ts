@@ -77,8 +77,8 @@ test("switches the model in the composer and keeps it after a reload", async ({
       // toolbar and controls during the same layout calculation.
       const { left, right, attachTop, controls } = await toolbar.evaluate((element) => {
         const { left, right } = element.getBoundingClientRect()
-        const attach = element.querySelector(`button[aria-label="Attach files"]`)
-        if (!attach) throw new Error("Composer control missing: Attach files")
+        const attach = element.querySelector(`[data-testid="composer-add"]`)
+        if (!attach) throw new Error("Composer control missing: Add files and tools")
         const attachTop = attach.getBoundingClientRect().top
         const controls = ["Model", "Send"].map((label) => {
           const button = element.querySelector(`.wb-composer-actions button[aria-label="${label}"]`)
@@ -149,7 +149,7 @@ test("switches directly between all composer pickers without flashing the frame 
   expect(idle.slice(0, 4)).toEqual(resting.slice(0, 4))
   const pickers = {
     model: page.getByRole("button", {name: "Model", exact: true}),
-    tools: page.getByTestId("composer-tools"),
+    tools: page.getByTestId("composer-add"),
     thinking: page.getByLabel("Thinking level"),
   }
   // Every directed pair, including the handoff from a menu to model search.
@@ -160,6 +160,8 @@ test("switches directly between all composer pickers without flashing the frame 
     await expect(page.locator("[data-composer-popup]")).toHaveCount(1)
     if (name === "model") await expect(panel.getByRole("combobox")).toBeFocused()
     if (name === "tools") {
+      await expect(page.getByTestId("composer-add-menu")).toBeVisible()
+      await page.getByTestId("composer-tools").press("ArrowRight")
       await expect(panel.getByRole("textbox")).toBeFocused()
       await expect(panel.getByRole("group", { name: "Built-in" })).toBeVisible()
     }

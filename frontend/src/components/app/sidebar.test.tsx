@@ -496,13 +496,138 @@ describe("Sidebar pin and folders", () => {
     expect(screen.getByText("Idle topic")).toBeInTheDocument()
   })
 
-  it("does not offer pin on a Recents conversation", () => {
+  it("shows all standalone pins above Recents and keeps project pins separate", () => {
+    const standalone = Array.from({ length: 6 }, (_, index) =>
+      thread(`th_${index}`, `Conversation ${index}`, { pinned: true }),
+    )
+    const projectThread = thread("th_project", "Project topic", { project_id: "pj_1", pinned: true })
+    const threads = [...standalone, projectThread]
+    setDeskDest("chats")
+    render(<Sidebar threads={threads} activeId="th_0" {...noop} />)
+
+    const pinned = within(screen.getByTestId("pinned-recents-list"))
+    const recents = within(screen.getByTestId("recents-list"))
+    expect(pinned.getAllByTestId("thread-row")).toHaveLength(6)
+    expect(recents.getAllByTestId("thread-row")).toHaveLength(5)
+    expect(pinned.getByText("Conversation 0").closest("[data-id]")).toHaveAttribute("aria-current", "true")
+    expect(recents.getByText("Conversation 0").closest("[data-id]")).toHaveAttribute("aria-current", "true")
+    expect(screen.queryByText("Project topic")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId("dest-projects"))
+    expect(screen.getByTestId("pinned-list")).toHaveTextContent("Project topic")
+    expect(screen.queryByTestId("pinned-recents-list")).not.toBeInTheDocument()
+    expect(screen.queryByText("Conversation 0")).not.toBeInTheDocument()
+  })
+
+  it("mirrors running, waiting, asking and unread marks in both copies", () => {
+    setDeskDest("chats")
+    render(
+      <Sidebar
+        {...noop}
+        threads={[
+          thread("th_running", "Running task", { pinned: true, running: true }),
+          thread("th_waiting", "Waiting task", { pinned: true }),
+          thread("th_asking", "Human input", { pinned: true, awaiting_answer: true }),
+          thread("th_unread", "Completed task", { pinned: true, unread: true }),
+        ]}
+        waitingIds={new Set(["th_waiting"])}
+      />,
+    )
+    for (const id of ["pinned-recents-list", "recents-list"]) {
+      const section = within(screen.getByTestId(id))
+      expect(section.getByLabelText("running")).toBeInTheDocument()
+      expect(section.getByTestId("wait-mark")).toBeInTheDocument()
+      expect(section.getByTestId("ask-mark")).toBeInTheDocument()
+      expect(section.getByLabelText("Completed, unread")).toBeInTheDocument()
+    }
+  })
+
+  it("expands and remembers only standalone pins when pinning from collapsed Recents", () => {
+    localStorage.setItem(
+      "zwai.sidebar.section-expanded",
+      JSON.stringify({ pinned: false, pinnedRecents: false }),
+    )
+    setDeskDest("chats")
+    const loose = thread("th_loose", "Loose")
+    const pinned = thread("th_pinned", "Saved", { pinned: true })
+    const { unmount } = render(<Sidebar threads={[loose, pinned]} {...noop} />)
+    const section = within(screen.getByTestId("pinned-recents-list"))
+    expect(section.getByRole("button", { name: "Pinned" })).toHaveAttribute("aria-expanded", "false")
+    const row = within(screen.getByTestId("recents-list")).getAllByTestId("thread-row")[0]
+    fireEvent.keyDown(within(row).getByRole("button", { name: "More" }), { key: "ArrowDown" })
+    const menuItems = screen.getAllByRole("menuitem")
+    expect(menuItems[0]).toHaveTextContent("Pin")
+    fireEvent.click(menuItems[0])
+    expect(noop.onPin).toHaveBeenCalledWith("th_loose", true)
+    expect(section.getByRole("button", { name: "Pinned" })).toHaveAttribute("aria-expanded", "true")
+
+    unmount()
+    render(<Sidebar threads={[{ ...loose, pinned: true }, pinned]} {...noop} />)
+    expect(within(screen.getByTestId("pinned-recents-list")).getAllByTestId("thread-row")).toHaveLength(2)
+    expect(JSON.parse(localStorage.getItem("zwai.sidebar.section-expanded")!)).toMatchObject({
+      pinned: false,
+      pinnedRecents: true,
+    })
+  })
+
+  it.each([true, false])("moves keyboard focus after unpinning when Recents is open=%s", (open) => {
+    localStorage.setItem("zwai.sidebar.section-expanded", JSON.stringify({ recents: open }))
+    setDeskDest("chats")
+    const saved = thread("th_1", "Loose", { pinned: true })
+    const { rerender } = render(<Sidebar {...noop} threads={[saved]} />)
+    const pinned = within(screen.getByTestId("pinned-recents-list"))
+    const more = pinned.getByRole("button", { name: "More" })
+    more.focus()
+    fireEvent.keyDown(more, { key: "ArrowDown" })
+    const unpin = screen.getByRole("menuitem", { name: "Unpin" })
+    unpin.focus()
+    fireEvent.click(unpin)
+    expect(noop.onPin).toHaveBeenCalledWith(saved.id, false)
+    rerender(<Sidebar {...noop} threads={[{ ...saved, pinned: false }]} />)
+
+    const recents = within(screen.getByTestId("recents-list"))
+    expect(screen.queryByTestId("pinned-recents-list")).not.toBeInTheDocument()
+    expect(recents.getByRole("button", { name: open ? "More" : "Conversations" })).toHaveFocus()
+  })
+
+  it.each(["Enter", "Escape"])("clears row menu state after leaving rename with %s", (key) => {
+    setDeskDest("chats")
+    render(<Sidebar {...noop} threads={[thread("th_1", "Original")]} />)
+    const more = screen.getByRole("button", { name: "More" })
+    fireEvent.mouseEnter(more)
+    fireEvent.keyDown(more, { key: "ArrowDown" })
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    const input = screen.getByRole("textbox")
+    fireEvent.change(input, { target: { value: "Updated" } })
+    fireEvent.keyDown(input, { key })
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+    expect(screen.getByTestId("thread-row")).not.toHaveClass("bg-sidebar-accent/60")
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
+    if (key === "Enter") expect(noop.onRename).toHaveBeenCalledWith("th_1", "Updated")
+    else expect(noop.onRename).not.toHaveBeenCalled()
+  })
+
+  it("shows a row-local More tooltip and dismisses it on leave or keyboard menu open", () => {
     setDeskDest("chats")
     render(<Sidebar threads={[thread("th_1", "Loose")]} {...noop} />)
-    fireEvent.keyDown(screen.getByRole("button", { name: "More" }), {
-      key: "ArrowDown",
-    })
-    expect(screen.queryByRole("menuitem", { name: "Pin" })).not.toBeInTheDocument()
+    const more = screen.getByRole("button", { name: "More" })
+    expect(more).not.toHaveAttribute("title")
+    expect(more).toHaveClass("focus-visible:opacity-100")
+    expect(more).not.toHaveClass("group-focus-within/thread:opacity-100")
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
+    fireEvent.mouseEnter(more)
+    const tooltip = screen.getByRole("tooltip")
+    expect(tooltip).toHaveTextContent("More")
+    expect(tooltip).toHaveClass("border", "border-popover-foreground", "bg-popover", "text-popover-foreground", "rounded-none", "[box-shadow:none]")
+    expect(tooltip).not.toHaveClass("data-[state=closed]:animate-out")
+    expect(screen.getByTestId("conversation-list")).not.toContainElement(tooltip)
+    fireEvent.mouseLeave(more)
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
+
+    fireEvent.mouseEnter(more)
+    fireEvent.keyDown(more, { key: "ArrowDown" })
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
   })
 
   // Recents has no folder glyph, but it still reserves the icon slot so

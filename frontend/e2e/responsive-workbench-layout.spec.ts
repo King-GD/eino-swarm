@@ -40,7 +40,7 @@ test("keeps composer single-row at normal widths and keeps Send inside narrow pa
       await page.setViewportSize({ width, height: 820 })
       const metrics = await toolbar.evaluate((el) => {
         const box = el.getBoundingClientRect()
-        const attach = el.querySelector('button[aria-label="Attach files"]')?.getBoundingClientRect()
+        const attach = el.querySelector('[data-testid="composer-add"]')?.getBoundingClientRect()
         const model = el.querySelector('.wb-composer-actions button[aria-label="Model"]')?.getBoundingClientRect()
         const send = el.querySelector('.wb-composer-actions button[aria-label="Send"]')?.getBoundingClientRect()
         if (!attach || !model || !send) throw new Error("Missing composer controls")

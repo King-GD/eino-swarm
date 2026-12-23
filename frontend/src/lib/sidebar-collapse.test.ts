@@ -119,18 +119,20 @@ describe("project expand storage", () => {
 })
 
 describe("section expand storage", () => {
-  it("starts with Pinned, Projects and Recents open", () => {
+  it("starts with both Pinned sections, Projects and Recents open", () => {
     expect(readSectionExpanded()).toEqual({
       pinned: true,
+      pinnedRecents: true,
       projects: true,
       recents: true,
     })
   })
 
   it("round-trips a fold and treats garbage as the open default", () => {
-    writeSectionExpanded({ pinned: true, projects: false, recents: false })
+    writeSectionExpanded({ pinned: true, pinnedRecents: false, projects: false, recents: false })
     expect(readSectionExpanded()).toEqual({
       pinned: true,
+      pinnedRecents: false,
       projects: false,
       recents: false,
     })
@@ -140,6 +142,19 @@ describe("section expand storage", () => {
     expect(readSectionExpanded().projects).toBe(true)
   })
 
+  it("opens the new section when reading an older preference", () => {
+    localStorage.setItem(
+      "zwai.sidebar.section-expanded",
+      JSON.stringify({ pinned: false, projects: true, recents: false }),
+    )
+    expect(readSectionExpanded()).toEqual({
+      pinned: false,
+      pinnedRecents: true,
+      projects: true,
+      recents: false,
+    })
+  })
+
   it("ignores unknown keys and non-booleans so a future field cannot collapse Recents", () => {
     localStorage.setItem(
       "zwai.sidebar.section-expanded",
@@ -147,6 +162,7 @@ describe("section expand storage", () => {
     )
     expect(readSectionExpanded()).toEqual({
       pinned: true,
+      pinnedRecents: true,
       projects: true,
       recents: false,
     })

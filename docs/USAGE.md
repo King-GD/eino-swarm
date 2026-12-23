@@ -76,8 +76,8 @@ LOCAL direct Chat has independent voice settings in its personal model services.
 ## The window
 
 The left rail switches between **Projects** (the default), **Conversations**
-and **Scheduled**. Projects holds pinned topics and project
-folders. Conversations is the list of threads that belong to no project.
+and **Scheduled**. Projects holds project folders and pinned project topics.
+Conversations holds standalone threads, with its own **Pinned** section.
 Launch and reload show the home page and select no conversation. Restart
 leaves the rail where you left it. The saved language and palette take effect
 when settings arrive. The Projects sidebar shows its empty hint once the
@@ -344,13 +344,16 @@ stays intact and shows an error until those items are sent separately or
 removed. Draft text and quotes share a 1 MiB limit. Up to 32 attachments share
 256 MiB. Vision input is at most eight images, 8 MiB each.
 
-**Tools**, next to the model, puts the built-in catalog in one group and
-each MCP connection that is enabled in Settings in its own group. A group
+Use **+ → Add files** to open the file chooser or **+ → Tools** to show
+tool switches. The tool pane opens beside its menu entry when the area is
+clear of toolbar controls. Otherwise it replaces the add menu, leaves the
+composer toolbar reachable, and offers a Back button. The pane puts the built-in catalog
+in one group and each enabled MCP connection in its own group. A group
 heading folds its tools. Built-in tools start open; each MCP connection
 starts folded. A filter box matches a tool title, a tool name, or a
-connection name, and opens the groups that match. The menu opens above the
-composer, and each switch stays clear of the scrollbar. Each row is a
-compact switch. The tool name and description sit behind an information
+connection name, and opens the groups that match. Each compact switch stays
+clear of the scrollbar. Arrow keys, Home and End move between the visible
+switches. The tool name and description sit behind an information
 icon; they appear when the pointer is over that icon. Opening this menu
 closes the thinking-level menu, and opening the thinking-level menu closes
 this one. A tool that is on by default starts on;
@@ -363,7 +366,7 @@ on the next request. A built-in tool or server that was off when the turn
 started is added when the next turn builds its tools. A call that still
 arrives after the switch returns `tool_switched_off` and does not run.
 
-**Tool settings** at the bottom of that menu opens **Settings → Tools**.
+**Tool settings** waits for pending switch writes before opening **Settings → Tools**.
 In the Chinese interface, built-in tool groups, titles, and descriptions
 appear in Chinese. Settings search matches the translated text and tool IDs
 such as `read`. MCP tool names and descriptions come from their servers.
@@ -1266,6 +1269,13 @@ opens the home draft in **Conversations**. Hover a project and use the
 new-conversation control on its row for a project draft. Click a folder to collapse its
 topics. On **Projects**, click **Pinned** or **Projects** to fold that
 section. Pin a topic from the row menu to keep it in **Pinned**.
+
+On **Conversations**, hover a row or move keyboard focus to **More**, then
+choose **Pin**. It appears in **Pinned** above the list, newest pin first, and
+keeps its place in the regular list. Click **Pinned** to fold or unfold it.
+Pinning a conversation opens that section, and the browser remembers its
+fold state separately from **Projects**. Pins persist across reloads.
+Choose **Unpin** from either copy to remove it from **Pinned**.
 
 The sidebar lists each project's conversations under its name. A folder, and
 Conversations, shows the five conversations active in the last seven days.

@@ -98,6 +98,12 @@ static AXError fixtureAction(AXUIElementRef element, CFStringRef action) {
     if (CFEqual(action,kAXPressAction)) presses++;
     return [mode isEqual:@"press-error"] && CFEqual(action,kAXPressAction) ? kAXErrorFailure : 0;
 }
+static AXError fixtureActionNames(AXUIElementRef element, CFArrayRef *actions) {
+    if ([mode isEqual:@"button-unknown-actions"]) return kAXErrorCannotComplete;
+    NSArray *names = [mode isEqual:@"button-no-press"] ? @[@"AXShowMenu"] : @[(__bridge id)kAXPressAction];
+    *actions = CFBridgingRetain(names);
+    return kAXErrorSuccess;
+}
 static id fixtureWindow;
 static id attribute(AXUIElementRef element, CFStringRef key) {
     axReads++;
@@ -107,6 +113,26 @@ static id attribute(AXUIElementRef element, CFStringRef key) {
         if ([mode isEqual:@"duplicate-window"]) return @[fixtureWindow,fixtureWindow];
         if ([mode isEqual:@"wrong-type"]) return @[@"not an AX element"];
         return @[fixtureWindow];
+    }
+    if ([mode isEqual:@"real-window"] || [mode hasPrefix:@"button-"]) {
+        id node = (__bridge id)element;
+        if (CFEqual(key,kAXRoleAttribute)) {
+            if (node == fixtureWindow) { collections++; return @"AXWindow"; }
+            if ([node isEqual:@"area"]) return @"AXTextArea";
+            if ([node isEqual:@"other-button"] || [mode isEqual:@"real-window"]) return @"AXButton";
+            return @"AXPopUpButton";
+        }
+        if (CFEqual(key,kAXChildrenAttribute)) {
+            if (node != fixtureWindow) return @[];
+            return [mode isEqual:@"button-duplicate"] ? @[@"area",@"button",@"other-button"] : @[@"area",@"button"];
+        }
+        if (CFEqual(key,kAXEnabledAttribute)) return [mode isEqual:@"button-disabled"] ? @NO : @YES;
+        if (CFEqual(key,kAXDescriptionAttribute) && [mode isEqual:@"button-description"] && [node isEqual:@"button"])
+            return @"fixture case-marker";
+        if (CFEqual(key,kAXTitleAttribute))
+            return [node isEqual:@"button"] && ([mode isEqual:@"button-inexact"] || [mode isEqual:@"button-description"])
+                ? @"Prefix fixture case-marker" : [node isEqual:@"button"] || [node isEqual:@"other-button"] ? @"fixture case-marker" : nil;
+        return nil;
     }
     if (CFEqual(key,kAXTitleAttribute)) return @"fixture case-marker";
     return @[];
@@ -159,6 +185,7 @@ static int fixtureSleep(useconds_t value) {clockValue+=value/1000000.;return 0;}
 #define AXUIElementCopyAttributeValue fixtureCopy
 #define AXUIElementGetPid fixturePid
 #define AXUIElementPerformAction fixtureAction
+#define AXUIElementCopyActionNames fixtureActionNames
 #define AXUIElementSetAttributeValue fixtureSet
 #define CGEventSourceCreate fixtureSource
 #define CGEventPostToPid fixturePost
@@ -270,15 +297,16 @@ int main(int argc,const char **argv) {@autoreleasepool {
                                      source.index('chosen.stdout.after'))
                 stop = source.index('    NSMutableArray *values',start)
                 root = source[start:stop]
-                actions = source[source.index('    if ([action isEqual:@"fill"] || [action isEqual:@"press"]'):source.index('    } else if ([action isEqual:@"paste-file"])')]
-                program = PREFIX + function(source,"static int fail(") + function(source,"static BOOL realWindow(") + r"""
+                actions = source[source.index('    if ([action isEqual:@"snapshot"] && value.length)'):
+                                 source.index('    } else if ([action isEqual:@"paste-file"])')]
+                helpers = "".join(function(source, signature) for signature in (
+                    "static int fail(", "static BOOL realWindow(", "static NSString *string(",
+                    "static BOOL buttonLabelMatches(", "static id pressButton(", "static void collect(",
+                ))
+                program = PREFIX + helpers + r"""
 static BOOL exactText(AXUIElementRef element,NSString *value,NSUInteger depth) {return NO;}
-static NSString *string(id value) {return [value isKindOfClass:NSString.class] ? value : @"";}
 static void key(pid_t pid,CGKeyCode code,CGEventFlags flags) {inputs++;}
 static void type(pid_t pid,NSString *text) {inputs++;}
-static void collect(AXUIElementRef item,NSMutableArray *areas,NSMutableArray *buttons,NSMutableString *text,NSUInteger *count,BOOL *web) {
-    collections++; [areas addObject:(__bridge id)item]; [buttons addObject:(__bridge id)item];
-}
 static int run(NSString *selected,NSString *action) {
     mode=selected; fixtureWindow=CFBridgingRelease(AXUIElementCreateApplication(41));
     runningFixture=[FixtureRunning new];
@@ -288,6 +316,8 @@ static int run(NSString *selected,NSString *action) {
     NSMutableDictionary *result=[NSMutableDictionary dictionary];
 """ + actions + r"""
     }
+    puts([[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:result options:0 error:nil]
+                                 encoding:NSUTF8StringEncoding] UTF8String]);
     CFRelease(app); return 0;
 }
 int main(int argc,const char **argv) {@autoreleasepool {
@@ -421,6 +451,29 @@ int main(int argc,const char **argv) {@autoreleasepool {
                 self.assertEqual(calls["raises"],0 if action=="snapshot" else 1)
                 self.assertEqual(calls["activations"],0 if action=="snapshot" else 1)
                 self.assertEqual(calls["presses"],1 if action in ("press","select-thread") else 0)
+
+    def test_snapshot_and_press_share_the_exact_unique_enabled_popup_button(self):
+        for mode, ready in (
+            ("button-valid", True), ("button-description", True),
+            ("button-disabled", False), ("button-no-press", False), ("button-unknown-actions", False),
+            ("button-duplicate", False), ("button-inexact", False),
+        ):
+            with self.subTest(mode=mode):
+                snapshot = subprocess.run([str(self.window_binary), mode, "snapshot"], capture_output=True,
+                                          text=True, timeout=3)
+                self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+                self.assertEqual(json.loads(snapshot.stdout)["button_ready"], ready)
+                self.assertEqual(json.loads(snapshot.stderr.splitlines()[-1])["presses"], 0)
+                press = subprocess.run([str(self.window_binary), mode, "press"], capture_output=True,
+                                       text=True, timeout=3)
+                self.assertEqual(press.returncode, 0 if ready else 2, press.stderr)
+                self.assertEqual(json.loads(press.stderr.splitlines()[-1])["presses"], int(ready))
+
+    def test_conversation_selection_does_not_accept_a_popup_button(self):
+        result = subprocess.run([str(self.window_binary), "button-valid", "select-thread"],
+                                capture_output=True, text=True, timeout=3)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(json.loads(result.stderr.splitlines()[-1])["presses"], 0)
 
     def test_zero_smoke_window_remains_pending_and_cannot_send(self):
         for mode, expected in (("zero-window",2),("zero-window-snapshot",0)):

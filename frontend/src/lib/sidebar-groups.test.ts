@@ -98,6 +98,38 @@ describe("sidebarBuckets", () => {
     expect(buckets.pinned.map((t) => t.id)).toEqual(["newer", "older"])
   })
 
+  it("orders standalone pins separately and preserves every Recents position", () => {
+    const threads = [
+      thread({
+        id: "first",
+        pinned: true,
+        pinned_at: "2026-09-16T09:00:00Z",
+        last_active_at: "2026-09-16T10:00:00Z",
+        sort_rank: 1000,
+      }),
+      thread({
+        id: "middle",
+        last_active_at: "2026-09-16T08:00:00Z",
+        sort_rank: 2000,
+      }),
+      thread({
+        id: "last",
+        project_id: undefined,
+        pinned: true,
+        pinned_at: "2026-09-16T11:00:00Z",
+        last_active_at: "2026-09-16T12:00:00Z",
+        sort_rank: 3000,
+      }),
+      thread({ id: "project-pin", project_id: "pj_a", pinned: true }),
+    ]
+    const buckets = sidebarBuckets(threads)
+    expect(buckets.pinned.map((t) => t.id)).toEqual(["project-pin"])
+    expect(buckets.pinnedRecents.map((t) => t.id)).toEqual(["last", "first"])
+    expect(buckets.recents.map((t) => t.id)).toEqual(["first", "middle", "last"])
+    const unpinned = sidebarBuckets(threads.map((th) => ({ ...th, pinned: false })))
+    expect(buckets.recents.map((th) => th.id)).toEqual(unpinned.recents.map((th) => th.id))
+  })
+
   it("sorts Recents and a project independently so their ranks cannot scramble each other", () => {
     const buckets = sidebarBuckets([
       thread({

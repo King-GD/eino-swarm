@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Desktop and Web can pin standalone conversations above the Conversations list.
+  Each pin keeps its regular list position, and the section folds independently
+  of pinned project topics.
+
 - Windows desktop updates install and restart in the app through the same
   confirmation, real download progress and retry controls as macOS.
   The desktop and paired phone share the Windows installer and its lock. If
@@ -208,6 +212,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   so operators can correlate the two observations without task content.
 
 ### Changed
+
+- Desktop and Web group file attachments and tool switches in the composer’s
+  add menu. The tool pane fits smaller windows, and Tool settings waits for
+  pending switches to save before opening.
 
 - 项目上下文没有找到能放入提示的记录时，会用中英文关系别名补查已合并的图谱。补查保留原始关系和来源，不合并记录。
 
