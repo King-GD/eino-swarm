@@ -86,6 +86,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   stale rows or out-of-range reads from the previous file. A detected
   change during a read triggers one automatic retry.
 
+- Desktop and web conversations show live thoughts and tools inline on one
+  timeline without a duplicate outer activity header while running. Live
+  thoughts stream open with a static brain icon and shimmer, collapse smoothly
+  when done or superseded by local/cloud tools unless the reader is scrolling
+  or hovering inside the thought body, and keep continued unsegmented
+  same-stream thinking below completed cloud tools before folding the finished
+  turn into elapsed time.
+
 - Waiting for other conversations to publish events no longer consumes the
   five seconds available to verify and run a history query. This prevents
   a queued lookup from ending the turn and interrupting its workers.

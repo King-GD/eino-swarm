@@ -319,7 +319,6 @@ it.each(
       <Transcript state={state} loaded findQuery={findQuery} onFindCount={onFindCount} onSelectAgent={() => {}} />
     )
     const view = render(transcript(""))
-    const fold = screen.getByTestId(running ? "work-fold" : "turn-process")
     const checkAnswers = () => {
       const card = screen.getByTestId("ask-card")
       expect(card).toBeVisible()
@@ -331,17 +330,20 @@ it.each(
       expect(card.querySelector("button, textarea")).toBeNull()
     }
     checkAnswers()
-    if (running) fireEvent.click(fold)
-    expect(fold).toHaveAttribute("aria-expanded", "false")
+    if (running) {
+      expect(screen.queryByTestId("work-fold")).toBeNull()
+    } else {
+      expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+    }
     checkAnswers()
 
     view.rerender(transcript(query))
-    expect(fold).toHaveAttribute("aria-expanded", "false")
+    if (!running) expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
     checkAnswers()
     await waitFor(() => expect(onFindCount).toHaveBeenLastCalledWith(1))
 
     view.rerender(transcript("southern cluster"))
-    expect(fold).toHaveAttribute("aria-expanded", "false")
+    if (!running) expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
     expect(onFindCount).toHaveBeenLastCalledWith(0)
   },
 )

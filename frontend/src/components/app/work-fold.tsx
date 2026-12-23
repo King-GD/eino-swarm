@@ -1,4 +1,4 @@
-import { ChevronRight, Loader2 } from "lucide-react"
+import { Brain, ChevronRight, Loader2 } from "lucide-react"
 import { useContext, useMemo, useState, type ReactNode } from "react"
 
 import { ToolPathContext } from "./tool-paths"
@@ -64,29 +64,41 @@ export function TurnBlockList({
   const liveAt = liveWorkIndex(processItems, running)
   const planningTail = planningTailAfterAnswer(processItems, running)
   const liveItem = processItems[liveAt]
-  const elapsed = activity && <Heartbeat {...activity} inline />
   const t = useT()
-  const [liveOpen, setLiveOpen] = useState(true)
   const [historyOpen, setHistoryOpen] = useState(false)
   const turnFold = view === "user" && (running || Boolean(completedAnswer || completedWithoutAnswer))
   // Until completion, the last piece of prose may be the final answer. Once
   // another action follows it, it belongs to the execution history.
   const tail = processItems.at(-1)
   const visibleAnswer = completedAnswer ?? (running && tail?.type === "block" && tail.block.kind === "answer" ? tail.block.id : undefined)
+  const hasStreamingAnswer = Boolean(tail?.type === "block" && tail.block.kind === "answer" && tail.block.streaming)
   const isProcess = (item: typeof items[number]) =>
     item.type === "work" || !keepOutsideProcess(item.block, visibleAnswer)
   const first = turnFold ? processItems.find(isProcess) : undefined
   const anchor = first?.type === "work" ? first.blocks[0].id : first?.block.id
-  const opened = shared?.open ?? (running ? liveOpen : historyOpen)
+  const opened = shared?.open ?? historyOpen
   const needle = findQuery?.trim().toLowerCase()
   const found = turnFold && Boolean(needle && processItems.some((item) => isProcess(item) &&
     (item.type === "work"
       ? item.blocks.some((block) => matchesProcessFind(block, needle, revealIds, t.locale))
       : matchesProcessFind(item.block, needle, revealIds, t.locale))))
-  const expanded = opened || found
-  const setOpen = shared?.setOpen ?? (running ? setLiveOpen : setHistoryOpen)
+  const expanded = running || opened || found
+  const setOpen = shared?.setOpen ?? setHistoryOpen
   const paths = useContext(ToolPathContext)
   const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale, paths)[0] : undefined
+  const supersededThoughtIds = useMemo(() => findSupersededStreamingThoughts(blocks), [blocks])
+  const hasSupersededStreamingThought = supersededThoughtIds.size > 0
+  const hiddenPending = liveItem?.type === "work" && hasHiddenPendingTool(liveItem.blocks)
+  const activeCloudTool = hasActiveCloudTool(blocks)
+  const pendingInteraction = hasPendingInteraction(blocks)
+  const inPlanningGap = planningTail || !frame || frame.kind === "planning"
+  const showLiveActivity = running && Boolean(first) && !hasStreamingAnswer && !activeCloudTool && !pendingInteraction && (hiddenPending || inPlanningGap || hasSupersededStreamingThought)
+  const renderTimelineBlock = (b: Block, elapsed?: ReactNode, revealHistory?: boolean) =>
+    renderBlock(
+      supersededThoughtIds.has(b.id) ? { ...b, streaming: false } : b,
+      elapsed,
+      revealHistory,
+    )
   const seconds = elapsedMs !== undefined && Number.isFinite(elapsedMs) && elapsedMs >= 0
     ? Math.round(elapsedMs / 1000) : undefined
   let label = t("transcript.processDetails")
@@ -99,12 +111,12 @@ export function TurnBlockList({
     if (item.type === "block") {
       const { block } = item
       const message = block.kind === "user" || block.kind === "answer"
-      return <div key={block.id} className="min-w-0" data-history-message={message ? block.id : undefined}>{renderBlock(block)}</div>
+      return <div key={block.id} className="min-w-0" data-history-message={message ? block.id : undefined}>{renderTimelineBlock(block)}</div>
     }
     const visible = item.blocks.filter(block => block.kind !== "tool" || hasToolRow(block.tool))
     const single = visible.length === 1 ? visible[0] : undefined
     if (single && (single.kind === "reasoning" || single.kind === "tool")) {
-      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderBlock(single)}</div>
+      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderTimelineBlock(single)}</div>
     }
     return (
       <WorkFold
@@ -114,7 +126,7 @@ export function TurnBlockList({
         inline={inline}
         searchOnly={inline && !opened}
         findQuery={findQuery}
-        renderBlock={renderBlock}
+        renderBlock={renderTimelineBlock}
       />
     )
   }
@@ -126,24 +138,88 @@ export function TurnBlockList({
       continue
     }
     const id = item.type === "block" ? item.block.id : item.blocks[0].id
-    if (id === anchor) {
+    if (id === anchor && !running) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
-        testId={running ? "work-fold" : "turn-process"} className={running ? "wb-thread-work wb-live-work" : "wb-thread-work"}
-        summary={running ? <>
-          <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin" />
-          <SwapLine itemKey={frame?.id ?? "process"} text={frame ? formatWorkTicker(frame, t) : t(planningTail ? "transcript.planningMoves" : "transcript.processDetails")} active />
-          {elapsed}
-          <ChevronRight aria-hidden className={cn("ml-auto size-3.5 shrink-0 motion-safe:transition-transform", expanded && "rotate-90")} />
-        </> : <><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
+        testId="turn-process" className="wb-thread-work"
+        summary={<><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
     }
     const start = i
     while (i + 1 < items.length && isProcess(items[i + 1])) i++
     rows.push(<ProcessRows key={id} open={expanded}>{items.slice(start, i + 1).map((row) => renderItem(row, true))}</ProcessRows>)
   }
+  const liveThinking = frame?.kind === "thinking" || (!frame && !planningTail)
+  const liveActivityText = liveThinking
+    ? (frame?.kind === "thinking" && frame.detail.trim()
+        ? `${t("transcript.thinking")} · ${frame.detail.trim()}`
+        : t("transcript.thinking"))
+    : (frame ? formatWorkTicker(frame, t) : t("transcript.planningMoves"))
   return <div className="contents">
     {rows}
+    {showLiveActivity && (
+      <div
+        data-testid="live-activity"
+        className="flex min-w-0 items-center gap-2 px-2 py-1 text-(length:--chrome-font-size) text-muted-foreground"
+      >
+        {liveThinking ? (
+          <Brain aria-hidden className="size-3.5 shrink-0" />
+        ) : (
+          <Loader2 aria-hidden className="size-3.5 shrink-0 animate-spin text-running motion-reduce:animate-none" />
+        )}
+        <SwapLine
+          itemKey={frame?.id ?? "planning"}
+          text={liveActivityText}
+          active
+        />
+      </div>
+    )}
     {activity && !first && shared?.standaloneActivity !== false && <Heartbeat {...activity} />}
   </div>
+}
+
+function hasHiddenPendingTool(blocks: Block[]): boolean {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]!
+    if (b.kind === "tool" && b.tool?.pending) return !hasToolRow(b.tool)
+  }
+  return false
+}
+
+function hasActiveCloudTool(blocks: Block[]): boolean {
+  return blocks.some(
+    (b) =>
+      b.cloudTool?.type === "aigateway.tool" &&
+      (b.cloudTool.status === "started" || b.cloudTool.status === "running"),
+  )
+}
+
+function hasPendingInteraction(blocks: Block[]): boolean {
+  return blocks.some(
+    (b) =>
+      Boolean(b.question?.pending) ||
+      Boolean(b.confirm && (b.confirm.pending || !b.confirm.continued)),
+  )
+}
+
+function findSupersededStreamingThoughts(blocks: Block[]): Set<string> {
+  const superseded = new Set<string>()
+  let seenLaterStep = false
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]!
+    if (isOmittedBlock(b) || b.quiet) continue
+    if (b.kind === "reasoning") {
+      if (b.streaming && seenLaterStep) superseded.add(b.id)
+      continue
+    }
+    if (
+      Boolean(b.cloudTool) ||
+      b.kind === "tool" ||
+      b.kind === "spawn" ||
+      b.kind === "answer"
+    ) {
+      seenLaterStep = true
+    }
+  }
+  return superseded
 }
 
 // Only conversation content and controls that need the reader stay outside.
