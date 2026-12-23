@@ -300,8 +300,7 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(s
 	query := graphToolReceiptEvents(tx, caller).
 		Where("kind IN ? AND tool_call_id <> ''", []string{"tool_call", "tool_result"})
 	if len(passageCalls) > 0 {
-		const maxPassageBodyBytes = 32 * 1024
-		query = query.Select(columns+", CASE WHEN kind = 'tool_result' AND work_record_payload = 0 AND tool_call_id IN ? AND length(CAST(text AS BLOB)) <= ? THEN text ELSE '' END AS passage_body", passageCalls, maxPassageBodyBytes)
+		query = query.Select(columns+", CASE WHEN kind = 'tool_result' AND work_record_payload = 0 AND tool_call_id IN ? AND length(CAST(text AS BLOB)) <= ? THEN text ELSE '' END AS passage_body", passageCalls, maxGraphPassageBodyBytes)
 	} else {
 		query = query.Select(columns)
 	}
@@ -369,9 +368,6 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(s
 			Ref: p.result, Tool: p.tool, CallSeq: p.call, ToolCallID: id,
 			evidence: graph.Evidence{ThreadID: caller.ThreadID, TurnID: p.turn, Seq: p.result},
 		}
-		if p.passageBody != "" {
-			source.Passages = graphToolCitationPassages(GraphCitationSource{ThreadID: caller.ThreadID, TurnID: p.turn, Seq: p.result, Text: p.passageBody}, p.result)
-		}
 		out = append(out, source)
 		if len(out) == graph.MaxOwnToolCalls {
 			break
@@ -382,6 +378,9 @@ func graphEvidenceSources(tx *gorm.DB, caller GraphCaller, observePending func(s
 		return nil, false, err
 	}
 	out = mergeGraphEvidenceSources(out, builtin)
+	if len(passageCalls) > 0 {
+		offerGraphModelPassages(out, passageCalls, func(id string) string { return pairs[id].passageBody })
+	}
 	return out, complete, nil
 }
 

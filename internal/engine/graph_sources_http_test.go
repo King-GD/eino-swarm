@@ -34,6 +34,10 @@ func testGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T, encodedTail bool) 
 		{"unrelated", "unrelated observation"},
 		{"address", "observed address 192.0.2.17"},
 		{"hostname", "example.test has address 192.0.2.17"},
+		{"later1", "first later observation"},
+		{"later2", "second later observation"},
+		{"later3", "third later observation"},
+		{"later4", "fourth later observation"},
 	}
 	e, requests := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, step int, request scheduleCompletionRequest) {
 		switch step {
@@ -79,7 +83,7 @@ func testGraphTraceSourcesCommitOnTheFirstWrite(t *testing.T, encodedTail bool) 
 					t.Errorf("unusable source: %+v", source)
 				}
 			}
-			// Identify the last two exec calls by invocation order. Parallel
+			// Identify the two cited exec calls by invocation order. Parallel
 			// results can finish in any order, even for identical tool names.
 			slices.SortFunc(menu.Sources, func(a, b sourceChoice) int { return cmp.Compare(a.CallSeq, b.CallSeq) })
 			var hostnamePassage string

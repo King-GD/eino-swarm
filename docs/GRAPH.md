@@ -273,10 +273,16 @@ call and result as derived, so `read_project_topic` cannot supply a new
 graph citation. Its original event pointers remain available for inspection.
 
 The model receives a `Graph source ref` header on recent text results it can
-cite, or a `__zwai_graph_source_ref` field in a JSON object. For up to four
-recent tool results the model also receives bounded, verified passages already
-visible in its input. Short adjacent passages can each have a selector within
-the same text budget. Use just the offered `passage` ID when the entire passage
+cite, or a `__zwai_graph_source_ref` field in a JSON object. The manager can
+also see verified passages alongside up to 16 recent tool results. The newest
+results have priority. Short results leave room for earlier evidence within
+the shared limit of 48 selectors and 7,680 bytes of passage text. Only text
+already visible in the request qualifies. Before writing, the manager is
+instructed to check subject identities and link endpoints, put work outcomes
+in `todos[].result` and use `links: []` when there is no relationship to record.
+A request to record an outcome cannot establish it. When observations cover
+only part of a series, keep the gap explicit and the overall work unfinished.
+Use just the offered `passage` ID when the entire passage
 supports the item. The ID binds the source, so omit the separate `source_ref`.
 An ordinary manager run can offer a short ID with the source ref and a
 nine-digit suffix. Only an exact lookup in that run's table restores the

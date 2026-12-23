@@ -1059,7 +1059,14 @@ action, with incomplete proof, stale version and duplicate-row counterexamples.
 arguments through the streaming Chat HTTP adapter, Registry and SQLite. It
 checks the first write's revision, the directed edge, every saved evidence
 span and the redacted Trace. One subject uses only the offered passage ID
-to select evidence. The store also checks legacy selectors, wrong-scope
+to select evidence even with four later calls.
+`TestGraphFirstWriteWaitsForOutstandingParallelReceipts` delays the final
+receipt past the single-result budget and checks the first model request.
+`TestGraphEarlierPassageReachesFirstWriteWithoutAnotherLookup` selects
+the oldest of 16 short receipts directly from model input and commits it.
+`TestGraphModelPassageBudget` checks newest-first allocation, duplicate and
+ineligible IDs, unchanged selectors and the body, count and text limits.
+The store also checks legacy selectors, wrong-scope
 selectors, changed original bytes and directory observations. The graph
 wire tests refuse conflicting explicit passage refs, duplicate collections,
 conflicting aliases, incomplete arrays and unknown fields.

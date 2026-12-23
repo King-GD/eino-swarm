@@ -30,6 +30,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The manager can cite earlier short tool results on its first graph write
+  even after four newer results. Its instructions clarify how to record work
+  outcomes and when a relationship needs two declared subjects. When
+  several tools return together, it allows up to 400 ms for the group
+  to reach storage before offering citations.
+
 - Work graph updates report up to four citation problems together. The
   agent can correct a finding and a to-do in one retry, with separate
   guidance for missing and repeated quotes.

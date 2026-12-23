@@ -57,9 +57,9 @@ func (e *Engine) graphTools(turn *store.Turn, readOnly bool) []tool.BaseTool {
 	read.params["source_ref"] = &schema.ParameterInfo{Type: schema.Integer, Desc: "In sources mode, show verbatim passages of one eligible result. Send sources and source_ref only."}
 	read.params["kind_schema"] = &schema.ParameterInfo{Type: schema.String, Desc: "Get one kind's accepted attributes and identity keys. Send this field by itself."}
 	read.params["limit"].Desc += " In sources mode limits the recent eligible results."
-	update.description = "Record a durable finding, correction, or action with its own citations. Give a new subject a ref when a link uses it. Kinds (identity fields, alternatives separated by |): " + catalog.DescribeIdentities()
+	update.description = "Record work and outcomes in todos (title, status, result, citations). Use subjects for named entities and links only between declared subjects. Copy each supporting passage ID exactly. Omit id and version on all new items. Kinds (identity fields, alternatives separated by |): " + catalog.DescribeIdentities()
 	update.params["links"].Required = true
-	update.params["links"].Desc = "New verified relationships. Send a JSON array, including [] for a standalone finding or a batch with only link_edits."
+	update.params["links"].Desc = "Send [] unless recording an evidenced relationship between two subjects. Both endpoints must be declared in subjects or be existing subject IDs. Work status belongs in todos."
 	update.params["subjects"].ElemInfo.SubParams["kind"].Enum = catalog.IDs()
 	update.params["subjects"].ElemInfo.SubParams["kind"].Desc = "Catalog kind ID. Use ip with attrs.ip for IP literals and address for physical locations. Use company for named organizations. For other, attrs.name is a single identifier without whitespace or explanatory punctuation."
 	delete(update.params, "own_tool_call_ids")
@@ -87,7 +87,7 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 				"id":        str("Existing subject id from read_graph. Omit for a new subject."),
 				"version":   {Type: schema.Integer, Desc: "Current version."},
 				"kind":      str("Kind id."),
-				"attrs":     {Type: schema.Object, Desc: "Catalog attributes for the selected kind. Put name or title here when the kind declares it."},
+				"attrs":     {Type: schema.Object, Desc: "Include the identity key for this kind, such as path for file or name for other. Use note for supported details."},
 				"status":    {Type: schema.String, Enum: []string{graph.StatusLead, graph.StatusConfirmed, graph.StatusRetracted}, Desc: "Confirmed and retracted need evidence. Retract a prior subject explicitly by ID and version."},
 				"citations": citations(),
 			})},
@@ -107,11 +107,11 @@ func updateGraphParams() map[string]*schema.ParameterInfo {
 				"attrs":     obj(map[string]*schema.ParameterInfo{"detail": str("The supported correction or reason for supersession.")}),
 				"citations": citations(),
 			})},
-		"todos": {Type: schema.Array, Desc: "Ordered work. Use id and current version for an existing to-do. Cite each change, including open and doing.",
+		"todos": {Type: schema.Array, Desc: "For new work supply title, status, result and citations. Omit id and version. For a change to saved work supply its actual id and current version.",
 			ElemInfo: obj(map[string]*schema.ParameterInfo{
 				"ref": str("Name in this batch."), "id": str("Existing to-do id."),
 				"version": {Type: schema.Integer, Desc: "Current version of the existing to-do."}, "title": str("What to do."),
-				"about":  str("Subject id or ref."),
+				"about":  str("Optional. Use a subject id or a declared subject ref only."),
 				"status": {Type: schema.String, Enum: []string{graph.TodoOpen, graph.TodoDoing, graph.TodoDone, graph.TodoFailed, graph.TodoSuperseded}},
 				"result": str("Progress, outcome, or reason for failure. Required for failed."), "before": str("To-do id or ref to go in front of."),
 				"citations": citations(),

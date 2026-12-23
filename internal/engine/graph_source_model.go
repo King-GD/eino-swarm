@@ -9,6 +9,7 @@ import (
 	"time"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
+	"github.com/LubyRuffy/eino-swarm/internal/graph"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/components/model"
@@ -19,7 +20,6 @@ const graphSourceRefHeader = "Graph source ref: "
 const graphSourceRefField = "__zwai_graph_source_ref"
 const graphSourcePassagesHeader = "Graph source passages: "
 const graphSourcePassagesField = "__zwai_graph_passages"
-const graphSourcePassageResults = 4
 
 const graphSourceReceiptWait = 100 * time.Millisecond
 
@@ -75,8 +75,8 @@ func (m *graphSourceModel) inputWithSourceRefs(ctx context.Context, input []*sch
 			recent[msg.ToolCallID] = true
 		}
 	}
-	passageCalls := make([]string, 0, graphSourcePassageResults)
-	for i := len(input) - 1; i >= 0 && len(passageCalls) < graphSourcePassageResults; i-- {
+	passageCalls := make([]string, 0, graph.MaxOwnToolCalls)
+	for i := len(input) - 1; i >= 0 && len(passageCalls) < graph.MaxOwnToolCalls; i-- {
 		if msg := input[i]; msg != nil {
 			if position, found := positions[msg.ToolCallID]; found && position == i {
 				passageCalls = append(passageCalls, msg.ToolCallID)
@@ -167,7 +167,11 @@ func (h *graphDigestHandler) modelEvidenceSources(ctx context.Context, recent ma
 	if !pending && len(recent) == 0 {
 		return sources
 	}
-	waitCtx, cancel := context.WithTimeout(ctx, graphSourceReceiptWait)
+	// Parallel results can all be visible before their receipts are saved
+	// one by one. Share one bounded deadline across the outstanding group.
+	// The common single-result wait stays unchanged and events never reset it.
+	wait := graphSourceReceiptWait * time.Duration(min(4, max(1, len(recent))))
+	waitCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	for pending || len(recent) > 0 {
 		select {

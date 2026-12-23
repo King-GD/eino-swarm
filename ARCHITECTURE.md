@@ -3596,6 +3596,15 @@ The writable manager's model adapter adds those refs to matching tool results
 in a request copy. A JSON object keeps its existing fields and receives an
 additional metadata field. The original messages remain available for
 transcript storage, compaction and worker context.
+For a just-returned group, the adapter subscribes before reading. It waits
+up to 100 ms per outstanding recent result, capped at 400 ms for the group
+and bounded by the request deadline. A single shared deadline covers all
+notifications. Only a durable scoped receipt can provide a selector.
+For passage suggestions, the store can fetch bodies up to 32 KiB each
+for the latest 16 distinct unambiguous calls in the request. After receipt
+and scope checks it processes up to 128 KiB of those bodies, newest first.
+It shares 48 choices and 7,680 excerpt bytes across results. The adapter
+checks exact visibility against the potentially shortened model input.
 Each ordinary manager run has a bounded map from short passage IDs to full
 selectors. It holds no excerpts. The writer hashes the submitted selector
 for receipt replay, expands exact matches and verifies the original source
