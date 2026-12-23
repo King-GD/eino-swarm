@@ -51,7 +51,7 @@ import { InputThumbs } from "@/components/app/input-thumbs"
 import { GeneratedImageCard } from "@/components/app/generated-image-card"
 import { NextStepChips } from "@/components/app/next-step-chips"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
-import { matchesProcessFind, revealBlockIds } from "@/lib/find"
+import { revealBlockIds } from "@/lib/find"
 import { useTranscriptFollow } from "@/lib/follow-scroll"
 import { useTranscriptFind } from "@/lib/use-transcript-find"
 import { useHistoryWindow } from "@/lib/use-history-window"
@@ -165,7 +165,6 @@ export function Transcript({
   const liveAt = liveTurn ? groups.map((group) => group.turnId).lastIndexOf(liveTurn) : -1
   const pulseReceivedAt = useMemo(() => Date.now(), [state.pulse])
   const activity = state.running ? { pulse: state.pulse, workers: liveWorkers(state), receivedAt: pulseReceivedAt } : undefined
-  const findNeedle = findQuery.trim().toLowerCase()
   const threadId = useApp((s) => s.activeId)
   const rejectedEdit = useApp((s) => s.rejectedEdit?.threadId === s.activeId ? s.rejectedEdit : undefined)
   const planning = useApp((s) => s.threads.find((row) => row.id === s.activeId)?.plan_mode)
@@ -317,14 +316,11 @@ export function Transcript({
                   <BlockView
                     key={b.id}
                     block={b}
-                    questionDisplay={b.kind === "question" ? (live ? "live" : "history") : undefined}
+                    dockedQuestion={b.kind === "question"}
                     elapsed={elapsed}
                     collapseProcess={collapseProcess}
                     threadId={threadId}
-                    reveal={revealHistory || revealIds.has(b.id) || (
-                      live && b.kind === "question" && b.question?.answers !== undefined &&
-                      findNeedle !== "" && matchesProcessFind(b, findNeedle, revealIds, t.locale)
-                    )}
+                    reveal={revealHistory || revealIds.has(b.id)}
                     onReadAnswer={unpin}
                     finalAnswer={b.id === finalAnswerId}
                     completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
@@ -375,7 +371,7 @@ export function Transcript({
 
 const BlockView = memo(function TranscriptBlockView({
   block,
-  questionDisplay,
+  dockedQuestion,
   threadId,
   reveal,
   revealIds,
@@ -395,7 +391,7 @@ const BlockView = memo(function TranscriptBlockView({
   onCancelEdit,
 }: {
   block: Block
-  questionDisplay?: "live" | "history"
+  dockedQuestion?: boolean
   threadId?: string
   reveal?: boolean
   revealIds?: Set<string>
@@ -472,9 +468,9 @@ const BlockView = memo(function TranscriptBlockView({
     case "question": {
       const card = block.question
       if (!card) return null
-      if ((questionDisplay && card.pending) || (questionDisplay === "live" && card.answers && !reveal)) {
+      if (dockedQuestion && card.pending) {
         return <p className="px-2 py-1 text-(length:--chrome-font-size) text-muted-foreground">
-          {t(card.pending ? "ask.waiting" : "ask.answered")}
+          {t("ask.waiting")}
         </p>
       }
       return <AskCardView card={card} turnId={block.turnId} />

@@ -125,6 +125,23 @@ describe("AskCardView", () => {
     expect(mark.querySelector(".animate-ping")).toBeNull()
   })
 
+  it("keeps choice formatting and literal typed answers paired with their prompts", () => {
+    const label = "**First**"
+    const typed = "Use **both**.\nKeep `original`."
+    const options = [{ id: "a", label }, { id: "b", label: "Second" }]
+    render(<AskCardView card={card({
+      pending: false,
+      questions: [{ id: "q", prompt: "Which?", options }, { id: "r", prompt: "How?", options }],
+      answers: { r: typed, q: label },
+    })} />)
+    const rows = screen.getByTestId("ask-card").querySelectorAll("dl > div")
+    expect(rows).toHaveLength(2)
+    expect(rows[0].querySelector("dt")).toHaveTextContent("Which?")
+    expect(rows[0].querySelector("dd strong")).toHaveTextContent("First")
+    expect(rows[1].querySelector("dt")).toHaveTextContent("How?")
+    expect(rows[1].querySelector("dd")?.textContent).toBe(typed)
+  })
+
   it("shows the settled answer instead of buttons", () => {
     render(
       <AskCardView

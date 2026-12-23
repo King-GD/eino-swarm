@@ -183,7 +183,9 @@ test("a late question preview leaves one answered card and closes its form", asy
   await expect(findCount).toHaveText("1 / 1 results")
   await expect(receipt.getByText(answer, { exact: true })).toBeVisible()
   await find.press("Escape")
-  await expect(receipt).toHaveCount(0)
+  await expect(receipt.getByText(question, { exact: true })).toBeVisible()
+  await expect(receipt.getByText(answer, { exact: true })).toBeVisible()
+  await expect(receipt.getByRole("radio")).toHaveCount(0)
 
   await page.evaluate(() => window.dispatchEvent(new Event("release-held-ask-done")))
   await waitForIdle(page)
@@ -249,8 +251,10 @@ test("a choice without an option id survives reload and resumes the same turn", 
   const transcript = page.getByTestId("transcript")
   const process = transcript.getByTestId("turn-process")
   await expect(process).toHaveAttribute("aria-expanded", "false")
-  await process.click()
   const receipt = transcript.getByTestId("ask-card")
+  await expect(receipt.getByText("Which approach should this work take?", { exact: true })).toBeVisible()
+  await expect(receipt.getByText(chosenLabel, { exact: true })).toBeVisible()
+  await process.click()
   await expect(receipt).toContainText("Answered")
   await expect(receipt).toContainText(chosenLabel)
   await expect(receipt.getByRole("radio")).toHaveCount(0)
@@ -258,6 +262,23 @@ test("a choice without an option id survives reload and resumes the same turn", 
   await page.screenshot({ path: info.outputPath("missing-option-id-settled.png"), animations: "disabled" })
 })
 
+
+test("a typed answer stays with its question after reload", async ({ page }) => {
+  await freshConversation(page)
+  await composer(page).fill("/plan inspect then change")
+  await composer(page).press("Enter")
+  const ask = page.getByTestId("composer-dock").getByTestId("ask-card")
+  const answer = "Keep **both** steps.\nReview together."
+  await ask.getByTestId("ask-option-other").click()
+  await ask.getByRole("textbox").fill(answer)
+  await ask.getByTestId("ask-submit").click()
+  await waitForIdle(page)
+  await reloadOpenConversation(page)
+  const receipt = page.getByTestId("transcript").getByTestId("ask-card")
+  await expect(receipt.locator("dt")).toContainText("Which approach should this work take?")
+  await expect(receipt.locator("dd")).toHaveText(answer, { useInnerText: true })
+  await expect(receipt.getByRole("textbox")).toHaveCount(0)
+})
 
 test("a plan objective keeps its literal goal marker without activating a goal", async ({ page, request }, info) => {
   await freshConversation(page)

@@ -628,7 +628,12 @@ Enter in the composer is Other, not a follow-up. On a paired phone, a rejected
 submission shows the PC error and keeps the selected option or Other text.
 Options whose IDs are omitted still appear, including after you reopen the
 conversation. If the engine restores a question that still needs an answer,
-the form reopens for that wait. A saved answer still appears as answered.
+the form reopens for that wait.
+
+On desktop and web, submitting an answer replaces the waiting message with
+a read-only card. Each question appears above your selected option or the
+text you typed. The card stays visible when the manager resumes, when you
+collapse the work, and when you reopen the conversation.
 
 **Side chat** is separate from the turn. Open it from the conversation header,
 enter `/side` or `/side <question>`, or select text and choose **Ask in side
