@@ -2140,6 +2140,11 @@ in answers. Paired phone sessions using the PC inherit its provider
 configuration. Independent phone direct chat has its own configuration. See
 [provider cloud tools](CONFIG.md#provider-cloud-tools).
 
+Desktop and web command previews and file summaries show `./` for the current
+task folder and `@/` for the shared project folder. These shortcuts apply only
+to the display. Expand a command to read or copy its original text. Expand
+a file edit to see the original path above the diff.
+
 Desktop chat tool rows and the live activity summary use the interface language for known tool names. External tool names retain their published labels. Trace keeps the tool IDs. A successful wait shows **Completed**. Expand it to see worker results. Timeouts and failed waits have their own labels.
 
 Desktop and Web Gateway tool cards show the tool title, any query description,
