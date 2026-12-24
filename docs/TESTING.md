@@ -3910,6 +3910,11 @@ the actual `wait_window`/`native_snapshot` boundary without resetting that deadl
 These protect existing formal behavior; they do not establish why a particular
 guest returned an empty AX list or accept its native window.
 
+The resilience helper must serialize `button_ready` as a JSON boolean. The
+attachment menu waits for an explicit `true` before pressing Add files. Check
+both `true` and `false` by identity on the compiled helper's snapshot output.
+Python equality also accepts the numbers 1 and 0, which can hide a stalled wait.
+
 Initial readiness additionally exercises `wait_initial_ready` → `wait_window` →
 `native_snapshot` → `observed_command` through the real Python caller. Only an
 empty initial snapshot with a completed, fully recorded `api_error` for
