@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 
 import { SideChat } from "./side-chat"
@@ -23,13 +24,19 @@ it("cancels a side request without losing the question and permits retry after a
     .mockReturnValueOnce(pending)
     .mockRejectedValueOnce(new Error("Model unavailable"))
     .mockResolvedValueOnce({ answer: "The first part." })
-  render(<SideChat threadId="task" onClose={vi.fn()} />)
+  const onClose = vi.fn()
+  render(<SideChat threadId="task" onClose={onClose} />)
   const question = screen.getByRole("textbox", { name: "Side chat question" })
 
+  fireEvent.keyDown(question, { key: "Escape", isComposing: true })
   fireEvent.compositionStart(question)
+  fireEvent.keyDown(question, { key: "Escape" })
   fireEvent.keyDown(question, { key: "Enter" })
   expect(ask).not.toHaveBeenCalled()
   fireEvent.compositionEnd(question)
+  fireEvent.keyDown(question, { key: "Escape" })
+  expect(onClose).not.toHaveBeenCalled()
+  expect(question).toHaveValue("Which part was checked?")
   fireEvent.click(screen.getByRole("button", { name: "Send side question" }))
   fireEvent.click(screen.getByRole("button", { name: "Cancel side question" }))
   expect(ask.mock.calls[0][2].aborted).toBe(true)
@@ -100,6 +107,27 @@ it("limits requests by UTF-8 size and retains only the four most recent pairs in
   expect(new TextEncoder().encode(request.quote).length).toBeLessThanOrEqual(4096)
   expect(request.history?.map(({ question }) => question)).toEqual(["Question 2", "Question 3", "Question 4", "Question 5"])
   expect(useSideChat.getState().session?.exchanges).toHaveLength(6)
+})
+
+it("dismisses the focused read-only hint before closing side chat on a second Escape", async () => {
+  const user = userEvent.setup()
+  const onClose = vi.fn()
+  useApp.setState({ locale: "en" })
+  useSideChat.getState().open("task", { question: "Draft" })
+  render(<SideChat threadId="task" onClose={onClose} />)
+  const input = screen.getByRole("textbox", { name: "Side chat question" })
+  expect(input).toHaveFocus()
+  await user.tab()
+  const badge = screen.getByText("Read-only").closest('[data-slot="side-chat-readonly"]')
+  expect(badge).toHaveFocus()
+  expect(screen.getByText(/Side chat only reads this task/)).toBeVisible()
+  await user.keyboard("{Escape}")
+  expect(screen.queryByText(/Side chat only reads this task/)).toBeNull()
+  expect(onClose).not.toHaveBeenCalled()
+  expect(badge).toHaveFocus()
+  expect(input).toHaveValue("Draft")
+  await user.keyboard("{Escape}")
+  expect(onClose).toHaveBeenCalledTimes(1)
 })
 
 it("shares the main composer shell, embeds quotes, honors palette/model policy, and closes the model menu before the panel on Escape", () => {

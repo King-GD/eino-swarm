@@ -38,6 +38,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 ### Fixed
 
 - Side chat now reuses the main composer card shell without a top divider, aligns vertically with the main composer across FOFA and zwai themes, embeds selected quotes inside the card, honors the model-hiding policy, shows an explicit read-only indicator, and adapts its toolbar on a single row down to 260px.
+  Escape dismisses the read-only hint while keeping the panel, draft, quote
+  and history intact.
 
 - The work graph shows the full filename again when the pointer leaves
   the panel and returns directly to the same node.

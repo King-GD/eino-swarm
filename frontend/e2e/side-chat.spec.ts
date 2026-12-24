@@ -48,11 +48,25 @@ test("asks follow-up questions about selected task text without feeding the task
   await expect(log).toContainText("Side chat: What should I inspect first?")
 
   const second = "Which tradeoff does that address?\n\n| A | B | C | D | E | F |\n|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 |"
-  const secondRequest = sideRequest()
   await input.fill(second)
+  await input.press("Tab")
+  const badge = side.locator('[data-slot="side-chat-readonly"]')
+  const hint = page.getByText(/Side chat only reads this task/)
+  await expect(badge).toBeFocused()
+  await expect(hint).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(hint).toBeHidden()
+  await expect(side).toBeVisible()
+  await expect(badge).toBeFocused()
+  await expect(input).toHaveValue(second)
+  await expect(side.getByTestId("side-chat-quote")).toHaveText(quote)
+  await expect(log).toContainText("Side chat: What should I inspect first?")
+
+  const secondRequest = sideRequest()
   await submit.click()
   expect((await secondRequest).postDataJSON()).toMatchObject({
-    question: second, history: [{ question: first, answer: firstAnswer }],
+    question: second, quote, quote_source: { turn_id: initial.turn_id, seq: expect.any(Number) },
+    history: [{ question: first, answer: firstAnswer }],
   })
   await expect(log.getByRole("cell", { name: "6" })).toBeVisible()
   expect(await log.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
@@ -95,6 +109,11 @@ test("opens, resizes and selects a model in a temporary side chat", async ({ pag
   expect(chosen).toBeTruthy()
   const picker = side.getByRole("button", { name: "Side chat model" })
   await expect(picker).toHaveText("Follow task model")
+  await picker.click()
+  await expect(picker).toHaveAttribute("aria-expanded", "true")
+  await page.keyboard.press("Escape")
+  await expect(picker).toHaveAttribute("aria-expanded", "false")
+  await expect(side.getByRole("textbox", { name: "Side chat question" })).toHaveValue("What is known so far?")
   await picker.click()
   await page.getByRole("option", { name: chosen.label || chosen.model, exact: true }).click()
   const request = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/side-chat"))
@@ -187,4 +206,11 @@ test("aligns the side chat composer with the main composer in zwai and FOFA pale
   await expect.poll(async () => Math.round((await side.boundingBox())!.width)).toBe(260)
   await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThan(wideHeight + 16)
   await expect(side.getByRole("button", { name: "Send side question" })).toBeVisible()
+
+  await input.press("Tab")
+  await expect(page.getByText(/Side chat only reads this task/)).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(side.locator('[data-slot="side-chat-readonly"]')).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(side).toHaveCount(0)
 })

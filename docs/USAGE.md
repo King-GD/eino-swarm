@@ -647,8 +647,11 @@ notes and recorded skills. It can search that
 task and open a recorded skill. Replies render Markdown as they stream and
 in the panel's history. Questions and quotes stay in plain text.
 Drag the panel's left edge to resize it. Its model
-picker can follow the task model or use another one. Closing it, switching
-conversations, or reloading clears its temporary history. It does not write
+picker can follow the task model or use another one. Press Tab from the
+question field to show the **Read-only** hint. Escape dismisses the hint
+and keeps your draft, quote and history. Press Escape again to close the
+panel. Closing the panel, switching conversations or reloading clears its
+temporary history. Side chat does not write
 into the turn, the transcript, the notes, the skills, or the schedule.
 
 ### How workers are used

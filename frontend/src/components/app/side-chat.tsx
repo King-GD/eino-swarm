@@ -110,7 +110,8 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
       className="relative flex h-full max-w-[55%] min-w-0 shrink-0 flex-col border-l border-border bg-card"
       style={{ width }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing || composing.current || modelMenuOpen) return
+        // Radix dismisses the read-only hint during capture and consumes that Escape.
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || composing.current || modelMenuOpen) return
         event.stopPropagation()
         onClose()
       }}
@@ -235,7 +236,8 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
                         <span data-slot="side-chat-readonly-label">{t("sideChat.readOnly")}</span>
                       </Badge>
                     </TooltipTrigger>
-                    <TooltipContent>
+                    {/* Unmount on close so the exit animation cannot consume a second Escape. */}
+                    <TooltipContent className="data-[state=closed]:hidden">
                       {t("sideChat.readOnlyHint")}
                     </TooltipContent>
                   </Tooltip>
