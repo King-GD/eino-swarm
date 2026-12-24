@@ -343,7 +343,7 @@ export function ComposerTools({ id, filterRef, writes, onBack, onSettings, onPoi
       <TooltipProvider delayDuration={200}>
         <div
           data-testid="composer-tools-list"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-1"
+          className="thin-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-1"
           style={{ scrollbarGutter: "stable" }}
         >
           {loading ? <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("composer.toolsLoading")}</p> : null}

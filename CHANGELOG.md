@@ -37,6 +37,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The composer tools menu list now uses the app's thin scrollbar styling instead
+  of the unstyled native scrollbar.
+
 - On macOS, slow CPU sampling now leaves time to save the engine response
   in the local recovery journal before the window exits.
 
