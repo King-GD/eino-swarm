@@ -155,7 +155,8 @@ func (e *Engine) claimDueSchedule(row store.Schedule, now time.Time) *claimedFir
 		return nil
 	}
 	if row.Kind == store.ScheduleStandalone || row.ThreadID == "" {
-		return e.claimStandalone(row, spec, now)
+		c, _ := e.claimStandalone(row, spec, now)
+		return c
 	}
 	th, err := e.store.GetThread(row.ThreadID)
 	if err != nil {
@@ -166,23 +167,40 @@ func (e *Engine) claimDueSchedule(row store.Schedule, now time.Time) *claimedFir
 		e.skipBusy(row, spec, now, row.ThreadID)
 		return nil
 	}
-	return e.claimScheduledFire(row, spec, now, row.ThreadID, false)
+	return e.claimScheduledFire(row, spec, now, row.ThreadID, false, false)
 }
 
-func (e *Engine) claimStandalone(row store.Schedule, spec scheduleSpec, now time.Time) *claimedFire {
+func (e *Engine) claimStandalone(row store.Schedule, spec scheduleSpec, now time.Time) (*claimedFire, error) {
+	return e.claimStandaloneFire(row, spec, now, false)
+}
+
+func (e *Engine) claimStandaloneFire(row store.Schedule, spec scheduleSpec, now time.Time, manual bool) (*claimedFire, error) {
 	providerID := strings.TrimSpace(row.ProviderID)
 	if providerID == "" {
 		providerID = e.scheduleDefaultProvider()
 	}
 	if _, err := e.pool.ResolveModel(providerID, row.Model); err != nil {
 		e.log.Warn("standalone schedule has no usable model", "schedule", row.ID, "err", err)
-		return nil
+		return nil, fmt.Errorf("engine: could not claim the schedule")
 	}
-	return e.claimScheduledFire(row, spec, now, "", true)
+	target, err := e.store.StandaloneFindingsThread(row.ID, row.ProjectID)
+	if err != nil {
+		e.log.Warn("could not find the standalone schedule conversation", "schedule", row.ID, "err", err)
+		return nil, err
+	}
+	threadID := ""
+	if target != nil {
+		threadID = target.ID
+		if target.PlanMode || e.Status(threadID).Running {
+			e.skipBusyFire(row, spec, now, threadID, manual)
+			return nil, ErrSkippedBusy
+		}
+	}
+	return e.claimScheduledFire(row, spec, now, threadID, true, manual), nil
 }
 
 // The caller holds fireMu across selection and reservation.
-func (e *Engine) claimScheduledFire(row store.Schedule, spec scheduleSpec, now time.Time, threadID string, standalone bool) *claimedFire {
+func (e *Engine) claimScheduledFire(row store.Schedule, spec scheduleSpec, now time.Time, threadID string, standalone, manual bool) *claimedFire {
 	if e.oneShotClaims[row.ID] != "" {
 		return nil
 	}
@@ -195,7 +213,7 @@ func (e *Engine) claimScheduledFire(row store.Schedule, spec scheduleSpec, now t
 		Status:     store.ScheduleRunRunning,
 		Kind:       claimedScheduleKind(row, standalone),
 	}
-	c := &claimedFire{row: row, spec: spec, run: run, threadID: threadID, standalone: standalone}
+	c := &claimedFire{row: row, spec: spec, run: run, threadID: threadID, standalone: standalone, manual: manual}
 	if spec.delay != 0 {
 		// The active row holds its slot while the check prepares to start.
 		// A process that exits here leaves the same eligible wait on disk.
@@ -206,7 +224,7 @@ func (e *Engine) claimScheduledFire(row store.Schedule, spec scheduleSpec, now t
 		e.oneShotClaims[row.ID] = run.ID
 		return c
 	}
-	ok, err := e.store.CommitScheduleTick(&row, fireScheduleFields(row, spec, now), run)
+	ok, err := e.store.CommitScheduleTick(&row, fireScheduleFields(row, spec, now, manual), run)
 	if err != nil {
 		e.log.Warn("could not claim a schedule fire", "schedule", row.ID, "err", err)
 		return nil
@@ -220,7 +238,7 @@ func (e *Engine) claimScheduledFire(row store.Schedule, spec scheduleSpec, now t
 
 func (e *Engine) fireStandalone(row store.Schedule, spec scheduleSpec, now time.Time) {
 	e.fireMu.Lock()
-	c := e.claimStandalone(row, spec, now)
+	c, _ := e.claimStandalone(row, spec, now)
 	e.fireMu.Unlock()
 	if c != nil {
 		_, _ = e.startClaimedFire(*c)
@@ -228,10 +246,14 @@ func (e *Engine) fireStandalone(row store.Schedule, spec scheduleSpec, now time.
 }
 
 func (e *Engine) skipBusy(row store.Schedule, spec scheduleSpec, now time.Time, threadID string) {
+	e.skipBusyFire(row, spec, now, threadID, false)
+}
+
+func (e *Engine) skipBusyFire(row store.Schedule, spec scheduleSpec, now time.Time, threadID string, manual bool) {
 	if e.retireExhaustedSchedule(row, now) {
 		return
 	}
-	fields := skippedScheduleFields(spec, now)
+	fields := skippedScheduleFields(row, spec, now, manual)
 	latest, err := e.latestScheduleRun(row.ID)
 	if err != nil {
 		e.log.Warn("could not read the last schedule run before a busy skip", "schedule", row.ID, "err", err)
@@ -269,14 +291,19 @@ func (e *Engine) latestScheduleRun(scheduleID string) (*store.ScheduleRun, error
 	return &runs[len(runs)-1], nil
 }
 
-func skippedScheduleFields(spec scheduleSpec, now time.Time) map[string]any {
+func preserveStandaloneManualNext(row store.Schedule, now time.Time, manual bool) bool {
+	return manual && (row.Kind == store.ScheduleStandalone || row.ThreadID == "") &&
+		!row.NextRunAt.IsZero() && row.NextRunAt.After(now)
+}
+
+func skippedScheduleFields(row store.Schedule, spec scheduleSpec, now time.Time, manual bool) map[string]any {
 	fields := map[string]any{}
 	if spec.delay != 0 {
 		// A one-shot that hits a busy tick stays due. Do not write
 		// status=active: that would resurrect a cancelled wait. Only
 		// bump next_run_at=now so the next idle tick retries.
 		fields["next_run_at"] = now
-	} else {
+	} else if !preserveStandaloneManualNext(row, now, manual) {
 		// Advance from now, not from the stale next_run_at. Missed
 		// interval or cron beats are not queued as follow-ups.
 		next := spec.nextAfter(now)
@@ -289,7 +316,7 @@ func skippedScheduleFields(spec scheduleSpec, now time.Time) map[string]any {
 
 func (e *Engine) startScheduledTurn(row store.Schedule, spec scheduleSpec, now time.Time, threadID string) {
 	e.fireMu.Lock()
-	c := e.claimScheduledFire(row, spec, now, threadID, false)
+	c := e.claimScheduledFire(row, spec, now, threadID, false, false)
 	e.fireMu.Unlock()
 	if c == nil {
 		return
@@ -318,13 +345,15 @@ func (e *Engine) startAdmittedFire(c claimedFire) (*store.Turn, error) {
 	var newThread *store.Thread
 	if c.standalone {
 		standalone = &c.row
-		th, prepared, err := e.standaloneFireThread(c.row, oneShot != nil)
-		if err != nil {
-			return nil, e.failScheduleFire(c, threadID, err)
-		}
-		threadID = th.ID
-		if prepared {
-			newThread = th
+		if threadID == "" {
+			th, prepared, err := e.newStandaloneFireThread(c.row, oneShot != nil)
+			if err != nil {
+				return nil, e.failScheduleFire(c, threadID, err)
+			}
+			threadID = th.ID
+			if prepared {
+				newThread = th
+			}
 		}
 	}
 	turn, err := e.startTurnInput(threadID, UserInput{
@@ -358,33 +387,37 @@ func (e *Engine) releaseOneShotClaim(c claimedFire) {
 }
 
 func (e *Engine) failScheduleFire(c claimedFire, threadID string, err error) error {
-	busy := errors.Is(err, ErrBusy)
-	if c.spec.delay != 0 {
-		if busy || errors.Is(err, store.ErrPlanChanged) {
-			e.skipBusy(c.row, c.spec, e.clock(), threadID)
-			return ErrSkippedBusy
+	if errors.Is(err, ErrBusy) || errors.Is(err, store.ErrPlanChanged) {
+		now := e.clock()
+		if c.spec.delay != 0 {
+			e.skipBusyFire(c.row, c.spec, now, threadID, c.manual)
+		} else {
+			next := c.spec.nextAfter(now)
+			if preserveStandaloneManualNext(c.row, now, c.manual) {
+				next = c.row.NextRunAt
+			}
+			if settled, writeErr := e.store.FinishBusySkippedClaim(c.row, c.run.ID, err.Error(), next); writeErr != nil {
+				e.log.Warn("could not settle a busy schedule claim", "schedule", c.row.ID, "err", writeErr)
+			} else if settled {
+				e.record(store.Event{
+					ThreadID: threadID, TurnID: e.lastTurnID(threadID),
+					Kind: KindScheduleSkipped, AgentID: swarm.DefaultManagerID,
+					Text: c.row.ID,
+				})
+			}
 		}
+		return ErrSkippedBusy
+	}
+	if c.spec.delay != 0 {
 		if !errors.Is(err, store.ErrScheduleFireChanged) && !errors.Is(err, store.ErrScheduleRunConflict) {
 			if writeErr := e.recordOneShotStartFailure(c, err.Error()); writeErr != nil {
 				e.log.Warn("could not record a failed one-shot", "schedule", c.row.ID, "err", writeErr)
 			}
 		}
 	} else if !errors.Is(err, store.ErrScheduleRunConflict) {
-		status := store.ScheduleRunError
-		if busy {
-			status = store.ScheduleRunSkippedBusy
-			e.record(store.Event{
-				ThreadID: threadID, TurnID: e.lastTurnID(threadID),
-				Kind: KindScheduleSkipped, AgentID: swarm.DefaultManagerID,
-				Text: c.row.ID,
-			})
-		}
-		if writeErr := e.store.FinishRun(c.run.ID, status, err.Error(), !busy); writeErr != nil {
+		if writeErr := e.store.FinishRun(c.run.ID, store.ScheduleRunError, err.Error(), true); writeErr != nil {
 			e.log.Warn("could not close a failed schedule claim", "schedule", c.row.ID, "err", writeErr)
 		}
-	}
-	if busy {
-		return ErrSkippedBusy
 	}
 	e.log.Warn("could not start a scheduled turn", "schedule", c.row.ID, "err", err)
 	return err
@@ -405,18 +438,14 @@ func (e *Engine) recordOneShotStartFailure(c claimedFire, summary string) error 
 	return err
 }
 
-func (e *Engine) standaloneFireThread(row store.Schedule, oneShot bool) (*store.Thread, bool, error) {
-	th, err := e.store.StandaloneFindingsThread(row.ID, row.ProjectID)
-	if err != nil || th != nil {
-		return th, false, err
-	}
+func (e *Engine) newStandaloneFireThread(row store.Schedule, oneShot bool) (*store.Thread, bool, error) {
 	if !oneShot {
-		th, err = e.mintStandaloneThread(row)
+		th, err := e.mintStandaloneThread(row)
 		return th, false, err
 	}
 	e.workspaceMu.Lock()
 	defer e.workspaceMu.Unlock()
-	th, err = e.prepareThread(row.Title, row.ProviderID, row.ProjectID)
+	th, err := e.prepareThread(row.Title, row.ProviderID, row.ProjectID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -449,18 +478,18 @@ func (e *Engine) mintStandaloneThread(row store.Schedule) (*store.Thread, error)
 	return th, nil
 }
 
-func fireScheduleFields(row store.Schedule, spec scheduleSpec, now time.Time) map[string]any {
+func fireScheduleFields(row store.Schedule, spec scheduleSpec, now time.Time, manual bool) map[string]any {
 	fields := map[string]any{
 		"last_run_at": now,
 		"run_count":   row.RunCount + 1,
 	}
 	if row.MaxRuns > 0 && row.RunCount+1 >= row.MaxRuns {
 		fields["status"] = store.ScheduleDone
-	} else {
+	} else if !preserveStandaloneManualNext(row, now, manual) {
 		from := now
-		// Run-now before a cron slot must consume that slot. nextAfter(now)
-		// while the due time is still ahead is the same tick, so the banner
-		// and the ticker would fire it again. Intervals reset from now.
+		// Run-now before a thread-wait cron slot consumes that slot so the
+		// wait banner and ticker do not repeat it. Standalone Run-now is an
+		// ad-hoc trigger and keeps its future scheduled slot intact above.
 		if spec.every == 0 && !row.NextRunAt.IsZero() && row.NextRunAt.After(now) {
 			from = row.NextRunAt
 		}
@@ -535,7 +564,10 @@ func (e *Engine) claimRunNow(id string) (*claimedFire, error) {
 	}
 	now := e.clock()
 	if row.Kind == store.ScheduleStandalone || row.ThreadID == "" {
-		c := e.claimStandalone(*row, spec, now)
+		c, err := e.claimStandaloneFire(*row, spec, now, true)
+		if err != nil {
+			return nil, err
+		}
 		if c == nil {
 			return nil, fmt.Errorf("engine: could not claim the schedule")
 		}
@@ -546,10 +578,10 @@ func (e *Engine) claimRunNow(id string) (*claimedFire, error) {
 		return nil, err
 	}
 	if th.PlanMode || e.Status(row.ThreadID).Running {
-		e.skipBusy(*row, spec, now, row.ThreadID)
+		e.skipBusyFire(*row, spec, now, row.ThreadID, true)
 		return nil, ErrSkippedBusy
 	}
-	c := e.claimScheduledFire(*row, spec, now, row.ThreadID, false)
+	c := e.claimScheduledFire(*row, spec, now, row.ThreadID, false, true)
 	if c == nil {
 		return nil, fmt.Errorf("engine: could not claim the schedule")
 	}

@@ -1077,9 +1077,12 @@ new HTTP policy mutation endpoint.
 ## `schedules` — a wall-clock wait
 
 A schedule is either a **thread wake** (lands on an existing conversation) or a
-**standalone** job with its own results conversation. The earliest surviving
-standalone findings run in the selected project identifies the conversation to
-reuse. The source is derived from persisted run and schedule IDs. `next_run_at`
+**standalone** job with its own results conversation. The earliest standalone
+run with status `findings`, `error`, or `running` linked to an unarchived
+conversation in the selected project identifies the conversation to reuse.
+The source is derived from persisted run and schedule IDs. The schedule list
+and detail project `target_thread_id` and `running` at read time from stored
+rows and live engine state. `next_run_at`
 is stored UTC. Cadence columns (`delay_s`, `every_s`, `cron`) are persisted as given; the
 engine enforces that exactly one is set.
 
@@ -1089,10 +1092,10 @@ engine enforces that exactly one is set.
 | `kind` | `thread` or `standalone`. An inbox PATCH on an active or paused row may change it; `origin_thread_id` stays |
 | `origin_thread_id` | conversation that created it. Standalone fires do **not** reuse it. A destination edit does not rewrite it |
 | `thread_id` | wakes only: the conversation to wake. Empty on standalone rows. Later fires use the value after a destination edit |
-| `project_id` | standalone workspace; empty uses a projectless conversation. Cleared when the row becomes a thread wake |
+| `project_id` | Workspace for a standalone schedule. Empty uses a projectless conversation. Manager tool arms record the target project's ID on a thread wake. When a conversation moves projects, its wakes follow in the same transaction. Inbox retargeting to a thread takes that conversation's current project |
 | `provider_id`, `model`, `reasoning_effort` | standalone; wakes use the target conversation's model |
 | `title`, `prompt` | display name + durable per-run instruction (user text). `title` may start as a truncated prompt |
-| `title_auto` | true while the engine still owns the inbox label. A PATCH/tool title or a landed generated name clears it. A namer can only commit against its original prompt |
+| `title_auto` | true while the engine still owns the inbox label. A title, prompt or cadence PATCH, a tool title or a generated name clears it. A namer can only commit against its original prompt |
 | `title_generated` | internal provenance for an automatically generated name after `title_auto` clears. A PATCH or tool title clears this marker. A goal next-step refresh removes a provisional or generated name so the list shows the current prompt. Older names without provenance are preserved |
 | `delay_s`, `every_s`, `cron` | one-shot delay, interval, or 5-field cron. Engine layer |
 | `status` | `active`, `paused`, `done`, `cancelled`. Claim marks a delay `done`. `report_schedule` `next_in_s` may flip `done` → `active` under the same cap as create/resume; cancelled and paused stay dead |

@@ -141,7 +141,7 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	if in.planningOnly && !planMode {
 		return nil, store.ErrFollowupPlanning
 	}
-	if in.oneShotFire != nil && planMode {
+	if in.ContinueSchedule && planMode {
 		return nil, ErrBusy
 	}
 	if in.RequirePlanning && !planMode {
@@ -209,9 +209,6 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 
 	providerID, model, effort := th.ProviderID, th.Model, th.ReasoningEffort
 	if row := in.standaloneSchedule; row != nil {
-		if th.PlanMode {
-			return nil, ErrBusy
-		}
 		if th.ProjectID != row.ProjectID {
 			return nil, fmt.Errorf("engine: the scheduled result conversation changed project")
 		}
