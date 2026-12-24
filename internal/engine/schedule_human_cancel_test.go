@@ -296,6 +296,24 @@ func TestCancelScheduleIfGuardsDestinationAndCompletedThreadWaits(t *testing.T) 
 		t.Fatalf("refused done-wait cancel revoked wake permission: %+v %v", policy, err)
 	}
 
+	// Manager-cancelled thread wait refuses RequireLive so model cancellation cannot masquerade as human denial.
+	managerCancelled, err := e.CreateSchedule(ScheduleInput{
+		Kind: store.ScheduleThread, ThreadID: th2.ID,
+		Title: "Manager cancelled wake", Prompt: scheduleWaitPrompt, DelayS: 3600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.CancelSchedule(managerCancelled.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CancelScheduleIf(managerCancelled.ID, CancelScheduleCondition{Kind: store.ScheduleThread, ThreadID: th2.ID, RequireLive: true}); !errors.Is(err, store.ErrScheduleChanged) {
+		t.Fatalf("expected ErrScheduleChanged for manager-cancelled thread wait, got %v", err)
+	}
+	if policy, _, err := e.store.ReadThreadWakePolicy(th2.ID); err != nil || policy.Denied {
+		t.Fatalf("refused manager-cancelled wait revoked wake permission: %+v %v", policy, err)
+	}
+
 	// Unguarded CancelSchedule still cancels a moved wait and records origin chip.
 	if err := e.CancelSchedule(wake.ID); err != nil {
 		t.Fatalf("unguarded CancelSchedule failed: %v", err)

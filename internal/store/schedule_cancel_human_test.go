@@ -347,8 +347,24 @@ func TestLiveHumanCancelRefusesDoneWaitWithoutRevokingPermission(t *testing.T) {
 	if err := s.DB().Model(row).Update("status", ScheduleCancelled).Error; err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := s.CancelScheduleByHumanIfLive(row.ID, &event); err != nil || changed != nil {
-		t.Fatalf("already-cancelled wait should be idempotent, got changed=%+v err=%v", changed, err)
+	// Manager-only cancellation without a human receipt must fail with ErrScheduleChanged.
+	if changed, err := s.CancelScheduleByHumanIfLive(row.ID, &event); !errors.Is(err, ErrScheduleChanged) || changed != nil {
+		t.Fatalf("manager-cancelled wait should fail with ErrScheduleChanged, got changed=%+v err=%v", changed, err)
+	}
+	if policy, inputs, err := s.ReadThreadWakePolicy(row.ThreadID); err != nil || policy.Denied || len(inputs) != 0 {
+		t.Fatalf("refused manager-cancelled live cancel wrote wake denial: %+v %+v %v", policy, inputs, err)
+	}
+	// Once a human receipt exists, repeating CancelScheduleByHumanIfLive is idempotent.
+	if err := s.DB().Model(row).Update("status", ScheduleActive).Error; err != nil {
+		t.Fatal(err)
+	}
+	first := humanCancelEvent(row)
+	if changed, err := s.CancelScheduleByHumanIfLive(row.ID, &first); err != nil || changed == nil {
+		t.Fatalf("live human cancel failed: changed=%+v err=%v", changed, err)
+	}
+	repeat := humanCancelEvent(row)
+	if changed, err := s.CancelScheduleByHumanIfLive(row.ID, &repeat); err != nil || changed != nil {
+		t.Fatalf("already-human-cancelled wait should be idempotent, got changed=%+v err=%v", changed, err)
 	}
 
 	standalone := mustSchedule(t, s, &Schedule{Kind: ScheduleStandalone, ProjectID: "proj_a", Title: "done standalone", Status: ScheduleDone, NextRunAt: time.Now().UTC().Add(time.Hour)})

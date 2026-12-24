@@ -47,7 +47,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 const actualOpenThread = useApp.getState().openThread
 const openThread = vi.fn(async (id: string) => {
   useApp.getState().closeScheduleInbox()
-  useApp.setState({ activeId: id })
+  useApp.setState({ activeId: id, loaded: true, error: undefined })
 })
 
 function wait(partial: Partial<Schedule> = {}): Schedule {
@@ -307,6 +307,33 @@ describe("Scheduled task table", () => {
     act(() => useApp.setState({ scheduleInboxOpen: true }))
     fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
     await waitFor(() => expect(openThread).toHaveBeenCalledExactlyOnceWith("current"))
+  })
+
+  it("waits for openThread to load and skips read receipts when navigation moves away or fails", async () => {
+    useApp.setState({ threads: [{ id: "res", archived: false } as Thread] })
+    fake.runs = [run("unread-1", "res", { status: "findings", unread: true })]
+
+    // Case 1: user switches to another conversation before openThread settles.
+    let finishOpen!: () => void
+    openThread.mockImplementationOnce(() => new Promise<void>((resolve) => { finishOpen = resolve }))
+    renderPage([wait({ target_thread_id: "res", run_count: 1 })])
+    fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
+    await waitFor(() => expect(openThread).toHaveBeenCalledExactlyOnceWith("res"))
+    expect(fake.marked).not.toHaveBeenCalled()
+    act(() => useApp.setState({ activeId: "other", scheduleInboxOpen: false, loaded: true }))
+    await act(async () => finishOpen())
+    expect(fake.marked).not.toHaveBeenCalled()
+
+    // Case 2: openThread finishes with a load failure (loaded=false / error set).
+    openThread.mockClear()
+    openThread.mockImplementationOnce(async (id: string) => {
+      useApp.getState().closeScheduleInbox()
+      useApp.setState({ activeId: id, loaded: false, error: "Could not load conversation" })
+    })
+    act(() => useApp.setState({ scheduleInboxOpen: true, error: undefined }))
+    fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
+    await waitFor(() => expect(openThread).toHaveBeenCalledExactlyOnceWith("res"))
+    expect(fake.marked).not.toHaveBeenCalled()
   })
 
   it("shows lookup failures on the page, with no navigation", async () => {

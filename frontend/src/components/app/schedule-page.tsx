@@ -89,8 +89,17 @@ export function SchedulePage() {
       const result = await resolveScheduleConversation(row, state.threads)
       if (!canNavigate(request, dataGeneration)) return
       if ("id" in result) {
-        void state.openThread(result.id)
-        for (const id of result.unreadRunIds) await state.readScheduleRun(id)
+        await state.openThread(result.id)
+        const after = useApp.getState()
+        if (
+          after.activeId === result.id &&
+          !after.scheduleInboxOpen &&
+          after.loaded &&
+          !after.error &&
+          !dataGenerationChanged(dataGeneration, after.meta?.data_generation)
+        ) {
+          for (const id of result.unreadRunIds) await after.readScheduleRun(id)
+        }
       } else {
         setNotice(result.notice)
       }

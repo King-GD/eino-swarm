@@ -33,12 +33,6 @@ func (e *Engine) CancelScheduleIf(id string, cond CancelScheduleCondition) error
 		if row.Kind != cond.Kind || row.ThreadID != cond.ThreadID || (cond.CheckProject && row.ProjectID != cond.ProjectID) {
 			return store.ErrScheduleChanged
 		}
-		if cond.RequireLive && row.Status != store.ScheduleActive && row.Status != store.SchedulePaused {
-			if row.Status == store.ScheduleCancelled {
-				return nil
-			}
-			return store.ErrScheduleChanged
-		}
 	}
 	if row.Kind != store.ScheduleThread || row.ThreadID == "" {
 		// An inbox edit can move an independent job onto a conversation after

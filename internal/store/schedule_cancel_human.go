@@ -55,9 +55,6 @@ func (s *Store) cancelScheduleByHuman(id string, event *Event, requireLive bool)
 			return nil
 		}
 		if requireLive && row.Status != ScheduleActive && row.Status != SchedulePaused {
-			if row.Status == ScheduleCancelled {
-				return nil
-			}
 			return fmt.Errorf("%w: wait is no longer active or paused", ErrScheduleChanged)
 		}
 		var thread Thread
