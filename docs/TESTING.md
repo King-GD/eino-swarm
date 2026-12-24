@@ -4437,7 +4437,10 @@ stage with each failed probe. An independent, local-only `timeout_sample` row
 is requested at the original shell's first health-triggered reload and at
 each successor shell's first reported failed probe, before its parent timeout.
 It records a bounded engine metadata GET result and a short host CPU sample;
-neither collection nor Trace delivery gates reload or takeover. A missing
+neither collection nor Trace delivery gates reload or takeover. Collection
+starts with a 1.5-second deadline before dispatch. The remaining half second
+of the two-second shutdown wait allows a timed-out CPU sampler to exit and
+the journal to record the engine result with CPU marked unavailable. A missing
 navigation observation is not proof of a load failure. A finished navigation
 with no callback narrows the failure to the post-navigation path but does not
 separate page execution from bridge delivery. Host-wide idle CPU does not rule

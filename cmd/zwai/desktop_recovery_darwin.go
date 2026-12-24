@@ -572,11 +572,13 @@ func desktopRecoveryReporter(spec desktopRecoverySpec) (func(desktop.RecoveryDia
 			if event.Phase == "reloading" || spec.Generation > 0 && event.Phase == "probe_failed" {
 				sampleOnce.Do(func() {
 					sampleDone = make(chan struct{})
+					ctx, cancel := desktopRecoverySampleContext()
 					go func(event desktop.RecoveryDiagnostic, done chan struct{}) {
 						defer close(done)
+						defer cancel()
 						event = normalizeRecoveryDiagnostic(event, spec.Engine.PID)
 						event.Phase = "timeout_sample"
-						event.Resources = collectDesktopRecoveryResources(spec.Engine.URL)
+						event.Resources = collectDesktopRecoveryResources(ctx, spec.Engine.URL)
 						if err := appendRecoveryDiagnostic(spec.Journal, event); err != nil {
 							slog.Warn("desktop recovery sample write failed", "session_id", spec.SessionID, "error", err)
 						}
@@ -606,7 +608,7 @@ func desktopRecoveryReporter(spec desktopRecoverySpec) (func(desktop.RecoveryDia
 			if sampleDone != nil {
 				select {
 				case <-sampleDone:
-				case <-time.After(2 * time.Second):
+				case <-time.After(desktopRecoverySampleWait):
 				}
 			}
 		}
