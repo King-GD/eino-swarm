@@ -374,6 +374,7 @@ export const useApp = create<AppState>((set, get, store) => ({
         await useProjects.getState().refresh({ revision: meta.projects_revision })
         if (get().threadPins.generation !== baseline.threadPins.generation) return
         clearAskSubmissions()
+        get().resetScheduleLaunches()
         set((s) => {
           const still = s.activeId != null && incoming.some((row) => row.id === s.activeId)
           return {

@@ -1,5 +1,6 @@
 import { ApiError, api } from "@/lib/api"
 import { closeClient } from "@/lib/client-open"
+import { dataGenerationChanged } from "@/lib/data-generation"
 import { setDeskDest } from "@/lib/desk-nav"
 import { resolveLocale, t, type LocalePref } from "@/lib/i18n"
 import { setThreadRunning } from "@/lib/thread-title"
@@ -68,6 +69,7 @@ export type ScheduleSlice = {
   openScheduleInbox: () => void
   openScheduleDetails: (id: string) => Promise<void>
   closeScheduleInbox: () => void
+  resetScheduleLaunches: () => void
 }
 
 type ScheduleHost = {
@@ -94,19 +96,39 @@ export function scheduleActions(
   deps: { fail: (e: unknown) => string },
 ): ScheduleSlice {
   let scheduleFetch = 0
-  const launches = new Map<string, { turnId: string; afterFetch: number; checking?: boolean }>()
+  let launchGeneration = 0
+  const launches = new Map<string, {
+    turnId: string
+    afterFetch: number
+    generation: number
+    dataGeneration?: number
+    checking?: boolean
+  }>()
 
   const unlockRunNow = (id: string) => {
     launches.delete(id)
     set((s) => {
+      if (!s.runningNowIds.has(id)) return {}
       const ids = new Set(s.runningNowIds)
       ids.delete(id)
       return { runningNowIds: ids }
     })
   }
 
+  const resetScheduleLaunches = () => {
+    launchGeneration++
+    scheduleFetch++
+    launches.clear()
+    set((s) => (s.runningNowIds.size === 0 ? {} : { runningNowIds: new Set() }))
+  }
+
   const reconcileLaunches = (rows: Schedule[], fetch: number) => {
+    const currentDataGen = get().meta?.data_generation
     for (const [id, launch] of launches) {
+      if (dataGenerationChanged(launch.dataGeneration, currentDataGen)) {
+        unlockRunNow(id)
+        continue
+      }
       if (fetch <= launch.afterFetch) continue
       const row = rows.find((item) => item.id === id)
       if (!row || row.status === "cancelled" || row.running === false) {
@@ -114,14 +136,22 @@ export function scheduleActions(
       } else if (row.running === undefined && !launch.checking) {
         // The legacy list does not report activity. Use the acknowledged
         // turn's durable run so an idle or missing sidebar row cannot unlock it.
+        const generation = launchGeneration
         launch.checking = true
         void api.schedule(id).then(({ runs }) => {
+          if (generation !== launchGeneration || launches.get(id) !== launch) return
+          if (dataGenerationChanged(launch.dataGeneration, get().meta?.data_generation)) {
+            unlockRunNow(id)
+            return
+          }
           const run = runs.find((item) => item.turn_id === launch.turnId)
-          if (launches.get(id) === launch && run && run.status !== "running") unlockRunNow(id)
+          if (run && run.status !== "running") unlockRunNow(id)
         }).catch(() => {
           // Keep the lock when the check fails. The next list refresh retries.
         }).finally(() => {
-          launch.checking = false
+          if (generation === launchGeneration && launches.get(id) === launch) {
+            launch.checking = false
+          }
         })
       }
     }
@@ -255,6 +285,8 @@ export function scheduleActions(
     runScheduleNow: async (id) => {
       const { meta, runningNowIds } = get()
       if (meta?.startup === "restoring" || runningNowIds.has(id)) return
+      const generation = launchGeneration
+      const dataGeneration = meta?.data_generation
       set({ runningNowIds: new Set(runningNowIds).add(id), error: undefined })
       const row = get().schedules.find((s) => s.id === id)
       const activeId = get().activeId
@@ -270,13 +302,19 @@ export function scheduleActions(
           }))
         }
         const turn = await api.runSchedule(id)
+        if (generation !== launchGeneration || dataGenerationChanged(dataGeneration, get().meta?.data_generation)) {
+          return turn
+        }
         if (turn?.id && turn.thread_id) {
-          launches.set(id, { turnId: turn.id, afterFetch: scheduleFetch })
+          launches.set(id, { turnId: turn.id, afterFetch: scheduleFetch, generation, dataGeneration })
           accepted = true
         }
         void get().refreshThreads()
         return turn
       } catch (e) {
+        if (generation !== launchGeneration || dataGenerationChanged(dataGeneration, get().meta?.data_generation)) {
+          return
+        }
         const busy = e instanceof ApiError && e.code === "skipped_busy"
         if (painted && !busy && activeId) {
           set((s) => ({
@@ -294,7 +332,7 @@ export function scheduleActions(
         }
         set({ error: deps.fail(e) })
       } finally {
-        if (!accepted) unlockRunNow(id)
+        if (!accepted && generation === launchGeneration) unlockRunNow(id)
       }
     },
 
@@ -328,5 +366,7 @@ export function scheduleActions(
       useScheduleInboxUI.getState().closeDrawer()
       set({ scheduleInboxOpen: false, error: undefined })
     },
+
+    resetScheduleLaunches,
   }
 }

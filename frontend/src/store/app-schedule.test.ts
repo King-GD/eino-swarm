@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { api } from "@/lib/api"
 import { emptyTranscript } from "@/lib/transcript"
 import type { Schedule } from "@/lib/types"
 import { useApp } from "@/store/app"
@@ -535,4 +536,60 @@ it("acknowledges schedule updates only when PATCH succeeds", async () => {
   }
   expect(await action("sch_1", patch)).toBe(true)
   expect(fake.patched).toEqual([{ id: "sch_1", patch }, { id: "sch_1", patch }])
+})
+
+describe("data generation reset for manual launch locks", () => {
+  it("clears Run now locks and invalidates stale launch callbacks when data_generation changes", async () => {
+    const row = wait({ id: "sch_backup", kind: "standalone", thread_id: "", running: undefined })
+    fake.rows = [row]
+    useApp.setState({
+      schedules: [row],
+      meta: { data_generation: 1 } as import("@/lib/types").Meta,
+    })
+
+    // Establish a Run now launch lock on a legacy schedule payload (no `running` field).
+    const turn = await useApp.getState().runScheduleNow("sch_backup")
+    expect(turn?.id).toBeTruthy()
+    expect(useApp.getState().runningNowIds.has("sch_backup")).toBe(true)
+
+    // Another client restores a pre-run backup (data_generation advances to 2)
+    // whose runs no longer contain launch.turnId.
+    const metaSpy = vi.spyOn(api, "meta").mockResolvedValueOnce({ data_generation: 2 } as import("@/lib/types").Meta)
+    const threadsSpy = vi.spyOn(api, "threads").mockResolvedValueOnce([])
+    const scheduleSpy = vi.spyOn(api, "schedule").mockResolvedValue({ schedule: row, runs: [] })
+    try {
+      await useApp.getState().syncThreads()
+      expect(useApp.getState().meta?.data_generation).toBe(2)
+      expect(useApp.getState().runningNowIds.size).toBe(0)
+
+      // Subsequent refreshes must keep the restored idle task unlocked and toggleable.
+      await useApp.getState().refreshSchedules()
+      expect(useApp.getState().runningNowIds.size).toBe(0)
+      await useApp.getState().setScheduleEnabled("sch_backup", false)
+      expect(fake.patched.at(-1)).toEqual({ id: "sch_backup", patch: { status: "paused" } })
+
+      // An in-flight runScheduleNow started before a generation jump must not re-lock after restore.
+      let finishRun!: (value: import("@/lib/types").Turn) => void
+      const runSpy = vi.spyOn(api, "runSchedule").mockImplementationOnce(
+        () => new Promise((resolve) => { finishRun = resolve }),
+      )
+      try {
+        const pending = useApp.getState().runScheduleNow("sch_backup")
+        expect(useApp.getState().runningNowIds.has("sch_backup")).toBe(true)
+        vi.spyOn(api, "meta").mockResolvedValueOnce({ data_generation: 3 } as import("@/lib/types").Meta)
+        vi.spyOn(api, "threads").mockResolvedValueOnce([])
+        await useApp.getState().syncThreads()
+        expect(useApp.getState().runningNowIds.size).toBe(0)
+        finishRun({ id: "tn_stale", thread_id: "th_stale", schedule_continue: true } as import("@/lib/types").Turn)
+        await pending
+        expect(useApp.getState().runningNowIds.size).toBe(0)
+      } finally {
+        runSpy.mockRestore()
+      }
+    } finally {
+      metaSpy.mockRestore()
+      threadsSpy.mockRestore()
+      scheduleSpy.mockRestore()
+    }
+  })
 })
