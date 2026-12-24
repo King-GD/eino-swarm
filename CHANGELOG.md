@@ -41,6 +41,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   Escape dismisses the read-only hint while keeping the panel, draft, quote
   and history intact.
 
+- Phone conversations now keep the final reply visible and collapse earlier
+  replies, thoughts and tool calls together when a turn ends. Tap the process
+  row to review the steps in order.
+
 - The work graph shows the full filename again when the pointer leaves
   the panel and returns directly to the same node.
 

@@ -650,6 +650,23 @@ def execute(root, version, selected, state_path, check=False, *, urgent_reason=N
             and not run(['git', 'ls-remote', 'origin', f'refs/tags/v{version}'], cwd=root)):
         state['first_publication'] = IOSRelease(root, version, source_sha, state).verify_publication()
         write_json(state_path, state)
+    if check and 'macos' in platforms:
+        from native_macos_pool import host_capacity
+        try:
+            load, _, limit = host_capacity()
+            if load > limit:
+                print(f'macos: host load {load:.2f} exceeds {limit}, new native runs would queue',
+                      file=sys.stderr, flush=True)
+        except OSError:
+            print('macos: host load unavailable, check native capacity before testing', file=sys.stderr, flush=True)
+    # The Go preflight checks only the common version and gh executable.
+    # Share this observation within one read-only invocation, including failure.
+    github_error = None
+    if check and any(platform != 'ios' for platform in platforms):
+        try:
+            run(['go', 'run', './internal/release/cmd', '-version', version, '-check'], cwd=root)
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+            github_error = error
     failures = []
     for platform in platforms:
         try:
@@ -659,7 +676,8 @@ def execute(root, version, selected, state_path, check=False, *, urgent_reason=N
                 ios = IOSRelease(root, version, source_sha, state, urgent_reason=urgent_reason)
                 result = ios.publish(check=check)
             elif check:
-                run(['go', 'run', './internal/release/cmd', '-version', version, '-check'], cwd=root)
+                if github_error is not None:
+                    raise RuntimeError(str(github_error)) from github_error
                 result = {'status': 'preflight_passed'}
             else:
                 result = github_platform(root, version, source_sha, platform, state, urgent_reason=urgent_reason)

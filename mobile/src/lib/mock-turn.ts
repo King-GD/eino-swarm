@@ -30,12 +30,14 @@ export function mockTurnEvent(threadID: string, seq: number, callID: string | un
 /** A turn the phone can replay: a thought, work, then an answer. Generic on
  *  purpose — this is a rendering fixture, not a task the product knows. */
 export function scriptedTurn(prompt: string): Step[] {
+  const updates = new URLSearchParams(location.search).get("history") === "process"
   return [
     { kind: "user_message", text: prompt },
     { kind: "reasoning_delta", text: "Reading the current shape before touching it." },
     { kind: "reasoning", text: "Reading the current shape before touching it." },
     { kind: "tool_call", text: `read({"file_path":"src/lib/layout.ts"})`, callID: "" },
     { kind: "tool_result", text: "42 lines", callID: "" },
+    ...(updates ? [{ kind: "agent_message", text: "The first check passed." }] : []),
     { kind: "tool_call", text: `exec({"command":"npm test -- layout"})`, callID: "" },
     { kind: "tool_result", text: "12 passed", callID: "" },
     { kind: "delta", text: "Here is what changed" },

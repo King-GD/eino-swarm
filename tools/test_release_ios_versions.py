@@ -48,6 +48,33 @@ class TestFlightVersionTests(unittest.TestCase):
                 ios.build_ipa()
         self.run.assert_not_called()
 
+    def test_check_refuses_missing_or_shared_extension_profile_before_archive(self):
+        path = self.root / 'exportOptions.plist'
+        settings = plistlib.loads(path.read_bytes())
+        profiles = settings['provisioningProfiles']
+        for value in [None, '  ', 'app profile', ' app profile ', 7]:
+            with self.subTest(value=value):
+                profiles['com.lubyruffy.zwai.share'] = value
+                if value is None:
+                    del profiles['com.lubyruffy.zwai.share']
+                path.write_bytes(plistlib.dumps(settings))
+                ios = self.ios()
+                with patch.object(ios, 'build_ipa') as archive, self.assertRaisesRegex(
+                        ValueError, 'separate distribution profiles'):
+                    ios.publish_once(check=True)
+                archive.assert_not_called()
+                self.assertFalse(self.actions)
+
+    def test_check_existing_upload_needs_no_new_profiles_but_still_checks_export_method(self):
+        path = self.root / 'exportOptions.plist'
+        path.write_bytes(plistlib.dumps({'method': 'app-store-connect'}))
+        self.apple.uploads = [{'id': 'accepted', 'attributes': {'cfBundleVersion': '120'}}]
+        self.assertEqual(self.ios().publish_once(check=True)['status'], 'preflight_passed')
+        path.write_bytes(plistlib.dumps({'method': 'wrong'}))
+        with self.assertRaisesRegex(ValueError, 'app-store-connect'):
+            self.ios().publish_once(check=True)
+        self.assertFalse(self.actions)
+
     def test_explicit_train_only_applies_to_new_candidate(self):
         self.config['marketing_version'] = '1.0.0'; self.save_config()
         ios = self.ios()

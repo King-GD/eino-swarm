@@ -41,6 +41,13 @@ read-only `make release-check` and recovery of an already public GitHub or
 TestFlight version skip this first-publication check. A bare tag or draft
 release still requires it.
 
+The full run overlaps up to two independent TLC cases on hosts with four
+or more logical CPUs. Each parallel JVM sees two processors. The acceptance
+rules, per-case deadline, isolated evidence and registry order are unchanged.
+A single named case retains the original JVM settings. For serial diagnosis,
+use `python3 tools/model_check.py --fetch --jobs 1`. A partial run never
+satisfies the publication check.
+
 ## Local verification before publication
 
 Use [原生测试最短路径](NATIVE_TESTING_FAST_PATH.md) for input/admission checks,
@@ -419,6 +426,14 @@ remaining platform still passes its own acceptance gate, and unpublished new
 batches still need the live qualification audit and complete finalized workset.
 
 ## Private iOS setup
+
+Run `make release-check VERSION=x.y.z` before expensive test runs. The four
+GitHub installer platforms share one version and gh executable probe per
+invocation. A failure applies to all of them, and iOS still reports its own
+result. For new iOS archives the check and the archive validate the same two
+distinct profile entries in the configured export options. A retained IPA
+or a matching upload can be inspected without provisioning a new archive.
+Profile names alone cannot establish Apple-side validity or group membership.
 
 Register the share extension `com.lubyruffy.zwai.share` alongside
 `com.lubyruffy.zwai`. Enable the `group.com.lubyruffy.zwai.share` App Group
