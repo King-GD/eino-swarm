@@ -2245,7 +2245,9 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
 
    Outside planning the manager also gets `schedule_wake`, `schedule_task`, `cancel_schedule`,
    and `report_schedule` next to `ask_user`. `schedule_wake` does not take an
-   id. It arms or replaces the open wait on this conversation; the host
+   id. It arms or replaces the open wait on this conversation and persists
+   the conversation's project on the wait. Moving a conversation updates its
+   wakes' project attribution in the membership transaction. The host
    assigns the id. An optional id on that tool is a name the model invents
    on the first arm, when nothing is listed to copy. `cancel_schedule` is
    what takes an id, copied from the open-wait list. A leftover id on
@@ -2335,6 +2337,20 @@ Opening the store repairs missing FTS hooks, missing documents and pending IDs.
    cancelled or paused row or changed execution fields refuse admission. If
    the process exits before admission, the replacement can claim the armed
    row once due. After admission, recovery keeps the bound run and turn IDs.
+   A standalone fire selects the earliest standalone findings, error, or
+   running receipt with an unarchived conversation in its project. A quiet
+   automated check preserves the result conversation when it already holds
+   findings or an error. Selection checks a reused conversation's planning
+   and running state before claiming a fire. A recurring claim refused because
+   the target became busy or entered planning settles as a skip in the same
+   transaction that restores the count, prior run time and check link it still
+   owns. An unbound final claim reserves its active slot through admission or
+   rollback. Restoring the next slot preserves any intervening pause or
+   cancellation. Schedule HTTP responses use the same destination query and
+   augment durable running runs with one-shot claims
+   and live target activity. Deleting a done standalone schedule keeps its
+   result, files and run history. Resuming an overdue recurring schedule
+   computes the next slot from the cadence read inside the patch transaction.
    Goal completion binds the exact current turn and claimed run. Its still-active
    claimed manager thread wake, or a manager wake armed by this turn, conflicts
    with completing the goal while it still points to that conversation;

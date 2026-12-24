@@ -1155,12 +1155,14 @@ after four successful submissions with no other work, once the current batch
 finishes. Repeating the same interval during a check preserves the next
 check time already confirmed in that turn.
 
-An independent job keeps discoveries in its own conversation. Future checks
-use its earliest surviving findings conversation in the selected project.
-Each check has its own turn, Trace, and inbox read state. A quiet check keeps
-its run in history without adding unread findings. An unattended quiet check
-keeps earlier findings in place in Recents and archives a results conversation
-that has never had findings. A manually run empty check remains accessible.
+An independent job keeps its results in its own conversation. Future checks
+reuse the earliest unarchived conversation for this job in the selected
+project that has findings, a failed check, or a check in progress. Each check
+has its own turn, Trace, and inbox read state. A quiet check keeps its run
+in history without adding unread findings. An unattended quiet check preserves
+the conversation and its place in Recents when it has earlier findings or
+errors. A quiet-only conversation from an unattended check is archived.
+A manually run empty check remains accessible.
 
 Conversation lists mark these rows **Scheduled result** and show the schedule
 ID and source conversation when one exists. On desktop and Web, the schedule

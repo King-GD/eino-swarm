@@ -4893,10 +4893,18 @@ not the filtered subset.
 
 `kind` is `thread` (wake an existing conversation) or `standalone` (use an
 independent results conversation). `status` is `active`, `paused`, `done`, or
-`cancelled`. A standalone fire reuses the earliest surviving conversation
-with findings for that schedule in the selected project. Each fire keeps
-distinct run and turn IDs. Empty reports do not add unread results. Unattended
-successful empty checks preserve the earlier findings conversation's recency.
+`cancelled`. A standalone fire reuses the earliest unarchived conversation in
+the selected project linked to a standalone run of that schedule with status
+`findings`, `error`, or `running`. Each fire keeps distinct run and turn IDs.
+Empty reports do not add unread results. Unattended successful empty checks
+preserve existing results from findings or errors and their recency.
+
+List, detail, create and update responses can include two read-only fields.
+`target_thread_id` identifies an existing wake target or the reusable
+standalone result conversation. It is omitted when there is no eligible
+conversation. `running: true` means the job has a running run, holds an
+in-memory one-shot reservation, or its target conversation is running a
+turn. An idle conversation in plan mode omits `running`.
 `last_run_at` records the latest admitted one-shot or claimed recurring
 check, including Run now. It is omitted before the first such fire. A busy
 tick can update `next_run_at` while keeping the previous `last_run_at`.
@@ -4947,18 +4955,27 @@ fires at the first later minute whose wall clock matches in the server's
 local zone; a wall time that a daylight-saving change skips does not fire that
 day, and later matches on the same day still do. An omitted
 `title` plants a truncated prompt and asks the conversation namer for a short
-inbox label (`title_auto` until it lands or someone PATCHes one). Responds
-`{"schedule": {…}}`.
+inbox label (`title_auto` until the name lands or a title, prompt or cadence
+edit takes ownership). The manager's `schedule_wake` tool persists the
+bound conversation's project on the schedule when arming or replacing a wake.
+Moving a conversation between projects also updates its bound wakes.
+Responds `{"schedule": {…}}` with the current target and execution state
+when available.
 
 A positive `max_runs` caps claimed fires. The last permitted fire marks the
 schedule done while its run can still be in progress. The scheduler retires
 active schedules when their end time is reached. Both the ticker and Run now
-honor these limits. A busy skip before admission leaves the fire count unchanged.
-The cadence and its run receipt commit together against the observed schedule.
+honor these limits. If the target becomes busy or enters planning before turn
+admission, the run records a busy skip without an unread error. The schedule
+keeps its previous fire count and last run time. When a final recurring claim
+is skipped, the schedule gets its next slot unless it was paused or cancelled
+in the meantime. The cadence and its run receipt commit together against the
+observed schedule.
 
 ### `GET /api/schedules/:id`
 
-The row plus its runs, oldest first. Missing ids are `404`.
+The row plus its runs, oldest first. The row includes the optional
+`target_thread_id` and `running` fields described above. Missing ids are `404`.
 A run may include `preamble_streak` when a recurring check failed with
 `scheduled_preamble_only`. The count is specific to that run. At three
 consecutive failures the schedule returns `status: "paused"`. Use the normal
@@ -4973,16 +4990,20 @@ resume operation after reviewing the task or model.
 ### `PATCH /api/schedules/:id`
 
 Pause/resume with `{"status": "paused"}` or `"active"`. Also `title`,
-`prompt`, cadence, and destination. A title patch takes ownership (`title_auto` false).
+`prompt`, cadence, and destination. A title patch takes ownership
+(`title_auto` false). Prompt or cadence edits also take ownership and keep the
+existing title when the request omits `title`.
 When cadence changes, send exactly one of `delay_s`,
-`every_s`, or `cron` (the others are cleared and `next_run_at` is recomputed
-from now). The Scheduled inbox editor uses this (it omits cadence when the
-interval did not change, so `next_run_at` stays put). Omit `kind` to leave
-the destination alone. A destination edit sends `kind`:
+`every_s`, or `cron`. The others are cleared and `next_run_at` is recomputed
+from now. Resuming an overdue interval or cron schedule without a cadence
+edit sets its next future interval or cron occurrence in the same write as
+the status update. A future slot or a one-shot's due time is preserved on
+resume without a cadence edit. Omit `kind` to leave the destination alone. A destination edit sends `kind`:
 
 - `thread` with `thread_id` of a conversation that exists and is not archived.
-  `project_id` is cleared. The row's provider and model stay, so a later
-  switch back to standalone still has them.
+  The host saves that conversation's current project as `project_id`,
+  or an empty value for a projectless conversation. The row's provider and
+  model stay available for a later switch back to standalone.
 - `standalone` with `thread_id` empty and `project_id` the workspace, or
   empty for a directory of its own. If the row has no provider or model yet,
   the save copies the current default. `origin_thread_id` is not changed.
@@ -5012,10 +5033,10 @@ the request. PATCH it back to `active` after correcting the cause.
 
 ### `DELETE /api/schedules/:id` → `204`
 
-Cancels an active or paused wait. For a thread wake, the first human DELETE
-also accepts a `done` one-shot or an already manager-cancelled row, marks it
-`cancelled` and records the human restriction. It preserves the existing
-turn/run status, result and unread state; a running check is not interrupted.
+Cancels an active, paused or done wait and preserves its conversation, files,
+turn and run status, results, and unread state. Running checks continue.
+For a thread wake, the first human DELETE also accepts an already
+manager-cancelled row and records the human restriction.
 A repeated human delete is `204`. Unknown ids are `404`.
 Cancelling a previously active or paused `kind=thread` wake while
 its conversation is idle starts the next standing-objective turn when one
@@ -5039,11 +5060,16 @@ this human authority.
 
 Fires now, even when `next_run_at` is still in the future. Body none.
 Responds `{"turn": {…}}` like `POST /api/threads/:id/turns`. The turn is
-`schedule_continue`. A paused, done, or cancelled wait is `400`. While the
-target conversation is running (or planning), or a fire is already claimed:
-`409` with `code: "skipped_busy"`. An early cron fire consumes that due
-slot (`next_run_at` becomes the occurrence after the one that was pending).
-An interval resets from now. A delay one-shot stays active during preparation.
+`schedule_continue`. A paused, done, or cancelled wait is `400`. A target
+conversation running a turn or in plan mode returns `409` with
+`code: "skipped_busy"`, as does an already claimed fire. This includes a
+reused standalone result conversation. A busy skip during selection
+preserves the remaining run budget. For a `thread` wait, an early cron fire
+consumes that due slot (`next_run_at` becomes the occurrence after the one
+that was pending) and an interval resets from now. For a `standalone` task,
+a manual Run now while `next_run_at` is still in the future preserves that
+scheduled `next_run_at` while still recording `last_run_at` and `run_count`.
+A delay one-shot stays active during preparation.
 If the conversation becomes busy before admission, an eligible wait stays due
 and its run count stays unchanged. Successful admission marks it `done` and
 saves the bound run and turn together. The composer wait banner hides while

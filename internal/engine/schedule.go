@@ -278,38 +278,10 @@ func (e *Engine) ListSchedulesForThread(threadID string) (store.ConversationSche
 // PatchSchedule pauses or resumes one wait. Cancel is CancelSchedule.
 func (e *Engine) PatchSchedule(id, status string) (*store.Schedule, error) {
 	status = strings.TrimSpace(status)
-	switch status {
-	case store.SchedulePaused, store.ScheduleActive:
-	default:
+	if status != store.SchedulePaused && status != store.ScheduleActive {
 		return nil, fmt.Errorf("engine: schedule patch is pause or resume")
 	}
-	row, err := e.store.GetSchedule(id)
-	if err != nil {
-		return nil, err
-	}
-	if row.Status == status {
-		return row, nil
-	}
-	if row.Status != store.ScheduleActive && row.Status != store.SchedulePaused {
-		return nil, fmt.Errorf("engine: schedule is not pauseable")
-	}
-	if status == store.ScheduleActive {
-		got, err := e.store.ResumeScheduleUnderCap(id, e.maxActiveSchedules())
-		if errors.Is(err, store.ErrScheduleCap) {
-			return nil, fmt.Errorf("engine: too many active schedules")
-		}
-		return got, err
-	}
-	if err := e.store.UpdateSchedule(id, map[string]any{"status": status}); err != nil {
-		return nil, err
-	}
-	got, err := e.store.GetSchedule(id)
-	if err == nil {
-		// Pausing the last wake removes the next owner of parked workers.
-		// Apply the same idle handoff as cancel_schedule.
-		e.continueGoalAfterWakeStop(got)
-	}
-	return got, err
+	return e.PatchScheduleFields(id, ScheduleFields{Status: &status})
 }
 
 // GetSchedule loads one wait. Missing ids are ErrNotFound.
@@ -385,6 +357,7 @@ func (e *Engine) PatchScheduleFields(id string, p ScheduleFields) (*store.Schedu
 			return nil, fmt.Errorf("engine: a schedule needs a prompt")
 		}
 		fields["prompt"] = prompt
+		fields["title_auto"] = false
 	}
 	if p.DelayS != nil || p.EveryS != nil || p.Cron != nil {
 		delay, every, cron := 0, 0, ""
@@ -401,17 +374,21 @@ func (e *Engine) PatchScheduleFields(id string, p ScheduleFields) (*store.Schedu
 		if err != nil {
 			return nil, err
 		}
-		next, err := firstRunAt(spec, time.Now().UTC())
+		next, err := firstRunAt(spec, e.clock())
 		if err != nil {
 			return nil, err
 		}
+		fields["title_auto"] = false
 		fields["delay_s"] = delay
 		fields["every_s"] = every
 		fields["cron"] = cron
 		fields["next_run_at"] = next
 	}
+	if len(fields) == 1 && fields["status"] == row.Status {
+		return row, nil
+	}
 	if len(fields) > 0 {
-		previous, err := e.store.PatchScheduleFields(id, fields, e.maxActiveSchedules())
+		previous, err := e.store.PatchScheduleFieldsWithResume(id, fields, e.maxActiveSchedules(), e.nextOverdueScheduleRun)
 		if errors.Is(err, store.ErrScheduleCap) {
 			return nil, fmt.Errorf("engine: too many active schedules")
 		}
@@ -426,6 +403,18 @@ func (e *Engine) PatchScheduleFields(id string, p ScheduleFields) (*store.Schedu
 		e.continueGoalAfterWakeStop(row)
 	}
 	return e.store.GetSchedule(id)
+}
+
+func (e *Engine) nextOverdueScheduleRun(row store.Schedule) (time.Time, error) {
+	now := e.clock()
+	if (row.EveryS <= 0 && row.Cron == "") || row.NextRunAt.After(now) {
+		return time.Time{}, nil
+	}
+	spec, err := parseScheduleSpec(row.DelayS, row.EveryS, row.Cron, e.scheduleMinInterval())
+	if err != nil {
+		return time.Time{}, err
+	}
+	return firstRunAt(spec, now)
 }
 
 // noteContextOverflow pauses a repeating schedule after a window rejection
@@ -527,12 +516,12 @@ func (e *Engine) settleScheduledRun(turn *store.Turn, status, final, errText str
 }
 
 func (e *Engine) archiveQuietStandalone(turn *store.Turn, run *store.ScheduleRun) {
-	hasFindings, err := e.store.HasStandaloneFindings(turn.ThreadID, run.ScheduleID)
+	hasResult, err := e.store.HasStandaloneCompletedResult(turn.ThreadID, run.ScheduleID)
 	if err != nil {
-		e.log.Warn("could not check existing standalone findings", "thread", turn.ThreadID, "err", err)
+		e.log.Warn("could not check existing standalone results", "thread", turn.ThreadID, "err", err)
 		return
 	}
-	if !hasFindings {
+	if !hasResult {
 		if err := e.SetThreadArchived(turn.ThreadID, true); err != nil {
 			e.logPersistFailure("could not archive a quiet standalone fire", err, "thread", turn.ThreadID)
 		}

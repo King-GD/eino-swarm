@@ -279,6 +279,13 @@ func (s *Store) CreateScheduleForTurn(scope *GoalTurnScope, row *Schedule, cap i
 		if scope != nil {
 			row.ArmedTurnID = scope.TurnID
 		}
+		if row.Kind == ScheduleThread && row.CreatedBy == ScheduleCreatedManager {
+			bound, err := getThread(tx.Select("project_id"), row.ThreadID)
+			if err != nil {
+				return err
+			}
+			row.ProjectID = bound.ProjectID
+		}
 		return insertSchedule(tx, row)
 	})
 }
@@ -307,6 +314,13 @@ func (s *Store) ReplaceThreadWakeForTurn(scope *GoalTurnScope, threadID, id stri
 		}
 		if row.Status != ScheduleActive && row.Status != SchedulePaused {
 			return fmt.Errorf("store: that wait is no longer active")
+		}
+		if _, attributesProject := fields["project_id"]; attributesProject {
+			bound, err := getThread(tx.Select("project_id"), threadID)
+			if err != nil {
+				return err
+			}
+			fields["project_id"] = bound.ProjectID
 		}
 		if _, assigned := fields["title"]; assigned {
 			fields["title_generated"] = false

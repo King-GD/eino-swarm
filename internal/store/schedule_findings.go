@@ -3,6 +3,8 @@ package store
 import (
 	"fmt"
 	"slices"
+
+	"gorm.io/gorm"
 )
 
 // Standalone findings and provenance both rely on the kind recorded at claim.
@@ -10,16 +12,26 @@ import (
 const standaloneRunKind = `(runs.kind = 'standalone' OR
 	(COALESCE(runs.kind, '') = '' AND schedule.kind = 'standalone'))`
 
-// StandaloneFindingsThread finds the first surviving result in the requested
-// project. Historical duplicates keep their turns and their own run links.
+// standaloneResultThreadID selects the reusable conversation for the outer
+// schedule row. Historical duplicates keep their turns and individual run links.
+func standaloneResultThreadID(db *gorm.DB) *gorm.DB {
+	return db.Table("schedule_runs AS runs").
+		Select("result.id").
+		Joins("JOIN threads AS result ON result.id = runs.thread_id").
+		Where("runs.schedule_id = schedule.id AND result.archived = ?", false).
+		Where("runs.status IN ?", []string{ScheduleRunFindings, ScheduleRunError, ScheduleRunRunning}).
+		Where(standaloneRunKind).
+		Order("runs.created_at, runs.id").Limit(1)
+}
+
+// StandaloneFindingsThread finds the first unarchived result, including failed
+// and in-progress runs, in the requested project.
 func (s *Store) StandaloneFindingsThread(scheduleID, projectID string) (*Thread, error) {
 	var thread Thread
-	res := s.db.Model(&Thread{}).
-		Joins("JOIN schedule_runs AS runs ON runs.thread_id = threads.id").
-		Joins("JOIN schedules AS schedule ON schedule.id = runs.schedule_id").
-		Where("schedule.id = ? AND threads.project_id = ? AND runs.status = ?", scheduleID, projectID, ScheduleRunFindings).
-		Where(standaloneRunKind).
-		Order("runs.created_at, runs.id").Limit(1).Find(&thread)
+	result := standaloneResultThreadID(s.db).Where("COALESCE(result.project_id, '') = ?", projectID)
+	res := s.db.Table("schedules AS schedule").
+		Select("threads.*").Joins("JOIN threads ON threads.id = (?)", result).
+		Where("schedule.id = ?", scheduleID).Find(&thread)
 	if res.Error != nil {
 		return nil, fmt.Errorf("store: find standalone result conversation: %w", res.Error)
 	}
@@ -29,18 +41,28 @@ func (s *Store) StandaloneFindingsThread(scheduleID, projectID string) (*Thread,
 	return &thread, nil
 }
 
-// HasStandaloneFindings protects a shared results conversation from being
-// archived by a quiet check, including after a project or destination edit.
+// HasStandaloneFindings reports whether the conversation contains findings
+// from a standalone fire of this schedule.
 func (s *Store) HasStandaloneFindings(threadID, scheduleID string) (bool, error) {
-	var n int64
-	err := s.db.Table("schedule_runs AS runs").
+	return s.hasStandaloneRun(threadID, scheduleID, ScheduleRunFindings)
+}
+
+// HasStandaloneCompletedResult protects findings and errors from being
+// archived by a later quiet check, including after a destination edit.
+func (s *Store) HasStandaloneCompletedResult(threadID, scheduleID string) (bool, error) {
+	return s.hasStandaloneRun(threadID, scheduleID, ScheduleRunFindings, ScheduleRunError)
+}
+
+func (s *Store) hasStandaloneRun(threadID, scheduleID string, statuses ...string) (bool, error) {
+	var run ScheduleRun
+	res := s.db.Table("schedule_runs AS runs").Select("runs.id").
 		Joins("JOIN schedules AS schedule ON schedule.id = runs.schedule_id").
-		Where("runs.thread_id = ? AND runs.schedule_id = ? AND runs.status = ?", threadID, scheduleID, ScheduleRunFindings).
-		Where(standaloneRunKind).Limit(1).Count(&n).Error
-	if err != nil {
-		return false, fmt.Errorf("store: check standalone findings: %w", err)
+		Where("runs.thread_id = ? AND runs.schedule_id = ? AND runs.status IN ?", threadID, scheduleID, statuses).
+		Where(standaloneRunKind).Limit(1).Find(&run)
+	if res.Error != nil {
+		return false, fmt.Errorf("store: check standalone result: %w", res.Error)
 	}
-	return n > 0, nil
+	return res.RowsAffected > 0, nil
 }
 
 // ScheduleSource describes the standalone job responsible for a conversation.
