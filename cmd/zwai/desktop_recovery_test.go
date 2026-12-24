@@ -99,6 +99,43 @@ func TestRecoverySuccessorNeedsRealReadyAndCommitAndReapsOnlyItsChild(t *testing
 	}
 }
 
+// Each private test boundary has one writer. Its first observable value
+// must contain the complete PID, even when the parent polls during startup.
+func publishRecoveryChildPID(path string) error {
+	pending := path + ".pending"
+	if err := os.WriteFile(pending, []byte(fmt.Sprint(os.Getpid())), 0600); err != nil {
+		return err
+	}
+	defer os.Remove(pending)
+	return os.Rename(pending, path)
+}
+
+func TestRecoveryChildMarkerPublishesOnlyACompletePID(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "child")
+	if err := publishRecoveryChildPID(path); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := os.ReadFile(path); err != nil || string(body) != fmt.Sprint(os.Getpid()) {
+		t.Fatalf("PID marker = %q, error = %v", body, err)
+	}
+	if err := publishRecoveryChildPID(filepath.Join(path, "child")); err == nil {
+		t.Fatal("accepted a file as the marker directory")
+	}
+	target := filepath.Join(dir, "directory")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishRecoveryChildPID(target); err == nil {
+		t.Fatal("published over a directory")
+	}
+	for _, marker := range []string{path, target} {
+		if _, err := os.Stat(marker + ".pending"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected staging file: %v", err)
+		}
+	}
+}
+
 func TestDesktopRecoveryChildProtocol(t *testing.T) {
 	mode := os.Getenv("ZWAI_TEST_RECOVERY_CHILD")
 	if mode == "" {
@@ -127,7 +164,9 @@ func TestDesktopRecoveryChildProtocol(t *testing.T) {
 		os.Exit(0)
 	}
 	if mode == "pause_ready" {
-		_ = os.WriteFile(os.Getenv("ZWAI_TEST_RECOVERY_BOUNDARY"), []byte(fmt.Sprint(os.Getpid())), 0600)
+		if publishRecoveryChildPID(os.Getenv("ZWAI_TEST_RECOVERY_BOUNDARY")) != nil {
+			os.Exit(14)
+		}
 		time.Sleep(time.Minute)
 		os.Exit(12)
 	}
@@ -158,7 +197,9 @@ func TestDesktopRecoveryChildProtocol(t *testing.T) {
 		os.Exit(5)
 	}
 	if mode == "pause_commit" {
-		_ = os.WriteFile(os.Getenv("ZWAI_TEST_RECOVERY_BOUNDARY"), []byte(fmt.Sprint(os.Getpid())), 0600)
+		if publishRecoveryChildPID(os.Getenv("ZWAI_TEST_RECOVERY_BOUNDARY")) != nil {
+			os.Exit(14)
+		}
 		time.Sleep(time.Minute)
 		os.Exit(13)
 	}

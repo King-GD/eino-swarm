@@ -3466,7 +3466,10 @@ read the same configuration immediately after the test harness starts.
 The headless recovery handshake allows three seconds for a real child to
 launch and send a ready frame. A mismatched PID must fail identity validation.
 Only the silent child should hit the 600 ms deadline. Both rejected children
-must be reaped. Production recovery deadlines are unchanged.
+must be reaped. Focus and quit fixtures publish each child PID by renaming
+a complete file in the private case directory. A polling parent must never
+interpret a newly created empty file as a different PID. Production recovery
+deadlines are unchanged.
 
 The headless process fixtures wait for their readiness marker within a bounded
 five-second interval, inside a ten-second test scenario budget. They do not
