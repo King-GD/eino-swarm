@@ -129,7 +129,7 @@ describe("App Escape handling", () => {
     vi.stubGlobal("innerWidth", 1440)
     useApp.setState({ scheduleInboxOpen: true, createSchedule: create, startDraft, locale: "en" })
     await act(async () => { render(<App />) })
-    fireEvent.click(screen.getByRole("button", { name: "New task" }))
+    fireEvent.click(screen.getByTestId("schedule-create"))
     const form = screen.getByRole("dialog", { name: "New scheduled task" })
     const prompt = within(form).getByRole("textbox", { name: "Task" })
     const time = within(form).getByLabelText("Time")

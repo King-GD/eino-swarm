@@ -1129,7 +1129,7 @@ pinned to that `project_id`.
 | `preamble_streak` | Count of consecutive confirmed preambles on this schedule through this run. Defaults to zero and omitted from JSON at zero |
 | `kind` | `thread` or `standalone` at claim time. Quiet archive uses this, not the schedule row after a destination edit. Empty on fires claimed before the column: those still follow the schedule row |
 | `status` | `skipped_busy`, `running`, `findings`, `quiet`, `error` |
-| `summary` | short findings text from a fire. The inbox does not paint it on live rows; **Open findings** opens the conversation. Empty on quiet |
+| `summary` | short findings text from a fire. Click the task name in the Scheduled tasks table to open its available conversation. Empty on quiet |
 | `unread` | true for `findings` and `error`. Quiet runs are not unread |
 | `created_at`, `updated_at`, `ended_at` | `ended_at` is null while `running` |
 

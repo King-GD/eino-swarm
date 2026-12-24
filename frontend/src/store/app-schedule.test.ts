@@ -62,6 +62,10 @@ vi.mock("@/lib/api", () => {
         if (fake.listFail) throw new Error("offline")
         return { schedules: fake.rows, unread: fake.unread }
       },
+      schedule: async (id: string) => ({
+        schedule: fake.rows.find((row) => row.id === id),
+        runs: [{ turn_id: "tn_1", status: "findings" }],
+      }),
       createSchedule: async (body: Record<string, unknown>) => {
         fake.created.push(body)
         return { id: "sch_new", ...body, status: "active" }
@@ -82,7 +86,7 @@ vi.mock("@/lib/api", () => {
           throw new Error(fake.runFail)
         }
         fake.ran.push(id)
-        return { id: "tn_1", schedule_continue: true }
+        return { id: "tn_1", thread_id: "th_result", schedule_continue: true }
       },
       markScheduleRunRead: async (rid: string) => {
         fake.marked.push(rid)
@@ -220,6 +224,14 @@ describe("schedule store", () => {
     expect(useApp.getState().error).toBe(
       "The conversation is already running a turn.",
     )
+  })
+
+  it("returns the accepted turn to a Run now caller and leaves navigation to that caller", async () => {
+    useApp.setState({ activeId: "th_old" })
+    await expect(useApp.getState().runScheduleNow("sch_1")).resolves.toMatchObject({
+      id: "tn_1", thread_id: "th_result",
+    })
+    expect(useApp.getState().activeId).toBe("th_old")
   })
 
   it("paints the open conversation running when run-now fires a thread wake", async () => {

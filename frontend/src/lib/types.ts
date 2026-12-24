@@ -834,6 +834,8 @@ export type ScheduleCreatedBy = "human" | "manager"
  *  keeps exactly one set. `until` is create-body only; the row stores until_at. */
 export interface Schedule {
   id: string
+  target_thread_id?: string
+  running?: boolean
   kind: ScheduleKind | string
   origin_thread_id: string
   thread_id: string

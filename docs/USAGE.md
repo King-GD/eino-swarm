@@ -78,6 +78,8 @@ LOCAL direct Chat has independent voice settings in its personal model services.
 The left rail switches between **Projects** (the default), **Conversations**
 and **Scheduled**. Projects holds project folders and pinned project topics.
 Conversations holds standalone threads, with its own **Pinned** section.
+Scheduled keeps that same Conversations list in the sidebar while showing the
+task table.
 Launch and reload show the home page and select no conversation. Restart
 leaves the rail where you left it. The saved language and palette take effect
 when settings arrive. The Projects sidebar shows its empty hint once the
@@ -1088,33 +1090,44 @@ and `schedule_wake` both bias the estimated remaining time short, so a check
 lands before the work is already done. Extra checks are expected. A named
 clock time you asked for is still honored.
 
-**Scheduled** opens the wait list in the left column. The title sits beside a
-search icon. **New task** is the next row. **Upcoming** is the active list.
-The menu on that row filters **Active / Paused / Completed**. **New task**
-opens a dialog for the task prompt and repeat plan. A new task defaults to
-daily at 09:00. You can also choose weekdays, a day of the week or month, an
-interval, or a one-time delay. Calendar schedules use the engine's local
-time zone (exposed via tooltip and assistive description on the time control).
-The Scheduled list and conversation rail show
+**Scheduled** shows task names, plans, next runs, and enabled status. Use
+**New task** in the header to enter the task and repeat plan. A new task
+defaults to daily at 09:00. You can also choose weekdays, a day of the week or
+month, an interval, or a one-time delay. Calendar schedules use the engine's
+local time zone (exposed via tooltip and assistive description on the time
+control). The table and conversation rail show
 the next run in that same time zone when the engine reports an IANA name.
-Saving creates an independent task whose name is generated automatically.
-Its results conversation is created when a run needs it.
 
-Click a task to edit its prompt and plan. Existing custom Cron expressions
-remain editable. Changing the plan recomputes the next run from now. Saving
-only the prompt preserves the task name and next run. If a save is refused,
-the dialog keeps your draft. Use **Runs in** to change an existing task's
-destination or choose the project for independent results. The task dialog
-also offers **Pause**, **Resume**, **Cancel wait**, and **Run now** as applicable.
-Finished tasks appear under **Completed** with their destination shown as
-read-only. A run in progress stays in the conversation where it began.
+Click the task name to open its conversation and mark unread scheduled findings
+or errors there as read. A new independent task has no
+conversation until it runs. Its name is generated automatically on save.
+**Run now** opens the admitted run's conversation as soon as the engine accepts
+it. The **Enabled** switch pauses or resumes future checks. The **Next run**
+column uses the engine's clock and shows **Running** during execution.
+Completed tasks remain visible with their status.
+
+Use **Edit task** in the row menu to change the prompt or plan. Existing
+custom Cron expressions stay editable. Changing the plan recomputes the next
+run from now. Saving only the prompt preserves the task name and next run.
+If a save is refused, the dialog keeps your draft. Use **Runs in** in the live
+task's editor to change its destination or choose the project for independent
+results. The editor for a completed task shows its destination read-only.
+A run in progress stays in the conversation where it began.
+
+**Delete task** asks for confirmation, then removes the task from the table
+and stops future checks. The conversation, historical results and files stay
+available. Some older engines keep completed independent tasks. If that
+engine keeps the task, Scheduled shows an error and leaves its row visible.
+You can open a conversation from the sidebar while viewing Scheduled. Escape
+cancels an inline rename or closes the focused menu or dialog. Press Escape
+from the table to return to the previous destination.
 
 An open conversation's right rail lists active or paused waits aimed at that
 chat, and any job whose run created it. Completed or cancelled conversation
-wakes leave the rail. Their history remains in Scheduled → Completed. With no
-current waits or creating job, the rail's scheduled section is hidden. A
-one-shot leaves that section when claimed. Its current execution can still be
-Working. Click a row to open that task.
+wakes leave the rail. With no current waits or creating job, the rail's
+scheduled section is hidden. A one-shot leaves that section when claimed.
+Its current execution can still be Working. Click a row to open that task's
+editor.
 
 An active wake on the open conversation shows a banner with the next check and
 the wait's title or prompt, **Run now**, and **Cancel wait**. The same actions
@@ -1123,7 +1136,7 @@ manager from arming another wait in that conversation until you explicitly
 allow waiting again. Sending “continue” resumes work and keeps that
 restriction. Cancelling an active or paused wait while idle continues a
 standing `/goal`. Run now fires the check ahead of its scheduled time. The
-banner, armed-wait notice and Scheduled list show **Last check** once the wait
+banner and armed-wait notice show **Last check** once the wait
 has run. Both scheduled and manual checks update that time when the wait
 returns. The next-check time follows the wait's cadence.
 
@@ -1171,13 +1184,13 @@ the conversation and its place in Recents when it has earlier findings or
 errors. A quiet-only conversation from an unattended check is archived.
 A manually run empty check remains accessible.
 
-Conversation lists mark these rows **Scheduled result** and show the schedule
-ID and source conversation when one exists. On desktop and Web, the schedule
-ID opens the task. The source opens the original conversation on desktop, Web,
-and paired phones. Earlier result conversations keep their own history.
-**Open findings** in Scheduled opens the corresponding result, with a count
-when several fires are unread. Its **Scheduled check.** notice stays visible
-when the execution process is folded. Workers cannot schedule.
+Desktop and Web conversation lists keep scheduled result rows on a single line
+with a leading clock mark, without exposing raw schedule IDs; manage the task
+from the **Scheduled** page. Paired phones continue to show **Scheduled
+result**, the schedule ID, and any surviving source conversation. Earlier
+result conversations keep their own history. The result conversation’s
+**Scheduled check.** notice stays visible when the execution process is folded.
+Workers cannot schedule.
 
 A conversation whose next turn is a parked wait keeps a clock in the list, so
 it does not look Idle. The title bar says **Waiting**. That banner is not a

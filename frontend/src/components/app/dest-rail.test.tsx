@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest"
 
 import { DestRail, useVisibleDest } from "./dest-rail"
 import { useApp } from "@/store/app"
-import { ScheduleListPane } from "./schedule-inbox"
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -17,7 +16,6 @@ function Probe() {
     <div>
       <DestRail onSettings={vi.fn()} onToggleTheme={vi.fn()} onToggleLocale={vi.fn()} />
       <div data-testid="pane">{pane}</div>
-      {pane === "scheduled" ? <ScheduleListPane /> : null}
     </div>
   )
 }
@@ -31,12 +29,12 @@ describe("destination rail", () => {
 
     fireEvent.click(screen.getByTestId("schedule-inbox"))
     expect(screen.getByTestId("pane")).toHaveTextContent("scheduled")
-    expect(screen.getByTestId("schedule-list-pane")).toBeInTheDocument()
+    expect(useApp.getState().scheduleInboxOpen).toBe(true)
     expect(screen.queryByTestId("dest-clients")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId("dest-chats"))
     await waitFor(() => expect(screen.getByTestId("pane")).toHaveTextContent("chats"))
-    expect(screen.queryByTestId("schedule-list-pane")).not.toBeInTheDocument()
+    expect(useApp.getState().scheduleInboxOpen).toBe(false)
 
     fireEvent.click(screen.getByTestId("dest-projects"))
     await waitFor(() => expect(screen.getByTestId("pane")).toHaveTextContent("projects"))

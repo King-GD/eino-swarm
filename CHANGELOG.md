@@ -31,6 +31,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - A macOS native smoke queue runs serial isolated cases on one verified
   guest candidate and retains per-round readiness, timing and cleanup evidence.
 
+### Changed
+
+- Scheduled now shows a task table alongside the usual Conversations list,
+  and scheduled result rows in the desktop/web sidebar stay on a single line
+  with a clock icon instead of exposing raw schedule IDs. Create a task from
+  the header, pause or resume it in the table, and use its menu to run, edit
+  or delete it. Run now opens the admitted conversation immediately. Deleting
+  a task stops future checks and preserves its conversation, history and
+  files. (#4181, #4197)
+
 ### Fixed
 
 - Standalone schedules reuse their surviving results conversation after a failed

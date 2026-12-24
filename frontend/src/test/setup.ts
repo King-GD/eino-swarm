@@ -82,6 +82,8 @@ afterEach(async () => {
       theme: "system",
       ...defaultAppearance(),
       schedules: [],
+      scheduleListStatus: "loading",
+      runningNowIds: new Set(),
       scheduleUnread: 0,
       scheduleInboxOpen: false,
     })

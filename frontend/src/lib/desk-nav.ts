@@ -1,8 +1,6 @@
 import { useSyncExternalStore } from "react"
 
-/** Which list the leftmost rail is showing. The task column is never one
- *  of these lists. Projects is the list people live in; conversations
- *  with no project and waits each have their own. */
+/** The rail selects a workspace destination. Scheduled and Chats share the conversation list. */
 export type DeskDest = "projects" | "chats" | "scheduled"
 
 const DEST_KEY = "zwai.desk.dest"

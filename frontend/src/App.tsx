@@ -27,7 +27,7 @@ import { useRegisteredInspectorAutoOpen } from "@/components/app/inspector-panel
 import { ProjectDialog } from "@/components/app/project-dialog"
 import { SelectionMenu } from "@/components/app/selection-menu"
 import { SideChat } from "@/components/app/side-chat"
-import { ScheduleDetail } from "@/components/app/schedule-inbox"
+import { SchedulePage } from "@/components/app/schedule-page"
 import { useVisibleDest } from "@/components/app/dest-rail"
 import { Sidebar } from "@/components/app/sidebar"
 import { ToastStack } from "@/components/app/toast-stack"
@@ -135,7 +135,7 @@ function ShellColumns({ children }: { children: ReactNode }) {
 
 function TaskBody({ chat }: { chat: ReactNode }) {
   const pane = useVisibleDest()
-  if (pane === "scheduled") return <ScheduleDetail />
+  if (pane === "scheduled") return <SchedulePage />
   return <><CompletionReader />{chat}</>
 }
 
@@ -229,7 +229,7 @@ function AppShell() {
     s.activeId !== s.freshThreadId || s.status.running || s.transcript.running ||
     visibleManagerBlockCount(s.transcript) > 0 || s.historyHasMore || liveWorkers(s.transcript) > 0
   )))
-  const panelOpen = panelOpenFor(panelChoice, activeId, wideWorkspace && (showThreadInspector || scheduledPane))
+  const panelOpen = panelOpenFor(panelChoice, activeId, wideWorkspace && showThreadInspector)
   // ⌘\ right after ⌘N lands before the new thread has an id; hold the pick
   // until creation has opened that thread.
   const creatingThread = useApp((s) => s.creatingThread)
@@ -414,10 +414,10 @@ function AppShell() {
       } else if (e.key === "b") {
         e.preventDefault()
         toggleSidebar()
-      } else if (e.key === "\\") {
+      } else if (e.key === "\\" && !useApp.getState().scheduleInboxOpen) {
         e.preventDefault()
         togglePanel()
-      } else if (terminalShortcut(e)) {
+      } else if (terminalShortcut(e) && !useApp.getState().scheduleInboxOpen) {
         e.preventDefault()
         toggleTerminal()
       } else if (e.key === ",") {
@@ -543,7 +543,7 @@ function AppShell() {
           </div>
             }
           />
-          <TerminalPanel onNew={spawnTerminal} />
+          <TerminalPanel onNew={spawnTerminal} covered={scheduledPane} />
         </main>
 
           {side.shown && side.owner ? (

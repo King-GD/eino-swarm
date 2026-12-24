@@ -1,4 +1,4 @@
-import type { Schedule, ScheduleRun } from "@/lib/types"
+import type { Schedule, ScheduleRun, Thread } from "@/lib/types"
 
 export function formatScheduleTimestamp(iso: string): string {
   const at = new Date(iso)
@@ -34,35 +34,19 @@ export function isLiveSchedule(row: Pick<Schedule, "status">): boolean {
   return status !== "done" && status !== "cancelled"
 }
 
-/** Inbox status tabs. Completed is done + cancelled. */
-export type InboxFilter = "all" | "active" | "paused" | "completed"
-
-export function inboxStatusTab(
-  status: string | undefined,
-): Exclude<InboxFilter, "all"> {
-  const s = (status ?? "").trim()
-  if (s === "paused") return "paused"
-  if (s === "done" || s === "cancelled") return "completed"
-  return "active"
-}
-
-export function inboxFilterMatch(
-  row: Pick<Schedule, "status">,
-  filter: InboxFilter,
+export function isScheduleRunning(
+  row: Schedule,
+  runningNowIds: ReadonlySet<string>,
+  threads: Thread[],
 ): boolean {
-  if (filter === "all") return true
-  return inboxStatusTab(row.status) === filter
-}
-
-export function inboxSearchMatch(
-  row: Pick<Schedule, "title" | "prompt">,
-  query: string,
-): boolean {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return true
-  const title = (row.title ?? "").toLowerCase()
-  const prompt = (row.prompt ?? "").toLowerCase()
-  return title.includes(needle) || prompt.includes(needle)
+  if (runningNowIds.has(row.id)) return true
+  if (typeof row.running === "boolean") return row.running
+  const targetId = row.target_thread_id?.trim() || row.thread_id?.trim()
+  if (targetId) return threads.some((thread) => thread.id === targetId && thread.running)
+  return threads.some((thread) =>
+    thread.running && thread.schedule_source?.schedule_id === row.id &&
+    (!row.project_id || thread.project_id === row.project_id),
+  )
 }
 
 /** Live waits aimed here, or the job that minted this conversation.
@@ -92,18 +76,6 @@ export function inboxScheduleOrder(rows: Schedule[]): Schedule[] {
     if (rank !== 0) return rank
     return (a.next_run_at || "").localeCompare(b.next_run_at || "")
   })
-}
-
-export function inboxFilteredSchedules(
-  rows: Schedule[],
-  filter: InboxFilter,
-  query: string,
-): Schedule[] {
-  return inboxScheduleOrder(
-    rows.filter(
-      (row) => inboxFilterMatch(row, filter) && inboxSearchMatch(row, query),
-    ),
-  )
 }
 
 export type CadenceSpec =
