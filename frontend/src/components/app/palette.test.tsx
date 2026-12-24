@@ -274,4 +274,11 @@ describe("Palette search", () => {
     expect(screen.queryByText(failure)).not.toBeInTheDocument()
     expect(screen.queryByText(loading)).not.toBeInTheDocument()
   })
+
+  it("omits conversation-only actions when Find and Terminal handlers are withheld", () => {
+    render(<Palette {...props({ onFind: undefined, onOpenTerminal: undefined })} />)
+    expect(screen.getByRole("option", { name: /New conversation/ })).toBeVisible()
+    expect(screen.queryByRole("option", { name: /Find in conversation/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: /Terminal/ })).not.toBeInTheDocument()
+  })
 })

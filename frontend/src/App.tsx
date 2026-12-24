@@ -286,6 +286,7 @@ function AppShell() {
   const focusComposer = useCallback(() => setFocusSignal((n) => n + 1), [])
 
   const spawnTerminal = useCallback(() => {
+    if (useApp.getState().scheduleInboxOpen) return
     const target = terminalTarget(
       useApp.getState().activeId,
       useProjects.getState().selectedId,
@@ -578,8 +579,8 @@ function AppShell() {
         onNew={() => void startThread()}
         onSettings={openSettings}
         onToggleSidebar={toggleSidebar}
-        onFind={openFind}
-        onOpenTerminal={spawnTerminal}
+        onFind={scheduledPane ? undefined : openFind}
+        onOpenTerminal={scheduledPane ? undefined : spawnTerminal}
       />
 
       <AppProjectDialog

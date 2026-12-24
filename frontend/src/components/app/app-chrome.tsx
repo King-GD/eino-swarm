@@ -148,8 +148,8 @@ export function AppPalette({
   onNew: () => void
   onSettings: () => void
   onToggleSidebar: () => void
-  onFind: () => void
-  onOpenTerminal: () => void
+  onFind?: () => void
+  onOpenTerminal?: () => void
 }) {
   const threads = useApp((s) => s.threads)
   const openThread = useApp((s) => s.openThread)

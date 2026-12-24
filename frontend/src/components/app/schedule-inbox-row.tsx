@@ -10,18 +10,19 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Switch } from "@/components/ui/switch"
 import { formatScheduleNextRun, formatSchedulePlan } from "@/lib/schedule-plan"
-import { scheduleHeadline } from "@/lib/schedule-view"
+import { canDeleteSchedule, scheduleHeadline } from "@/lib/schedule-view"
 import type { Schedule } from "@/lib/types"
 import { useT } from "@/lib/use-t"
 
 export function ScheduleTableRow({
-  row, nowMs, timeZone, restoring, running, changing, onToggle, onOpen, onRun, onEdit, onDelete,
+  row, nowMs, timeZone, restoring, running, targetBusy = false, changing, onToggle, onOpen, onRun, onEdit, onDelete,
 }: {
   row: Schedule
   nowMs: number
   timeZone?: string
   restoring: boolean
   running: boolean
+  targetBusy?: boolean
   changing: boolean
   onToggle: (checked: boolean) => void
   onOpen: () => void
@@ -35,6 +36,7 @@ export function ScheduleTableRow({
   const nextRun = running ? t("schedule.statusRunning") : formatScheduleNextRun(row, t, nowMs, timeZone)
   const enabled = row.status === "active"
   const status = enabled ? "schedule.enabled" : row.status === "done" ? "schedule.completed" : "schedule.statusPaused"
+  const deletable = canDeleteSchedule(row)
   return (
     <tr data-testid="schedule-row" data-schedule-id={row.id} className="h-16">
       <td className="px-4 py-2">
@@ -62,14 +64,19 @@ export function ScheduleTableRow({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="rounded-2xl p-2 [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:text-sm">
-            <DropdownMenuItem disabled={restoring || row.status !== "active" || running || changing} onSelect={onRun}>
+            <DropdownMenuItem disabled={restoring || row.status !== "active" || running || targetBusy || changing} onSelect={onRun}>
               <Play aria-hidden="true" /> {t("schedule.runNow")}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={changing} onSelect={onEdit}>
               <Pencil aria-hidden="true" /> {t("schedule.editTask")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem destructive disabled={restoring || changing} onSelect={onDelete}>
+            <DropdownMenuItem
+              destructive
+              disabled={restoring || changing || !deletable}
+              title={!deletable ? t("schedule.deleteCompletedThreadUnavailable") : undefined}
+              onSelect={onDelete}
+            >
               <Trash2 aria-hidden="true" /> {t("schedule.deleteTask")}
             </DropdownMenuItem>
           </DropdownMenuContent>

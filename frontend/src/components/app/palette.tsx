@@ -41,8 +41,8 @@ export function Palette({
   onNew: () => void
   onSettings: () => void
   onToggleSidebar: () => void
-  onFind: () => void
-  onOpenTerminal: () => void
+  onFind?: () => void
+  onOpenTerminal?: () => void
 }) {
   const t = useT()
   const [query, setQuery] = useState("")
@@ -154,15 +154,17 @@ export function Palette({
             {t("palette.new")}
             <kbd className="ml-auto text-[11px] text-muted-foreground">⌘N</kbd>
           </CommandItem>
-          <CommandItem
-            value="find in conversation 查找"
-            keywords={[t("palette.find")]}
-            onSelect={() => run(onFind)}
-          >
-            <Search />
-            {t("palette.find")}
-            <kbd className="ml-auto text-[11px] text-muted-foreground">⌘F</kbd>
-          </CommandItem>
+          {onFind ? (
+            <CommandItem
+              value="find in conversation 查找"
+              keywords={[t("palette.find")]}
+              onSelect={() => run(onFind)}
+            >
+              <Search />
+              {t("palette.find")}
+              <kbd className="ml-auto text-[11px] text-muted-foreground">⌘F</kbd>
+            </CommandItem>
+          ) : null}
           <CommandItem
             value="toggle conversations sidebar 会话"
             keywords={[t("palette.toggleSidebar")]}
@@ -180,15 +182,17 @@ export function Palette({
             <Settings />
             {t("palette.settings")}
           </CommandItem>
-          <CommandItem
-            value="terminal shell 终端"
-            keywords={[t("palette.terminal")]}
-            onSelect={() => run(onOpenTerminal)}
-          >
-            <SquareTerminal />
-            {t("palette.terminal")}
-            <kbd className="ml-auto text-[11px] text-muted-foreground">⌘J</kbd>
-          </CommandItem>
+          {onOpenTerminal ? (
+            <CommandItem
+              value="terminal shell 终端"
+              keywords={[t("palette.terminal")]}
+              onSelect={() => run(onOpenTerminal)}
+            >
+              <SquareTerminal />
+              {t("palette.terminal")}
+              <kbd className="ml-auto text-[11px] text-muted-foreground">⌘J</kbd>
+            </CommandItem>
+          ) : null}
         </CommandGroup>
         {conversationHits ? (
           conversationHits.length > 0 ? (

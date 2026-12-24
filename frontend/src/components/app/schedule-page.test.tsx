@@ -418,11 +418,10 @@ describe("Scheduled task table", () => {
   })
 
   it.each([
-    [{ running: true }, [], undefined],
-    [{ kind: "thread", thread_id: "bound" }, [{ id: "bound", running: true } as Thread], undefined],
-    [{}, [], { startup: "restoring" } as Meta],
-  ] as const)("blocks run and pause while unavailable (%j)", (partial, threads, meta) => {
-    useApp.setState({ threads: [...threads], meta })
+    [{ running: true }, undefined],
+    [{}, { startup: "restoring" } as Meta],
+  ] as const)("blocks run and pause while unavailable (%j)", (partial, meta) => {
+    useApp.setState({ meta })
     renderPage([wait(partial)])
     expect(screen.getByRole("switch")).toBeDisabled()
     openActions()
@@ -430,17 +429,41 @@ describe("Scheduled task table", () => {
   })
 
   it.each([
-    [{ running: true, status: "done" }, []],
-    [{ target_thread_id: "th_live" }, [{ id: "th_live", running: true } as Thread]],
-    [{ thread_id: "th_live" }, [{ id: "th_live", running: true } as Thread]],
-    [{}, [{ id: "th_live", running: true, schedule_source: { schedule_id: "sch_1" } } as Thread]],
-  ] as const)("shows Running and disables Run now and the switch for %j", (fields, threads) => {
+    [{ running: true, status: "done" }, [], false],
+    [{ target_thread_id: "th_live" }, [{ id: "th_live", running: true } as Thread], true],
+    [{ kind: "thread", thread_id: "th_live" }, [{ id: "th_live", running: true } as Thread], true],
+    [{}, [{ id: "th_live", running: true, schedule_source: { schedule_id: "sch_1" } } as Thread], true],
+  ] as const)("shows Running and disables Run now and the switch when a schedule run is active (%j)", async (fields, threads, needsRun) => {
+    if (needsRun) fake.runs = [run("live", "th_live", { status: "running", unread: false })]
     renderPage([wait(fields)])
     act(() => useApp.setState({ threads: [...threads] }))
-    expect(screen.getByTestId("schedule-next-run")).toHaveTextContent("Running")
+    await waitFor(() => expect(screen.getByTestId("schedule-next-run")).toHaveTextContent("Running"))
     expect(screen.getByRole("switch")).toBeDisabled()
     openActions()
     expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it.each([
+    ["active bound thread", { kind: "thread", thread_id: "bound", status: "active" }, [{ id: "bound", running: true } as Thread], true, true],
+    ["paused bound thread", { kind: "thread", thread_id: "bound", status: "paused" }, [{ id: "bound", running: true } as Thread], true, true],
+    ["done bound thread", { kind: "thread", thread_id: "bound", status: "done" }, [{ id: "bound", running: true } as Thread], false, true],
+    ["paused standalone result thread", { status: "paused", target_thread_id: "res" }, [{ id: "res", running: true, schedule_source: { schedule_id: "sch_1" } } as Thread], true, true],
+    ["done standalone result thread", { status: "done" }, [{ id: "res", running: true, schedule_source: { schedule_id: "sch_1" } } as Thread], false, true],
+    ["active legacy standalone result thread", { status: "active" }, [{ id: "res", running: true, schedule_source: { schedule_id: "sch_1" } } as Thread], true, false],
+  ] as const)("does not mistake ordinary human chat for a running schedule (%s)", async (_label, fields, threads, switchEnabled, runDisabled) => {
+    fake.runs = [run("prior", threads[0].id, { status: "findings", unread: false })]
+    renderPage([wait(fields)])
+    act(() => useApp.setState({ threads: [...threads] }))
+    await waitFor(() => expect(api.schedule).toHaveBeenCalledWith("sch_1"))
+    expect(screen.getByTestId("schedule-next-run")).not.toHaveTextContent("Running")
+    if (switchEnabled) expect(screen.getByRole("switch")).toBeEnabled()
+    else expect(screen.getByRole("switch")).toBeDisabled()
+    openActions()
+    if (runDisabled) {
+      expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveAttribute("aria-disabled", "true")
+    } else {
+      expect(screen.getByRole("menuitem", { name: "Run now" })).not.toHaveAttribute("aria-disabled")
+    }
   })
 
   it("opens an edit form from the menu and saves only changed fields", async () => {
@@ -545,6 +568,27 @@ describe("Scheduled task table", () => {
       activeId: "th_result", threads: before.threads, transcript: before.transcript, files: before.files,
     })
     expect(fake.runs).toEqual(before.runs)
+  })
+
+  it("disables deletion for completed conversation waits so history cleanup cannot revoke wait permission", () => {
+    renderPage([wait({ kind: "thread", thread_id: "th_bound", status: "done" })])
+    openActions()
+    const item = screen.getByRole("menuitem", { name: "Delete task" })
+    expect(item).toHaveAttribute("aria-disabled", "true")
+    expect(item).toHaveAttribute("title", expect.stringMatching(/revokes wait permission/i))
+    fireEvent.click(item)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(api.deleteSchedule).not.toHaveBeenCalled()
+  })
+
+  it("explains wake-permission revocation before deleting a live conversation wait", async () => {
+    renderPage([wait({ kind: "thread", thread_id: "th_bound", status: "active" })])
+    chooseAction("Delete task")
+    const dialog = within(screen.getByRole("dialog"))
+    expect(dialog.getByText(/prevents the manager from scheduling another wait there/i)).toBeVisible()
+    fireEvent.click(dialog.getByRole("button", { name: "Delete task" }))
+    await waitFor(() => expect(screen.queryByTestId("schedule-row")).toBeNull())
+    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1")
   })
 
   it("requires confirmation before hiding the deleted row across refresh", async () => {

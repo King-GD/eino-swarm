@@ -34,13 +34,34 @@ export function isLiveSchedule(row: Pick<Schedule, "status">): boolean {
   return status !== "done" && status !== "cancelled"
 }
 
+/** Completed conversation waits stay in history: DELETE /api/schedules/:id
+ *  records a human cancellation and revokes wake permission on that thread. */
+export function canDeleteSchedule(row: Pick<Schedule, "kind" | "status">): boolean {
+  return row.kind !== "thread" || isLiveSchedule(row)
+}
+
 export function isScheduleRunning(
   row: Schedule,
   runningNowIds: ReadonlySet<string>,
-  threads: Thread[],
+  activeRunIds?: ReadonlySet<string>,
 ): boolean {
   if (runningNowIds.has(row.id)) return true
   if (typeof row.running === "boolean") return row.running
+  return Boolean(activeRunIds?.has(row.id))
+}
+
+/** Whether a schedule's bound or reused conversation is currently running any
+ *  turn (including human chat). Blocks Run now without marking the task running. */
+export function isScheduleTargetBusy(row: Schedule, threads: Thread[]): boolean {
+  const targetId = row.target_thread_id?.trim() || row.thread_id?.trim()
+  if (!targetId) return false
+  return threads.some((thread) => thread.id === targetId && thread.running)
+}
+
+/** Legacy list responses omit `running`. Only probe detail runs for tasks whose
+ *  conversation is currently running a turn. */
+export function scheduleRunProbeCandidate(row: Schedule, threads: Thread[]): boolean {
+  if (typeof row.running === "boolean") return false
   const targetId = row.target_thread_id?.trim() || row.thread_id?.trim()
   if (targetId) return threads.some((thread) => thread.id === targetId && thread.running)
   return threads.some((thread) =>

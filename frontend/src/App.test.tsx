@@ -155,6 +155,17 @@ describe("App Escape handling", () => {
     expect(create).toHaveBeenCalledExactlyOnceWith({ kind: "standalone", prompt: "Verify stored state.", cron: "40 8 * * *" })
   })
 
+  it("omits Terminal and Find from the command palette on the scheduled tasks page", async () => {
+    vi.stubGlobal("innerWidth", 1440)
+    useApp.setState({ scheduleInboxOpen: true, activeId: "th_active", locale: "en" })
+    await act(async () => { render(<App />) })
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true })
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByRole("option", { name: /New conversation/ })).toBeVisible()
+    expect(within(dialog).queryByRole("option", { name: /Terminal/ })).toBeNull()
+    expect(within(dialog).queryByRole("option", { name: /Find in conversation/ })).toBeNull()
+  })
+
   it("discards an old side reply on navigation and closes the new panel without stopping the task", async () => {
     useApp.setState({ activeId: "side-a", locale: "en" })
     vi.spyOn(api, "composerDraft").mockImplementation(async (key) => ({

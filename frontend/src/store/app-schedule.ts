@@ -240,11 +240,11 @@ export function scheduleActions(
     },
 
     setScheduleEnabled: async (id, checked) => {
-      const { meta, pendingToggleIds, runningNowIds, schedules, threads, patchSchedule } = get()
+      const { meta, pendingToggleIds, runningNowIds, schedules, patchSchedule } = get()
       const row = schedules.find((schedule) => schedule.id === id)
       if (meta?.startup === "restoring" || pendingToggleIds.has(id) ||
         !row || (row.status !== "active" && row.status !== "paused") ||
-        isScheduleRunning(row, runningNowIds, threads)) return
+        isScheduleRunning(row, runningNowIds)) return
       set({ pendingToggleIds: new Set(pendingToggleIds).add(id) })
       try {
         await patchSchedule(id, { status: checked ? "active" : "paused" })
