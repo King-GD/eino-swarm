@@ -89,3 +89,41 @@ for (const language of [
     }
   })
 }
+
+test("finishing a turn folds intermediate text and both tool groups together, including after reopening", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+  await page.goto("/?mock=1&tick=300&history=process")
+  const back = page.getByRole("button", { name: "Back", exact: true })
+  const recent = page.getByRole("button", { name: "Open Sweep the unused exports", exact: true })
+  await back.click()
+  await recent.click()
+  const transcript = page.getByTestId("transcript")
+  const heading = transcript.getByRole("button", { name: "Execution details" })
+  const update = transcript.getByText("The first check passed.", { exact: true })
+  const final = transcript.getByText("Here is what changed:", { exact: true })
+  await expect(heading).toHaveCount(1)
+  await page.getByRole("textbox", { name: "Message", exact: true }).fill("Repeat checks")
+  await page.getByRole("button", { name: "Send", exact: true }).click()
+  await expect(update).toBeVisible()
+  await expect(heading).toHaveCount(1)
+  await expect(heading).toHaveCount(2)
+  for (const phase of ["completed", "reopened"]) {
+    await expect(heading.last()).toHaveAttribute("aria-expanded", "false")
+    await expect(update).toHaveCount(0)
+    await expect(final.last()).toBeVisible()
+    await expect(transcript.getByText("Repeat checks", { exact: true })).toBeVisible()
+    await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath(`process-${phase}.png`) })
+    await heading.last().tap()
+    await expect(update).toHaveCount(1)
+    await expect(transcript.getByText("read", { exact: true })).toBeVisible()
+    await expect(transcript.getByText("exec", { exact: true })).toBeVisible()
+    await expect(transcript.getByTestId("phone-thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    await expect(final.last()).toBeVisible()
+    await page.screenshot({ path: info.outputPath(`process-open-${phase}.png`) })
+    if (phase === "completed") {
+      await back.click()
+      await recent.click()
+    }
+  }
+})

@@ -21,6 +21,7 @@ import {
   phoneWorkTicker,
   type CompactBlock,
 } from "@/lib/transcript"
+import { phoneProcessRows } from "@/lib/phone-process"
 import { PROJECT_TOPIC_TOOL, scheduleToolNotice } from "@/lib/inbox-preview"
 import {
   dropPackedJson,
@@ -402,8 +403,7 @@ function RetryFailedTurn({ retry, disabled }: { retry: FailureRetry; disabled: b
   )
 }
 
-/** Phone default is compact: adjacent thoughts and tools are one row.
- *  Answers stay outside that row. */
+/** Keep the live work ticker separate from each completed turn's process. */
 export function ThreadLog({
   blocks,
   running = false,
@@ -416,6 +416,7 @@ export function ThreadLog({
   imageOwner,
   hostLink,
   providerId,
+  completedDirectId,
   historyWork = [],
   historyAgent = "manager",
   allowInputEdit,
@@ -433,12 +434,14 @@ export function ThreadLog({
   imageOwner?: TranscriptImageOwner
   hostLink?: RemoteLink | null
   providerId?: string
+  completedDirectId?: string
   historyWork?: HistoryWork[]
   historyAgent?: string
   allowInputEdit?: boolean
   planning?: boolean
   reasoningMarquee?: boolean
 }) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [edit, setEdit] = useState<{ seq: number; planning?: boolean }>()
   const editSeq = edit?.seq ?? 0
   const closeEditor = useCallback((seq: number) => setEdit((current) => current?.seq === seq ? undefined : current), [])
@@ -464,26 +467,35 @@ export function ThreadLog({
     lastWork >= 0 &&
     items.slice(lastWork + 1).some((item) => item.type === "block" && item.block.kind === "answer")
   const planningTail = phonePlanningTail(items, running)
-  let workIndex = 0
-  const renderWorkBefore = (seq: number) => {
-    if (!imageOwner) return null
-    const rows = []
-    while (workIndex < deferred.length && deferred[workIndex].from < seq) {
-      const range = deferred[workIndex++]
-      rows.push(<LazyHistoryWork key={`work:${imageOwner.threadId}:${range.from}:${range.through}`}
-        owner={imageOwner} range={range} agentId={historyAgent} renderTool={renderBlock} />)
-    }
-    return rows
-  }
+  const rows = phoneProcessRows(items, deferred, completedDirectId)
   return (
     <>
-      {items.flatMap((item, i) => {
-        const first = item.type === "work" ? item.blocks[0] : item.block
-        const lazy = renderWorkBefore(first?.sourceSeq || Infinity)
+      {rows.flatMap(({ item, process, completed }) => {
+        const prefix = []
+        if (process) {
+          const { key, heading, turnId, focusSeq } = process
+          const open = expanded[key] ?? false
+          if (heading) prefix.push(
+            <Button key={`process:${key}`} type="button" variant="ghost" data-testid="turn-process"
+              data-phone-turn={turnId} data-phone-event-seq={open ? undefined : focusSeq}
+              aria-expanded={open} className="h-10 gap-1 px-1 text-xs text-muted-foreground"
+              onClick={() => setExpanded(current => ({ ...current, [key]: !open }))}>
+              <ChevronRight aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+              {t("thread.processDetails")}
+            </Button>,
+          )
+          if (!open) return prefix
+        }
+        if (item.type === "history") {
+          const { range } = item
+          if (imageOwner) prefix.push(<LazyHistoryWork key={`work:${imageOwner.threadId}:${range.from}:${range.through}`}
+            owner={imageOwner} range={range} agentId={historyAgent} renderTool={renderBlock} />)
+          return prefix
+        }
         if (item.type === "work") {
-          return [...(lazy ?? []),
-            <WorkFold key={first?.id ?? `work-${i}`} blocks={item.blocks}
-              live={running && i === lastWork && !laterAnswer} reasoningMarquee={reasoningMarquee} />,
+          return [...prefix,
+            <WorkFold key={completed ? `completed:${completed}` : item.blocks[0].id} blocks={item.blocks} inline={Boolean(process)}
+              live={running && item === items[lastWork] && !laterAnswer} reasoningMarquee={reasoningMarquee} />,
           ]
         }
         const pause = item.block.confirm
@@ -500,8 +512,8 @@ export function ThreadLog({
           ? <PairedImageResult data={item.block.imageGeneration} link={imageOwner?.link} threadId={imageOwner?.threadId} />
           : pause ? <IterationLimitCard pause={pause} target={target}
               onContinue={actionable ? onContinue : undefined} disabled={continueDisabled} /> : renderBlock(item.block, imageOwner, providerId, undefined, hostLink)
-        return [...(lazy ?? []), ...(node ? [
-          <div key={item.block.id} className="min-w-0 max-w-full"
+        return [...prefix, ...(node ? [
+          <div key={item.block.id} className={cn("min-w-0 max-w-full", process && "ml-2 border-l border-border pl-3 py-1")}
             data-phone-turn={item.block.turnId} data-phone-prompt={item.block.kind === "user" ? "" : undefined}
             data-phone-event-seq={item.block.sourceSeq}>
             {node}
@@ -518,7 +530,6 @@ export function ThreadLog({
           </div>,
         ] : [])]
       })}
-      {renderWorkBefore(Infinity)}
       {planningTail ? <PlanningTail /> : null}
     </>
   )
@@ -537,8 +548,8 @@ function PlanningTail() {
   )
 }
 
-function WorkFold({ blocks, live, reasoningMarquee }: { blocks: CompactBlock[]; live: boolean; reasoningMarquee: boolean }) {
-  const hasTools = blocks.some((block) => block.kind === "tool")
+function WorkFold({ blocks, live, reasoningMarquee, inline }: { blocks: CompactBlock[]; live: boolean; reasoningMarquee: boolean; inline: boolean }) {
+  const hasTools = !inline && blocks.some((block) => block.kind === "tool")
   const [open, setOpen] = useState(!hasTools)
   // A thought already has its own disclosure. Keep its mounted identity when
   // tools join, leave, or rejoin instead of adding a second thinking-only fold.
@@ -553,7 +564,7 @@ function WorkFold({ blocks, live, reasoningMarquee }: { blocks: CompactBlock[]; 
   const failed = blocks.some((b) => b.failed)
   const label = frame ? formatPhoneTicker(frame) : foldLabel(blocks)
   return (
-    <div className="min-w-0 max-w-full" data-phone-turn={blocks[0]?.turnId}>
+    <div className={cn("min-w-0 max-w-full", inline && "ml-2 border-l border-border pl-3 py-1")} data-phone-turn={blocks[0]?.turnId}>
       {hasTools ? <button
         type="button"
         data-testid="work-fold"
