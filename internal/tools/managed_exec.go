@@ -252,7 +252,7 @@ func (m *managedWorkspaceExec) InvokableRun(ctx context.Context, args string, _ 
 	wait, cancel, err := process.start(ctx)
 	defer cancel()
 	if err != nil {
-		return refusedExecResult(fmt.Errorf("failed to start command: %w", err)), nil
+		return refusedExecResultWithTimeout(fmt.Errorf("failed to start command: %w", err), process.timeoutMS), nil
 	}
 	exitCode, runErr := wait()
 	process.finished = time.Now()
