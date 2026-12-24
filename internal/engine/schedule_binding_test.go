@@ -422,9 +422,6 @@ func TestStandaloneTargetLookupFailurePreservesRunBudget(t *testing.T) {
 func TestStandaloneRunNowPreservesFutureNextRunAndAdvancesWhenDue(t *testing.T) {
 	t.Run("cron", func(t *testing.T) {
 		e := newTestEngineAt(t, t.TempDir())
-		clk := &fakeClock{t: time.Now().UTC()}
-		e.now = clk.Now
-
 		cronRow, err := e.CreateSchedule(ScheduleInput{
 			Kind: store.ScheduleStandalone, Title: "Daily check",
 			Prompt: scheduleWaitPrompt, Cron: "0 2 * * *",
@@ -434,9 +431,13 @@ func TestStandaloneRunNowPreservesFutureNextRunAndAdvancesWhenDue(t *testing.T) 
 			t.Fatal(err)
 		}
 		originalCronNext := cronRow.NextRunAt
-		if !originalCronNext.After(clk.Now()) {
-			t.Fatalf("expected future cron slot, got %s", originalCronNext)
+		if originalCronNext.IsZero() {
+			t.Fatal("expected non-zero cron slot")
 		}
+		// Seed the fake clock a full hour before the scheduled slot so the two
+		// one-minute advances remain before originalCronNext regardless of wall-clock time.
+		clk := &fakeClock{t: originalCronNext.Add(-time.Hour)}
+		e.now = clk.Now
 
 		// Repeated manual runs before the scheduled slot must not skip upcoming days.
 		for attempt := 1; attempt <= 2; attempt++ {
@@ -479,9 +480,6 @@ func TestStandaloneRunNowPreservesFutureNextRunAndAdvancesWhenDue(t *testing.T) 
 
 	t.Run("interval_and_overdue", func(t *testing.T) {
 		e := newTestEngineAt(t, t.TempDir())
-		clk := &fakeClock{t: time.Now().UTC()}
-		e.now = clk.Now
-
 		intervalRow, err := e.CreateSchedule(ScheduleInput{
 			Kind: store.ScheduleStandalone, Title: "Hourly check",
 			Prompt: scheduleWaitPrompt, EveryS: 3600,
@@ -491,6 +489,12 @@ func TestStandaloneRunNowPreservesFutureNextRunAndAdvancesWhenDue(t *testing.T) 
 			t.Fatal(err)
 		}
 		originalIntervalNext := intervalRow.NextRunAt
+		if originalIntervalNext.IsZero() {
+			t.Fatal("expected non-zero interval slot")
+		}
+		clk := &fakeClock{t: originalIntervalNext.Add(-30 * time.Minute)}
+		e.now = clk.Now
+
 		clk.Advance(5 * time.Minute)
 		turn, err := e.RunScheduleNow(intervalRow.ID)
 		if err != nil {
