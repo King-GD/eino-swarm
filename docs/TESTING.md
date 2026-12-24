@@ -1280,6 +1280,9 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   relationship and the updated canvas, then undoes it. It delays a save across
   a real project restore and checks draft closure and server rejection against
   the restored data generation.
+  The graph hover check dismisses the filename with Escape and leaves the
+  canvas. It returns directly to the same node without crossing blank canvas
+  and verifies that the full name reappears.
   The narrow graph hover check reads a tooltip that appears between probes
   before moving the pointer. The tooltip can cover the canvas corner. A new
   hover enters from outside the panel and checks the full filename, clipping

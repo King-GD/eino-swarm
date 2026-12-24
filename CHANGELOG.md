@@ -46,6 +46,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   and replay status so wrapped toolbar controls stay consistently left-aligned
   without leaving a wide gap on the first row.
 
+- The work graph shows the full filename again when the pointer leaves
+  the panel and returns directly to the same node.
+
 - On macOS, slow CPU sampling now leaves time to save the engine response
   in the local recovery journal before the window exits.
 
