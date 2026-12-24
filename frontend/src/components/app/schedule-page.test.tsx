@@ -275,6 +275,22 @@ describe("Scheduled task table", () => {
     expect(openThread).not.toHaveBeenCalled()
   })
 
+  it("prioritizes a fresh uncataloged unread result ahead of an older cached quiet conversation", async () => {
+    useApp.setState({ threads: [{ id: "old-quiet", archived: false } as Thread] })
+    vi.mocked(api.thread).mockImplementation(async (id: string) => ({
+      thread: { id, archived: false } as Thread,
+      status: { running: false },
+    }))
+    fake.runs = [
+      run("quiet-old", "old-quiet", { status: "quiet", unread: false }),
+      run("unread-new", "fresh-unread", { status: "findings", unread: true }),
+    ]
+    renderPage([wait({ run_count: 2 })])
+    fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
+    await waitFor(() => expect(openThread).toHaveBeenCalledExactlyOnceWith("fresh-unread"))
+    expect(fake.marked).toHaveBeenCalledExactlyOnceWith("unread-new")
+  })
+
   it("shows lookup failures on the page, with no navigation", async () => {
     vi.mocked(api.schedule).mockRejectedValueOnce(new Error("Unable to load this task"))
     renderPage([wait({ run_count: 1 })])

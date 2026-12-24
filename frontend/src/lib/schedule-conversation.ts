@@ -67,13 +67,25 @@ export async function resolveScheduleConversation(
     target,
   )
   const liveIds = new Set(knownThreads.filter((thread) => !thread.archived).map((thread) => thread.id.trim()).filter(Boolean))
-  const cataloged = uniqueNonEmpty([
-    ...actionable.filter((id) => liveIds.has(id)),
-    ...quiet.filter((id) => liveIds.has(id)),
-  ]).slice(0, MAX_CATALOGED_PROBES)
-  const uncataloged = actionable.filter((id) => !liveIds.has(id)).slice(0, MAX_UNCATALOGED_ACTIONABLE_PROBES)
+  // Preserve strict unread/actionable priority over quiet candidates even when
+  // a brand-new actionable thread has not yet appeared in the cached catalog.
+  const actionableCandidates: string[] = []
+  let catalogedCount = 0
+  let uncatalogedCount = 0
+  for (const id of actionable) {
+    if (liveIds.has(id)) {
+      if (catalogedCount < MAX_CATALOGED_PROBES) {
+        actionableCandidates.push(id)
+        catalogedCount++
+      }
+    } else if (uncatalogedCount < MAX_UNCATALOGED_ACTIONABLE_PROBES) {
+      actionableCandidates.push(id)
+      uncatalogedCount++
+    }
+  }
+  const quietCandidates = quiet.filter((id) => liveIds.has(id)).slice(0, MAX_CATALOGED_PROBES)
 
-  for (const id of [...cataloged, ...uncataloged]) {
+  for (const id of [...actionableCandidates, ...quietCandidates]) {
     if (await available(id)) {
       return { id, unreadRunIds: unread.filter((run) => run.thread_id.trim() === id).map((run) => run.id) }
     }

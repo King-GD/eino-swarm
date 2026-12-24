@@ -581,7 +581,8 @@ describe("data generation reset for manual launch locks", () => {
         await useApp.getState().syncThreads()
         expect(useApp.getState().runningNowIds.size).toBe(0)
         finishRun({ id: "tn_stale", thread_id: "th_stale", schedule_continue: true } as import("@/lib/types").Turn)
-        await pending
+        const staleResult = await pending
+        expect(staleResult).toBeUndefined()
         expect(useApp.getState().runningNowIds.size).toBe(0)
       } finally {
         runSpy.mockRestore()

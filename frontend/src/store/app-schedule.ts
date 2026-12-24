@@ -303,7 +303,7 @@ export function scheduleActions(
         }
         const turn = await api.runSchedule(id)
         if (generation !== launchGeneration || dataGenerationChanged(dataGeneration, get().meta?.data_generation)) {
-          return turn
+          return undefined
         }
         if (turn?.id && turn.thread_id) {
           launches.set(id, { turnId: turn.id, afterFetch: scheduleFetch, generation, dataGeneration })

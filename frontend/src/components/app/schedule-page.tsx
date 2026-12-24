@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react"
 
+import { dataGenerationChanged } from "@/lib/data-generation"
 import { resolveScheduleConversation, type ScheduleConversationNotice } from "@/lib/schedule-conversation"
 import { inboxScheduleOrder, isLiveSchedule, isScheduleRunning, scheduleHeadline } from "@/lib/schedule-view"
 import type { Schedule } from "@/lib/types"
@@ -51,9 +52,11 @@ export function SchedulePage() {
     return () => window.removeEventListener("keydown", onKey)
   }, [open, doomed])
 
-  const canNavigate = (request: number) => {
+  const canNavigate = (request: number, dataGeneration?: number) => {
     const ui = useScheduleInboxUI.getState()
-    return request === navigation.current && useApp.getState().scheduleInboxOpen &&
+    const current = useApp.getState()
+    return request === navigation.current && current.scheduleInboxOpen &&
+      !dataGenerationChanged(dataGeneration, current.meta?.data_generation) &&
       ui.dialogRevision === dialogRevision && !ui.drawer
   }
 
@@ -62,11 +65,12 @@ export function SchedulePage() {
     const request = ++navigation.current
     opening.current = { id: row.id, request }
     const state = useApp.getState()
+    const dataGeneration = state.meta?.data_generation
     setNotice(undefined)
     state.setError(undefined)
     try {
       const result = await resolveScheduleConversation(row, state.threads)
-      if (!canNavigate(request)) return
+      if (!canNavigate(request, dataGeneration)) return
       if ("id" in result) {
         void state.openThread(result.id)
         for (const id of result.unreadRunIds) await state.readScheduleRun(id)
@@ -74,7 +78,7 @@ export function SchedulePage() {
         setNotice(result.notice)
       }
     } catch (error) {
-      if (canNavigate(request)) state.setError(errorMessage(error))
+      if (canNavigate(request, dataGeneration)) state.setError(errorMessage(error))
     } finally {
       if (opening.current?.request === request) opening.current = undefined
     }
@@ -86,9 +90,10 @@ export function SchedulePage() {
     if (current?.status !== "active" || state.pendingToggleIds.has(row.id) ||
       isScheduleRunning(current, state.runningNowIds, state.threads)) return
     const request = ++navigation.current
+    const dataGeneration = state.meta?.data_generation
     setNotice(undefined)
     const turn = await state.runScheduleNow(row.id)
-    if (turn?.thread_id && canNavigate(request)) void state.openThread(turn.thread_id)
+    if (turn?.thread_id && canNavigate(request, dataGeneration)) void state.openThread(turn.thread_id)
   }
 
   const remove = async (row: Schedule) => {
