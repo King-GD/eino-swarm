@@ -645,6 +645,51 @@ EventuallyDone == <>(phase = "done")
 
 
 class Cli(unittest.TestCase):
+    def test_full_run_overlaps_isolated_cases_and_retains_every_verdict_in_order(self):
+        import threading
+        cases = [mc.Case("sample-" + str(i), "test") for i in range(6)]
+        gate = threading.Barrier(2, timeout=4)
+        seen = []
+        def run(command, **kwargs):
+            name = kwargs["cwd"].name
+            seen.append(name)
+            self.assertIn("-XX:ActiveProcessorCount=2", command)
+            if name in ("sample-0", "sample-1"):
+                gate.wait()
+            return mock.Mock(returncode=1 if name == "sample-1" else 0, stdout=PASS_OUT, stderr="")
+
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(mc, "CASES", cases), \
+                mock.patch.object(mc, "find_jar", return_value=Path("jar")), \
+                mock.patch.object(mc.subprocess, "run", side_effect=run), \
+                mock.patch("builtins.print") as printed:
+            self.assertEqual(mc.main(["--jobs", "2", "--out", directory]), 1)
+            self.assertCountEqual(seen, [c.name for c in cases])
+            verdicts = [c.args[0].split()[:2] for c in printed.call_args_list
+                        if c.args[0].startswith(("ok ", "FAIL"))]
+            self.assertEqual(verdicts, [["FAIL" if i == 1 else "ok", c.name] for i, c in enumerate(cases)])
+            for case in cases:
+                self.assertIn(PASS_OUT, (Path(directory) / case.name / "tlc.out").read_text())
+
+    def test_small_hosts_single_cases_and_explicit_serial_use_original_jvm(self):
+        with mock.patch.object(mc, "find_jar", return_value=Path("jar")), \
+                mock.patch.object(mc.subprocess, "run", return_value=mock.Mock(
+                    returncode=0, stdout=PASS_OUT, stderr="")) as run, mock.patch("builtins.print"):
+            for cpu, args in [(2, ["current", "stream-current"]), (16, ["current"]),
+                              (16, ["--jobs", "1", "current", "stream-current"])]:
+                with self.subTest(args=args), tempfile.TemporaryDirectory() as out, \
+                        mock.patch.object(mc.os, "cpu_count", return_value=cpu):
+                    self.assertEqual(mc.main(["--out", out, *args]), 0)
+            self.assertEqual(run.call_count, 5)
+            for call in run.call_args_list:
+                self.assertNotIn("-XX:ActiveProcessorCount=2", call.args[0])
+
+    def test_rejects_duplicate_workdirs_and_unbounded_parallelism_before_java(self):
+        with mock.patch("sys.stderr"), mock.patch.object(mc, "find_jar") as lookup:
+            for args in (["current", "current"], ["--jobs", "3"], ["--jobs", "0"]):
+                with self.subTest(args=args), self.assertRaises(SystemExit):
+                    mc.main(args)
+            lookup.assert_not_called()
+
     def test_list_and_unknown_cases(self):
         with mock.patch("builtins.print") as printed:
             self.assertEqual(mc.main(["--list"]), 0)
@@ -656,7 +701,7 @@ class Cli(unittest.TestCase):
         out = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, out)
 
-        def fake_run(case, jar, out_dir, timeout=600):
+        def fake_run(case, jar, out_dir, timeout=600, *, parallel=False):
             log = out_dir / case.name / "tlc.out"
             log.parent.mkdir(parents=True)
             log.write_text(PASS_OUT)

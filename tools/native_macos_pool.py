@@ -311,16 +311,21 @@ def reuse(ssh, evidence, previous, profile, expected, ax):
     return directory
 
 
+def host_capacity():
+    """One advisory sample for preflight, sampled again at actual admission."""
+    cores = os.cpu_count() or 1
+    return os.getloadavg()[0], cores, 2 * cores
+
+
 def wait_capacity(ssh, evidence, timeout):
     """Queue before desktop login; do not consume a case budget while overloaded."""
     deadline = time.monotonic() + timeout
     with private_binary(evidence / "capacity.jsonl") as stream:
         while True:
             values = remote(ssh, "/usr/sbin/sysctl -n hw.ncpu vm.loadavg").decode().split()
-            host = os.getloadavg()[0]
-            cores = os.cpu_count() or 1
+            host, cores, limit = host_capacity()
             count, guest = int(values[0]), float(values[2])
-            ready = 0 <= host <= 2 * cores and 0 <= guest <= 2 * count
+            ready = 0 <= host <= limit and 0 <= guest <= 2 * count
             stream.write((json.dumps(dict(time=time.time(), host=host, cores=cores,
                                          guest=guest, vcpus=count, ready=ready)) + "\n").encode())
             stream.flush()
