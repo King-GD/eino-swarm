@@ -1757,7 +1757,8 @@ configuration form or a visible server address, explicit login intent, and
 opening Phone without rewriting an existing self-hosted address. Its
 pending-draft case asserts settings-save-before-login order and that a later
 non-remote edit omits remote while the enabled Gateway account and custom
-server stay in configuration.
+server stay in configuration. Both the normal and recovery paths wait for the
+last settings PUT after closing the dialog and verify its exact preference text.
 `settings-dialog.test.tsx` also checks the pending-write/login barrier,
 remote-only adoption, reopening across a late reply, and explicit recovery when
 both login acknowledgement and configuration read-back fail.
