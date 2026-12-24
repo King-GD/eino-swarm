@@ -76,6 +76,48 @@ func advanceScheduleTick(tx *gorm.DB, id string, fields map[string]any) error {
 	return nil
 }
 
+// FinishBusySkippedClaim settles an unbound recurring claim and returns its
+// attempt to the budget. before is the schedule observed by CommitScheduleTick.
+func (s *Store) FinishBusySkippedClaim(before Schedule, runID, summary string, next time.Time) (bool, error) {
+	var settled bool
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		now := time.Now().UTC()
+		run := tx.Model(&ScheduleRun{}).
+			Where("id = ? AND schedule_id = ? AND status = ? AND COALESCE(turn_id, '') = ''", runID, before.ID, ScheduleRunRunning).
+			Updates(map[string]any{
+				"status": ScheduleRunSkippedBusy, "summary": summary, "unread": false,
+				"ended_at": now, "updated_at": now,
+			})
+		if run.Error != nil || run.RowsAffected == 0 {
+			return run.Error
+		}
+		settled = true
+
+		var current Schedule
+		row := tx.Where("id = ? AND run_count = ?", before.ID, before.RunCount+1).Find(&current)
+		if row.Error != nil || row.RowsAffected == 0 {
+			return row.Error
+		}
+		fields := map[string]any{"run_count": before.RunCount, "last_run_at": before.LastRunAt}
+		if current.LastCheckID == runID {
+			fields["last_check_id"] = before.LastCheckID
+		}
+		if current.Status == ScheduleDone && before.MaxRuns > 0 && before.RunCount+1 >= before.MaxRuns {
+			// The provisional final claim still occupies its active slot.
+			fields["status"] = ScheduleActive
+			if !next.IsZero() && current.NextRunAt.Equal(before.NextRunAt) &&
+				current.DelayS == before.DelayS && current.EveryS == before.EveryS && current.Cron == before.Cron {
+				fields["next_run_at"] = next
+			}
+		}
+		return advanceScheduleTick(tx, before.ID, fields)
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: settle busy schedule claim: %w", err)
+	}
+	return settled, nil
+}
+
 // ErrScheduleFireChanged means the selected one-shot no longer permits a new turn.
 var ErrScheduleFireChanged = errors.New("store: the one-shot schedule changed or expired before it could start")
 

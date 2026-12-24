@@ -55,7 +55,7 @@ func (s *Server) listThreadSchedules(c *gin.Context) {
 }
 
 func (s *Server) listSchedules(c *gin.Context) {
-	rows, err := s.engine.ListSchedules()
+	rows, err := s.engine.ListSchedulesWithState()
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -109,11 +109,22 @@ func (s *Server) createSchedule(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"schedule": row})
+	s.writeScheduleMutation(c, http.StatusCreated, row)
+}
+
+func (s *Server) writeScheduleMutation(c *gin.Context, status int, row *store.Schedule) {
+	current, err := s.engine.GetScheduleWithState(row.ID)
+	if err != nil {
+		// The mutation already committed. Preserve its acknowledgement if
+		// a concurrent deletion or storage failure prevents enrichment.
+		s.log.Warn("could not read committed schedule state", "schedule", row.ID, "err", err)
+		current = row
+	}
+	c.JSON(status, gin.H{"schedule": current})
 }
 
 func (s *Server) getSchedule(c *gin.Context) {
-	row, err := s.engine.GetSchedule(c.Param("id"))
+	row, err := s.engine.GetScheduleWithState(c.Param("id"))
 	if err != nil {
 		s.fail(c, err)
 		return
@@ -150,7 +161,7 @@ func (s *Server) patchSchedule(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"schedule": row})
+	s.writeScheduleMutation(c, http.StatusOK, row)
 }
 
 func (s *Server) deleteSchedule(c *gin.Context) {

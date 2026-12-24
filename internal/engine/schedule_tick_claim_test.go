@@ -232,9 +232,9 @@ func TestClaimStandaloneUsesFrozenDefaultProviderWhenTickerIsLive(t *testing.T) 
 		t.Fatal(err)
 	}
 	e.cfg.Models.Default = "nope"
-	c := e.claimStandalone(*row, spec, clk.Now())
-	if c == nil {
-		t.Fatal("claim must use the frozen default provider, not a later cfg write")
+	c, err := e.claimStandalone(*row, spec, clk.Now())
+	if err != nil || c == nil {
+		t.Fatalf("claim must use the frozen default provider: %+v, %v", c, err)
 	}
 	if err := e.Store().FinishRun(c.run.ID, store.ScheduleRunError, "test", false); err != nil {
 		t.Fatal(err)
@@ -244,8 +244,8 @@ func TestClaimStandaloneUsesFrozenDefaultProviderWhenTickerIsLive(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := e.claimStandalone(*row, spec, clk.Now()); got != nil {
-		t.Fatal("settings must refresh the frozen default provider")
+	if got, err := e.claimStandalone(*row, spec, clk.Now()); got != nil || err == nil {
+		t.Fatalf("refreshed settings must reject the disabled provider: %+v, %v", got, err)
 	}
 }
 
@@ -272,9 +272,9 @@ func TestStandaloneMintFailureFinishesTheClaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := e.claimStandalone(*row, spec, clk.Now())
-	if c == nil {
-		t.Fatal("claim must succeed before mint")
+	c, err := e.claimStandalone(*row, spec, clk.Now())
+	if err != nil || c == nil {
+		t.Fatalf("claim must succeed before mint: %+v, %v", c, err)
 	}
 	_ = e.Store().Close()
 	e.startClaimedFire(*c)

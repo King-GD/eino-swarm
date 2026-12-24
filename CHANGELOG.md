@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Schedule list and detail responses expose the current result or wake
+  conversation and indicate when execution is in progress.
+
 - Desktop and Web can pin standalone conversations above the Conversations list.
   Each pin keeps its regular list position, and the section folds independently
   of pinned project topics.
@@ -38,6 +41,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Removed auto right margins from the work-record graph toolbar scope selector
   and replay status so wrapped toolbar controls stay consistently left-aligned
   without leaving a wide gap on the first row.
+
+- Standalone schedules reuse their surviving results conversation after a failed
+  check, preserve their future scheduled `next_run_at` across manual Run now
+  executions, and keep their conversation, runs and files when a completed
+  schedule is deleted.
+- Conversation wakes retain their project when armed or moved. Busy or
+  planning destinations preserve the remaining run budget even when their
+  state changes after the scheduler claims a recurring check. Resuming overdue
+  recurring schedules advances to the next slot, and editing the prompt or
+  cadence keeps the existing schedule name.
 
 - The manager can cite earlier short tool results on its first graph write
   even after four newer results. Its instructions clarify how to record work

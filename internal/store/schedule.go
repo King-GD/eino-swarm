@@ -10,7 +10,7 @@ import (
 )
 
 // Schedule kinds. Thread wakes land on an existing conversation; standalone
-// jobs mint a new one per fire.
+// jobs use an independent results conversation.
 const (
 	ScheduleThread     = "thread"
 	ScheduleStandalone = "standalone"
@@ -59,8 +59,8 @@ type Schedule struct {
 	ReasoningEffort string `gorm:"size:16" json:"reasoning_effort"`
 	Title           string `gorm:"size:400" json:"title"`
 	// TitleAuto is true while the engine still owns the inbox label: empty
-	// or the truncated prompt. A PATCH/tool title or a landed generated
-	// name clears it so a later namer cannot overwrite the list.
+	// or the truncated prompt. Editing the title, prompt or cadence through
+	// PATCH, assigning a tool title or saving a generated name clears it.
 	TitleAuto bool `json:"title_auto"`
 	// TitleGenerated tracks provenance after a namer wins. Unknown legacy
 	// titles are preserved as assigned when a goal advances to another stage.
@@ -85,6 +85,9 @@ type Schedule struct {
 	LastCheckID string    `gorm:"size:64" json:"-"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+
+	TargetThreadID string `gorm:"-" json:"target_thread_id,omitempty"`
+	Running        bool   `gorm:"-" json:"running,omitempty"`
 }
 
 // ScheduleRun is one fire (or a skipped tick) of a schedule.
@@ -157,7 +160,14 @@ func (s *Store) CreateScheduleUnderCap(row *Schedule, cap int) error {
 
 func countActive(db *gorm.DB) (int, error) {
 	var n int64
-	if err := db.Model(&Schedule{}).Where("status = ?", ScheduleActive).Count(&n).Error; err != nil {
+	// A recurring schedule on its final claim retains its slot while the
+	// turn is unbound so a busy refusal can restore the same active row.
+	if err := db.Model(&Schedule{}).Where(`status = ? OR (
+		status = ? AND max_runs > 0 AND run_count >= max_runs AND EXISTS (
+			SELECT 1 FROM schedule_runs
+			WHERE schedule_id = schedules.id AND status = ? AND COALESCE(turn_id, '') = ''
+		)
+	)`, ScheduleActive, ScheduleDone, ScheduleRunRunning).Count(&n).Error; err != nil {
 		return 0, fmt.Errorf("store: count active schedules: %w", err)
 	}
 	return int(n), nil
@@ -191,8 +201,8 @@ func (s *Store) ListDue(now time.Time) ([]Schedule, error) {
 	return out, nil
 }
 
-// CountActive returns how many schedules are still armed. The ticker uses
-// this against the configured cap; paused and cancelled rows must not count.
+// CountActive returns the slots occupied by armed schedules and final
+// recurring claims still awaiting turn admission.
 func (s *Store) CountActive() (int, error) {
 	return countActive(s.db)
 }
@@ -470,19 +480,25 @@ func (s *Store) ListSchedules() ([]Schedule, error) {
 // Already-cancelled (or done) rows return (nil, nil) so the engine does
 // not write a second cancelled event. Missing ids are ErrNotFound.
 func (s *Store) CancelSchedule(id string) (*Schedule, error) {
-	return s.cancelSchedule(id, "", "", false)
+	return s.cancelSchedule(id, "", "", false, ScheduleActive, SchedulePaused)
 }
 
 // CancelScheduleAtDestination refuses a cancellation when a concurrent edit
 // moved the wait away from the destination admitted by its caller.
 func (s *Store) CancelScheduleAtDestination(id, kind, threadID string) (*Schedule, error) {
-	return s.cancelSchedule(id, kind, threadID, true)
+	return s.cancelSchedule(id, kind, threadID, true, ScheduleActive, SchedulePaused)
 }
 
-func (s *Store) cancelSchedule(id, kind, threadID string, checkDestination bool) (*Schedule, error) {
+// CancelIndependentScheduleAtDestination handles human deletion of an
+// independent schedule, including completed history.
+func (s *Store) CancelIndependentScheduleAtDestination(id, kind, threadID string) (*Schedule, error) {
+	return s.cancelSchedule(id, kind, threadID, true, ScheduleActive, SchedulePaused, ScheduleDone)
+}
+
+func (s *Store) cancelSchedule(id, kind, threadID string, checkDestination bool, statuses ...string) (*Schedule, error) {
 	now := time.Now().UTC()
 	query := s.db.Model(&Schedule{}).
-		Where("id = ? AND status IN ?", id, []string{ScheduleActive, SchedulePaused})
+		Where("id = ? AND status IN ?", id, statuses)
 	if checkDestination {
 		query = query.Where("kind = ? AND COALESCE(thread_id, '') = ?", kind, threadID)
 	}
@@ -627,6 +643,12 @@ func (s *Store) UpdateSchedule(id string, fields map[string]any) error {
 // commit together. The returned old row is the actual displaced wake owner,
 // even if another edit landed after the engine's validation read.
 func (s *Store) PatchScheduleFields(id string, fields map[string]any, cap int) (*Schedule, error) {
+	return s.PatchScheduleFieldsWithResume(id, fields, cap, nil)
+}
+
+// PatchScheduleFieldsWithResume allows the engine to compute a new due time
+// from the row being resumed in this transaction. A zero time keeps its slot.
+func (s *Store) PatchScheduleFieldsWithResume(id string, fields map[string]any, cap int, nextOnResume func(Schedule) (time.Time, error)) (*Schedule, error) {
 	if len(fields) == 0 {
 		return nil, nil
 	}
@@ -653,9 +675,30 @@ func (s *Store) PatchScheduleFields(id string, fields map[string]any, cap int) (
 		if cap > 0 && fields["status"] == SchedulePaused && before.Status != ScheduleActive && before.Status != SchedulePaused {
 			return fmt.Errorf("store: schedule is not pauseable")
 		}
+		if _, explicit := fields["next_run_at"]; !explicit && nextOnResume != nil &&
+			before.Status == SchedulePaused && fields["status"] == ScheduleActive {
+			next, err := nextOnResume(before)
+			if err != nil {
+				return err
+			}
+			if !next.IsZero() {
+				fields["next_run_at"] = next
+			}
+		}
 		if _, moves := fields["kind"]; moves {
 			if before.Status != ScheduleActive && before.Status != SchedulePaused {
 				return fmt.Errorf("store: schedule destination can only change while the wait is active or paused")
+			}
+			if _, attributesProject := fields["project_id"]; attributesProject && fields["kind"] == ScheduleThread {
+				threadID, _ := fields["thread_id"].(string)
+				bound, err := getThread(tx.Select("project_id", "archived"), threadID)
+				if errors.Is(err, ErrNotFound) || (err == nil && bound.Archived) {
+					return fmt.Errorf("store: that conversation is not available")
+				}
+				if err != nil {
+					return err
+				}
+				fields["project_id"] = bound.ProjectID
 			}
 			if err := tx.Model(&ScheduleRun{}).
 				Where("schedule_id = ? AND (kind = '' OR kind IS NULL)", id).
