@@ -455,9 +455,17 @@ Save raises the host cap for later requests; use Retry or continue the task
 afterward. An older PC asks for an update. **Menu → Models** configures
 phone-direct providers separately.
 
-A reasoning-only group has one **Thought / 思考** control per entry, initially
-closed. One tap reveals its complete text; no extra activity-summary fold sits
-above it. Groups with tools retain their compact work summary.
+While the assistant works, you can read each update as it arrives. When the
+turn ends, the phone keeps the last visible reply on screen and folds the
+earlier replies, thoughts and tool calls into **Execution details / 执行过程**.
+Tap to review them in order. Your messages, images, notices and actions such
+as Retry stay visible. Each completed turn opens with its details closed,
+including when you revisit a conversation.
+
+If the only detail is one thought, a tool group or a single range of older
+steps, tap its existing control directly. A reply with no earlier activity
+has no extra control. If a request ends without a visible reply, its tool
+receipts and any error stay available in their original layout.
 
 Switching PCs keeps the already-open connections alive and selects only the
 visible PC. Switching back reuses its live connection. In Account mode, the
@@ -484,7 +492,8 @@ advance. A completion divider already counts as visible; this does not promise
 an older answer body whenever the tail contains only a divider. The current
 turn, live sequence and streaming output remain current while pages arrive.
 A failed page keeps the ready conversation, reports the error once and does not
-retry automatically. **Earlier** jumps to the preceding assistant reply.
+retry automatically. **Earlier** jumps to the preceding assistant reply or
+to the closed process row containing it.
 When a safety check blocks a request or stops a response midstream, paired
 and direct chat show one notice. You can edit your request or ask another
 question. The phone offers no Retry action for that refusal.
@@ -517,13 +526,13 @@ a truncated fence waits, and a finished invalid body stays code. When the
 chart header was redacted, a labeled bar chart and table can still show the
 visible rows if each has one text label and the same numeric columns.
 Bar groups sit inside the plot at both ends of the axis. The original
-message stays unchanged. Adjacent thoughts
+message stays unchanged. During a turn, adjacent thoughts
 and tool calls fold into one process row. Opening it shows the individual entries;
 each thought has its own **Thought / 思考** control, initially closed, like tool
 details. A second tap reveals its complete original text. Each thought retains
 your open or closed choice while that entry receives more text or finishes.
 Closing the process row and opening it again starts its details closed. An
-answer stays on screen and splits that row. The live tail is **Thinking**
+intermediate reply separates adjacent groups until the turn ends. The live tail is **Thinking**
 / **Planning next moves** / **Editing** / **Reading** / **Exec**; open
 the row for the pieces. A `progress` pulse is not a chat
 row. `wait_agents` is a status count, not the `elapsed_ms` roster.
@@ -831,8 +840,9 @@ the same composer as a PC thread. Tap the message field, then the model
 icon to choose from an in-app, provider-grouped list. Long names wrap.
 Back closes the list.
 The reply streams. Its process row shows the latest activity while it is arriving.
-Open that row, then the thought's own **Thought / 思考** control to read the complete
-reasoning; merely opening the process row keeps that reasoning closed. Chat Completions accepts both legacy
+On success, the phone folds earlier activity, including delegated tool calls.
+Open **Thought / 思考** to read an individual thought. Incomplete replies
+keep their error and available activity visible. Chat Completions accepts both legacy
 `reasoning_content` and newer vLLM `reasoning` in streamed deltas and JSON replies.
 A nonempty legacy field wins; empty or null legacy values fall back to the new
 field. No additional setting is needed. Discover uses the platform HTTP stack so

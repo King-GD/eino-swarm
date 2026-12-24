@@ -40,6 +40,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The composer tools menu list now uses the app's thin scrollbar styling instead
   of the unstyled native scrollbar.
 
+- Phone conversations now keep the final reply visible and collapse earlier
+  replies, thoughts and tool calls together when a turn ends. Tap the process
+  row to review the steps in order.
+
 - The work graph shows the full filename again when the pointer leaves
   the panel and returns directly to the same node.
 

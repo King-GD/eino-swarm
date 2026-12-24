@@ -519,7 +519,8 @@ function MessageRow({ message, live, providerId, onEdit, editDisabled, onRetry, 
     <div className="min-w-0 max-w-full">
       <AttachmentChips items={message.attachments} />
       {message.image ? <GeneratedImageResult status={message.image.status} code={message.image.code} media={image} load={load} /> : null}
-      <ThreadLog blocks={assistantBlocks(message, live)} running={live && !message.error} providerId={providerId} reasoningMarquee />
+      <ThreadLog blocks={assistantBlocks(message, live)} running={live && !message.error}
+        completedDirectId={!live && !message.error ? message.id : undefined} providerId={providerId} reasoningMarquee />
       {message.error ? (
         <p className="text-sm text-destructive" role="alert">
           {isModelRequestBlocked(message.error) ? t("generation.requestBlocked") : message.error}

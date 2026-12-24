@@ -56,6 +56,15 @@ class PoolTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 pool.wait_job([], "/tmp/stage", self.root, self.job)
 
+    def test_preflight_and_guest_queue_share_the_host_limit(self):
+        with patch.object(pool, "remote", return_value=b"4\n{ 1 1 1 }"), \
+                patch.object(pool.os, "cpu_count", return_value=4), \
+                patch.object(pool.os, "getloadavg", side_effect=[(9, 0, 0), (8, 0, 0)]), \
+                patch.object(pool.time, "sleep"):
+            self.assertTrue(pool.wait_capacity([], self.root, 5))
+        rows = [json.loads(line) for line in (self.root / "capacity.jsonl").read_text().splitlines()]
+        self.assertEqual([(row["host"], row["ready"]) for row in rows], [(9, False), (8, True)])
+
     def test_resource_observations(self):
         with patch.object(pool, "remote", side_effect=[b"12\n{ 70 5 5 }", b"12\n{ 3 5 5 }"]), \
                 patch.object(pool.os, "getloadavg", return_value=(1, 1, 1)), patch.object(pool.time, "sleep"):

@@ -67,6 +67,8 @@ describe("DirectChatScreen", () => {
       await act(async () => { finish() })
     }
     expect(await screen.findByText("Done")).toBeVisible()
+    expect(screen.queryByText(/Account review.*Completed/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Execution details" }))
     expect(screen.getByText(/Account review.*Completed/)).toBeVisible()
   })
 
@@ -349,6 +351,8 @@ describe("DirectChatScreen", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve
     })
+    let finish!: () => void
+    const endOfStream = new Promise<void>(resolve => { finish = resolve })
     const encoder = new TextEncoder()
     vi.stubGlobal(
       "fetch",
@@ -360,8 +364,10 @@ describe("DirectChatScreen", () => {
             )
             await gate
             controller.enqueue(
-              encoder.encode('data: {"choices":[{"delta":{"content":"pong"}}]}\n\ndata: [DONE]\n\n'),
+              encoder.encode('data: {"choices":[{"delta":{"content":"pong"}}]}\n\n'),
             )
+            await endOfStream
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'))
             controller.close()
           },
         })
@@ -377,8 +383,14 @@ describe("DirectChatScreen", () => {
       expect(screen.getByTestId("marquee")).not.toHaveTextContent("Earlier detail.")
       expect(screen.queryByText("pong")).not.toBeInTheDocument()
       expect(screen.queryByTestId("phone-thought")).not.toBeInTheDocument()
+      fireEvent.click(screen.getByTestId("phone-thought-toggle"))
+      expect(screen.getByTestId("phone-thought")).toHaveTextContent("Earlier detail.")
       release()
-      await waitFor(() => expect(screen.getByText("pong")).toBeInTheDocument())
+      expect(await screen.findByText("pong")).toBeVisible()
+      expect(screen.getByTestId("phone-thought")).toHaveTextContent("Earlier detail.")
+      finish()
+      await screen.findByRole("button", { name: t("thread.send") })
+      expect(screen.getByText("pong")).toBeVisible()
       expect(screen.queryByTestId("work-fold")).not.toBeInTheDocument()
       expect(screen.queryByTestId("marquee")).not.toBeInTheDocument()
       expect(screen.queryByTestId("phone-thought")).not.toBeInTheDocument()
@@ -386,6 +398,8 @@ describe("DirectChatScreen", () => {
       fireEvent.click(screen.getByTestId("phone-thought-toggle"))
       expect(screen.getByTestId("phone-thought").textContent).toBe("Earlier detail.\nbecause")
     } finally {
+      release()
+      finish()
       vi.unstubAllGlobals()
     }
   })

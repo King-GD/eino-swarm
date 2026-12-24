@@ -314,6 +314,7 @@ export const en = {
   "thread.turnNav": "Conversation turns",
   "thread.turnNoPreview": "No prompt preview",
   "thread.jumpTurn": "Jump to turn {n}: {text}",
+  "thread.processDetails": "Execution details",
   "thread.loadWork": "Thinking and tools",
   "thread.moreWork": "Load more steps",
   "thread.hiddenHistory": "No visible messages in this turn yet. Open earlier history.",
