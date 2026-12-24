@@ -17,6 +17,7 @@ const fake = vi.hoisted(() => ({
   ran: [] as string[],
   runBusy: false,
   runFail: "" as string,
+  patchFail: false,
   marked: [] as string[],
   listFail: false,
 }))
@@ -67,6 +68,7 @@ vi.mock("@/lib/api", () => {
       },
       patchSchedule: async (id: string, patch: Record<string, unknown>) => {
         fake.patched.push({ id, patch })
+        if (fake.patchFail) throw new Error("update refused")
         return { id, ...patch }
       },
       deleteSchedule: async (id: string) => {
@@ -486,7 +488,7 @@ describe("engine restoration schedule admission", () => {
     useApp.setState({ meta: { startup: "restoring" } as import("@/lib/types").Meta })
     const state = useApp.getState()
     await state.createSchedule({ prompt: "Perform an independent check.", every_s: 60 })
-    await state.patchSchedule("sch_1", { status: "paused" })
+    expect(await state.patchSchedule("sch_1", { status: "paused" })).toBe(false)
     await state.deleteSchedule("sch_1")
     await state.runScheduleNow("sch_1")
     expect(fake.created).toEqual([])
@@ -507,4 +509,18 @@ it("returns an explicit schedule creation acknowledgement and retains a refused 
   expect(await action(body)).toBe(false)
   expect(fake.created).toHaveLength(1)
   useApp.setState({ meta: undefined })
+})
+
+it("acknowledges schedule updates only when PATCH succeeds", async () => {
+  const action = useApp.getState().patchSchedule
+  const patch = { prompt: "Review the current state." }
+  fake.patchFail = true
+  try {
+    expect(await action("sch_1", patch)).toBe(false)
+    expect(useApp.getState().error).toBe("update refused")
+  } finally {
+    fake.patchFail = false
+  }
+  expect(await action("sch_1", patch)).toBe(true)
+  expect(fake.patched).toEqual([{ id: "sch_1", patch }, { id: "sch_1", patch }])
 })

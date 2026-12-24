@@ -110,12 +110,12 @@ test("restoration blocks schedule changes and Run now while preserving the edito
   try {
     await page.getByTestId("schedule-inbox").click()
     await page.getByTestId("schedule-row").filter({ hasText: "Independent verification" }).getByTestId("schedule-row-toggle").click()
-    const editor = page.getByTestId("schedule-edit-drawer")
+    const editor = page.getByTestId("schedule-edit-dialog")
     await editor.getByLabel("Task", { exact: true }).fill("Retained schedule editor draft")
-    await expect(editor.getByRole("button", { name: "Save", exact: true })).toBeEnabled()
+    await expect(editor.getByRole("button", { name: "Save changes", exact: true })).toBeEnabled()
     startup = "restoring"
     await expect(page.getByTestId("engine-startup")).toBeVisible()
-    for (const name of ["Run now", "Cancel wait", "Pause", "Save"]) {
+    for (const name of ["Run now", "Cancel wait", "Pause", "Save changes"]) {
       await expect(editor.getByRole("button", { name, exact: true })).toBeDisabled()
     }
     await expect(editor.getByLabel("Task", { exact: true })).toHaveValue("Retained schedule editor draft")
@@ -124,8 +124,26 @@ test("restoration blocks schedule changes and Run now while preserving the edito
     startup = "ready"
     await expect(page.getByTestId("engine-startup")).toHaveCount(0)
     await expect(editor.getByRole("button", { name: "Run now", exact: true })).toBeEnabled()
-    await expect(editor.getByRole("button", { name: "Save", exact: true })).toBeEnabled()
+    await expect(editor.getByRole("button", { name: "Save changes", exact: true })).toBeEnabled()
     await expect(editor.getByLabel("Task", { exact: true })).toHaveValue("Retained schedule editor draft")
+    let patches = 0
+    await page.route(`**/api/schedules/${schedule.id}`, async (route) => {
+      if (route.request().method() !== "PATCH" || ++patches > 1) {
+        await route.continue()
+        return
+      }
+      await route.fulfill({ status: 409, json: { code: "restoring", error: "The engine is still restoring." } })
+    })
+    const save = editor.getByRole("button", { name: "Save changes" })
+    await save.click()
+    await expect(editor.getByRole("alert")).toHaveText("The engine is still restoring.")
+    await expect(editor.getByLabel("Task")).toHaveValue("Retained schedule editor draft")
+    expect(patches).toBe(1)
+    await save.click()
+    await expect(editor).toHaveCount(0)
+    expect(patches).toBe(2)
+    expect((await (await request.get(`/api/schedules/${schedule.id}`)).json()).schedule.prompt)
+      .toBe("Retained schedule editor draft")
   } finally { await request.delete(`/api/schedules/${schedule.id}`) }
 })
 
@@ -134,23 +152,37 @@ test("a restoring schedule-create refusal keeps the instruction and requires an 
   await freshConversation(page)
   await page.getByTestId("schedule-inbox").click()
   await page.getByRole("button", { name: "New task", exact: true }).click()
-  const editor = page.getByTestId("schedule-create-drawer")
+  const editor = page.getByTestId("schedule-create-dialog")
   await editor.getByLabel("Task", { exact: true }).fill("Retained schedule creation instruction")
-  await editor.getByLabel("Delay (seconds)", { exact: true }).fill("60")
+  await editor.getByLabel("Time", { exact: true }).fill("08:40")
+  await page.keyboard.press("ControlOrMeta+n")
+  await expect(editor).toBeVisible()
+  let refuse!: () => void
+  const pendingSave = new Promise<void>((resolve) => { refuse = resolve })
   let requests = 0
   await page.route("**/api/schedules", async (route) => {
     if (route.request().method() !== "POST") { await route.continue(); return }
     requests++
-    await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ code: "restoring", error: "Engine is restoring unfinished tasks." }) })
+    await pendingSave
+    await route.fulfill({ status: 409, json: { code: "restoring", error: "Engine is restoring unfinished tasks." } })
   })
-  await editor.getByRole("button", { name: "Add wait", exact: true }).click()
-  await expect(page.getByText("Engine is restoring unfinished tasks.", { exact: true }).first()).toBeVisible()
+  const confirm = editor.getByRole("button", { name: "Confirm", exact: true })
+  try {
+    await confirm.click()
+    await expect.poll(() => requests).toBe(1)
+    await expect(confirm).toBeDisabled()
+    await page.keyboard.press("ControlOrMeta+n")
+    await expect(editor).toBeVisible()
+  } finally {
+    refuse()
+  }
+  await expect(editor.getByRole("alert")).toHaveText("Engine is restoring unfinished tasks.")
   await expect(editor).toBeVisible()
   await expect(editor.getByLabel("Task", { exact: true })).toHaveValue("Retained schedule creation instruction")
-  await expect(editor.getByLabel("Delay (seconds)", { exact: true })).toHaveValue("60")
+  await expect(editor.getByLabel("Time", { exact: true })).toHaveValue("08:40")
   await expect(page.getByTestId("engine-startup")).toHaveCount(0)
   expect(requests).toBe(1)
-  await expect(editor.getByRole("button", { name: "Add wait", exact: true })).toBeEnabled()
+  await expect(confirm).toBeEnabled()
   await page.screenshot({ path: info.outputPath("restoring-schedule-refusal-preserves-form.png") })
 })
 

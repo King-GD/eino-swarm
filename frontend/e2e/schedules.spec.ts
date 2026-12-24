@@ -60,35 +60,50 @@ test("standalone wait from the inbox runs now and opens findings", async ({
     await openInbox(page)
     const inbox = page.getByTestId("schedule-page")
     await inbox.getByRole("button", { name: "New task" }).click()
-    await expect(page.getByTestId("schedule-create-drawer")).toBeVisible()
-    await inbox.getByLabel("Task").fill("Continue the wait.")
-    await inbox.getByLabel("Repeat").click()
-    await page.getByRole("option", { name: "On an interval" }).click()
-    await inbox.getByLabel("Every (seconds)").fill("60")
+    const dialog = page.getByRole("dialog", { name: "New scheduled task" })
+    const threadIDs = async () => {
+      const { threads } = await (await request.get("/api/threads")).json()
+      return threads.map((thread: { id: string }) => thread.id).sort()
+    }
+    const before = await threadIDs()
+    await expect(dialog.getByLabel("Task")).toBeFocused()
+    await expect(dialog.getByRole("button", { name: "Confirm" })).toBeDisabled()
+    await dialog.getByLabel("Task").fill("Continue the wait.")
+    await expect(dialog.getByLabel("Repeat")).toHaveText("Daily")
+    await expect(dialog.getByLabel("Time")).toHaveValue("09:00")
+    const later = new Date(Date.now() + 12 * 60 * 60 * 1000)
+    const time = [later.getHours(), later.getMinutes()].map((value) => String(value).padStart(2, "0")).join(":")
+    await dialog.getByLabel("Time").fill(time)
     const createdResponse = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/schedules")
-    await inbox.getByRole("button", { name: "Add wait" }).click()
-    scheduleId = (await (await createdResponse).json()).schedule.id
-    await expect(page.getByTestId("schedule-create-drawer")).toHaveCount(0)
+    await dialog.getByRole("button", { name: "Confirm" }).click()
+    const response = await createdResponse
+    expect(response.status()).toBe(201)
+    expect(response.request().postDataJSON()).toEqual({
+      kind: "standalone", prompt: "Continue the wait.",
+      cron: `${later.getMinutes()} ${later.getHours()} * * *`,
+    })
+    scheduleId = (await response.json()).schedule.id
+    await expect(dialog).toHaveCount(0)
+    expect(await threadIDs()).toEqual(before)
     await expect(inbox.getByTestId("schedule-row")).toBeVisible()
     let named = ""
     await expect
       .poll(
         async () => {
-          const body = (await (await request.get("/api/schedules")).json()) as {
-            schedules?: Array<{ title?: string; title_auto?: boolean }>
+          const { schedule: row } = await (await request.get(`/api/schedules/${scheduleId}`)).json() as {
+            schedule: { title?: string; title_auto?: boolean }
           }
-          const row = body.schedules?.[0]
           named = (row?.title ?? "").trim()
           return Boolean(row && row.title_auto === false && named)
         },
         { timeout: 30_000 },
       )
       .toBeTruthy()
-    await expect(inbox.getByTestId("schedule-row")).toContainText(named)
-
-    await inbox.getByTestId("schedule-row-toggle").click()
-    await expect(page.getByTestId("schedule-edit-drawer")).toBeVisible()
-    await inbox.getByRole("button", { name: "Run now" }).click()
+    const row = inbox.locator(`[data-schedule-id="${scheduleId}"]`)
+    await expect(row).toContainText(named)
+    await row.getByTestId("schedule-row-toggle").click()
+    await expect(page.getByTestId("schedule-edit-dialog")).toBeVisible()
+    await page.getByRole("dialog").getByRole("button", { name: "Run now" }).click()
     // Leave the page so the title-bar Idle badge is readable, then wait for
     // the minted turn via unread.
     await closeInbox(page)
@@ -291,20 +306,81 @@ test("unattended quiet checks update the wait and Run now keeps its answer", asy
   }
 })
 
-test("create drawer expand fills the scheduled page", async ({ page }) => {
+test("create dialog keeps controls reachable on a narrow screen in both themes", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.theme", "system"))
   await freshConversation(page)
   await openInbox(page)
-  const inbox = page.getByTestId("schedule-page")
-  await inbox.getByRole("button", { name: "New task" }).click()
-  const drawer = page.getByTestId("schedule-create-drawer")
-  await expect(page.getByTestId("schedule-list-pane")).toBeVisible()
-  await drawer.getByRole("button", { name: "Expand" }).click()
-  await expect(drawer).toHaveAttribute("data-expanded", "true")
-  await expect(page.getByTestId("schedule-list-pane")).toBeHidden()
-  await inbox.getByLabel("Task").fill("Continue the wait.")
-  await drawer.getByRole("button", { name: "Collapse" }).click()
-  await expect(drawer).not.toHaveAttribute("data-expanded", "true")
-  await expect(page.getByTestId("schedule-list-pane")).toBeVisible()
+  const trigger = page.getByRole("button", { name: "New task" })
+  await trigger.click()
+  const dialog = page.getByRole("dialog", { name: "New scheduled task" })
+  await expect(dialog.getByLabel("Task")).toBeFocused()
+  await page.screenshot({ path: info.outputPath("schedule-create-light.png"), animations: "disabled" })
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+
+  await page.setViewportSize({ width: 360, height: 600 })
+  await page.emulateMedia({ colorScheme: "dark" })
+  await expect(page.locator("html")).toHaveClass(/dark/)
+  await page.keyboard.press("Tab")
+  await expect(dialog.getByLabel("Repeat")).toBeFocused()
+  await page.keyboard.press("ArrowDown")
+  await page.getByRole("option", { name: "Monthly" }).click()
+  await dialog.getByLabel("Day of month").click()
+  await page.getByRole("option", { name: "31", exact: true }).click()
+  await expect(dialog.getByLabel("Day of month")).toHaveText("31")
+  await dialog.getByLabel("Time").fill("00:00")
+  await dialog.getByLabel("Task").fill("  ")
+  await expect(dialog.getByRole("button", { name: "Confirm" })).toBeDisabled()
+  await dialog.getByLabel("Task").fill("Inspect the current state.")
+  await expect(dialog.getByRole("button", { name: "Confirm" })).toBeInViewport()
+  const bounds = await dialog.boundingBox()
+  expect(bounds!.x).toBeGreaterThanOrEqual(0)
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(360)
+  await page.screenshot({ path: info.outputPath("schedule-create-dark-narrow.png"), animations: "disabled" })
+
+  await dialog.getByLabel("Repeat").click()
+  await page.getByRole("option", { name: "Once", exact: true }).click()
+  await expect(dialog.getByLabel("Delay")).toHaveValue("10")
+  await dialog.getByLabel("Unit").click()
+  await page.getByRole("option", { name: "seconds", exact: true }).click()
+  await dialog.getByLabel("Delay").fill("0")
+  await expect(dialog.getByRole("button", { name: "Confirm" })).toBeDisabled()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByTestId("schedule-page")).toBeVisible()
+})
+
+test("the cron clock shows the engine timezone when the browser uses another zone", async ({ browser, baseURL, request }) => {
+  const meta = await request.get("/api/meta")
+  expect(meta.ok()).toBe(true)
+  const { timezone } = (await meta.json()) as { timezone?: string }
+  expect(timezone).toBeTruthy()
+  const timezoneId = timezone === "America/New_York" ? "Asia/Shanghai" : "America/New_York"
+  const context = await browser.newContext({ baseURL, timezoneId, locale: "en-US" })
+  try {
+    const page = await context.newPage()
+    await page.goto("/")
+    await openInbox(page)
+    await page.getByRole("button", { name: "New task" }).click()
+    const labels = await page.evaluate((engineZone) => {
+      const label = (timeZone?: string) => new Intl.DateTimeFormat("en", {
+        timeZone, timeZoneName: "longGeneric",
+      }).formatToParts().find((part) => part.type === "timeZoneName")?.value
+      let engine: string | undefined
+      try { engine = label(engineZone) } catch { engine = engineZone }
+      return { engine, browser: label(), browserZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+    }, timezone)
+    expect(labels.browserZone).toBe(timezoneId)
+    expect(labels.engine).toBeTruthy()
+    expect(labels.engine).not.toBe(labels.browser)
+    const time = page.getByRole("dialog", { name: "New scheduled task" }).getByLabel("Time")
+    await expect(time).toHaveAccessibleDescription(labels.engine!)
+    await expect(time).not.toHaveAccessibleDescription(labels.browser!)
+  } finally {
+    await context.close()
+  }
 })
 
 test("inbox editor can move a wait onto an existing conversation", async ({ page, request }) => {
@@ -326,78 +402,89 @@ test("inbox editor can move a wait onto an existing conversation", async ({ page
   expect(created.status()).toBe(201)
   const before = ((await created.json()) as { schedule: { id: string; next_run_at: string } }).schedule
 
-  await openInbox(page)
-  const inbox = page.getByTestId("schedule-page")
-  await inbox
-    .getByTestId("schedule-row")
-    .filter({ hasText: "Retarget wait" })
-    .getByTestId("schedule-row-toggle")
-    .click()
-  await inbox.getByLabel("Runs in").click()
-  await page.getByLabel("Search chats").fill("Kept")
-  await page.getByRole("option", { name: "Kept chat" }).click()
-  await expect(inbox.getByRole("button", { name: "Runs in" })).toHaveText("Kept chat")
-  await expect(page.getByRole("combobox", { name: "Project", exact: true })).toHaveCount(0)
-  await inbox.getByRole("button", { name: "Save" }).click()
-  await expect
-    .poll(async () => {
-      const body = (await (await request.get(`/api/schedules/${before.id}`)).json()) as {
-        schedule?: { kind?: string; thread_id?: string; next_run_at?: string; every_s?: number }
-      }
-      const row = body.schedule
-      return (
-        row?.kind === "thread" &&
-        row.thread_id === threadID &&
-        row.next_run_at === before.next_run_at &&
-        row.every_s === 3600
-      )
-    })
-    .toBeTruthy()
-})
-
-test("inbox editor patches title, prompt, and cadence", async ({ page, request }) => {
-  await freshConversation(page)
-  const created = await request.post("/api/schedules", {
-    data: {
-      kind: "standalone",
-      title: "Periodic check",
-      prompt: "Continue the wait.",
-      every_s: 60,
-    },
-  })
-  expect(created.status()).toBe(201)
-  const { schedule } = await created.json()
   try {
     await openInbox(page)
     const inbox = page.getByTestId("schedule-page")
     await inbox
       .getByTestId("schedule-row")
-      .filter({ hasText: "Periodic check" })
+      .filter({ hasText: "Retarget wait" })
       .getByTestId("schedule-row-toggle")
       .click()
-    const drawer = page.getByTestId("schedule-edit-drawer")
-    await expect(drawer).toBeVisible()
-    await inbox.getByLabel("Title").fill("Renamed wait")
-    await inbox.getByLabel("Task").fill("Check again.")
-    await inbox.getByLabel("Every (seconds)").fill("90")
-    await inbox.getByRole("button", { name: "Save" }).click()
+    await page.getByRole("dialog", { name: "Edit scheduled task" }).getByRole("button", { name: "Runs in" }).click()
+    const destination = page.getByRole("dialog", { name: "Runs in", exact: true })
+    await destination.getByLabel("Runs in").click()
+    await page.getByRole("combobox", { name: "Search chats" }).fill("Kept")
+    await page.getByRole("option", { name: "Kept chat" }).click()
+    await expect(destination.getByRole("button", { name: "Runs in" })).toHaveText("Kept chat")
+    await expect(destination.getByRole("combobox", { name: "Project", exact: true })).toHaveCount(0)
+    await destination.getByRole("button", { name: "Save changes" }).click()
+    await expect(destination).toHaveCount(0)
     await expect
-      .poll(
-        async () => {
-          const body = (await (await request.get("/api/schedules")).json()) as {
-            schedules?: Array<{ title?: string; prompt?: string; every_s?: number }>
-          }
-          const row = (body.schedules ?? []).find((s) => s.title === "Renamed wait")
-          return row?.prompt === "Check again." && row?.every_s === 90
-        },
-        { timeout: 15_000 },
-      )
+      .poll(async () => {
+        const body = (await (await request.get(`/api/schedules/${before.id}`)).json()) as {
+          schedule?: { kind?: string; thread_id?: string; next_run_at?: string; every_s?: number }
+        }
+        const row = body.schedule
+        return (
+          row?.kind === "thread" &&
+          row.thread_id === threadID &&
+          row.next_run_at === before.next_run_at &&
+          row.every_s === 3600
+        )
+      })
       .toBeTruthy()
-    await expect(
-      inbox.getByTestId("schedule-row").filter({ hasText: "Renamed wait" }),
-    ).toBeVisible()
   } finally {
-    expect((await request.delete(`/api/schedules/${schedule.id}`)).ok()).toBe(true)
+    expect((await request.delete(`/api/schedules/${before.id}`)).ok()).toBe(true)
+  }
+})
+
+test("edit keeps a custom cron, generated name and next run on a prompt-only save", async ({ page, request }, info) => {
+  await freshConversation(page)
+  const currentHour = new Date().getHours()
+  const originalCron = `0 ${(currentHour + 6) % 24},${(currentHour + 12) % 24} * * *`
+  const created = await request.post("/api/schedules", {
+    data: { kind: "standalone", prompt: "Inspect the selected inputs.", cron: originalCron },
+  })
+  expect(created.status()).toBe(201)
+  const { schedule } = await created.json()
+  const path = `/api/schedules/${schedule.id}`
+  try {
+    await expect.poll(async () => (await (await request.get(path)).json()).schedule.title_auto).toBe(false)
+    const before = (await (await request.get(path)).json()).schedule
+    await openInbox(page)
+    const row = page.locator(`[data-schedule-id="${schedule.id}"]`)
+    const dialog = page.getByRole("dialog", { name: "Edit scheduled task" })
+    await row.getByTestId("schedule-row-toggle").click()
+    await expect(dialog.getByLabel("Repeat")).toHaveText("Custom Cron")
+    await expect(dialog.getByLabel("Cron")).toHaveValue(originalCron)
+    await expect(dialog.getByLabel("Task")).toBeFocused()
+    const save = dialog.getByRole("button", { name: "Save changes" })
+    await expect(save).toBeDisabled()
+    await dialog.getByLabel("Task").fill(" Check again. ")
+    await page.screenshot({ path: info.outputPath("schedule-edit-custom-cron.png"), animations: "disabled" })
+    const patch = page.waitForResponse((response) => response.request().method() === "PATCH" && new URL(response.url()).pathname === path)
+    await save.click()
+    const response = await patch
+    expect(response.ok()).toBe(true)
+    expect(response.request().postDataJSON()).toEqual({ prompt: "Check again." })
+    await expect(dialog).toHaveCount(0)
+    expect((await (await request.get(path)).json()).schedule).toMatchObject({
+      title: before.title, prompt: "Check again.", cron: originalCron, next_run_at: before.next_run_at,
+    })
+
+    await row.getByTestId("schedule-row-toggle").click()
+    await dialog.getByLabel("Repeat").click()
+    await page.getByRole("option", { name: "Weekly", exact: true }).click()
+    await dialog.getByLabel("Day of week").click()
+    await page.getByRole("option", { name: "Sun", exact: true }).click()
+    await dialog.getByLabel("Time").fill("23:59")
+    await save.click()
+    await expect(dialog).toHaveCount(0)
+    const after = (await (await request.get(path)).json()).schedule
+    expect(after).toMatchObject({ title: before.title, prompt: "Check again.", cron: "59 23 * * 0" })
+    expect(after.next_run_at).not.toBe(before.next_run_at)
+  } finally {
+    expect((await request.delete(path)).ok()).toBe(true)
   }
 })
 
@@ -481,8 +568,8 @@ test("conversation rail opens the wait bound to this chat", async ({ page, reque
   const rail = page.getByTestId("conversation-schedules")
   await expect(rail).toBeVisible({ timeout: 15_000 })
   await rail.getByRole("button", { name: /Bound check/ }).click()
-  await expect(page.getByTestId("schedule-edit-drawer")).toBeVisible()
-  await expect(page.getByLabel("Title")).toHaveValue("Bound check")
+  await expect(page.getByTestId("schedule-edit-dialog")).toBeVisible()
+  await expect(page.getByRole("dialog").getByLabel("Task")).toHaveValue("Continue the wait.")
 })
 
 test("completed one-shot leaves the conversation rail and remains in completed history", async ({ page, request }) => {
@@ -529,6 +616,11 @@ test("completed one-shot leaves the conversation rail and remains in completed h
     const completed = page.getByTestId("schedule-row").filter({ hasText: "One-shot check" })
     await expect(completed).toContainText("Done")
     await expect(completed).not.toContainText("Next run now")
+    await completed.getByTestId("schedule-row-toggle").click()
+    const details = page.getByRole("dialog", { name: "One-shot check", exact: true })
+    await expect(details.getByText("Runs in", { exact: true })).toBeVisible()
+    await expect(details.getByRole("button", { name: "Runs in" })).toHaveCount(0)
+    await expect(details.getByRole("button", { name: "Save changes" })).toHaveCount(0)
   } finally {
     expect((await request.delete(`/api/schedules/${schedule.id}`)).ok()).toBe(true)
   }
@@ -593,7 +685,7 @@ test("standalone findings reuse a project row with links to the task and its ori
     await expect(page.getByTestId("thread-title")).toHaveText("Original conversation")
 
     await scheduleLink.click()
-    await expect(page.getByTestId("schedule-edit-drawer")).toBeVisible()
+    await expect(page.getByTestId("schedule-edit-dialog")).toBeVisible()
     await page.getByRole("button", { name: "Open findings" }).click()
     await expect(page.getByTestId("thread-title")).toHaveText("Project monitor")
     await expect(page.getByTestId("schedule-notice")).toHaveCount(2)

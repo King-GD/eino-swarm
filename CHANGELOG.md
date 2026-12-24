@@ -230,6 +230,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop and Web open scheduled-task creation and editing in a dialog with
+  daily, weekday, weekly, monthly, interval and one-time plans. Editing a
+  prompt keeps the task name and next run. An existing custom Cron expression
+  stays editable, and the dialog retains the draft during saves and after a
+  refusal. Calendar plans and next-run times use the engine’s time zone when
+  available, and finished tasks show their destination.
+
 - Desktop and Web group file attachments and tool switches in the composer’s
   add menu. The tool pane fits smaller windows, and Tool settings waits for
   pending switches to save before opening.

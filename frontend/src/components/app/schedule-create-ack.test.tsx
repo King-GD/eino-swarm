@@ -24,39 +24,40 @@ beforeEach(() => {
 function prepare() {
   render(<ScheduleDetail />)
   fireEvent.change(screen.getByLabelText("Task"), { target: { value: "Keep this scheduled instruction" } })
-  fireEvent.change(screen.getByLabelText("Delay (seconds)"), { target: { value: "60" } })
+  fireEvent.change(screen.getByLabelText("Time"), { target: { value: "10:45" } })
 }
 describe("schedule creation acknowledgements", () => {
   it.each(["restoring", "request failed"])("retains the original form and values after %s", async (reason) => {
     fake.error = reason
     prepare()
-    fireEvent.click(screen.getByRole("button", { name: "Add wait" }))
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
     await waitFor(() => expect(useApp.getState().error).toBe(reason))
-    expect(screen.getByTestId("schedule-create-drawer")).toBeVisible()
+    expect(screen.getByTestId("schedule-create-dialog")).toBeVisible()
     expect(screen.getByLabelText("Task")).toHaveValue("Keep this scheduled instruction")
-    expect(screen.getByLabelText("Delay (seconds)")).toHaveValue(60)
+    expect(screen.getByLabelText("Time")).toHaveValue("10:45")
     expect(fake.created).toHaveLength(1)
   })
   it("keeps the form pending and excludes duplicate submissions until a successful acknowledgement", async () => {
     let finish!: () => void
     fake.waiting = new Promise<void>((done) => { finish = done })
     prepare()
-    const submit = screen.getByRole("button", { name: "Add wait" })
+    const submit = screen.getByRole("button", { name: "Confirm" })
     fireEvent.click(submit)
     expect(submit).toBeDisabled()
-    expect(screen.getByTestId("schedule-create-drawer")).toBeVisible()
+    expect(screen.getByTestId("schedule-create-dialog")).toBeVisible()
     fireEvent.click(submit)
     expect(fake.created).toHaveLength(1)
     await act(async () => { finish() })
-    await waitFor(() => expect(screen.queryByTestId("schedule-create-drawer")).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId("schedule-create-dialog")).toBeNull())
   })
   it("does not close a different create form after an earlier request is acknowledged", async () => {
     let finish!: () => void
     fake.waiting = new Promise<void>((done) => { finish = done })
     prepare()
-    fireEvent.click(screen.getByRole("button", { name: "Add wait" }))
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
     act(() => { useScheduleInboxUI.getState().closeDrawer(); useScheduleInboxUI.getState().openCreate() })
+    expect(screen.getByLabelText("Task")).toHaveValue("")
     await act(async () => { finish() })
-    expect(screen.getByTestId("schedule-create-drawer")).toBeVisible()
+    expect(screen.getByTestId("schedule-create-dialog")).toBeVisible()
   })
 })

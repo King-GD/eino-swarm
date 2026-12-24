@@ -7,6 +7,7 @@ import { imageGenerationEn } from "./messages-image-generation"
 import { modelSettingsEn } from "./messages-model-settings"
 import { backoffEn } from "./messages-backoff"
 import { scheduleAnswerSettingsEn } from "./messages-schedule-answer-settings"
+import { schedulePlanEn } from "./messages-schedule-plan"
 import { modelPolicyEn } from "./messages-model-policy"
 import { remoteLoginEn } from "./messages-remote-login"
 import { desktopAccountEn } from "./messages-desktop-account"
@@ -630,6 +631,7 @@ export const en = {
   "schedule.searchPlaceholder": "Search waits",
   "schedule.filter": "Wait status",
   "schedule.createOpen": "New task",
+  ...schedulePlanEn,
   "schedule.createDrawerTitle": "New",
   "schedule.createClose": "Close",
   "schedule.createExpand": "Expand",
