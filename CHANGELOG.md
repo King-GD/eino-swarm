@@ -37,6 +37,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Windows keeps manual restart instructions visible when the message box
+  regains focus after a reload.
+
 - Standalone schedules reuse their surviving results conversation after a failed
   check, preserve their future scheduled `next_run_at` across manual Run now
   executions, and keep their conversation, runs and files when a completed

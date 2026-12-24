@@ -310,6 +310,25 @@ describe("DesktopUpdateControl", () => {
     expect(screen.getByTestId("desktop-update-trigger")).toHaveAttribute("data-tone", "danger")
   })
 
+  it("keeps restart instructions visible when the composer restores focus after reload", async () => {
+    desktopUpdate.mockResolvedValue({ status: "pending", restart_version: "1.2.4" })
+    render(
+      <>
+        <DesktopUpdateControl />
+        <textarea data-slot="composer-input" />
+      </>,
+    )
+    const notice = await screen.findByTestId("desktop-update-popover")
+    const composer = screen.getByRole("textbox")
+    await act(async () => { composer.focus() })
+    expect(composer).toHaveFocus()
+    expect(notice).toBeVisible()
+    expect(notice).toHaveTextContent(/zwai\.exe/)
+    fireEvent.keyDown(composer, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByTestId("desktop-update-popover")).toBeNull())
+    expect(installDesktopUpdate).not.toHaveBeenCalled()
+  })
+
   it("does not steal focus from an active composer input when an async install fails", async () => {
     desktopUpdate.mockResolvedValue({ status: "available", offer: { version: "1.2.4" } })
     let rejectInstall!: (error: Error) => void

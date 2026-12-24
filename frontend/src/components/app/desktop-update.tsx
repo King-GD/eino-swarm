@@ -159,6 +159,14 @@ export function DesktopUpdateControl() {
               autoOpened.current = false
             }
           }}
+          onFocusOutside={(event) => {
+            // The composer can restore focus after the pending restart notice mounts.
+            // Keep the instructions visible without moving focus back to the update.
+            if (phase.kind === "restartPending" && event.target instanceof HTMLElement &&
+              event.target.matches('[data-slot="composer-input"]')) {
+              event.preventDefault()
+            }
+          }}
           onEscapeKeyDown={() => { restoreFocus.current = true }}
           onPointerDownOutside={() => { restoreFocus.current = false }}
           onCloseAutoFocus={(event) => {
