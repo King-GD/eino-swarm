@@ -1,12 +1,13 @@
 import { api, ApiError } from "@/lib/api"
 import { audioPreviewMime } from "@/lib/audio-preview"
 import type { FileLocation } from "@/lib/types"
-import { documentFormat, type DocumentFormat } from "@/lib/documents/kind"
+import { documentFormat, hasDuckDBHeader, isDatabasePath, type DocumentFormat } from "@/lib/documents/kind"
 
 export const MAX_FILE_PREVIEW_BYTES = 8 * 1024 * 1024
 export const MAX_RENDERED_PREVIEW_CHARS = 256 * 1024
 
 export type FilePreview =
+  | { kind: "duckdb"; url: string }
   | { kind: "text"; text: string }
   | { kind: "image"; blob: Blob }
   | { kind: "audio"; blob: Blob }
@@ -30,7 +31,10 @@ export async function readFilePreview(
   location?: FileLocation,
 ): Promise<FilePreview> {
   signal.throwIfAborted()
-  const response = await fetch(api.downloadURL(threadId, path, location), {
+  const url = api.downloadURL(threadId, path, location)
+  const database = isDatabasePath(path)
+  const response = await fetch(url, {
+    ...(database && { headers: { Range: "bytes=0-11" } }),
     signal,
     credentials: "same-origin",
     mode: "same-origin",
@@ -41,6 +45,15 @@ export async function readFilePreview(
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined)
     throw new ApiError(`${response.status} ${response.statusText || "File read failed"}`, response.status)
+  }
+  if (database) {
+    // Never let an ignored Range turn a header probe into a full database read.
+    if (response.status !== 206) {
+      await response.body?.cancel().catch(() => undefined)
+      return { kind: "download", reason: "unsupported" }
+    }
+    const header = await readBoundedBytes(response, signal, 12)
+    return header && hasDuckDBHeader(header) ? { kind: "duckdb", url } : { kind: "download", reason: "unsupported" }
   }
   const length = response.headers.get("content-length")
   if (length !== null && Number(length) > MAX_FILE_PREVIEW_BYTES) {
@@ -73,7 +86,7 @@ export async function readFilePreview(
   return { kind: "download", reason: "unsupported" }
 }
 
-async function readBoundedBytes(response: Response, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
+async function readBoundedBytes(response: Response, signal: AbortSignal, limit = MAX_FILE_PREVIEW_BYTES): Promise<Uint8Array<ArrayBuffer> | null> {
   if (!response.body) {
     if (response.headers.get("content-length") === "0" || response.status === 204) return new Uint8Array(0)
     throw new Error("File response did not include a readable body")
@@ -90,7 +103,7 @@ async function readBoundedBytes(response: Response, signal: AbortSignal): Promis
       signal.throwIfAborted()
       if (done) break
       size += value.byteLength
-      if (size > MAX_FILE_PREVIEW_BYTES) {
+      if (size > limit) {
         await reader.cancel().catch(() => undefined)
         signal.throwIfAborted()
         return null

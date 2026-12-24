@@ -1,3 +1,4 @@
+import { duckdbZh } from "../../../frontend/src/lib/messages-duckdb"
 import { translationFailureZh } from "../../../frontend/src/lib/translation-failure"
 import { verificationZh } from "../../../frontend/src/lib/answer-verification"
 import { scheduledResultZh } from "../../../frontend/src/lib/scheduled-result-notice"
@@ -262,6 +263,7 @@ export const zh: Record<MessageKey, string> = {
   "files.play": "播放",
   "files.videoError": "无法播放此视频，可下载后用其他应用打开。",
   "files.updatePC": "当前 PC 版本尚不支持手机文件列表，请先更新 PC。",
+  ...duckdbZh,
   "files.tooLarge": "文件超过手机读取上限（32 MB）。",
   "files.download": "下载",
   "files.downloadQueued": "接收完成后将自动下载",

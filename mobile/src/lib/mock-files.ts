@@ -119,6 +119,13 @@ function mockEpub() {
 
 export function mockOutputFiles(search = location.search): Record<string, MockFile> {
   const scenario = new URLSearchParams(search).get("file-preview")
+  if (scenario === "duckdb") return {
+    ...outputFiles,
+    "outputs/records.duckdb": {
+      bytes: new Uint8Array(), mime: "application/octet-stream",
+      fixture: new URL("../../../frontend/e2e/fixtures/preview.duckdb", import.meta.url),
+    },
+  }
   if (scenario === "audio") return {
     ...outputFiles,
     "outputs/recording.wav": { bytes: previewAudioBytes(), mime: "application/octet-stream" },

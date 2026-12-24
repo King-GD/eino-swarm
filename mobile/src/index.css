@@ -9,6 +9,7 @@
 /* Token colors are applied from the shared highlighter, outside this
    package. Scan that file so light and dark Shiki classes ship. */
 @source '../../frontend/src/lib/highlighter.tsx';
+@source '../../frontend/src/components/app/duckdb-preview.tsx';
 @source '../../frontend/src/lib/static-markdown.tsx';
 @source '../../frontend/src/components/app/task-panel-frame.tsx';
 @source '../../frontend/src/components/app/marquee.tsx';

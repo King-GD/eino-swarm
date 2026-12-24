@@ -11,6 +11,17 @@ async function openOutput(page: Page, name: string, url = "/?mock=1&tick=0") {
   return page.getByTestId("phone-file-preview")
 }
 
+test("shows paired DuckDB tables and preserves original bytes", async ({ page }) => {
+  const preview = await openOutput(page, "records.duckdb", "/?mock=1&tick=0&file-preview=duckdb")
+  await expect(preview.getByText("<em>数据</em>")).toBeVisible({ timeout: 15000 })
+  await preview.getByRole("button", { name: "下一页" }).tap()
+  await expect(preview.getByText("item 52")).toBeVisible()
+  await preview.getByRole("combobox", { name: "数据表" }).selectOption({ index: 2 })
+  await expect(preview.getByText("2025-04-02")).toBeVisible()
+  const fixture = await readFile(new URL("../../frontend/e2e/fixtures/preview.duckdb", import.meta.url))
+  expect((await downloadBytes(page)).bytes.equals(fixture)).toBe(true)
+})
+
 test("plays paired audio from Outputs and preserves downloads on playback failure", async ({ page }) => {
   const name = "recording.wav"
   const preview = await openOutput(page, name, "/?mock=1&tick=0&file-preview=audio")

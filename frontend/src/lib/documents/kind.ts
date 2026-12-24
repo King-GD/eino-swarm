@@ -13,6 +13,14 @@ export function documentFormat(path: string): DocumentFormat | undefined {
   return ext && formats.has(ext as DocumentFormat) ? ext as DocumentFormat : undefined
 }
 
+export function isDatabasePath(path: string): boolean {
+  return /\.(duckdb|ddb|db)$/i.test(fileName(path))
+}
+
+export function hasDuckDBHeader(bytes: Uint8Array): boolean {
+  return bytes.length >= 12 && String.fromCharCode(...bytes.subarray(8, 12)) === "DUCK"
+}
+
 export function tableDelimiter(path: string): "," | "\t" | undefined {
   if (/\.csv$/i.test(fileName(path))) return ","
   if (/\.tsv$/i.test(fileName(path))) return "\t"

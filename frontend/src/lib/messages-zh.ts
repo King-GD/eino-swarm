@@ -1,3 +1,4 @@
+import { duckdbZh } from "./messages-duckdb"
 import { translationFailureZh } from "./translation-failure"
 import { scheduledResultZh } from "./scheduled-result-notice"
 import { conversationExportZh } from "./messages-conversation-export"
@@ -403,6 +404,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "files.loadingDir": "正在读取这个目录…",
   "files.emptyFile": "这是一个空文件。",
   "files.invalidImage": "无法显示此图片。",
+  ...duckdbZh,
   "files.tooLarge": "文件超过 8 MiB 预览上限。",
   "files.unsupported": "暂不支持预览此文件类型或编码。",
   "files.audioError": "无法播放此音频。",
