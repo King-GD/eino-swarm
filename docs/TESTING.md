@@ -9031,11 +9031,11 @@ Several things are tested here, some as pure logic and some in jsdom:
   viewport. It checks the 4+1 table in Chinese, both themes and a narrow
   viewport with the wide sidebar expanded, then records screenshots in each
   Playwright case’s `schedule-page-evidence/` output directory.
-  `schedule-page.test.tsx` covers direct and legacy conversation lookup,
-  acknowledgement-based Run now navigation, PR 1 and legacy unread receipts,
-  loading, running and restoring states, and deletion verification. It checks
-  that a confirmed pause survives a dropped refresh and that a one-shot
-  completing during confirmation remains visible if the engine retains it. Playwright runs two independent tasks and
+  `schedule-page.test.tsx` covers conversation lookup (including unread
+  findings left in a previous conversation after retargeting),
+  acknowledgement-based Run now navigation, loading, running and restoring
+  states, and guarded deletion (disabling completed conversation waits and
+  surfacing `schedule_changed` conflicts without revoking permissions). Playwright runs two independent tasks and
   checks their exact conversation IDs, no conversation or execution on
   clicking an unrun task, pause and resume, edit and next run, and deletion
   across reload with preserved history and file bytes.

@@ -350,4 +350,18 @@ func TestLiveHumanCancelRefusesDoneWaitWithoutRevokingPermission(t *testing.T) {
 	if changed, err := s.CancelScheduleByHumanIfLive(row.ID, &event); err != nil || changed != nil {
 		t.Fatalf("already-cancelled wait should be idempotent, got changed=%+v err=%v", changed, err)
 	}
+
+	standalone := mustSchedule(t, s, &Schedule{Kind: ScheduleStandalone, Title: "done standalone", Status: ScheduleDone, NextRunAt: time.Now().UTC().Add(time.Hour)})
+	if changed, err := s.CancelIndependentScheduleIfLive(standalone.ID, ScheduleStandalone, ""); !errors.Is(err, ErrScheduleChanged) || changed != nil {
+		t.Fatalf("done standalone should fail with ErrScheduleChanged, got changed=%+v err=%v", changed, err)
+	}
+	if err := s.DB().Model(standalone).Update("status", ScheduleActive).Error; err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := s.CancelIndependentScheduleIfLive(standalone.ID, ScheduleStandalone, ""); err != nil || changed == nil || changed.Status != ScheduleCancelled {
+		t.Fatalf("active standalone live cancel failed: changed=%+v err=%v", changed, err)
+	}
+	if changed, err := s.CancelIndependentScheduleIfLive(standalone.ID, ScheduleStandalone, ""); err != nil || changed != nil {
+		t.Fatalf("already-cancelled standalone live cancel should be idempotent: changed=%+v err=%v", changed, err)
+	}
 }

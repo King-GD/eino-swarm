@@ -55,8 +55,27 @@ func TestGuardedScheduleDeletePreventsStaleWakeRevocation(t *testing.T) {
 	// Repeating the same guarded delete on an already-cancelled wait stays 204.
 	h.json(http.MethodDelete, "/api/schedules/"+jobID+"?expected_kind=thread&expected_thread_id="+th1+"&expected_live=1", nil, http.StatusNoContent)
 
-	// 4. Invalid query parameters return 400; missing ID returns 404.
+	// 4. Done standalone refuses expected_live=1 with 409, succeeds without it.
+	doneJob := h.json(http.MethodPost, "/api/schedules", map[string]any{
+		"kind": store.ScheduleStandalone, "title": "Done standalone",
+		"prompt": scheduleWaitPrompt, "delay_s": 3600,
+	}, http.StatusCreated)["schedule"].(map[string]any)
+	doneJobID := doneJob["id"].(string)
+	if err := h.app.Store.DB().Model(&store.Schedule{}).Where("id = ?", doneJobID).Update("status", store.ScheduleDone).Error; err != nil {
+		t.Fatal(err)
+	}
+	conflict = h.json(http.MethodDelete, "/api/schedules/"+doneJobID+"?expected_kind=standalone&expected_live=1", nil, http.StatusConflict)
+	if conflict["code"] != "schedule_changed" {
+		t.Fatalf("want schedule_changed for done standalone with expected_live=1, got %v", conflict)
+	}
+	h.json(http.MethodDelete, "/api/schedules/"+doneJobID+"?expected_kind=standalone", nil, http.StatusNoContent)
+
+	// 5. Invalid or explicitly blank guard query parameters return 400; missing ID returns 404.
 	for _, query := range []string{
+		"?expected_kind=",
+		"?expected_kind=%20",
+		"?expected_thread_id=",
+		"?expected_live=",
 		"?expected_kind=bogus",
 		"?expected_kind=standalone&expected_thread_id=" + th1,
 		"?expected_kind=thread",

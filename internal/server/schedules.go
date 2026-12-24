@@ -165,10 +165,10 @@ func (s *Server) patchSchedule(c *gin.Context) {
 }
 
 func (s *Server) deleteSchedule(c *gin.Context) {
-	expectedKind := strings.TrimSpace(c.Query("expected_kind"))
-	expectedThread := strings.TrimSpace(c.Query("expected_thread_id"))
-	expectedLiveRaw := strings.TrimSpace(c.Query("expected_live"))
-	if expectedKind == "" && expectedThread == "" && expectedLiveRaw == "" {
+	expectedKindRaw, hasKind := c.GetQuery("expected_kind")
+	expectedThreadRaw, hasThread := c.GetQuery("expected_thread_id")
+	expectedLiveRaw, hasLive := c.GetQuery("expected_live")
+	if !hasKind && !hasThread && !hasLive {
 		if err := s.engine.CancelSchedule(c.Param("id")); err != nil {
 			s.fail(c, err)
 			return
@@ -176,6 +176,9 @@ func (s *Server) deleteSchedule(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 		return
 	}
+	expectedKind := strings.TrimSpace(expectedKindRaw)
+	expectedThread := strings.TrimSpace(expectedThreadRaw)
+	expectedLive := strings.TrimSpace(expectedLiveRaw)
 	if expectedKind != store.ScheduleStandalone && expectedKind != store.ScheduleThread {
 		badRequest(c, "expected_kind must be standalone or thread")
 		return
@@ -189,10 +192,10 @@ func (s *Server) deleteSchedule(c *gin.Context) {
 		return
 	}
 	var requireLive bool
-	switch expectedLiveRaw {
-	case "", "0", "false":
+	switch {
+	case !hasLive || expectedLive == "0" || expectedLive == "false":
 		requireLive = false
-	case "1", "true":
+	case expectedLive == "1" || expectedLive == "true":
 		requireLive = true
 	default:
 		badRequest(c, "expected_live must be boolean")

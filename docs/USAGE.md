@@ -1116,8 +1116,11 @@ A run in progress stays in the conversation where it began.
 
 **Delete task** asks for confirmation, then removes the task from the table
 and stops future checks. The conversation, historical results and files stay
-available. Some older engines keep completed independent tasks. If that
-engine keeps the task, Scheduled shows an error and leaves its row visible.
+available. Completed conversation waits disable **Delete task** so history
+cleanup cannot revoke wait permission in that conversation. If a task changes
+destination or a live conversation wait completes before confirmation arrives,
+the engine refuses deletion with `409` (`schedule_changed`) and the table
+refreshes without revoking permissions.
 You can open a conversation from the sidebar while viewing Scheduled. Escape
 cancels an inline rename or closes the focused menu or dialog. Press Escape
 from the table to return to the previous destination.

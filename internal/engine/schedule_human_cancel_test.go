@@ -301,7 +301,7 @@ func TestCancelScheduleIfGuardsDestinationAndCompletedThreadWaits(t *testing.T) 
 		t.Fatalf("unguarded CancelSchedule failed: %v", err)
 	}
 
-	// Standalone matching condition succeeds cleanly.
+	// Standalone matching condition succeeds cleanly; done standalone refuses RequireLive.
 	standalone, err := e.CreateSchedule(ScheduleInput{
 		Kind: store.ScheduleStandalone, Title: "Clean standalone",
 		Prompt: scheduleWaitPrompt, EveryS: 3600,
@@ -309,8 +309,24 @@ func TestCancelScheduleIfGuardsDestinationAndCompletedThreadWaits(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.CancelScheduleIf(standalone.ID, CancelScheduleCondition{Kind: store.ScheduleStandalone}); err != nil {
-		t.Fatalf("matching standalone cancel failed: %v", err)
+	if err := e.CancelScheduleIf(standalone.ID, CancelScheduleCondition{Kind: store.ScheduleStandalone, RequireLive: true}); err != nil {
+		t.Fatalf("matching live standalone cancel failed: %v", err)
+	}
+	doneStandalone, err := e.CreateSchedule(ScheduleInput{
+		Kind: store.ScheduleStandalone, Title: "Done standalone",
+		Prompt: scheduleWaitPrompt, DelayS: 3600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.DB().Model(&store.Schedule{}).Where("id = ?", doneStandalone.ID).Update("status", store.ScheduleDone).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CancelScheduleIf(doneStandalone.ID, CancelScheduleCondition{Kind: store.ScheduleStandalone, RequireLive: true}); !errors.Is(err, store.ErrScheduleChanged) {
+		t.Fatalf("expected ErrScheduleChanged for done standalone with RequireLive, got %v", err)
+	}
+	if err := e.CancelScheduleIf(doneStandalone.ID, CancelScheduleCondition{Kind: store.ScheduleStandalone}); err != nil {
+		t.Fatalf("done standalone cancel without RequireLive failed: %v", err)
 	}
 
 	// Missing schedule returns store.ErrNotFound.
