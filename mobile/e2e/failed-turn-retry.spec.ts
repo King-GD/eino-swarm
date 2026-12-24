@@ -26,7 +26,13 @@ for (const source of ["watch", "read"]) test(`retries the latest failed paired t
   await expect(diagnostics).toHaveCount(0)
   await expect(earlier).toHaveCount(1)
   await expect(original).toHaveCount(1)
-  await expect(transcript.getByText("The inspection result was saved.", { exact: true })).toHaveCount(1)
+  const process = transcript.getByRole("button", { name: "执行过程", exact: true })
+  const previous = transcript.getByText("The inspection result was saved.", { exact: true })
+  await expect(process).toHaveAttribute("aria-expanded", "false")
+  await expect(previous).toHaveCount(0)
+  await process.tap()
+  await expect(previous).toHaveCount(1)
+  await expect(result).toBeVisible()
   await expect(result.locator("xpath=ancestor::*[@data-phone-turn][1]")).toHaveAttribute(
     "data-phone-turn", (await original.locator("xpath=ancestor::*[@data-phone-turn][1]").getAttribute("data-phone-turn"))!,
   )
@@ -34,6 +40,8 @@ for (const source of ["watch", "read"]) test(`retries the latest failed paired t
   await back.click()
   await thread.click()
   await expect(result).toBeVisible()
+  await expect(process).toHaveAttribute("aria-expanded", "false")
+  await expect(previous).toHaveCount(0)
   await expect(failure).toHaveCount(0)
   await expect(diagnostics).toHaveCount(0)
   await expect(earlier).toHaveCount(1)

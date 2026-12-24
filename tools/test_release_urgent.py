@@ -134,6 +134,45 @@ class UrgentReleaseTests(unittest.TestCase):
             self.assertEqual(ios.call_args.kwargs['urgent_reason'], 'urgent user request')
         self.assertEqual(release.read_json(path)['urgent_reason'], 'urgent user request')
 
+    def test_macos_preflight_reports_host_pressure_without_waiting_or_rejecting_verified_assets(self):
+        path = self.root / 'state.json'
+        with patch.object(release, 'source_preflight', return_value='sha'), \
+             patch.object(release.os, 'cpu_count', return_value=4), \
+             patch.object(release.os, 'getloadavg', return_value=(9, 1, 1)) as sample, \
+             patch('builtins.print') as printed:
+            self.assertEqual(release.execute(self.root, '1.2.3', 'macos', path, check=True), 0)
+            text = '\n'.join(call.args[0] for call in printed.call_args_list)
+            self.assertIn('host load 9.00 exceeds 8', text)
+            self.assertIn('preflight_passed', text)
+            self.assertEqual(release.execute(self.root, '1.2.3', 'android', path, check=True), 0)
+            sample.assert_called_once()
+            sample.side_effect = OSError('unavailable')
+            self.assertEqual(release.execute(self.root, '1.2.3', 'macos', path, check=True), 0)
+            self.assertIn('host load unavailable', '\n'.join(call.args[0] for call in printed.call_args_list))
+            self.assertFalse(path.exists())
+
+    def test_check_probes_github_once_per_invocation_and_keeps_ios_independent(self):
+        path = self.root / 'state.json'
+        self.delivery['issues']['1'].update(windows='pending', linux='pending')
+        self.save()
+        with patch.object(release, 'source_preflight', return_value='sha'), \
+             patch.object(release_ios, 'IOSRelease') as ios, patch('builtins.print') as printed:
+            ios.return_value.publish.return_value = {'status': 'preflight_passed'}
+            self.run.side_effect = RuntimeError('gh unavailable')
+            self.assertEqual(release.execute(self.root, '1.2.3', 'all', path, check=True), 1)
+            self.run.assert_called_once_with(['go', 'run', './internal/release/cmd', '-version', '1.2.3', '-check'],
+                                            cwd=self.root)
+            ios.return_value.publish.assert_called_once_with(check=True)
+            messages = [call.args[0] for call in printed.call_args_list]
+            for platform in ('macos', 'android', 'windows', 'linux'):
+                self.assertIn(platform + ': gh unavailable', messages)
+            self.run.side_effect = self.command
+            self.assertEqual(release.execute(self.root, '1.2.3', 'all', path, check=True), 0)
+            self.assertEqual(self.run.call_count, 2)
+            self.assertEqual(release.execute(self.root, '1.2.3', 'ios', path, check=True), 0)
+            self.assertEqual(self.run.call_count, 2)
+            self.assertFalse(path.exists())
+
     def test_first_publication_requires_the_full_model_check_even_when_urgent(self):
         receipt = self.root / 'state.json'
         command = [sys.executable, '-B', '-u', 'tools/model_check.py', '--fetch']
