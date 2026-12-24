@@ -20,6 +20,24 @@ import { ScheduleDestinationDialog } from "./schedule-destination-dialog"
 import { ScheduleFormDialog } from "./schedule-form-dialog"
 import { ScheduleTableRow } from "./schedule-inbox-row"
 
+function waitForLoadedThread(threadId: string, dataGeneration?: number): Promise<boolean> {
+  const ready = (s: ReturnType<typeof useApp.getState>) =>
+    s.activeId === threadId && !s.scheduleInboxOpen && s.loaded && !s.error &&
+    !dataGenerationChanged(dataGeneration, s.meta?.data_generation)
+  const aborted = (s: ReturnType<typeof useApp.getState>) =>
+    s.activeId !== threadId || s.scheduleInboxOpen || Boolean(s.error) ||
+    dataGenerationChanged(dataGeneration, s.meta?.data_generation)
+  const now = useApp.getState()
+  if (ready(now)) return Promise.resolve(true)
+  if (aborted(now)) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const unsub = useApp.subscribe((next) => {
+      if (ready(next)) { unsub(); resolve(true) }
+      else if (aborted(next)) { unsub(); resolve(false) }
+    })
+  })
+}
+
 export function SchedulePage() {
   const t = useT()
   const open = useApp((s) => s.scheduleInboxOpen)
@@ -90,15 +108,8 @@ export function SchedulePage() {
       if (!canNavigate(request, dataGeneration)) return
       if ("id" in result) {
         await state.openThread(result.id)
-        const after = useApp.getState()
-        if (
-          after.activeId === result.id &&
-          !after.scheduleInboxOpen &&
-          after.loaded &&
-          !after.error &&
-          !dataGenerationChanged(dataGeneration, after.meta?.data_generation)
-        ) {
-          for (const id of result.unreadRunIds) await after.readScheduleRun(id)
+        if (result.unreadRunIds.length > 0 && await waitForLoadedThread(result.id, dataGeneration)) {
+          for (const id of result.unreadRunIds) await useApp.getState().readScheduleRun(id)
         }
       } else {
         setNotice(result.notice)

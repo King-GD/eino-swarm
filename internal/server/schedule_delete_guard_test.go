@@ -86,6 +86,7 @@ func TestGuardedScheduleDeletePreventsStaleWakeRevocation(t *testing.T) {
 		"?expected_kind=thread",
 		"?expected_kind=thread&expected_thread_id=" + th1 + "&expected_project_id=proj_a",
 		"?expected_kind=standalone&expected_live=maybe",
+		"?expected_kind=thread&expected_thread_id=" + th1 + "&expected_live=%ZZ",
 	} {
 		h.json(http.MethodDelete, "/api/schedules/"+wakeID+query, nil, http.StatusBadRequest)
 	}

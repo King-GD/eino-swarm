@@ -334,6 +334,19 @@ describe("Scheduled task table", () => {
     fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
     await waitFor(() => expect(openThread).toHaveBeenCalledExactlyOnceWith("res"))
     expect(fake.marked).not.toHaveBeenCalled()
+
+    // Case 3: openThread falls back to SSE replay and marks read once loaded flips true.
+    openThread.mockClear()
+    openThread.mockImplementationOnce(async (id: string) => {
+      useApp.getState().closeScheduleInbox()
+      useApp.setState({ activeId: id, loaded: false, error: undefined })
+    })
+    act(() => useApp.setState({ scheduleInboxOpen: true, error: undefined }))
+    fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
+    await waitFor(() => expect(openThread).toHaveBeenCalledExactlyOnceWith("res"))
+    expect(fake.marked).not.toHaveBeenCalled()
+    act(() => useApp.setState({ loaded: true }))
+    await waitFor(() => expect(fake.marked).toHaveBeenCalledExactlyOnceWith("unread-1"))
   })
 
   it("shows lookup failures on the page, with no navigation", async () => {

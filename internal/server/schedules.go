@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -165,10 +166,15 @@ func (s *Server) patchSchedule(c *gin.Context) {
 }
 
 func (s *Server) deleteSchedule(c *gin.Context) {
-	expectedKindRaw, hasKind := c.GetQuery("expected_kind")
-	expectedThreadRaw, hasThread := c.GetQuery("expected_thread_id")
-	expectedProjectRaw, hasProject := c.GetQuery("expected_project_id")
-	expectedLiveRaw, hasLive := c.GetQuery("expected_live")
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		badRequest(c, "invalid query parameters: %v", err)
+		return
+	}
+	hasKind := query.Has("expected_kind")
+	hasThread := query.Has("expected_thread_id")
+	hasProject := query.Has("expected_project_id")
+	hasLive := query.Has("expected_live")
 	if !hasKind && !hasThread && !hasProject && !hasLive {
 		if err := s.engine.CancelSchedule(c.Param("id")); err != nil {
 			s.fail(c, err)
@@ -177,10 +183,10 @@ func (s *Server) deleteSchedule(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 		return
 	}
-	expectedKind := strings.TrimSpace(expectedKindRaw)
-	expectedThread := strings.TrimSpace(expectedThreadRaw)
-	expectedProject := strings.TrimSpace(expectedProjectRaw)
-	expectedLive := strings.TrimSpace(expectedLiveRaw)
+	expectedKind := strings.TrimSpace(query.Get("expected_kind"))
+	expectedThread := strings.TrimSpace(query.Get("expected_thread_id"))
+	expectedProject := strings.TrimSpace(query.Get("expected_project_id"))
+	expectedLive := strings.TrimSpace(query.Get("expected_live"))
 	if expectedKind != store.ScheduleStandalone && expectedKind != store.ScheduleThread {
 		badRequest(c, "expected_kind must be standalone or thread")
 		return
