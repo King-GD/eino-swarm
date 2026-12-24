@@ -107,7 +107,7 @@ func (s *ManagedExecSessions) run(ctx context.Context, callID, args string, comm
 			}
 			return repeat.result, nil
 		}
-		return refusedExecResult(err), nil
+		return refusedExecResultWithTimeout(err, command.timeoutMS), nil
 	}
 	timer := time.NewTimer(yieldAfter)
 	defer timer.Stop()

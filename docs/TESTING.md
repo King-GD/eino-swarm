@@ -8935,6 +8935,10 @@ eligible polls to existing completion notifications, and applies a polling
 call's timeout without canceling the original command. The first-exit case
 uses a test-local `sleep` executable to detect an accidental poll launch and
 waits separately for the real follow-up pipeline to finish and be reaped.
+`TestManagedWorkspaceExecDeadlineBeforeSpawn` expires the caller before
+foreground and session launch. Both refusals must retain the configured
+`timeout_ms`, report no process output or session, and leave the workspace
+untouched. The configured budget does not imply the command ran that long.
 
 ## Front-end unit tests
 
