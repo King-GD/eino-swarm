@@ -3457,7 +3457,16 @@ and its affected native bundle must compile. Desktop native behavior uses only
 the isolated `ci-macOS` lifecycle below, with process/data cleanup before the
 next case; browser E2E does not accept that native result.
 
+Remote login and pairing HTTP tests change the Gateway URL, auth mode and
+enabled flag together through `Config.Update`. The desktop pairing service can
+read the same configuration immediately after the test harness starts.
+
 ## Native desktop isolation (F-430 / C-031)
+
+The headless recovery handshake allows three seconds for a real child to
+launch and send a ready frame. A mismatched PID must fail identity validation.
+Only the silent child should hit the 600 ms deadline. Both rejected children
+must be reaped. Production recovery deadlines are unchanged.
 
 The headless process fixtures wait for their readiness marker within a bounded
 five-second interval, inside a ten-second test scenario budget. They do not

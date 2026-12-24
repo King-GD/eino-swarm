@@ -2,21 +2,33 @@ package server_test
 
 import (
 	"encoding/json"
-	"github.com/LubyRuffy/eino-swarm/internal/server"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/server"
 )
+
+func configureLoginGateway(t *testing.T, h *harness, origin, mode string, enabled bool) {
+	t.Helper()
+	if err := h.app.Config.Update(func(cfg *config.Config) error {
+		cfg.Remote.HubURL = origin
+		cfg.Remote.AuthMode = mode
+		cfg.Remote.Enabled = enabled
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestAccountLoginHeadlessRoutesStillRefuseManualCredential(t *testing.T) {
 	h := newHarness(t)
-	h.app.Config.Remote.AuthMode = "account"
-	h.app.Config.Remote.Enabled = true
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "not approved", http.StatusConflict) }))
 	defer gateway.Close()
-	h.app.Config.Remote.HubURL = gateway.URL
+	configureLoginGateway(t, h, gateway.URL, config.RemoteAuthAccount, true)
 	h.json(http.MethodPost, "/api/remote/login", map[string]any{}, http.StatusAccepted)
 	h.json(http.MethodPut, "/api/remote/token", map[string]any{"token": "cannot-bypass-account-approval"}, http.StatusForbidden)
 	if h.app.Config.HasHostToken() {
@@ -31,11 +43,9 @@ func TestAccountLoginHeadlessRoutesStillRefuseManualCredential(t *testing.T) {
 
 func TestAccountLoginLocalLoginUsesStrictIntentAndSafeStatus(t *testing.T) {
 	h := newHarness(t)
-	h.app.Config.Remote.AuthMode = "account"
-	h.app.Config.Remote.Enabled = true
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "not approved", http.StatusConflict) }))
 	defer gateway.Close()
-	h.app.Config.Remote.HubURL = gateway.URL
+	configureLoginGateway(t, h, gateway.URL, config.RemoteAuthAccount, true)
 	service, err := server.New(server.Options{Engine: h.app.Engine, Mode: server.ModeDesktop, OpenURL: func(string) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +65,7 @@ func TestAccountLoginLocalLoginUsesStrictIntentAndSafeStatus(t *testing.T) {
 			t.Fatalf("unsafe login intent accepted with %d", response.StatusCode)
 		}
 	}
-	h.app.Config.Remote.AuthMode = "independent"
+	configureLoginGateway(t, h, gateway.URL, config.RemoteAuthIndependent, true)
 	response, err := local.Client().Post(local.URL+"/api/remote/login", "application/json", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +74,7 @@ func TestAccountLoginLocalLoginUsesStrictIntentAndSafeStatus(t *testing.T) {
 	if response.StatusCode != http.StatusConflict {
 		t.Fatal("legacy mode accepted account login")
 	}
-	h.app.Config.Remote.AuthMode = "account"
+	configureLoginGateway(t, h, gateway.URL, config.RemoteAuthAccount, true)
 	response, err = local.Client().Post(local.URL+"/api/remote/login", "application/json", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)

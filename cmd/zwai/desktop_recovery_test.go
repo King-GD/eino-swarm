@@ -66,18 +66,31 @@ func TestRecoverySuccessorNeedsRealReadyAndCommitAndReapsOnlyItsChild(t *testing
 	}
 	for _, mode := range []string{"ready", "wrong_pid", "wait"} {
 		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+			// The real child must start before a wrong PID can be rejected.
+			// Only the silent child is expected to hit the short deadline.
+			budget := 3 * time.Second
+			if mode == "wait" {
+				budget = 600 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), budget)
 			defer cancel()
 			command := exec.Command(os.Args[0], "-test.run=^TestDesktopRecoveryChildProtocol$")
 			command.Env = append(os.Environ(), "ZWAI_TEST_RECOVERY_CHILD="+mode)
 			spec := desktopRecoverySpec{SessionID: "protocol", Generation: 3, Attempts: 2, Token: "unique"}
 			err := runRecoverySuccessor(ctx, spec, command)
-			if mode == "ready" {
+			switch mode {
+			case "ready":
 				if err != nil {
 					t.Fatal(err)
 				}
-			} else if err == nil {
-				t.Fatal("unready successor was accepted")
+			case "wrong_pid":
+				if err == nil || !strings.Contains(err.Error(), "ready identity mismatch") {
+					t.Fatalf("wrong PID must fail identity validation: %v", err)
+				}
+			case "wait":
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("silent child must reach the deadline: %v", err)
+				}
 			}
 			if mode != "ready" && command.ProcessState == nil {
 				t.Fatal("failed child was not reaped")
