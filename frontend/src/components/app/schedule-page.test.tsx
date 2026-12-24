@@ -291,6 +291,24 @@ describe("Scheduled task table", () => {
     expect(fake.marked).toHaveBeenCalledExactlyOnceWith("unread-new")
   })
 
+  it("opens unread findings in a previous conversation after retargeting, then opens the new target", async () => {
+    useApp.setState({ threads: [{ id: "old", archived: false } as Thread, { id: "current", archived: false } as Thread] })
+    fake.runs = [run("unread-old", "old", { status: "findings", unread: true })]
+    fake.marked.mockImplementationOnce(async (rid: string) => {
+      fake.runs = fake.runs.map((item) => item.id === rid ? { ...item, unread: false } : item)
+    })
+    renderPage([wait({ kind: "thread", thread_id: "current", target_thread_id: "current", run_count: 1 })])
+
+    fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
+    await waitFor(() => expect(openThread).toHaveBeenCalledExactlyOnceWith("old"))
+    expect(fake.marked).toHaveBeenCalledExactlyOnceWith("unread-old")
+
+    openThread.mockClear()
+    act(() => useApp.setState({ scheduleInboxOpen: true }))
+    fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
+    await waitFor(() => expect(openThread).toHaveBeenCalledExactlyOnceWith("current"))
+  })
+
   it("shows lookup failures on the page, with no navigation", async () => {
     vi.mocked(api.schedule).mockRejectedValueOnce(new Error("Unable to load this task"))
     renderPage([wait({ run_count: 1 })])
@@ -349,42 +367,21 @@ describe("Scheduled task table", () => {
     expect(row.getByRole("switch")).toBeEnabled()
   })
 
-  it("holds a legacy launch until its exact run is terminal, including after a detail failure", async () => {
-    renderPage()
-    const starting = run("launched", "result", { turn_id: "new-turn", status: "running", unread: false })
-    fake.runs = [run("older", "result", { turn_id: "old-turn" }), starting]
+  it("releases a manual launch lock once a newer list reports the schedule idle", async () => {
+    const running = wait({ running: true })
+    const idle = wait({ running: false })
+    renderPage([idle])
     vi.mocked(api.runSchedule).mockResolvedValueOnce({ id: "new-turn", thread_id: "result", status: "running" } as Turn)
+    vi.mocked(api.schedules).mockResolvedValueOnce({ schedules: [running], unread: 0 })
 
     await act(async () => { await useApp.getState().runScheduleNow("sch_1") })
-    expect(api.schedule).toHaveBeenCalledExactlyOnceWith("sch_1")
     expect(screen.getByTestId("schedule-next-run")).toHaveTextContent("Running")
-
-    vi.mocked(api.schedule).mockRejectedValueOnce(new Error("Detail temporarily unavailable"))
-    await act(async () => useApp.getState().refreshSchedules())
     expect(screen.getByRole("switch")).toBeDisabled()
-    expect(screen.queryByRole("alert")).toBeNull()
 
-    fake.runs = [fake.runs[0], { ...starting, status: "findings" }]
+    vi.mocked(api.schedules).mockResolvedValueOnce({ schedules: [idle], unread: 0 })
     await act(async () => useApp.getState().refreshSchedules())
     expect(screen.getByRole("switch")).toBeEnabled()
     expect(screen.getByTestId("schedule-next-run")).not.toHaveTextContent("Running")
-  })
-
-  it.each([
-    { running: false, target_thread_id: "current", project_id: "selected" },
-    { target_thread_id: "current", project_id: "selected" },
-    { kind: "thread", thread_id: "current", project_id: "selected" },
-    { project_id: "selected" },
-  ])("leaves a retargeted idle task enabled when an older result is running (%j)", (fields) => {
-    renderPage([wait(fields)])
-    act(() => useApp.setState({ threads: [
-      { id: "historical", running: true, project_id: "old", schedule_source: { schedule_id: "sch_1" } } as Thread,
-      { id: "current", running: false, project_id: "selected" } as Thread,
-    ] }))
-    expect(screen.getByRole("switch")).toBeEnabled()
-    expect(screen.getByTestId("schedule-next-run")).not.toHaveTextContent("Running")
-    openActions()
-    expect(screen.getByRole("menuitem", { name: "Run now" })).not.toHaveAttribute("aria-disabled")
   })
 
   it("does not reopen a conversation after the reader leaves during Run now", async () => {
@@ -419,51 +416,23 @@ describe("Scheduled task table", () => {
 
   it.each([
     [{ running: true }, undefined],
+    [{ running: true, status: "done" }, undefined],
     [{}, { startup: "restoring" } as Meta],
   ] as const)("blocks run and pause while unavailable (%j)", (partial, meta) => {
     useApp.setState({ meta })
     renderPage([wait(partial)])
+    if ("running" in partial && partial.running) expect(screen.getByTestId("schedule-next-run")).toHaveTextContent("Running")
     expect(screen.getByRole("switch")).toBeDisabled()
     openActions()
     expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveAttribute("aria-disabled", "true")
   })
 
-  it.each([
-    [{ running: true, status: "done" }, [], false],
-    [{ target_thread_id: "th_live" }, [{ id: "th_live", running: true } as Thread], true],
-    [{ kind: "thread", thread_id: "th_live" }, [{ id: "th_live", running: true } as Thread], true],
-    [{}, [{ id: "th_live", running: true, schedule_source: { schedule_id: "sch_1" } } as Thread], true],
-  ] as const)("shows Running and disables Run now and the switch when a schedule run is active (%j)", async (fields, threads, needsRun) => {
-    if (needsRun) fake.runs = [run("live", "th_live", { status: "running", unread: false })]
-    renderPage([wait(fields)])
-    act(() => useApp.setState({ threads: [...threads] }))
-    await waitFor(() => expect(screen.getByTestId("schedule-next-run")).toHaveTextContent("Running"))
-    expect(screen.getByRole("switch")).toBeDisabled()
-    openActions()
-    expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveAttribute("aria-disabled", "true")
-  })
-
-  it.each([
-    ["active bound thread", { kind: "thread", thread_id: "bound", status: "active" }, [{ id: "bound", running: true } as Thread], true, true],
-    ["paused bound thread", { kind: "thread", thread_id: "bound", status: "paused" }, [{ id: "bound", running: true } as Thread], true, true],
-    ["done bound thread", { kind: "thread", thread_id: "bound", status: "done" }, [{ id: "bound", running: true } as Thread], false, true],
-    ["paused standalone result thread", { status: "paused", target_thread_id: "res" }, [{ id: "res", running: true, schedule_source: { schedule_id: "sch_1" } } as Thread], true, true],
-    ["done standalone result thread", { status: "done" }, [{ id: "res", running: true, schedule_source: { schedule_id: "sch_1" } } as Thread], false, true],
-    ["active legacy standalone result thread", { status: "active" }, [{ id: "res", running: true, schedule_source: { schedule_id: "sch_1" } } as Thread], true, false],
-  ] as const)("does not mistake ordinary human chat for a running schedule (%s)", async (_label, fields, threads, switchEnabled, runDisabled) => {
-    fake.runs = [run("prior", threads[0].id, { status: "findings", unread: false })]
-    renderPage([wait(fields)])
-    act(() => useApp.setState({ threads: [...threads] }))
-    await waitFor(() => expect(api.schedule).toHaveBeenCalledWith("sch_1"))
-    expect(screen.getByTestId("schedule-next-run")).not.toHaveTextContent("Running")
-    if (switchEnabled) expect(screen.getByRole("switch")).toBeEnabled()
-    else expect(screen.getByRole("switch")).toBeDisabled()
-    openActions()
-    if (runDisabled) {
-      expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveAttribute("aria-disabled", "true")
-    } else {
-      expect(screen.getByRole("menuitem", { name: "Run now" })).not.toHaveAttribute("aria-disabled")
-    }
+  it("trusts server running projection rather than guessing from unrelated running threads", () => {
+    renderPage([wait({ status: "paused", target_thread_id: "th_res" })])
+    act(() => useApp.setState({ threads: [{ id: "th_res", running: true } as Thread] }))
+    expect(screen.getByTestId("schedule-next-run")).toHaveTextContent("Paused")
+    expect(screen.getByRole("switch")).toBeEnabled()
+    expect(api.schedule).not.toHaveBeenCalled()
   })
 
   it("opens an edit form from the menu and saves only changed fields", async () => {
@@ -501,50 +470,29 @@ describe("Scheduled task table", () => {
     expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveAttribute("aria-disabled", "true")
   })
 
-  it("keeps the row when it completes while the delete confirmation is open", async () => {
-    renderPage([wait({ every_s: 0, delay_s: 60 })])
+  it("surfaces conflict and refreshes when the server reports the task changed before deletion", async () => {
+    renderPage([wait({ kind: "standalone" })])
     chooseAction("Delete task")
-    fake.rows = [wait({ every_s: 0, delay_s: 60, status: "done", run_count: 1 })]
-    vi.mocked(api.deleteSchedule).mockResolvedValueOnce(undefined)
-    vi.mocked(api.schedules).mockRejectedValueOnce(new Error("Unable to refresh tasks"))
+    fake.rows = [wait({ kind: "thread", thread_id: "th_retargeted" })]
+    vi.mocked(api.deleteSchedule).mockRejectedValueOnce(new ApiError("schedule changed", 409, "schedule_changed"))
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete task" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent("This engine did not remove the completed task.")
+    expect(await screen.findByRole("alert")).toHaveTextContent("This task changed before deletion. Review it and try again.")
     expect(screen.getByTestId("schedule-row")).toBeVisible()
-    expect(screen.getByTestId("schedule-next-run")).toHaveTextContent("Done")
-    expect(api.schedule).toHaveBeenCalledExactlyOnceWith("sch_1")
-    // Consume the unused list failure when the detail verification is sufficient.
-    await act(async () => useApp.getState().refreshSchedules())
+    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "standalone", thread_id: "", require_live: false })
+    await waitFor(() => expect(useApp.getState().schedules[0]?.kind).toBe("thread"))
   })
 
-  it("keeps the row and surfaces the error when deletion cannot be verified", async () => {
-    renderPage()
+  it("disables confirmation immediately if a conversation wait completes while the dialog is open", () => {
+    renderPage([wait({ kind: "thread", thread_id: "th_bound", status: "active" })])
     chooseAction("Delete task")
-    vi.mocked(api.schedule).mockRejectedValueOnce(new Error("Unable to verify deletion"))
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete task" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent("Unable to verify deletion")
-    expect(screen.getByTestId("schedule-row")).toBeVisible()
+    const dialog = within(screen.getByRole("dialog"))
+    expect(dialog.getByRole("button", { name: "Delete task" })).toBeEnabled()
+    act(() => useApp.setState({ schedules: [wait({ kind: "thread", thread_id: "th_bound", status: "done" })] }))
+    expect(dialog.getByRole("button", { name: "Delete task" })).toBeDisabled()
+    expect(dialog.getByText(/revokes wait permission/i)).toBeVisible()
   })
 
-  it("removes a deleted task when its detail endpoint returns 404", async () => {
-    renderPage()
-    chooseAction("Delete task")
-    vi.mocked(api.schedule).mockRejectedValueOnce(new ApiError("Gone", 404))
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete task" }))
-    await waitFor(() => expect(screen.queryByTestId("schedule-row")).toBeNull())
-    expect(api.schedule).toHaveBeenCalledExactlyOnceWith("sch_1")
-  })
-
-  it("keeps completed tasks visible when a legacy engine acknowledges deletion without applying it", async () => {
-    vi.mocked(api.deleteSchedule).mockResolvedValueOnce(undefined)
-    renderPage([wait({ status: "done" })])
-    chooseAction("Delete task")
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete task" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent("This engine did not remove the completed task.")
-    expect(screen.getByTestId("schedule-row")).toBeVisible()
-    expect(api.schedule).toHaveBeenCalledExactlyOnceWith("sch_1")
-  })
-
-  it.each(["cancelled", "removed"])("hides a %s completed task while keeping the conversation, history and files", async (result) => {
+  it("hides a deleted completed standalone task while keeping the conversation, history and files", async () => {
     const threads = [{ id: "th_result", title: "Review results" } as Thread]
     const transcript = { ...emptyTranscript(), turns: [{ id: "turn", agentIds: [], userText: "", status: "done" as const, final: "Review finished." }] }
     const files = [{ path: "report.txt", name: "report.txt", size: 27, dir: false, modified: "" }]
@@ -553,15 +501,10 @@ describe("Scheduled task table", () => {
     fake.runs = runs
     renderPage([wait({ status: "done", target_thread_id: "th_result", run_count: 1 })])
     useApp.setState({ activeId: "th_result", threads, transcript, files })
-    if (result === "removed") {
-      vi.mocked(api.deleteSchedule).mockImplementationOnce(async () => { fake.rows = [] })
-      vi.mocked(api.schedule).mockRejectedValueOnce(new ApiError("Gone", 404))
-    }
     chooseAction("Delete task")
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete task" }))
     await waitFor(() => expect(screen.queryByTestId("schedule-row")).toBeNull())
-    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1")
-    expect(api.schedule).toHaveBeenCalledExactlyOnceWith("sch_1")
+    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "standalone", thread_id: "", require_live: false })
     await act(async () => useApp.getState().refreshSchedules())
     expect(screen.queryByTestId("schedule-row")).toBeNull()
     expect(useApp.getState()).toMatchObject({
@@ -588,7 +531,7 @@ describe("Scheduled task table", () => {
     expect(dialog.getByText(/prevents the manager from scheduling another wait there/i)).toBeVisible()
     fireEvent.click(dialog.getByRole("button", { name: "Delete task" }))
     await waitFor(() => expect(screen.queryByTestId("schedule-row")).toBeNull())
-    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1")
+    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "thread", thread_id: "th_bound", require_live: true })
   })
 
   it("requires confirmation before hiding the deleted row across refresh", async () => {
@@ -602,7 +545,7 @@ describe("Scheduled task table", () => {
     dialog = within(screen.getByRole("dialog"))
     fireEvent.click(dialog.getByRole("button", { name: "Delete task" }))
     await waitFor(() => expect(screen.queryByTestId("schedule-row")).toBeNull())
-    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1")
+    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "standalone", thread_id: "", require_live: false })
     await act(async () => useApp.getState().refreshSchedules())
     expect(screen.getByText("No scheduled tasks yet.")).toBeVisible()
   })

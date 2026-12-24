@@ -236,3 +236,85 @@ func TestCancellingTerminalHistoryDoesNotStartTheStandingGoal(t *testing.T) {
 		})
 	}
 }
+
+func TestCancelScheduleIfGuardsDestinationAndCompletedThreadWaits(t *testing.T) {
+	e := newTestEngine(t)
+	th1, err := e.CreateThread("guard target 1", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	th2, err := e.CreateThread("guard target 2", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Standalone retargeted to thread refuses standalone condition without revoking authority.
+	job, err := e.CreateSchedule(ScheduleInput{
+		Kind: store.ScheduleStandalone, Title: "Standalone job",
+		Prompt: scheduleWaitPrompt, EveryS: 3600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kindThread := store.ScheduleThread
+	if _, err := e.PatchScheduleFields(job.ID, ScheduleFields{Kind: &kindThread, ThreadID: &th1.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CancelScheduleIf(job.ID, CancelScheduleCondition{Kind: store.ScheduleStandalone}); !errors.Is(err, store.ErrScheduleChanged) {
+		t.Fatalf("expected ErrScheduleChanged for retargeted standalone, got %v", err)
+	}
+	if policy, _, err := e.store.ReadThreadWakePolicy(th1.ID); err != nil || policy.Denied {
+		t.Fatalf("refused standalone cancel revoked wake permission: %+v %v", policy, err)
+	}
+
+	// Live thread wait cancels when destination matches and is idempotent on repeat.
+	if err := e.CancelScheduleIf(job.ID, CancelScheduleCondition{Kind: store.ScheduleThread, ThreadID: th1.ID, RequireLive: true}); err != nil {
+		t.Fatalf("matching live thread cancel failed: %v", err)
+	}
+	if policy, _, err := e.store.ReadThreadWakePolicy(th1.ID); err != nil || !policy.Denied {
+		t.Fatalf("matching live thread cancel did not record wake restriction: %+v %v", policy, err)
+	}
+	if err := e.CancelScheduleIf(job.ID, CancelScheduleCondition{Kind: store.ScheduleThread, ThreadID: th1.ID, RequireLive: true}); err != nil {
+		t.Fatalf("repeat live cancel on already-cancelled wait failed: %v", err)
+	}
+
+	// Completed thread wait refuses RequireLive without revoking permission.
+	wake, err := e.CreateSchedule(ScheduleInput{
+		Kind: store.ScheduleThread, ThreadID: th2.ID, OriginThreadID: th1.ID,
+		Title: "Completed wake", Prompt: scheduleWaitPrompt, DelayS: 3600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.DB().Model(&store.Schedule{}).Where("id = ?", wake.ID).Update("status", store.ScheduleDone).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CancelScheduleIf(wake.ID, CancelScheduleCondition{Kind: store.ScheduleThread, ThreadID: th2.ID, RequireLive: true}); !errors.Is(err, store.ErrScheduleChanged) {
+		t.Fatalf("expected ErrScheduleChanged for done thread wait, got %v", err)
+	}
+	if policy, _, err := e.store.ReadThreadWakePolicy(th2.ID); err != nil || policy.Denied {
+		t.Fatalf("refused done-wait cancel revoked wake permission: %+v %v", policy, err)
+	}
+
+	// Unguarded CancelSchedule still cancels a moved wait and records origin chip.
+	if err := e.CancelSchedule(wake.ID); err != nil {
+		t.Fatalf("unguarded CancelSchedule failed: %v", err)
+	}
+
+	// Standalone matching condition succeeds cleanly.
+	standalone, err := e.CreateSchedule(ScheduleInput{
+		Kind: store.ScheduleStandalone, Title: "Clean standalone",
+		Prompt: scheduleWaitPrompt, EveryS: 3600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CancelScheduleIf(standalone.ID, CancelScheduleCondition{Kind: store.ScheduleStandalone}); err != nil {
+		t.Fatalf("matching standalone cancel failed: %v", err)
+	}
+
+	// Missing schedule returns store.ErrNotFound.
+	if err := e.CancelScheduleIf("sch_missing", CancelScheduleCondition{Kind: store.ScheduleStandalone}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+}

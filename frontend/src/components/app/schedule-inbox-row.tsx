@@ -15,14 +15,13 @@ import type { Schedule } from "@/lib/types"
 import { useT } from "@/lib/use-t"
 
 export function ScheduleTableRow({
-  row, nowMs, timeZone, restoring, running, targetBusy = false, changing, onToggle, onOpen, onRun, onEdit, onDelete,
+  row, nowMs, timeZone, restoring, running, changing, onToggle, onOpen, onRun, onEdit, onDelete,
 }: {
   row: Schedule
   nowMs: number
   timeZone?: string
   restoring: boolean
   running: boolean
-  targetBusy?: boolean
   changing: boolean
   onToggle: (checked: boolean) => void
   onOpen: () => void
@@ -64,7 +63,7 @@ export function ScheduleTableRow({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="rounded-2xl p-2 [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:py-2 [&_[role=menuitem]]:text-sm">
-            <DropdownMenuItem disabled={restoring || row.status !== "active" || running || targetBusy || changing} onSelect={onRun}>
+            <DropdownMenuItem disabled={restoring || row.status !== "active" || running || changing} onSelect={onRun}>
               <Play aria-hidden="true" /> {t("schedule.runNow")}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={changing} onSelect={onEdit}>

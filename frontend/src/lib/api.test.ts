@@ -522,6 +522,16 @@ describe("schedules", () => {
     await expect(api.deleteSchedule("sch_1")).resolves.toBeUndefined()
   })
 
+  it("sends optional delete precondition query parameters when provided", async () => {
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe("/api/schedules/sch_1?expected_kind=thread&expected_thread_id=th_1&expected_live=1")
+      expect(init?.method).toBe("DELETE")
+      return { ok: true, status: 204, statusText: "No Content", json: async () => ({}) }
+    })
+    vi.stubGlobal("fetch", fetch)
+    await expect(api.deleteSchedule("sch_1", { kind: "thread", thread_id: "th_1", require_live: true })).resolves.toBeUndefined()
+  })
+
   it("fires a wait now and returns the turn", async () => {
     const fetch = vi.fn(async (url: string, init?: RequestInit) => {
       expect(url).toBe("/api/schedules/sch_1/run")

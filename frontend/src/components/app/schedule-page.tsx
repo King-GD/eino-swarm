@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 
-import { api } from "@/lib/api"
 import { dataGenerationChanged } from "@/lib/data-generation"
 import { resolveScheduleConversation, type ScheduleConversationNotice } from "@/lib/schedule-conversation"
 import {
@@ -8,9 +7,7 @@ import {
   inboxScheduleOrder,
   isLiveSchedule,
   isScheduleRunning,
-  isScheduleTargetBusy,
   scheduleHeadline,
-  scheduleRunProbeCandidate,
 } from "@/lib/schedule-view"
 import type { Schedule } from "@/lib/types"
 import { useT } from "@/lib/use-t"
@@ -28,10 +25,8 @@ export function SchedulePage() {
   const open = useApp((s) => s.scheduleInboxOpen)
   const restoring = useApp((s) => s.meta?.startup === "restoring")
   const timeZone = useApp((s) => s.meta?.timezone)
-  const dataGeneration = useApp((s) => s.meta?.data_generation)
   const schedules = useApp((s) => s.schedules)
   const listStatus = useApp((s) => s.scheduleListStatus)
-  const threads = useApp((s) => s.threads)
   const error = useApp((s) => s.error)
   const pendingToggleIds = useApp((s) => s.pendingToggleIds)
   const runningNowIds = useApp((s) => s.runningNowIds)
@@ -39,49 +34,20 @@ export function SchedulePage() {
   const [notice, setNotice] = useState<ScheduleConversationNotice>()
   const [doomed, setDoomed] = useState<Schedule>()
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(() => new Set())
-  const [activeRunIds, setActiveRunIds] = useState<ReadonlySet<string>>(() => new Set())
   const navigation = useRef(0)
   const opening = useRef<{ id: string; request: number } | undefined>(undefined)
   const rows = inboxScheduleOrder(schedules.filter((row) => row.status !== "cancelled"))
-  const probeRows = open
-    ? rows.filter((row) => !runningNowIds.has(row.id) && scheduleRunProbeCandidate(row, threads))
-    : []
-  const probeKey = probeRows
-    .map((row) => `${row.id}\t${row.status}\t${row.run_count}\t${row.updated_at}`)
-    .join("\n")
   const selected = drawer?.mode === "edit"
     ? schedules.find((row) => row.id === drawer.schedule.id) ?? drawer.schedule
     : undefined
+  const liveDoomed = doomed ? schedules.find((row) => row.id === doomed.id) : undefined
+  const deleteChanged = Boolean(
+    doomed && (!liveDoomed || liveDoomed.kind !== doomed.kind || (liveDoomed.thread_id ?? "").trim() !== (doomed.thread_id ?? "").trim()),
+  )
+  const deleteBlocked = Boolean(
+    doomed && (deleteChanged || !liveDoomed || !canDeleteSchedule(liveDoomed)),
+  )
   const nowMs = Date.now()
-
-  useEffect(() => {
-    if (!open || !probeKey) {
-      setActiveRunIds((prev) => (prev.size === 0 ? prev : new Set()))
-      return
-    }
-    const ids = probeKey.split("\n").map((entry) => entry.split("\t")[0])
-    let cancelled = false
-    void Promise.allSettled(
-      ids.map(async (id) => {
-        const { runs } = await api.schedule(id)
-        return { id, running: runs.some((item) => item.status === "running") }
-      }),
-    ).then((results) => {
-      if (cancelled || dataGenerationChanged(dataGeneration, useApp.getState().meta?.data_generation)) return
-      setActiveRunIds((prev) => {
-        const next = new Set<string>()
-        results.forEach((result, index) => {
-          if (result.status === "fulfilled") {
-            if (result.value.running) next.add(result.value.id)
-          } else if (prev.has(ids[index])) {
-            next.add(ids[index])
-          }
-        })
-        return prev.size === next.size && [...prev].every((id) => next.has(id)) ? prev : next
-      })
-    })
-    return () => { cancelled = true }
-  }, [open, probeKey, dataGeneration])
 
   useLayoutEffect(() => () => { navigation.current++ }, [open])
   useLayoutEffect(() => {
@@ -134,8 +100,7 @@ export function SchedulePage() {
     const state = useApp.getState()
     const current = state.schedules.find((item) => item.id === row.id)
     if (current?.status !== "active" || state.pendingToggleIds.has(row.id) ||
-      isScheduleRunning(current, state.runningNowIds, activeRunIds) ||
-      isScheduleTargetBusy(current, state.threads)) return
+      isScheduleRunning(current, state.runningNowIds)) return
     const request = ++navigation.current
     const dataGeneration = state.meta?.data_generation
     setNotice(undefined)
@@ -147,7 +112,11 @@ export function SchedulePage() {
     setNotice(undefined)
     setDeletingIds((ids) => new Set(ids).add(row.id))
     try {
-      await useApp.getState().deleteSchedule(row.id)
+      await useApp.getState().deleteSchedule(row.id, {
+        kind: row.kind,
+        thread_id: row.thread_id,
+        require_live: row.kind === "thread",
+      })
     } finally {
       setDeletingIds((ids) => new Set([...ids].filter((id) => id !== row.id)))
     }
@@ -192,12 +161,11 @@ export function SchedulePage() {
             </thead>
             <tbody className="divide-y divide-border">
               {rows.map((row) => {
-                const running = isScheduleRunning(row, runningNowIds, activeRunIds)
-                const targetBusy = isScheduleTargetBusy(row, threads)
+                const running = isScheduleRunning(row, runningNowIds)
                 const changing = pendingToggleIds.has(row.id) || deletingIds.has(row.id)
                 return (
                   <ScheduleTableRow key={row.id} row={row} nowMs={nowMs} timeZone={timeZone}
-                    restoring={restoring} running={running} targetBusy={targetBusy} changing={changing}
+                    restoring={restoring} running={running} changing={changing}
                     onToggle={(checked) => void useApp.getState().setScheduleEnabled(row.id, checked)}
                     onOpen={() => void openConversation(row)}
                     onRun={() => void runNow(row)}
@@ -230,11 +198,19 @@ export function SchedulePage() {
       )}
       {doomed && (
         <ConfirmDeleteDialog open
-          title={t("schedule.deleteTitle", { name: scheduleHeadline(doomed) || doomed.id })}
-          description={t(doomed.kind === "thread" ? "schedule.deleteThreadDescription" : "schedule.deleteDescription")}
+          title={t("schedule.deleteTitle", { name: scheduleHeadline(liveDoomed ?? doomed) || doomed.id })}
+          description={t(
+            liveDoomed && !canDeleteSchedule(liveDoomed)
+              ? "schedule.deleteCompletedThreadUnavailable"
+              : deleteChanged
+                ? "schedule.deleteChanged"
+                : doomed.kind === "thread"
+                  ? "schedule.deleteThreadDescription"
+                  : "schedule.deleteDescription",
+          )}
           confirmLabel={t("schedule.deleteTask")}
           cancelLabel={t("confirm.cancel")}
-          confirmDisabled={restoring}
+          confirmDisabled={restoring || deleteBlocked}
           onOpenChange={(next) => { if (!next) setDoomed(undefined) }}
           onConfirm={() => void remove(doomed)}
         />

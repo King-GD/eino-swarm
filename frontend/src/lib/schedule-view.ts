@@ -1,4 +1,4 @@
-import type { Schedule, ScheduleRun, Thread } from "@/lib/types"
+import type { Schedule, ScheduleRun } from "@/lib/types"
 
 export function formatScheduleTimestamp(iso: string): string {
   const at = new Date(iso)
@@ -43,31 +43,8 @@ export function canDeleteSchedule(row: Pick<Schedule, "kind" | "status">): boole
 export function isScheduleRunning(
   row: Schedule,
   runningNowIds: ReadonlySet<string>,
-  activeRunIds?: ReadonlySet<string>,
 ): boolean {
-  if (runningNowIds.has(row.id)) return true
-  if (typeof row.running === "boolean") return row.running
-  return Boolean(activeRunIds?.has(row.id))
-}
-
-/** Whether a schedule's bound or reused conversation is currently running any
- *  turn (including human chat). Blocks Run now without marking the task running. */
-export function isScheduleTargetBusy(row: Schedule, threads: Thread[]): boolean {
-  const targetId = row.target_thread_id?.trim() || row.thread_id?.trim()
-  if (!targetId) return false
-  return threads.some((thread) => thread.id === targetId && thread.running)
-}
-
-/** Legacy list responses omit `running`. Only probe detail runs for tasks whose
- *  conversation is currently running a turn. */
-export function scheduleRunProbeCandidate(row: Schedule, threads: Thread[]): boolean {
-  if (typeof row.running === "boolean") return false
-  const targetId = row.target_thread_id?.trim() || row.thread_id?.trim()
-  if (targetId) return threads.some((thread) => thread.id === targetId && thread.running)
-  return threads.some((thread) =>
-    thread.running && thread.schedule_source?.schedule_id === row.id &&
-    (!row.project_id || thread.project_id === row.project_id),
-  )
+  return runningNowIds.has(row.id) || Boolean(row.running)
 }
 
 /** Live waits aimed here, or the job that minted this conversation.

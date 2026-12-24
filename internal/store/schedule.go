@@ -44,6 +44,10 @@ const (
 // check-then-write pair is a race.
 var ErrScheduleCap = errors.New("store: too many active schedules")
 
+// ErrScheduleChanged means a guarded deletion observed a different destination
+// or a thread wait that already left active/paused status.
+var ErrScheduleChanged = errors.New("store: schedule changed before deletion")
+
 // Schedule is a wall-clock wait: either a wake on an existing conversation
 // or a standalone job with its own results conversation.
 type Schedule struct {
@@ -515,7 +519,7 @@ func (s *Store) cancelSchedule(id, kind, threadID string, checkDestination bool,
 			return nil, err
 		}
 		if checkDestination && (row.Kind != kind || row.ThreadID != threadID) {
-			return nil, fmt.Errorf("store: wait destination changed before cancellation")
+			return nil, fmt.Errorf("%w: wait destination changed before cancellation", ErrScheduleChanged)
 		}
 		return nil, nil
 	}

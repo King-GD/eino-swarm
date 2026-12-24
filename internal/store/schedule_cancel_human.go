@@ -13,6 +13,17 @@ import (
 // orders this event with its other writers and broadcasts only a new human
 // action. A consumed one-shot or a manager cancellation is not a human receipt.
 func (s *Store) CancelScheduleByHuman(id string, event *Event) (*Schedule, error) {
+	return s.cancelScheduleByHuman(id, event, false)
+}
+
+// CancelScheduleByHumanIfLive cancels a thread wait with human authority only
+// while it is still active or paused, refusing to revoke permission on a
+// completed wait.
+func (s *Store) CancelScheduleByHumanIfLive(id string, event *Event) (*Schedule, error) {
+	return s.cancelScheduleByHuman(id, event, true)
+}
+
+func (s *Store) cancelScheduleByHuman(id string, event *Event, requireLive bool) (*Schedule, error) {
 	if event == nil || event.ThreadID == "" || event.Kind != "schedule_cancelled" || event.Role != "human" || event.Text != id || event.SourceThreadID != "" || event.SourceTurnID != "" {
 		return nil, fmt.Errorf("store: invalid human schedule cancellation receipt")
 	}
@@ -30,7 +41,7 @@ func (s *Store) CancelScheduleByHuman(id string, event *Event) (*Schedule, error
 			return err
 		}
 		if row.Kind != ScheduleThread || row.ThreadID != event.ThreadID {
-			return fmt.Errorf("store: wait destination changed before human cancellation")
+			return fmt.Errorf("%w: wait destination changed before human cancellation", ErrScheduleChanged)
 		}
 		var prior int64
 		if err := tx.Model(&Event{}).Where("thread_id = ? AND kind = ? AND role = ? AND text = ? AND COALESCE(source_thread_id, '') = '' AND COALESCE(source_turn_id, '') = ''",
@@ -42,6 +53,12 @@ func (s *Store) CancelScheduleByHuman(id string, event *Event) (*Schedule, error
 		// than deriving consent from the schedule's current terminal status.
 		if prior > 0 {
 			return nil
+		}
+		if requireLive && row.Status != ScheduleActive && row.Status != SchedulePaused {
+			if row.Status == ScheduleCancelled {
+				return nil
+			}
+			return fmt.Errorf("%w: wait is no longer active or paused", ErrScheduleChanged)
 		}
 		var thread Thread
 		if err := tx.Select("id").First(&thread, "id = ?", row.ThreadID).Error; err != nil {

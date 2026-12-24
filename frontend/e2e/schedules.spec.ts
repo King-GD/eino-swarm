@@ -632,18 +632,10 @@ for (const trigger of ["Run now", "Automatic fire"] as const) {
       await writeFile(info.outputPath("text-result-evidence.json"), JSON.stringify({ schedule, completed, trace, turns }, null, 2), { mode: 0o600 })
       if (trigger === "Automatic fire") {
         await openInbox(page)
-        const finished = (await (await request.get(`/api/schedules/${schedule.id}`)).json()).schedule
         await expect(row.getByTestId("schedule-next-run")).toHaveText("Done")
         await (await rowMenu(page, row)).getByRole("menuitem", { name: "Delete task" }).click()
         await page.getByRole("dialog").getByRole("button", { name: "Delete task" }).click()
-        // The PR 2 offline engine acknowledges the DELETE but retains a done
-        // standalone row. PR 1 adds persistent deletion and the target projection.
-        if (finished.target_thread_id) {
-          await expect(row).toHaveCount(0)
-        } else {
-          await expect(page.getByRole("alert")).toHaveText(/did not remove the completed task/)
-          await expect(row).toBeVisible()
-        }
+        await expect(row).toHaveCount(0)
         const preserved = await request.get(`/api/threads/${completed!.thread_id}/turns`)
         expect(preserved.ok()).toBe(true)
         expect(await preserved.json()).toEqual(turns)

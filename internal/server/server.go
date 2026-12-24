@@ -352,6 +352,8 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "restoring"})
 	case errors.Is(err, provider.ErrReasoningEffortUnsupported):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "reasoning_effort_unsupported"})
+	case errors.Is(err, store.ErrScheduleChanged):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "schedule_changed"})
 	case errors.Is(err, store.ErrDraftFollowupChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "draft_followup_changed"})
 	case errors.Is(err, store.ErrDraftConflict):

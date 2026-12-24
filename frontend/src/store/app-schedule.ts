@@ -62,7 +62,7 @@ export type ScheduleSlice = {
   refreshSchedules: (opts?: { silent?: boolean }) => Promise<void>
   createSchedule: (body: ScheduleCreate) => Promise<boolean>
   patchSchedule: (id: string, patch: SchedulePatch) => Promise<boolean>
-  deleteSchedule: (id: string) => Promise<void>
+  deleteSchedule: (id: string, expected?: { kind: Schedule["kind"]; thread_id?: string; require_live?: boolean }) => Promise<void>
   runScheduleNow: (id: string) => Promise<Turn | undefined>
   setScheduleEnabled: (id: string, checked: boolean) => Promise<void>
   readScheduleRun: (rid: string) => Promise<void>
@@ -98,11 +98,8 @@ export function scheduleActions(
   let scheduleFetch = 0
   let launchGeneration = 0
   const launches = new Map<string, {
-    turnId: string
     afterFetch: number
-    generation: number
     dataGeneration?: number
-    checking?: boolean
   }>()
 
   const unlockRunNow = (id: string) => {
@@ -131,28 +128,8 @@ export function scheduleActions(
       }
       if (fetch <= launch.afterFetch) continue
       const row = rows.find((item) => item.id === id)
-      if (!row || row.status === "cancelled" || row.running === false) {
+      if (!row || row.status === "cancelled" || !row.running) {
         unlockRunNow(id)
-      } else if (row.running === undefined && !launch.checking) {
-        // The legacy list does not report activity. Use the acknowledged
-        // turn's durable run so an idle or missing sidebar row cannot unlock it.
-        const generation = launchGeneration
-        launch.checking = true
-        void api.schedule(id).then(({ runs }) => {
-          if (generation !== launchGeneration || launches.get(id) !== launch) return
-          if (dataGenerationChanged(launch.dataGeneration, get().meta?.data_generation)) {
-            unlockRunNow(id)
-            return
-          }
-          const run = runs.find((item) => item.turn_id === launch.turnId)
-          if (run && run.status !== "running") unlockRunNow(id)
-        }).catch(() => {
-          // Keep the lock when the check fails. The next list refresh retries.
-        }).finally(() => {
-          if (generation === launchGeneration && launches.get(id) === launch) {
-            launch.checking = false
-          }
-        })
       }
     }
   }
@@ -253,31 +230,19 @@ export function scheduleActions(
       }
     },
 
-    deleteSchedule: async (id) => {
+    deleteSchedule: async (id, expected) => {
       if (get().meta?.startup === "restoring") return
       set({ error: undefined })
       try {
-        await api.deleteSchedule(id)
-        // Legacy engines can return 204 for a one-shot that finished just
-        // before cancellation reached the server. Check its persisted state.
-        const confirmed = await api.schedule(id).then(
-          ({ schedule }) => schedule,
-          (error: unknown) => {
-            if (!(error instanceof ApiError && error.status === 404)) throw error
-            return undefined
-          },
-        )
-        if (confirmed && confirmed.status !== "cancelled") {
-          applySchedule(confirmed)
-          set({ error: t(resolveLocale(get().locale), confirmed.status === "done"
-            ? "schedule.deleteCompletedUnavailable"
-            : "schedule.deleteUnavailable") })
-          return
-        }
-
+        await api.deleteSchedule(id, expected)
         updateSchedules((rows) => applyCancelledSchedule(rows, id))
         await get().refreshSchedules()
       } catch (e) {
+        if (e instanceof ApiError && e.code === "schedule_changed") {
+          set({ error: t(resolveLocale(get().locale), "schedule.deleteChanged") })
+          await get().refreshSchedules({ silent: true })
+          return
+        }
         set({ error: deps.fail(e) })
       }
     },
@@ -306,7 +271,7 @@ export function scheduleActions(
           return undefined
         }
         if (turn?.id && turn.thread_id) {
-          launches.set(id, { turnId: turn.id, afterFetch: scheduleFetch, generation, dataGeneration })
+          launches.set(id, { afterFetch: scheduleFetch, dataGeneration })
           accepted = true
         }
         void get().refreshThreads()

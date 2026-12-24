@@ -165,7 +165,44 @@ func (s *Server) patchSchedule(c *gin.Context) {
 }
 
 func (s *Server) deleteSchedule(c *gin.Context) {
-	if err := s.engine.CancelSchedule(c.Param("id")); err != nil {
+	expectedKind := strings.TrimSpace(c.Query("expected_kind"))
+	expectedThread := strings.TrimSpace(c.Query("expected_thread_id"))
+	expectedLiveRaw := strings.TrimSpace(c.Query("expected_live"))
+	if expectedKind == "" && expectedThread == "" && expectedLiveRaw == "" {
+		if err := s.engine.CancelSchedule(c.Param("id")); err != nil {
+			s.fail(c, err)
+			return
+		}
+		c.Status(http.StatusNoContent)
+		return
+	}
+	if expectedKind != store.ScheduleStandalone && expectedKind != store.ScheduleThread {
+		badRequest(c, "expected_kind must be standalone or thread")
+		return
+	}
+	if expectedKind == store.ScheduleStandalone && expectedThread != "" {
+		badRequest(c, "expected_thread_id must be empty for standalone schedules")
+		return
+	}
+	if expectedKind == store.ScheduleThread && expectedThread == "" {
+		badRequest(c, "expected_thread_id is required for thread schedules")
+		return
+	}
+	var requireLive bool
+	switch expectedLiveRaw {
+	case "", "0", "false":
+		requireLive = false
+	case "1", "true":
+		requireLive = true
+	default:
+		badRequest(c, "expected_live must be boolean")
+		return
+	}
+	if err := s.engine.CancelScheduleIf(c.Param("id"), engine.CancelScheduleCondition{
+		Kind:        expectedKind,
+		ThreadID:    expectedThread,
+		RequireLive: requireLive,
+	}); err != nil {
 		s.fail(c, err)
 		return
 	}

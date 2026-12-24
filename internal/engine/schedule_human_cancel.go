@@ -5,13 +5,38 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
+// CancelScheduleCondition guards a deletion against concurrent retargeting or
+// completion before revoking a conversation's wait permission.
+type CancelScheduleCondition struct {
+	Kind        string
+	ThreadID    string
+	RequireLive bool
+}
+
 // CancelSchedule applies an explicit human cancellation. For a thread wake,
 // cancellation also revokes the manager's permission to park that conversation
 // until the human explicitly permits another wait.
 func (e *Engine) CancelSchedule(id string) error {
+	return e.CancelScheduleIf(id, CancelScheduleCondition{})
+}
+
+// CancelScheduleIf applies an explicit human cancellation only when the stored
+// schedule still matches cond inside the store mutation.
+func (e *Engine) CancelScheduleIf(id string, cond CancelScheduleCondition) error {
 	row, err := e.store.GetSchedule(id)
 	if err != nil {
 		return err
+	}
+	if cond.Kind != "" {
+		if row.Kind != cond.Kind || row.ThreadID != cond.ThreadID {
+			return store.ErrScheduleChanged
+		}
+		if cond.RequireLive && row.Status != store.ScheduleActive && row.Status != store.SchedulePaused {
+			if row.Status == store.ScheduleCancelled {
+				return nil
+			}
+			return store.ErrScheduleChanged
+		}
 	}
 	if row.Kind != store.ScheduleThread || row.ThreadID == "" {
 		// An inbox edit can move an independent job onto a conversation after
@@ -34,7 +59,11 @@ func (e *Engine) CancelSchedule(id string) error {
 		Kind: KindScheduleCancelled, AgentID: swarm.DefaultManagerID,
 		Role: "human", Text: id,
 	}
-	row, err = e.store.CancelScheduleByHuman(id, &ev)
+	if cond.RequireLive {
+		row, err = e.store.CancelScheduleByHumanIfLive(id, &ev)
+	} else {
+		row, err = e.store.CancelScheduleByHuman(id, &ev)
+	}
 	if err == nil && row != nil {
 		e.broadcast(ev)
 	}

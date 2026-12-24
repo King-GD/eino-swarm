@@ -325,3 +325,29 @@ func TestOnlyLocalHumanCancellationRevokesWakePermission(t *testing.T) {
 		t.Fatalf("model or peer cancellation became human authority: %+v %+v %v", policy, inputs, err)
 	}
 }
+
+func TestLiveHumanCancelRefusesDoneWaitWithoutRevokingPermission(t *testing.T) {
+	s, row, event := humanCancelFixture(t)
+	if err := s.DB().Model(row).Update("status", ScheduleDone).Error; err != nil {
+		t.Fatal(err)
+	}
+	changed, err := s.CancelScheduleByHumanIfLive(row.ID, &event)
+	if !errors.Is(err, ErrScheduleChanged) || changed != nil {
+		t.Fatalf("done wait should fail with ErrScheduleChanged, got changed=%+v err=%v", changed, err)
+	}
+	got, err := s.GetSchedule(row.ID)
+	if err != nil || got.Status != ScheduleDone {
+		t.Fatalf("done wait status mutated: %+v %v", got, err)
+	}
+	policy, inputs, err := s.ReadThreadWakePolicy(row.ThreadID)
+	if err != nil || policy.Denied || len(inputs) != 0 {
+		t.Fatalf("refused live cancel revoked wake permission: %+v %+v %v", policy, inputs, err)
+	}
+
+	if err := s.DB().Model(row).Update("status", ScheduleCancelled).Error; err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := s.CancelScheduleByHumanIfLive(row.ID, &event); err != nil || changed != nil {
+		t.Fatalf("already-cancelled wait should be idempotent, got changed=%+v err=%v", changed, err)
+	}
+}

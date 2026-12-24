@@ -5051,6 +5051,13 @@ is still open (`goal_continued`). A live turn is left alone; auto-continue
 resumes when that turn finishes. A wait with no standing objective stays
 idle. Deleting terminal history does not start a new goal turn. Standalone jobs
 do not start a turn on the origin conversation.
+
+Optional query parameters `expected_kind` (`standalone` or `thread`),
+`expected_thread_id`, and `expected_live` (`1`/`true` or `0`/`false`) guard the
+deletion against concurrent retargeting or completion: if the stored row no
+longer matches the expected destination or (when `expected_live=1`) is already
+`done`, the server returns `409` (`code: "schedule_changed"`) without cancelling
+the row or recording a human wake restriction.
 Cancelling a thread wake also records a durable human prohibition on manager
 rearming for its target conversation. Sending “continue” does not allow the
 manager to recreate the wait; a later explicit human allowance does.
