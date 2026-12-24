@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Model-check the engine's ordering protocols with TLC.
 
-    python3 tools/model_check.py [--fetch] [--jar PATH] [--out DIR] [CASE ...]
+    python3 tools/model_check.py [--fetch] [--jobs {1,2}] [--jar PATH] [--out DIR] [CASE ...]
 
 Each model under models/ states one protocol: models/lifecycle/EngineLifecycle.tla
 (C-027 handoff, Stop, parked workers, C-001 idle exit and shell presence),
@@ -98,6 +98,7 @@ output and any counterexample trace.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 import re
@@ -2841,7 +2842,7 @@ def captured_text(value: str | bytes | None) -> str:
     return value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value or ""
 
 
-def run_case(case: Case, jar: Path, out: Path, timeout: int = 600) -> tuple[Outcome, Path]:
+def run_case(case: Case, jar: Path, out: Path, timeout: int = 600, *, parallel: bool = False) -> tuple[Outcome, Path]:
     # TLC resolves the config beside the module, so each case gets a copy.
     spec = MODELS[case.model].spec
     workdir = out.absolute() / case.name
@@ -2852,10 +2853,13 @@ def run_case(case: Case, jar: Path, out: Path, timeout: int = 600) -> tuple[Outc
     java_tmp.mkdir()
     shutil.copy(spec, workdir / spec.name)
     write_private_text(workdir / "case.cfg", render_config(case))
+    # Limit both TLC's automatic worker count and JVM service threads when
+    # sharing a host. The serial path keeps the original Java defaults.
+    cpu_limit = ["-XX:ActiveProcessorCount=2"] if parallel else []
     failure = None
     try:
         proc = subprocess.run(
-            ["java", "-Djava.io.tmpdir=" + str(java_tmp), "-XX:+UseParallelGC", "-cp", str(jar.absolute()), "tlc2.TLC", "-deadlock", "-workers", "auto",
+            ["java", *cpu_limit, "-Djava.io.tmpdir=" + str(java_tmp), "-XX:+UseParallelGC", "-cp", str(jar.absolute()), "tlc2.TLC", "-deadlock", "-workers", "auto",
              "-metadir", str(workdir / "states"), "-config", "case.cfg", spec.name],
             cwd=workdir, capture_output=True, text=True, timeout=timeout,
         )
@@ -2883,6 +2887,8 @@ def run_case(case: Case, jar: Path, out: Path, timeout: int = 600) -> tuple[Outc
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cases", nargs="*", help="case names (default: all)")
+    ap.add_argument("--jobs", type=int, choices=(1, 2), default=2 if (os.cpu_count() or 1) >= 4 else 1,
+                    help="maximum simultaneous TLC cases (default two on hosts with at least four CPUs)")
     ap.add_argument("--jar", help="path to tla2tools.jar")
     ap.add_argument("--fetch", action="store_true", help=f"download TLC {TLA_VERSION} if missing")
     ap.add_argument("--out", help="directory for per-case configs and TLC output")
@@ -2899,17 +2905,34 @@ def main(argv: list[str] | None = None) -> int:
         ap.error(f"unknown case: {', '.join(unknown)}")
     selected = [by_name[n] for n in args.cases] or list(CASES)
 
+    if len({case.name for case in selected}) != len(selected):
+        ap.error("duplicate case names would share an output directory")
     jar = find_jar(args.jar, args.fetch)
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="zwai-model-check-"))
     out.mkdir(parents=True, exist_ok=True)
 
+    jobs = min(args.jobs, len(selected))
+
+    def execute(case):
+        return run_case(case, jar, out, parallel=jobs > 1)
+
+    if jobs == 1:
+        return report(selected, map(execute, selected), out)
+    pool = ThreadPoolExecutor(max_workers=jobs)
+    try:
+        # map reports in registry order even when the second JVM finishes first.
+        return report(selected, pool.map(execute, selected), out)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
+def report(selected, results, out):
     failures = 0
-    for case in selected:
-        outcome, log = run_case(case, jar, out)
+    for case, (outcome, log) in zip(selected, results, strict=True):
         problem = judge(case, outcome)
         result = "pass" if outcome.passed else f"violates {outcome.violated}"
         states = f"{outcome.distinct} states" if outcome.distinct is not None else "-"
-        print(f"{'ok  ' if problem is None else 'FAIL'} {case.name:38} {result:30} {states}")
+        print(f"{'ok  ' if problem is None else 'FAIL'} {case.name:38} {result:30} {states}", flush=True)
         if problem:
             failures += 1
             print(f"     {problem}; see {log}")

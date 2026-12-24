@@ -318,20 +318,32 @@ class IOSRelease:
             return confirmed[0]
         raise ValueError('Current IPA lacks an authorized export-compliance declaration; no upload attempted')
 
+    def export_settings(self, *, archive=True):
+        options = Path(self.config.get('export_options', self.signing / 'exportOptions.plist'))
+        settings = plistlib.loads(options.read_bytes())
+        if not isinstance(settings, dict) or settings.get('method') != 'app-store-connect':
+            raise ValueError('iOS export must use app-store-connect')
+        if not archive:
+            return
+        profiles = settings.get('provisioningProfiles')
+
+        def profile(bundle):
+            value = profiles.get(bundle) if isinstance(profiles, dict) else None
+            return value.strip() if isinstance(value, str) else ''
+
+        app_profile = profile('com.lubyruffy.zwai')
+        share_profile = profile('com.lubyruffy.zwai.share')
+        if not app_profile or not share_profile or app_profile == share_profile:
+            raise ValueError('Provide separate distribution profiles for com.lubyruffy.zwai and '
+                             'com.lubyruffy.zwai.share in exportOptions.plist')
+        return options, settings, app_profile, share_profile
+
     def build_ipa(self):
         output = home() / 'ios-signing' / f'zwai-{self.version}-{self.number}-{self.source_sha[:7]}'
         archive, exported = Path(str(output) + '.xcarchive'), Path(str(output) + '-export')
         if archive.exists() or exported.exists():
             raise ValueError('Existing archive/export needs verified recovery metadata; refusing rebuild/overwrite')
-        options = Path(self.config.get('export_options', self.signing / 'exportOptions.plist'))
-        settings = plistlib.loads(options.read_bytes())
-        if settings.get('method') != 'app-store-connect':
-            raise ValueError('iOS export must use app-store-connect')
-        profiles = settings.get('provisioningProfiles', {})
-        app_profile = profiles.get('com.lubyruffy.zwai')
-        share_profile = profiles.get('com.lubyruffy.zwai.share')
-        if not app_profile or not share_profile or app_profile == share_profile:
-            raise ValueError('Provide separate distribution profiles for zwai and its share extension')
+        options, settings, app_profile, share_profile = self.export_settings()
         run(['make', 'mobile-sync'], cwd=self.root)
         args = ['xcodebuild', '-project', 'mobile/ios/App/App.xcodeproj', '-scheme', 'App',
                 '-configuration', 'Release', '-destination', 'generic/platform=iOS',
@@ -457,9 +469,9 @@ class IOSRelease:
         if pending:
             raise ValueError('Another accepted TestFlight candidate is pending; resolve it before changing availability')
         if check:
-            options = Path(self.config.get('export_options', self.signing / 'exportOptions.plist'))
-            if plistlib.loads(options.read_bytes()).get('method') != 'app-store-connect':
-                raise ValueError('iOS export must use app-store-connect')
+            # An existing upload or signed IPA can be recovered without re-archiving.
+            uploaded = any(str(u['attributes'].get('cfBundleVersion')) == self.number for u in self.uploads)
+            self.export_settings(archive=not (build or existing.get('ipa') or uploaded))
             self.declaration(ipa_info(existing['ipa']) if existing.get('ipa') else None)
             return {'status': 'preflight_passed'}
         if not build:
