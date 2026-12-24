@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/server"
@@ -61,6 +62,29 @@ func TestMetaTellsTheUIWhatItCanDo(t *testing.T) {
 	}
 	if swarm["manager_max_iterations"] != float64(200) || swarm["max_turns"] != float64(200) {
 		t.Fatalf("the documented defaults are 200, got %v", swarm)
+	}
+}
+
+func TestMetaReportsSchedulerTimezone(t *testing.T) {
+	h := newHarness(t)
+	got := h.json(http.MethodGet, "/api/meta", nil, http.StatusOK)
+	name, _ := got["timezone"].(string)
+	if name == "" {
+		t.Fatal("meta has no timezone")
+	}
+
+	now := time.Now()
+	if name == now.Format("UTC-07:00") {
+		return
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		t.Fatalf("meta timezone %q is neither a loadable zone nor the engine offset", name)
+	}
+	_, engineOffset := now.Zone()
+	_, reportedOffset := now.In(loc).Zone()
+	if engineOffset != reportedOffset {
+		t.Fatalf("meta timezone %q has offset %d, engine uses %d", name, reportedOffset, engineOffset)
 	}
 }
 

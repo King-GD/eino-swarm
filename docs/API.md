@@ -439,6 +439,7 @@ Client startup metadata. During recovery, clients poll it until `startup` is `re
 ```json
 {
   "version": "dev",
+  "timezone": "America/New_York",
   "startup": "restoring",
   "restore": {"completed": 1, "total": 3},
   "mode": "engine",
@@ -475,6 +476,11 @@ Client startup metadata. During recovery, clients poll it until `startup` is `re
   "clients": [{"id": "pc_ab12", "surface": "desktop", "pid": 4242}]
 }
 ```
+
+`timezone` describes the engine's local clock used by calendar schedules.
+It is an IANA timezone name when identifiable. Otherwise it is the current
+offset in `UTC±HH:MM` form, with no future DST rules implied. Older engines
+may omit the field.
 
 `configured` is true when a model can answer: the offline provider, a configured
 provider with a usable endpoint, **or** a signed-in server account whose models
