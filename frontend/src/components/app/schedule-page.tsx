@@ -42,7 +42,12 @@ export function SchedulePage() {
     : undefined
   const liveDoomed = doomed ? schedules.find((row) => row.id === doomed.id) : undefined
   const deleteChanged = Boolean(
-    doomed && (!liveDoomed || liveDoomed.kind !== doomed.kind || (liveDoomed.thread_id ?? "").trim() !== (doomed.thread_id ?? "").trim()),
+    doomed && (
+      !liveDoomed ||
+      liveDoomed.kind !== doomed.kind ||
+      (liveDoomed.thread_id ?? "").trim() !== (doomed.thread_id ?? "").trim() ||
+      (doomed.kind === "standalone" && (liveDoomed.project_id ?? "").trim() !== (doomed.project_id ?? "").trim())
+    ),
   )
   const deleteBlocked = Boolean(
     doomed && (deleteChanged || !liveDoomed || !canDeleteSchedule(liveDoomed)),
@@ -115,6 +120,7 @@ export function SchedulePage() {
       await useApp.getState().deleteSchedule(row.id, {
         kind: row.kind,
         thread_id: row.thread_id,
+        ...(row.kind === "standalone" ? { project_id: row.project_id ?? "" } : {}),
         require_live: row.kind === "thread",
       })
     } finally {

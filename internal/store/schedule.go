@@ -484,33 +484,39 @@ func (s *Store) ListSchedules() ([]Schedule, error) {
 // Already-cancelled (or done) rows return (nil, nil) so the engine does
 // not write a second cancelled event. Missing ids are ErrNotFound.
 func (s *Store) CancelSchedule(id string) (*Schedule, error) {
-	return s.cancelSchedule(id, "", "", false, false, ScheduleActive, SchedulePaused)
+	return s.cancelSchedule(id, "", "", false, false, "", false, ScheduleActive, SchedulePaused)
 }
 
 // CancelScheduleAtDestination refuses a cancellation when a concurrent edit
 // moved the wait away from the destination admitted by its caller.
 func (s *Store) CancelScheduleAtDestination(id, kind, threadID string) (*Schedule, error) {
-	return s.cancelSchedule(id, kind, threadID, true, false, ScheduleActive, SchedulePaused)
+	return s.cancelSchedule(id, kind, threadID, true, false, "", false, ScheduleActive, SchedulePaused)
 }
 
 // CancelIndependentScheduleAtDestination handles human deletion of an
 // independent schedule, including completed history.
 func (s *Store) CancelIndependentScheduleAtDestination(id, kind, threadID string) (*Schedule, error) {
-	return s.cancelSchedule(id, kind, threadID, true, false, ScheduleActive, SchedulePaused, ScheduleDone)
+	return s.cancelSchedule(id, kind, threadID, true, false, "", false, ScheduleActive, SchedulePaused, ScheduleDone)
 }
 
-// CancelIndependentScheduleIfLive cancels an independent schedule only while it
-// still matches its destination and remains active or paused.
-func (s *Store) CancelIndependentScheduleIfLive(id, kind, threadID string) (*Schedule, error) {
-	return s.cancelSchedule(id, kind, threadID, true, true, ScheduleActive, SchedulePaused)
+// CancelIndependentScheduleGuarded cancels an independent schedule only while it
+// still matches its destination, optional project scope, and optional live state.
+func (s *Store) CancelIndependentScheduleGuarded(id, kind, threadID string, checkProject bool, projectID string, requireLive bool) (*Schedule, error) {
+	if requireLive {
+		return s.cancelSchedule(id, kind, threadID, true, checkProject, projectID, true, ScheduleActive, SchedulePaused)
+	}
+	return s.cancelSchedule(id, kind, threadID, true, checkProject, projectID, false, ScheduleActive, SchedulePaused, ScheduleDone)
 }
 
-func (s *Store) cancelSchedule(id, kind, threadID string, checkDestination, requireLive bool, statuses ...string) (*Schedule, error) {
+func (s *Store) cancelSchedule(id, kind, threadID string, checkDestination, checkProject bool, projectID string, requireLive bool, statuses ...string) (*Schedule, error) {
 	now := time.Now().UTC()
 	query := s.db.Model(&Schedule{}).
 		Where("id = ? AND status IN ?", id, statuses)
 	if checkDestination {
 		query = query.Where("kind = ? AND COALESCE(thread_id, '') = ?", kind, threadID)
+	}
+	if checkProject {
+		query = query.Where("COALESCE(project_id, '') = ?", projectID)
 	}
 	res := query.Updates(map[string]any{
 		"status":     ScheduleCancelled,
@@ -526,6 +532,9 @@ func (s *Store) cancelSchedule(id, kind, threadID string, checkDestination, requ
 		}
 		if checkDestination && (row.Kind != kind || row.ThreadID != threadID) {
 			return nil, fmt.Errorf("%w: wait destination changed before cancellation", ErrScheduleChanged)
+		}
+		if checkProject && row.ProjectID != projectID {
+			return nil, fmt.Errorf("%w: wait project changed before cancellation", ErrScheduleChanged)
 		}
 		if requireLive && row.Status != ScheduleCancelled {
 			return nil, fmt.Errorf("%w: wait is no longer active or paused", ErrScheduleChanged)

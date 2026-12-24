@@ -478,8 +478,18 @@ describe("Scheduled task table", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete task" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("This task changed before deletion. Review it and try again.")
     expect(screen.getByTestId("schedule-row")).toBeVisible()
-    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "standalone", thread_id: "", require_live: false })
+    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "standalone", thread_id: "", project_id: "", require_live: false })
     await waitFor(() => expect(useApp.getState().schedules[0]?.kind).toBe("thread"))
+  })
+
+  it("disables confirmation immediately if a standalone task changes project while the dialog is open", () => {
+    renderPage([wait({ kind: "standalone", project_id: "proj_a" })])
+    chooseAction("Delete task")
+    const dialog = within(screen.getByRole("dialog"))
+    expect(dialog.getByRole("button", { name: "Delete task" })).toBeEnabled()
+    act(() => useApp.setState({ schedules: [wait({ kind: "standalone", project_id: "proj_b" })] }))
+    expect(dialog.getByRole("button", { name: "Delete task" })).toBeDisabled()
+    expect(dialog.getByText(/changed before deletion/i)).toBeVisible()
   })
 
   it("disables confirmation immediately if a conversation wait completes while the dialog is open", () => {
@@ -504,7 +514,7 @@ describe("Scheduled task table", () => {
     chooseAction("Delete task")
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete task" }))
     await waitFor(() => expect(screen.queryByTestId("schedule-row")).toBeNull())
-    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "standalone", thread_id: "", require_live: false })
+    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "standalone", thread_id: "", project_id: "", require_live: false })
     await act(async () => useApp.getState().refreshSchedules())
     expect(screen.queryByTestId("schedule-row")).toBeNull()
     expect(useApp.getState()).toMatchObject({
@@ -545,7 +555,7 @@ describe("Scheduled task table", () => {
     dialog = within(screen.getByRole("dialog"))
     fireEvent.click(dialog.getByRole("button", { name: "Delete task" }))
     await waitFor(() => expect(screen.queryByTestId("schedule-row")).toBeNull())
-    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "standalone", thread_id: "", require_live: false })
+    expect(api.deleteSchedule).toHaveBeenCalledExactlyOnceWith("sch_1", { kind: "standalone", thread_id: "", project_id: "", require_live: false })
     await act(async () => useApp.getState().refreshSchedules())
     expect(screen.getByText("No scheduled tasks yet.")).toBeVisible()
   })

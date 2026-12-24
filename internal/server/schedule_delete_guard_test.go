@@ -55,7 +55,7 @@ func TestGuardedScheduleDeletePreventsStaleWakeRevocation(t *testing.T) {
 	// Repeating the same guarded delete on an already-cancelled wait stays 204.
 	h.json(http.MethodDelete, "/api/schedules/"+jobID+"?expected_kind=thread&expected_thread_id="+th1+"&expected_live=1", nil, http.StatusNoContent)
 
-	// 4. Done standalone refuses expected_live=1 with 409, succeeds without it.
+	// 4. Standalone project change and done+expected_live refuse with 409; matching succeeds.
 	doneJob := h.json(http.MethodPost, "/api/schedules", map[string]any{
 		"kind": store.ScheduleStandalone, "title": "Done standalone",
 		"prompt": scheduleWaitPrompt, "delay_s": 3600,
@@ -64,21 +64,27 @@ func TestGuardedScheduleDeletePreventsStaleWakeRevocation(t *testing.T) {
 	if err := h.app.Store.DB().Model(&store.Schedule{}).Where("id = ?", doneJobID).Update("status", store.ScheduleDone).Error; err != nil {
 		t.Fatal(err)
 	}
-	conflict = h.json(http.MethodDelete, "/api/schedules/"+doneJobID+"?expected_kind=standalone&expected_live=1", nil, http.StatusConflict)
+	conflict = h.json(http.MethodDelete, "/api/schedules/"+doneJobID+"?expected_kind=standalone&expected_project_id=proj_other", nil, http.StatusConflict)
+	if conflict["code"] != "schedule_changed" {
+		t.Fatalf("want schedule_changed for mismatched standalone project, got %v", conflict)
+	}
+	conflict = h.json(http.MethodDelete, "/api/schedules/"+doneJobID+"?expected_kind=standalone&expected_project_id=&expected_live=1", nil, http.StatusConflict)
 	if conflict["code"] != "schedule_changed" {
 		t.Fatalf("want schedule_changed for done standalone with expected_live=1, got %v", conflict)
 	}
-	h.json(http.MethodDelete, "/api/schedules/"+doneJobID+"?expected_kind=standalone", nil, http.StatusNoContent)
+	h.json(http.MethodDelete, "/api/schedules/"+doneJobID+"?expected_kind=standalone&expected_project_id=", nil, http.StatusNoContent)
 
 	// 5. Invalid or explicitly blank guard query parameters return 400; missing ID returns 404.
 	for _, query := range []string{
 		"?expected_kind=",
 		"?expected_kind=%20",
 		"?expected_thread_id=",
+		"?expected_project_id=",
 		"?expected_live=",
 		"?expected_kind=bogus",
 		"?expected_kind=standalone&expected_thread_id=" + th1,
 		"?expected_kind=thread",
+		"?expected_kind=thread&expected_thread_id=" + th1 + "&expected_project_id=proj_a",
 		"?expected_kind=standalone&expected_live=maybe",
 	} {
 		h.json(http.MethodDelete, "/api/schedules/"+wakeID+query, nil, http.StatusBadRequest)

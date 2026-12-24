@@ -953,8 +953,13 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(patch),
     }).then((r) => r.schedule),
-  deleteSchedule: (id: string, expected?: { kind: Schedule["kind"]; thread_id?: string; require_live?: boolean }) => {
-    const q = new URLSearchParams(expected ? { expected_kind: expected.kind, ...(expected.thread_id ? { expected_thread_id: expected.thread_id } : {}), ...(expected.require_live ? { expected_live: "1" } : {}) } : undefined).toString()
+  deleteSchedule: (id: string, expected?: { kind: Schedule["kind"]; thread_id?: string; project_id?: string; require_live?: boolean }) => {
+    const q = new URLSearchParams(expected ? {
+      expected_kind: expected.kind,
+      ...(expected.thread_id ? { expected_thread_id: expected.thread_id } : {}),
+      ...(expected.kind === "standalone" && expected.project_id !== undefined ? { expected_project_id: expected.project_id } : {}),
+      ...(expected.require_live ? { expected_live: "1" } : {}),
+    } : undefined).toString()
     return request<void>(`/api/schedules/${id}${q ? `?${q}` : ""}`, { method: "DELETE" })
   },
   runSchedule: (id: string) =>

@@ -62,7 +62,7 @@ export type ScheduleSlice = {
   refreshSchedules: (opts?: { silent?: boolean }) => Promise<void>
   createSchedule: (body: ScheduleCreate) => Promise<boolean>
   patchSchedule: (id: string, patch: SchedulePatch) => Promise<boolean>
-  deleteSchedule: (id: string, expected?: { kind: Schedule["kind"]; thread_id?: string; require_live?: boolean }) => Promise<void>
+  deleteSchedule: (id: string, expected?: { kind: Schedule["kind"]; thread_id?: string; project_id?: string; require_live?: boolean }) => Promise<void>
   runScheduleNow: (id: string) => Promise<Turn | undefined>
   setScheduleEnabled: (id: string, checked: boolean) => Promise<void>
   readScheduleRun: (rid: string) => Promise<void>
@@ -159,10 +159,11 @@ export function scheduleActions(
 
     refreshSchedules: async (opts) => {
       const n = ++scheduleFetch
+      const dataGeneration = get().meta?.data_generation
       if (!opts?.silent && get().scheduleListStatus === "failed") set({ scheduleListStatus: "loading" })
       try {
         const got = await api.schedules()
-        if (n !== scheduleFetch) return
+        if (n !== scheduleFetch || dataGenerationChanged(dataGeneration, get().meta?.data_generation)) return
         const incoming = got.schedules ?? []
         set((s) => {
           const schedules = keepArmedWakes(s.schedules, incoming, {
@@ -181,7 +182,7 @@ export function scheduleActions(
         })
         reconcileLaunches(incoming, n)
       } catch (e) {
-        if (n !== scheduleFetch) return
+        if (n !== scheduleFetch || dataGenerationChanged(dataGeneration, get().meta?.data_generation)) return
         // The sidebar tick is not a user action; a dropped GET must not toast.
         set((s) => ({
           scheduleListStatus: s.scheduleListStatus === "ready" ? "ready" : "failed",
@@ -192,12 +193,15 @@ export function scheduleActions(
 
     createSchedule: async (body) => {
       if (get().meta?.startup === "restoring") return false
+      const dataGeneration = get().meta?.data_generation
       set({ error: undefined })
       try {
         await api.createSchedule(body)
+        if (dataGenerationChanged(dataGeneration, get().meta?.data_generation)) return false
         await get().refreshSchedules()
         return true
       } catch (e) {
+        if (dataGenerationChanged(dataGeneration, get().meta?.data_generation)) return false
         set({ error: deps.fail(e) })
         return false
       }
@@ -205,12 +209,16 @@ export function scheduleActions(
 
     patchSchedule: async (id, patch) => {
       if (get().meta?.startup === "restoring") return false
+      const dataGeneration = get().meta?.data_generation
       set({ error: undefined })
       try {
-        applySchedule(await api.patchSchedule(id, patch))
+        const updated = await api.patchSchedule(id, patch)
+        if (dataGenerationChanged(dataGeneration, get().meta?.data_generation)) return false
+        applySchedule(updated)
         await get().refreshSchedules()
         return true
       } catch (e) {
+        if (dataGenerationChanged(dataGeneration, get().meta?.data_generation)) return false
         set({ error: deps.fail(e) })
         return false
       }
@@ -232,12 +240,15 @@ export function scheduleActions(
 
     deleteSchedule: async (id, expected) => {
       if (get().meta?.startup === "restoring") return
+      const dataGeneration = get().meta?.data_generation
       set({ error: undefined })
       try {
         await api.deleteSchedule(id, expected)
+        if (dataGenerationChanged(dataGeneration, get().meta?.data_generation)) return
         updateSchedules((rows) => applyCancelledSchedule(rows, id))
         await get().refreshSchedules()
       } catch (e) {
+        if (dataGenerationChanged(dataGeneration, get().meta?.data_generation)) return
         if (e instanceof ApiError && e.code === "schedule_changed") {
           set({ error: t(resolveLocale(get().locale), "schedule.deleteChanged") })
           await get().refreshSchedules({ silent: true })

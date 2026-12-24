@@ -167,8 +167,9 @@ func (s *Server) patchSchedule(c *gin.Context) {
 func (s *Server) deleteSchedule(c *gin.Context) {
 	expectedKindRaw, hasKind := c.GetQuery("expected_kind")
 	expectedThreadRaw, hasThread := c.GetQuery("expected_thread_id")
+	expectedProjectRaw, hasProject := c.GetQuery("expected_project_id")
 	expectedLiveRaw, hasLive := c.GetQuery("expected_live")
-	if !hasKind && !hasThread && !hasLive {
+	if !hasKind && !hasThread && !hasProject && !hasLive {
 		if err := s.engine.CancelSchedule(c.Param("id")); err != nil {
 			s.fail(c, err)
 			return
@@ -178,6 +179,7 @@ func (s *Server) deleteSchedule(c *gin.Context) {
 	}
 	expectedKind := strings.TrimSpace(expectedKindRaw)
 	expectedThread := strings.TrimSpace(expectedThreadRaw)
+	expectedProject := strings.TrimSpace(expectedProjectRaw)
 	expectedLive := strings.TrimSpace(expectedLiveRaw)
 	if expectedKind != store.ScheduleStandalone && expectedKind != store.ScheduleThread {
 		badRequest(c, "expected_kind must be standalone or thread")
@@ -187,8 +189,8 @@ func (s *Server) deleteSchedule(c *gin.Context) {
 		badRequest(c, "expected_thread_id must be empty for standalone schedules")
 		return
 	}
-	if expectedKind == store.ScheduleThread && expectedThread == "" {
-		badRequest(c, "expected_thread_id is required for thread schedules")
+	if expectedKind == store.ScheduleThread && (expectedThread == "" || hasProject) {
+		badRequest(c, "thread schedules require expected_thread_id and disallow expected_project_id")
 		return
 	}
 	var requireLive bool
@@ -202,9 +204,11 @@ func (s *Server) deleteSchedule(c *gin.Context) {
 		return
 	}
 	if err := s.engine.CancelScheduleIf(c.Param("id"), engine.CancelScheduleCondition{
-		Kind:        expectedKind,
-		ThreadID:    expectedThread,
-		RequireLive: requireLive,
+		Kind:         expectedKind,
+		ThreadID:     expectedThread,
+		CheckProject: hasProject,
+		ProjectID:    expectedProject,
+		RequireLive:  requireLive,
 	}); err != nil {
 		s.fail(c, err)
 		return

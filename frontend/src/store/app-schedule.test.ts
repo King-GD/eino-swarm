@@ -593,4 +593,30 @@ describe("data generation reset for manual launch locks", () => {
       scheduleSpy.mockRestore()
     }
   })
+
+  it("discards a delayed patchSchedule response after data_generation changes", async () => {
+    const oldRow = wait({ id: "sch_old", title: "Old generation", status: "active" })
+    const newRow = wait({ id: "sch_new", title: "Restored generation", status: "active" })
+    fake.rows = [oldRow]
+    useApp.setState({
+      schedules: [oldRow],
+      meta: { data_generation: 1 } as import("@/lib/types").Meta,
+    })
+    let finishPatch!: (value: import("@/lib/types").Schedule) => void
+    const patchSpy = vi.spyOn(api, "patchSchedule").mockImplementationOnce(
+      () => new Promise((resolve) => { finishPatch = resolve }),
+    )
+    try {
+      const pending = useApp.getState().patchSchedule("sch_old", { status: "paused" })
+      useApp.setState({
+        schedules: [newRow],
+        meta: { data_generation: 2 } as import("@/lib/types").Meta,
+      })
+      finishPatch({ ...oldRow, status: "paused" })
+      expect(await pending).toBe(false)
+      expect(useApp.getState().schedules).toEqual([newRow])
+    } finally {
+      patchSpy.mockRestore()
+    }
+  })
 })

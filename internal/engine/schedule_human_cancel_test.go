@@ -301,7 +301,7 @@ func TestCancelScheduleIfGuardsDestinationAndCompletedThreadWaits(t *testing.T) 
 		t.Fatalf("unguarded CancelSchedule failed: %v", err)
 	}
 
-	// Standalone matching condition succeeds cleanly; done standalone refuses RequireLive.
+	// Standalone matching condition succeeds cleanly; project mismatch or done standalone with RequireLive refuses.
 	standalone, err := e.CreateSchedule(ScheduleInput{
 		Kind: store.ScheduleStandalone, Title: "Clean standalone",
 		Prompt: scheduleWaitPrompt, EveryS: 3600,
@@ -309,7 +309,10 @@ func TestCancelScheduleIfGuardsDestinationAndCompletedThreadWaits(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.CancelScheduleIf(standalone.ID, CancelScheduleCondition{Kind: store.ScheduleStandalone, RequireLive: true}); err != nil {
+	if err := e.CancelScheduleIf(standalone.ID, CancelScheduleCondition{Kind: store.ScheduleStandalone, CheckProject: true, ProjectID: "other"}); !errors.Is(err, store.ErrScheduleChanged) {
+		t.Fatalf("expected ErrScheduleChanged for standalone project mismatch, got %v", err)
+	}
+	if err := e.CancelScheduleIf(standalone.ID, CancelScheduleCondition{Kind: store.ScheduleStandalone, CheckProject: true, ProjectID: "", RequireLive: true}); err != nil {
 		t.Fatalf("matching live standalone cancel failed: %v", err)
 	}
 	doneStandalone, err := e.CreateSchedule(ScheduleInput{

@@ -5053,7 +5053,8 @@ idle. Deleting terminal history does not start a new goal turn. Standalone jobs
 do not start a turn on the origin conversation.
 
 Optional query parameters `expected_kind` (`standalone` or `thread`),
-`expected_thread_id`, and `expected_live` (`1`/`true` or `0`/`false`) guard the
+`expected_thread_id`, `expected_project_id` (for `standalone`, empty string for
+no project), and `expected_live` (`1`/`true` or `0`/`false`) guard the
 deletion against concurrent retargeting or completion: if the stored row no
 longer matches the expected destination or (when `expected_live=1`) is already
 `done`, the server returns `409` (`code: "schedule_changed"`) without cancelling

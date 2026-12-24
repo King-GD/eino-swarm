@@ -8,9 +8,11 @@ import (
 // CancelScheduleCondition guards a deletion against concurrent retargeting or
 // completion before revoking a conversation's wait permission.
 type CancelScheduleCondition struct {
-	Kind        string
-	ThreadID    string
-	RequireLive bool
+	Kind         string
+	ThreadID     string
+	CheckProject bool
+	ProjectID    string
+	RequireLive  bool
 }
 
 // CancelSchedule applies an explicit human cancellation. For a thread wake,
@@ -28,7 +30,7 @@ func (e *Engine) CancelScheduleIf(id string, cond CancelScheduleCondition) error
 		return err
 	}
 	if cond.Kind != "" {
-		if row.Kind != cond.Kind || row.ThreadID != cond.ThreadID {
+		if row.Kind != cond.Kind || row.ThreadID != cond.ThreadID || (cond.CheckProject && row.ProjectID != cond.ProjectID) {
 			return store.ErrScheduleChanged
 		}
 		if cond.RequireLive && row.Status != store.ScheduleActive && row.Status != store.SchedulePaused {
@@ -42,8 +44,8 @@ func (e *Engine) CancelScheduleIf(id string, cond CancelScheduleCondition) error
 		// An inbox edit can move an independent job onto a conversation after
 		// the read above. Refuse that changed destination rather than cancelling
 		// a thread wake without recording the human's authority.
-		if cond.RequireLive {
-			row, err = e.store.CancelIndependentScheduleIfLive(id, row.Kind, row.ThreadID)
+		if cond.CheckProject || cond.RequireLive {
+			row, err = e.store.CancelIndependentScheduleGuarded(id, row.Kind, row.ThreadID, cond.CheckProject, cond.ProjectID, cond.RequireLive)
 		} else {
 			row, err = e.store.CancelIndependentScheduleAtDestination(id, row.Kind, row.ThreadID)
 		}
