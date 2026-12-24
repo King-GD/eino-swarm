@@ -1757,7 +1757,8 @@ configuration form or a visible server address, explicit login intent, and
 opening Phone without rewriting an existing self-hosted address. Its
 pending-draft case asserts settings-save-before-login order and that a later
 non-remote edit omits remote while the enabled Gateway account and custom
-server stay in configuration.
+server stay in configuration. Both the normal and recovery paths wait for the
+last settings PUT after closing the dialog and verify its exact preference text.
 `settings-dialog.test.tsx` also checks the pending-write/login barrier,
 remote-only adoption, reopening across a late reply, and explicit recovery when
 both login acknowledgement and configuration read-back fail.
@@ -6332,7 +6333,10 @@ A definite `temporary_mac_app` response also withdraws an existing offer.
 `internal/update/mac_location_test.go` checks direct paths, aliases, cached
 offers and a bundle redirected during the feed request. No temporary
 installation may acquire a lock or start a download. The API and desktop
-E2E tests cover a stale confirmation and the manual reopening instructions. The UI
+E2E tests cover a stale confirmation and the manual reopening instructions.
+Windows restart instructions survive the composer restoring focus on reload.
+Clicking outside or pressing Escape still dismisses them without another install.
+The UI
 tests also retain the confirmed version after install failure so Retry installs
 it directly, keep a progress-query failure separate from the pending install
 result, ignore stale progress, and render actual byte counts with a percentage

@@ -109,7 +109,9 @@ test("explicit Phone sign-in flushes an older draft and later edits omit remote"
   await phone.getByRole("tab", { name: "Personality", exact: true }).click()
   await phone.getByLabel("Personal preferences").fill("Later edit keeps the account")
   await phone.getByRole("button", { name: "Back to app", exact: true }).click()
-  expect(account.patches).toHaveLength(2)
+  // Closing the dialog can precede Playwright delivering the final PUT to the route.
+  await expect.poll(() => account.patches.length).toBe(2)
+  expect(account.patches[1]).toMatchObject({ personality: { instructions: "Later edit keeps the account" } })
   expect(account.patches[1]).not.toHaveProperty("remote")
   expect(account.writes).toEqual([])
   expect(account.starts).toEqual([{ enable_account: true }])
@@ -139,7 +141,9 @@ test("uncertain account configuration has an explicit read-only recovery", async
   await expect(phone.getByLabel("Personal preferences")).toHaveValue("Independent recovery draft")
   await phone.getByLabel("Personal preferences").fill("Next edit retains account")
   await phone.getByRole("button", { name: "Back to app", exact: true }).click()
-  expect(account.patches).toHaveLength(2)
+  // Closing the dialog can precede Playwright delivering the final PUT to the route.
+  await expect.poll(() => account.patches.length).toBe(2)
+  expect(account.patches[1]).toMatchObject({ personality: { instructions: "Next edit retains account" } })
   expect(account.patches[1]).not.toHaveProperty("remote")
   expect(account.starts).toEqual([{ enable_account: true }])
   expect(account.writes).toEqual([])
