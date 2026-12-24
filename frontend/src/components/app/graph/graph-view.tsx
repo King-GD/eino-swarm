@@ -357,7 +357,13 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
     })
     drawState.current.icons = icons
     let pointerInside = false
-    const entered = () => { pointerInside = true }
+    const entered = () => {
+      if (pointerInside) return
+      pointerInside = true
+      // ForceGraph remembers the last hit outside the canvas. Reset it on
+      // entry so a direct return to the same node emits onNodeHover again.
+      graphRef.current?.enablePointerInteraction(false).enablePointerInteraction(true)
+    }
     const left = () => {
       pointerInside = false
       if (!drawState.current.hovered && !anchorRef.current) return
