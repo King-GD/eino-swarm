@@ -1,3 +1,4 @@
+import { duckdbEn } from "../../../frontend/src/lib/messages-duckdb"
 import { translationFailureEn } from "../../../frontend/src/lib/translation-failure"
 import { verificationEn } from "../../../frontend/src/lib/answer-verification"
 import { scheduledResultEn } from "../../../frontend/src/lib/scheduled-result-notice"
@@ -239,6 +240,7 @@ export const en = {
   "files.play": "Play",
   "files.videoError": "This video could not be played. You can still download it.",
   "files.updatePC": "This PC version does not support phone files yet. Update the PC first.",
+  ...duckdbEn,
   "files.tooLarge": "File exceeds the phone read limit (32 MB).",
   "files.download": "Download",
   "files.downloadQueued": "The file will download when loading finishes.",

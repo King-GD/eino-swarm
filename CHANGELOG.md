@@ -11,6 +11,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Schedule list and detail responses expose the current result or wake
   conversation and indicate when execution is in progress.
 
+- Open DuckDB files in Files on desktop and Web or Outputs on a paired
+  phone. Choose a stored table, inspect column types and page through rows
+  without installing a database client.
+
 - Desktop and Web can pin standalone conversations above the Conversations list.
   Each pin keeps its regular list position, and the section folds independently
   of pinned project topics.

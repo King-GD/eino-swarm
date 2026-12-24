@@ -11063,6 +11063,15 @@ same-size rewrite with a distinct modification time, a missing revision, root
 drift, abort during final progress, and unmount between listing pages. Check
 both the returned bytes and whether any further RPC was sent.
 
+The DuckDB cases in `frontend/e2e/file-preview.spec.ts` and
+`mobile/e2e/file-preview-controls.spec.ts` exercise the bundled worker against
+real database bytes. The fixtures can be regenerated in an empty directory
+using `frontend/e2e/fixtures/preview-duckdb.sql` with DuckDB 2.0.1. Cover both
+storage formats, scoped byte ranges, table and page changes, quoted identifiers,
+exact large integers, NULL, empty tables, excluded views, refresh, malformed
+input and unchanged downloads. The component tests also check delayed pages,
+failed queries, timeout, retry and disposal.
+
 The audio cases in `frontend/e2e/file-preview.spec.ts` and
 `mobile/e2e/file-preview-controls.spec.ts` open a four-second PCM WAV from
 the file list and verify metadata, actual playback, close while playing, and

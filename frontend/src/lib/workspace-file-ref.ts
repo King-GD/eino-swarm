@@ -1,3 +1,4 @@
+import { isDatabasePath } from "./documents/kind"
 import { previewMedia } from "./audio-preview"
 
 /** A fragment, not a custom protocol: the markdown renderer drops unknown
@@ -29,7 +30,7 @@ export function workspaceFileFromHref(href: string | null | undefined): string |
 }
 
 function previewableFileName(name: string): boolean {
-  return PREVIEW_NAME.test(name) || Boolean(previewMedia(name))
+  return isDatabasePath(name) || PREVIEW_NAME.test(name) || Boolean(previewMedia(name))
 }
 
 /** A single relative workspace file, or null when the text is not one. */

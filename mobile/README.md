@@ -644,6 +644,13 @@ Office and EPUB documents. HTML artifacts render in an isolated frame. SVG stays
 source text and MDX components never execute. Unknown text stays plain. Text over
 256 Ki characters stays complete but skips document parsing and syntax colors.
 PNG, JPEG, GIF and WebP can be previewed up to the 32 MiB phone read limit.
+For a DuckDB database (`.duckdb`, `.ddb` or `.db`) up to 32 MiB, choose a
+stored table to see column types and browse 50 rows per page. The phone
+reads the saved file locally in read-only mode. Tap a long value to expand it.
+Save a complete, unencrypted database first.
+The [same display limits](../docs/USAGE.md#files-and-the-workspace)
+apply on desktop and phone. Download keeps the original bytes.
+
 Document previews are limited to 8 MiB. For supported audio and video files,
 including M4A and MP4, tap **Play** to stream through the paired PC connection.
 You can pause or seek while it plays. Media playback works above the 32 MiB

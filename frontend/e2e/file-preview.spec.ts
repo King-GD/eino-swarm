@@ -105,6 +105,62 @@ test("renders a CSV file as a table", async ({ page }, info) => {
   await expect(preview.locator("pre")).toHaveText(source)
 })
 
+test("browses DuckDB tables over byte ranges without executing views", async ({ page }, info) => {
+  const fixture = readFileSync(new URL("./fixtures/preview.duckdb", import.meta.url))
+  const name = "orders #1.DUCKDB"
+  const { tree, threadId, path } = await workspace(page, info.title, name, fixture)
+  const ranges: (string | undefined)[] = []
+  page.context().on("request", (request) => {
+    if (request.method() === "GET" && request.url().includes("/download/")) ranges.push(request.headers().range)
+  })
+  await tree.getByRole("treeitem", { name, exact: true }).click()
+  const preview = page.getByTestId("file-preview")
+  const table = preview.getByRole("combobox", { name: "Table" })
+  await expect(table.locator("option")).toHaveText(["main.records", "main.vacant", 'other.schema.quoted"table'])
+  await expect(preview.getByRole("columnheader").filter({ hasText: "BIGINT" })).toContainText("id")
+  await expect(preview.getByRole("cell", { name: "9007199254740993" })).toBeVisible()
+  await expect(preview.getByText("<em>数据</em>")).toBeVisible()
+  await expect(preview.getByRole("cell", { name: "NULL" })).toHaveCount(50)
+  const longValue = preview.getByText("x".repeat(512) + "…").first()
+  await expect(longValue).toBeVisible()
+  writeFileSync(info.outputPath("duckdb.png"), await page.screenshot(), { mode: 0o600 })
+  const collapsed = await longValue.evaluate((el) => el.clientHeight)
+  await longValue.click()
+  await expect.poll(() => longValue.evaluate((el) => el.clientHeight)).toBeGreaterThan(collapsed)
+  await preview.getByRole("button", { name: "Next page" }).click()
+  await expect(preview.getByText("item 52")).toBeVisible()
+  await expect(preview.getByRole("button", { name: "Next page" })).toBeDisabled()
+  await preview.getByRole("button", { name: "Previous page" }).click()
+  await expect(preview.getByText("<em>数据</em>")).toBeVisible()
+  await table.selectOption({ label: "main.vacant" })
+  await expect(preview.getByText("This table is empty.")).toBeVisible()
+  await expect(preview.getByText("DECIMAL(10,2)")).toBeVisible()
+  await table.selectOption({ index: 2 })
+  await expect(preview.getByText("2025-04-02")).toBeVisible()
+  await preview.getByRole("button", { name: "Refresh" }).click()
+  await expect(preview.getByText("<em>数据</em>")).toBeVisible()
+  expect(ranges.length).toBeGreaterThan(2)
+  expect(ranges.every((value) => value?.startsWith("bytes="))).toBe(true)
+  const download = await page.request.get(`/api/threads/${threadId}/download/${path.split("/").map(encodeURIComponent).join("/")}`)
+  expect((await download.body()).equals(fixture)).toBe(true)
+})
+
+test("opens a legacy DuckDB database without stored tables in a narrow window", async ({ page }, info) => {
+  const fixture = readFileSync(new URL("./fixtures/preview-empty.duckdb", import.meta.url))
+  await page.setViewportSize({ width: 1024, height: 720 })
+  const { tree } = await workspace(page, info.title, "empty.db", fixture)
+  await tree.getByRole("treeitem", { name: "empty.db", exact: true }).click()
+  await expect(page.getByTestId("file-preview").getByText("No stored tables in this database.")).toBeVisible()
+})
+
+test("retains download for an invalid DuckDB file", async ({ page }, info) => {
+  const { tree } = await workspace(page, info.title, "broken.duckdb", Buffer.from("12345678DUCKinvalid"))
+  await tree.getByRole("treeitem", { name: "broken.duckdb", exact: true }).click()
+  const preview = page.getByTestId("file-preview")
+  await expect(preview.getByRole("alert")).toContainText("DuckDB")
+  await expect(preview.getByRole("link", { name: "Download" })).toBeVisible()
+})
+
 test("renders a DOCX heading", async ({ page }, info) => {
   const bytes = Buffer.from(zipStore([{
     name: "word/document.xml",

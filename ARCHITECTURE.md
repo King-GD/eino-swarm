@@ -45,6 +45,16 @@ The explicit project file scope resolves the currently selected project's
 directory and never grants mutation. Legacy conversations retain the old
 workspace resolver.
 
+DuckDB previews run in one disposable Web Worker per open selection. The
+browser loads the bundled DuckDB-Wasm runtime on demand. It registers the
+selected file under a fixed name, using the scoped same-origin download URL
+for PC range reads or a copy of the paired phone's assembled file bytes.
+The worker attaches it read-only with extension auto-install, autoload,
+persistent browser storage and spill disabled. External access is restricted
+to the registered name and the engine's journal existence check. The client
+queries only catalogued base tables and bounds the returned page before
+Arrow conversion. Closing or refreshing the preview terminates its worker.
+
 Workspace audio and video preview uses the platform media decoder. PC clients
 use Range on the same-origin workspace attachment route. A paired phone serves
 the decoder from a temporary phone-local URL and translates its requested byte

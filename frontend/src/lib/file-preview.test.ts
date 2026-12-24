@@ -17,6 +17,28 @@ function read(path = "notes.md", signal = new AbortController().signal) {
 }
 
 describe("workspace file preview", () => {
+  it("probes only the DuckDB header and preserves scoped URLs for range reads", async () => {
+    const location = { scope: "project" as const, root: "selected" }
+    const url = api.downloadURL("thread_1", "目录/a #?.DUCKDB", location)
+    const fetch = vi.fn().mockResolvedValue(new Response("12345678DUCK", { status: 206 }))
+    vi.stubGlobal("fetch", fetch)
+    expect(await readFilePreview("thread_1", "目录/a #?.DUCKDB", new AbortController().signal, location))
+      .toEqual({ kind: "duckdb", url })
+    expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ headers: { Range: "bytes=0-11" } }))
+  })
+
+  it("cancels a server response that ignores the database range", async () => {
+    const { response } = serve("12345678DUCK")
+    const cancel = vi.spyOn(response.body!, "cancel")
+    expect(await read("other.ddb")).toEqual({ kind: "download", reason: "unsupported" })
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it("does not treat an unrelated .db as a DuckDB file", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("SQLite forma", { status: 206 })))
+    expect(await read("other.db")).toEqual({ kind: "download", reason: "unsupported" })
+  })
+
   it("reads Unicode markdown through the encoded attachment URL", async () => {
     const { fetch } = serve("# 文件\n\nhello", { "content-type": "application/octet-stream" })
     const signal = new AbortController().signal
