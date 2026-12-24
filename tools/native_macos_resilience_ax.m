@@ -824,7 +824,7 @@ int main(int argc, const char **argv) { @autoreleasepool {
         @"window_id": native[0][(__bridge id)kCGWindowNumber], @"identity": identity(pid)} mutableCopy];
     if ([action isEqual:@"snapshot"] && value.length) {
         NSUInteger matches;
-        result[@"button_ready"] = @(pressButton(buttons, value, &matches) != nil);
+        result[@"button_ready"] = pressButton(buttons, value, &matches) != nil ? @YES : @NO;
     }
     if ([action isEqual:@"fill"] || [action isEqual:@"press"] || [action isEqual:@"select-thread"]) {
         NSRunningApplication *running = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
