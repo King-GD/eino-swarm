@@ -1,7 +1,7 @@
 {
   "name": "zwai-mobile",
   "private": true,
-  "version": "0.2.15",
+  "version": "0.2.16",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -24,6 +24,7 @@
     "@capacitor/camera": "^7.0.2",
     "@capacitor/core": "7.6.11",
     "@capacitor/ios": "7.6.11",
+    "@duckdb/duckdb-wasm": "1.33.1-dev136.0",
     "@noble/ciphers": "^2.1.1",
     "@noble/curves": "^2.0.1",
     "@noble/hashes": "^2.0.1",

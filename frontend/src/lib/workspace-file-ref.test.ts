@@ -6,6 +6,9 @@ describe("workspace file paths in an answer", () => {
   it("accepts a relative previewable file and a bare name", () => {
     expect(workspaceFilePath("report/list/out.md")).toBe("report/list/out.md")
     expect(workspaceFilePath("./report/list/out.md")).toBe("report/list/out.md")
+    expect(workspaceFilePath("results/rows.DUCKDB")).toBe("results/rows.DUCKDB")
+    expect(workspaceFilePath("rows.ddb")).toBe("rows.ddb")
+    expect(workspaceFilePath("rows.duckdb.wal")).toBeNull()
     expect(workspaceFilePath("rows.tsv")).toBe("rows.tsv")
     expect(workspaceFilePath("报告/清单.md")).toBe("报告/清单.md")
     expect(workspaceFilePath("shot.png")).toBe("shot.png")

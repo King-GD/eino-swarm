@@ -1757,7 +1757,8 @@ configuration form or a visible server address, explicit login intent, and
 opening Phone without rewriting an existing self-hosted address. Its
 pending-draft case asserts settings-save-before-login order and that a later
 non-remote edit omits remote while the enabled Gateway account and custom
-server stay in configuration.
+server stay in configuration. Both the normal and recovery paths wait for the
+last settings PUT after closing the dialog and verify its exact preference text.
 `settings-dialog.test.tsx` also checks the pending-write/login barrier,
 remote-only adoption, reopening across a late reply, and explicit recovery when
 both login acknowledgement and configuration read-back fail.
@@ -6332,7 +6333,10 @@ A definite `temporary_mac_app` response also withdraws an existing offer.
 `internal/update/mac_location_test.go` checks direct paths, aliases, cached
 offers and a bundle redirected during the feed request. No temporary
 installation may acquire a lock or start a download. The API and desktop
-E2E tests cover a stale confirmation and the manual reopening instructions. The UI
+E2E tests cover a stale confirmation and the manual reopening instructions.
+Windows restart instructions survive the composer restoring focus on reload.
+Clicking outside or pressing Escape still dismisses them without another install.
+The UI
 tests also retain the confirmed version after install failure so Retry installs
 it directly, keep a progress-query failure separate from the pending install
 result, ignore stale progress, and render actual byte counts with a percentage
@@ -11062,6 +11066,15 @@ tests and phone `remote-files`, `media-range` and `file-browser` suites. Force a
 same-size rewrite with a distinct modification time, a missing revision, root
 drift, abort during final progress, and unmount between listing pages. Check
 both the returned bytes and whether any further RPC was sent.
+
+The DuckDB cases in `frontend/e2e/file-preview.spec.ts` and
+`mobile/e2e/file-preview-controls.spec.ts` exercise the bundled worker against
+real database bytes. The fixtures can be regenerated in an empty directory
+using `frontend/e2e/fixtures/preview-duckdb.sql` with DuckDB 2.0.1. Cover both
+storage formats, scoped byte ranges, table and page changes, quoted identifiers,
+exact large integers, NULL, empty tables, excluded views, refresh, malformed
+input and unchanged downloads. The component tests also check delayed pages,
+failed queries, timeout, retry and disposal.
 
 The audio cases in `frontend/e2e/file-preview.spec.ts` and
 `mobile/e2e/file-preview-controls.spec.ts` open a four-second PCM WAV from

@@ -487,6 +487,13 @@ test("Windows observes an accepted restart after reload and explains recovery wh
   expect(polls).toBe(finalPolls)
 
   await page.reload()
+  const composer = page.getByTestId("composer-input")
+  await expect(composer).toBeFocused()
   await expect(popover.getByRole("status")).toHaveText(instruction)
+  // The popover registers its outside-pointer listener on the next timer tick.
+  await page.clock.resume()
+  await composer.click()
+  await expect(popover).toHaveCount(0)
+  await expect(composer).toBeFocused()
   expect(installs).toBe(1)
 })

@@ -188,7 +188,8 @@ one engine per data directory. Closing a window does not stop a running turn.
 
 New project conversations have their own `.zwai-tasks/<thread>/` under the
 project workdir. Open **Files** to see deliverables first, or switch to
-**Project folder** for shared files. See [Files and the workspace](docs/USAGE.md#files-and-the-workspace).
+**Project folder** for shared files. Open a DuckDB file and select a table
+to browse its rows and column types. See [Files and the workspace](docs/USAGE.md#files-and-the-workspace).
 The desktop and web project editor saves only the settings you change.
 
 Settings → Backup and `zwai backup` / `zwai restore` write a `.zwai-backup`

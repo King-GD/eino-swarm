@@ -138,6 +138,13 @@ describe("phone workspace files", () => {
     expect(previewKind("screen.mp4", "video/mp4", 100)).toBe("download")
   })
 
+  it("recognizes DuckDB within the paired file limit", () => {
+    const header = new TextEncoder().encode("12345678DUCK")
+    expect(previewKind("orders.DUCKDB", "application/octet-stream", 10 << 20, header)).toBe("duckdb")
+    expect(previewKind("orders.ddb", "application/octet-stream", maxPhoneFileBytes + 1, header)).toBe("download")
+    expect(previewKind("orders.db", "application/octet-stream", 10, header.slice(0, 10))).toBe("download")
+  })
+
   it("never renders agent HTML or SVG as same-origin markup", () => {
     expect(previewKind("index.html", "text/html", 10)).toBe("text")
     expect(previewKind("table.tsv", "application/octet-stream", 10)).toBe("text")

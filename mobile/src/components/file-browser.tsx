@@ -11,6 +11,7 @@ import { installAndroidBack } from "@/lib/android-back"
 import { t } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
 import { listWorkspaceView, previewKind, readWorkspaceFile, RemoteFileError } from "@/lib/remote-files"
+import { DuckDBPreview } from "../../../frontend/src/components/app/duckdb-preview"
 import { FilePreviewMedia } from "../../../frontend/src/components/app/file-preview-media"
 import { PhoneMediaPreview } from "@/components/phone-media-preview"
 import { audioPreviewMime, previewMedia } from "../../../frontend/src/lib/audio-preview"
@@ -183,7 +184,7 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
       onSlow: () => setProgress((current) => current && { ...current, waiting: true }),
     }, selected.location).then(({ bytes, mime }) => {
       if (signal.aborted) return
-      const kind = previewKind(selected.name, mime, bytes.length)
+      const kind = previewKind(selected.name, mime, bytes.length, bytes)
       const safeMime = kind === "audio" ? audioPreviewMime(selected.name, mime)
         : kind === "image" || kind === "pdf" ? mime : "application/octet-stream"
       url = URL.createObjectURL(new Blob([bytes], { type: safeMime }))
@@ -315,6 +316,7 @@ export function FileBrowser({ link, threadId, onClose, status, running, covered 
             {file?.kind === "text" && (isHtmlPreviewPath(selected.path) || tableDelimiter(selected.path)) ? <PhoneRichPreview key={file.url} link={link} threadId={threadId} path={selected.path} text={file.text} bytes={file.bytes} location={selected.location} /> : null}
             {file?.kind === "text" && !isHtmlPreviewPath(selected.path) && !tableDelimiter(selected.path) ? <TextFilePreview key={file.url} path={selected.path} text={file.text} /> : null}
             {file?.kind === "document" ? <PhoneRichPreview key={file.url} link={link} threadId={threadId} path={selected.path} text="" bytes={file.bytes} /> : null}
+            {file?.kind === "duckdb" ? <DuckDBPreview key={file.url} source={file.bytes} t={t} /> : null}
             {file?.kind === "image" ? <ImageFilePreview key={file.url} src={file.url} name={selected.name} /> : null}
             {media ? <PhoneMediaPreview key={JSON.stringify([threadId, selected.path, selected.location])} link={link} threadId={threadId}
               path={selected.path} name={selected.name} location={selected.location} media={media} /> : null}

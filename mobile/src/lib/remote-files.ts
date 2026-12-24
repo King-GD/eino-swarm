@@ -2,7 +2,7 @@ import type { RemoteLink } from "./link"
 import type { RPCOptions } from "./client"
 import { OpFileChunk, OpFiles, OpGeneratedImageChunk, OpGoalVerificationReceipt, OpInputImageChunk, type RemoteRequest, type WorkspaceFile } from "./rpc"
 import type { GoalVerification } from "../../../frontend/src/lib/goal-verification"
-import { documentFormat } from "../../../frontend/src/lib/documents/kind"
+import { documentFormat, hasDuckDBHeader, isDatabasePath } from "../../../frontend/src/lib/documents/kind"
 import { audioPreviewMime } from "../../../frontend/src/lib/audio-preview"
 import type { FileLocation, FileView } from "../../../frontend/src/lib/types"
 
@@ -218,9 +218,12 @@ function base64Bytes(data: string): Uint8Array {
   return out
 }
 
-export type PreviewKind = "text" | "image" | "audio" | "pdf" | "download" | "document"
+export type PreviewKind = "text" | "image" | "audio" | "pdf" | "download" | "document" | "duckdb"
 
-export function previewKind(name: string, mime: string, size: number): PreviewKind {
+export function previewKind(name: string, mime: string, size: number, bytes?: Uint8Array): PreviewKind {
+  if (isDatabasePath(name)) {
+    return size <= maxPhoneFileBytes && bytes && hasDuckDBHeader(bytes) ? "duckdb" : "download"
+  }
   if (documentFormat(name)) return size <= maxInlinePreviewBytes ? "document" : "download"
   const kind = mime.toLowerCase()
   if (audioPreviewMime(name, kind)) return size <= maxPhoneFileBytes ? "audio" : "download"

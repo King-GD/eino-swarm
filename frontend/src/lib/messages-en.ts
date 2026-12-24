@@ -1,3 +1,4 @@
+import { duckdbEn } from "./messages-duckdb"
 import { translationFailureEn } from "./translation-failure"
 import { scheduledResultEn } from "./scheduled-result-notice"
 import { conversationExportEn } from "./messages-conversation-export"
@@ -406,6 +407,7 @@ export const en = {
   "files.loadingDir": "Loading this directory…",
   "files.emptyFile": "This file is empty.",
   "files.invalidImage": "This image could not be displayed.",
+  ...duckdbEn,
   "files.tooLarge": "This file exceeds the 8 MiB preview limit.",
   "files.unsupported": "Preview is unavailable for this file type or encoding.",
   "files.audioError": "This audio file could not be played.",

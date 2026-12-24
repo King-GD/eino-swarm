@@ -2,6 +2,7 @@ import { AtSign, Download, FileText, FolderOpen, Loader2, Maximize2, RefreshCw, 
 import { useMemo, useState } from "react"
 
 import { CopyButton } from "@/components/app/copy-button"
+import { DuckDBPreview } from "@/components/app/duckdb-preview"
 import { FilePreviewMedia } from "@/components/app/file-preview-media"
 import { HtmlFilePreview, PackageFilePreview, TableFilePreview } from "@/components/app/document-preview"
 import { MemoMarkdown } from "@/components/app/markdown"
@@ -66,7 +67,7 @@ export function FilePreviewPane({
   const html = file?.kind === "text" && isHtmlPreviewPath(path) && file.text !== ""
   const delimiter = file?.kind === "text" && file.text !== "" ? tableDelimiter(path) : undefined
   const source = file?.kind === "text" && file.text !== "" && !(html && mode === "preview") && !(delimiter && mode === "preview") && !(markdown && mode === "preview")
-  const fill = file?.kind === "image" || (html && mode === "preview") || (file?.kind === "document" && file.format === "epub")
+  const fill = file?.kind === "duckdb" || file?.kind === "image" || (html && mode === "preview") || (file?.kind === "document" && file.format === "epub")
   const name = path.slice(path.lastIndexOf("/") + 1)
   const showDownload = !desktopShell()
 
@@ -155,6 +156,7 @@ export function FilePreviewPane({
         {file?.kind === "image" && url ? <FilePreviewImage key={url} src={url} name={name} /> : null}
         {(media || file?.kind === "audio") && url ? <FilePreviewMedia key={key} kind={media?.kind ?? "audio"} src={url} name={name} playLabel={t("files.play")}
           errorMessage={t(media?.kind === "video" ? "files.videoError" : "files.audioError")} /> : null}
+        {file?.kind === "duckdb" ? <DuckDBPreview key={key} source={file.url} t={t} /> : null}
         {file?.kind === "document" ? <PackageFilePreview key={`${path}:${file.bytes.byteLength}`} format={file.format} bytes={file.bytes} /> : null}
         {file?.kind === "text" ? (
           file.text === "" ? <p className="text-sm text-muted-foreground">{t("files.emptyFile")}</p> : html && mode === "preview" ? (
