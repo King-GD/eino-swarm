@@ -27,9 +27,7 @@ func TestHeadlessHTTPLoginPublishesOnlyValidatedPublicLink(t *testing.T) {
 			}))
 			origin = gateway.URL
 			defer gateway.Close()
-			h.app.Config.Remote.HubURL = origin
-			h.app.Config.Remote.Enabled = false
-			h.app.Config.Remote.AuthMode = "independent"
+			configureLoginGateway(t, h, origin, config.RemoteAuthIndependent, false)
 			h.json(http.MethodPost, "/api/remote/login", map[string]any{"enable_account": true}, http.StatusAccepted)
 			deadline := time.Now().Add(3 * time.Second)
 			var login map[string]any

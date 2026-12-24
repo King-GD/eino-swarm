@@ -80,11 +80,7 @@ func TestRemoteOfferMintsAScannablePNG(t *testing.T) {
 	}
 
 	h := newHarness(t)
-	if err := h.app.Config.Update(func(c *config.Config) error { c.Remote.AuthMode = config.RemoteAuthIndependent; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	h.app.Config.Remote.Enabled = true
-	h.app.Config.Remote.HubURL = srv.URL
+	configureLoginGateway(t, h, srv.URL, config.RemoteAuthIndependent, true)
 	if err := h.app.Config.WriteHostToken(token); err != nil {
 		t.Fatal(err)
 	}
