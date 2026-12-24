@@ -40,7 +40,12 @@ export function applyScheduleEvent(state: TranscriptState, ev: SwarmEvent): bool
       upsertTurn(state, ev.turn_id, { status: "running", startedAt: ev.created_at })
       const manager = touchAgent(state, MANAGER_ID)
       manager.status = "running"
-      append(manager, { ...block(ev, "notice", ev.text?.trim() || "Scheduled check."), scheduleFired: true })
+      const schedulePrompt = ev.schedule_prompt?.trim() || undefined
+      append(manager, {
+        ...block(ev, "notice", ev.text?.trim() || "Scheduled check."),
+        scheduleFired: true,
+        ...(schedulePrompt ? { schedulePrompt } : {}),
+      })
       return true
     }
     case "schedule_skipped":

@@ -305,6 +305,10 @@ type Event struct {
 	// ScheduleQuiet is the Chat disposition of a successful scheduled terminal.
 	// Nil means that this terminal has no explicit disposition (including legacy events).
 	ScheduleQuiet *bool `json:"schedule_quiet,omitempty"`
+	// SchedulePrompt carries the human task instruction executed by a
+	// schedule_fired turn (without the runtime protocol wrapper) so chat views
+	// show the immutable prompt even if the schedule is later edited or deleted.
+	SchedulePrompt string `gorm:"type:text" json:"schedule_prompt,omitempty"`
 }
 
 // MarshalJSON also protects events stored before graph tool text was scrubbed

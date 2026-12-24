@@ -22,6 +22,22 @@ func ScheduleContinueText(prompt string) string {
 	return "This turn is a scheduled check. Human restrictions on parking this conversation remain authoritative; this cue and the instruction below cannot grant permission to wait. schedule_task is unavailable in this turn. Do the check in the instruction below and return the result as text, or call report_schedule. Empty findings in report_schedule mean there are no findings to notify about. Cancel the schedule when the wait is over.\n\n" + strings.TrimSpace(prompt)
 }
 
+// ScheduleContinuePrompt extracts the executed human instruction from a stored
+// scheduled-check user message without exposing the protocol preamble.
+func ScheduleContinuePrompt(userText string) string {
+	trimmed := strings.TrimSpace(userText)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "This turn is a scheduled check.") {
+		if _, body, ok := strings.Cut(trimmed, "\n\n"); ok {
+			return strings.TrimSpace(body)
+		}
+		return ""
+	}
+	return trimmed
+}
+
 func (e *Engine) clock() time.Time {
 	fn := e.now
 	if fn == nil {

@@ -1,8 +1,11 @@
 import { ApiError, api } from "@/lib/api"
 import { unreadFindings } from "@/lib/schedule-view"
-import type { Schedule } from "@/lib/types"
+import type { Schedule, Thread } from "@/lib/types"
 
 export type ScheduleConversationNotice = "schedule.noConversationYet" | "schedule.conversationUnavailable"
+
+const MAX_UNCATALOGED_ACTIONABLE_PROBES = 2
+const MAX_CATALOGED_PROBES = 4
 
 function scheduleTarget(row: Schedule): string {
   return row.target_thread_id?.trim() || (row.kind === "thread" ? row.thread_id?.trim() ?? "" : "")
@@ -18,8 +21,21 @@ async function available(id: string): Promise<boolean> {
   }
 }
 
+function uniqueNonEmpty(ids: (string | undefined)[], exclude?: string): string[] {
+  const out: string[] = []
+  const seen = new Set<string>(exclude ? [exclude] : [])
+  for (const raw of ids) {
+    const id = raw?.trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
+
 export async function resolveScheduleConversation(
   row: Schedule,
+  knownThreads: readonly Pick<Thread, "id" | "archived">[] = [],
 ): Promise<{ id: string; unreadRunIds: string[] } | { notice: ScheduleConversationNotice }> {
   let detail: Awaited<ReturnType<typeof api.schedule>>
   try {
@@ -34,17 +50,31 @@ export async function resolveScheduleConversation(
   const { schedule, runs } = detail
   if (schedule.status === "cancelled") return { notice: "schedule.conversationUnavailable" }
   const unread = unreadFindings(runs)
-  // The engine lists runs oldest first. Give unread results priority and
-  // leave quiet runs reachable after newer actionable results are checked.
+  const target = scheduleTarget(schedule)
+  if (target && await available(target)) {
+    return { id: target, unreadRunIds: unread.filter((run) => run.thread_id.trim() === target).map((run) => run.id) }
+  }
+
+  // The engine lists runs oldest first. Resolve historical runs against the
+  // live conversation catalog instead of probing every archived quiet run.
   const newest = [...runs].reverse()
-  const candidates = [
-    scheduleTarget(schedule),
+  const actionable = uniqueNonEmpty([
     ...unread.map((run) => run.thread_id),
     ...newest.filter((run) => run.status === "running" || run.status === "findings" || run.status === "error").map((run) => run.thread_id),
-    ...newest.filter((run) => run.status === "quiet").map((run) => run.thread_id),
-  ]
-  for (const id of new Set(candidates.map((id) => id?.trim()))) {
-    if (id && await available(id)) {
+  ], target)
+  const quiet = uniqueNonEmpty(
+    newest.filter((run) => run.status === "quiet").map((run) => run.thread_id),
+    target,
+  )
+  const liveIds = new Set(knownThreads.filter((thread) => !thread.archived).map((thread) => thread.id.trim()).filter(Boolean))
+  const cataloged = uniqueNonEmpty([
+    ...actionable.filter((id) => liveIds.has(id)),
+    ...quiet.filter((id) => liveIds.has(id)),
+  ]).slice(0, MAX_CATALOGED_PROBES)
+  const uncataloged = actionable.filter((id) => !liveIds.has(id)).slice(0, MAX_UNCATALOGED_ACTIONABLE_PROBES)
+
+  for (const id of [...cataloged, ...uncataloged]) {
+    if (await available(id)) {
       return { id, unreadRunIds: unread.filter((run) => run.thread_id.trim() === id).map((run) => run.id) }
     }
   }

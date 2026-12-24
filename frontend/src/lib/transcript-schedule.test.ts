@@ -21,6 +21,7 @@ function ev(partial: Partial<SwarmEvent> & { kind: string }): SwarmEvent {
     role: partial.role,
     text: partial.text,
     schedule_quiet: partial.schedule_quiet,
+    schedule_prompt: partial.schedule_prompt,
     tool_call_id: partial.tool_call_id,
     err: partial.err,
     images: partial.images,
@@ -390,5 +391,21 @@ describe("scheduled-task transcript notices", () => {
     expect(blocks[0].text).toBe("Scheduled check.")
     expect(state.quietTurns ?? []).not.toContain("tn_f")
     expect(state.turns.find((t) => t.id === "tn_f")?.quiet).not.toBe(true)
+  })
+
+  it("retains each schedule_fired event's immutable schedule_prompt snapshot on its notice block", () => {
+    const state = fold([
+      ev({ kind: "schedule_fired", turn_id: "tn_1", text: "Scheduled check.", schedule_prompt: "  Check build queue.  " }),
+      ev({ kind: "done", turn_id: "tn_1", text: "Build queue green." }),
+      ev({ kind: "schedule_fired", turn_id: "tn_2", text: "Scheduled check.", schedule_prompt: "Check release tags." }),
+      ev({ kind: "done", turn_id: "tn_2", text: "No new tags." }),
+      ev({ kind: "schedule_fired", turn_id: "tn_3", text: "Scheduled check.", schedule_prompt: "   " }),
+    ])
+    const fired = manager(state).blocks.filter((b) => b.scheduleFired)
+    expect(fired.map((b) => ({ turnId: b.turnId, prompt: b.schedulePrompt }))).toEqual([
+      { turnId: "tn_1", prompt: "Check build queue." },
+      { turnId: "tn_2", prompt: "Check release tags." },
+      { turnId: "tn_3", prompt: undefined },
+    ])
   })
 })

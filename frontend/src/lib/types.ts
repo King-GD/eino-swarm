@@ -107,6 +107,8 @@ export interface SwarmEvent {
   tool_call_id?: string
   /** Chat disposition on a scheduled turn's successful terminal event. */
   schedule_quiet?: boolean
+  /** Immutable human task prompt executed by a schedule_fired turn. */
+  schedule_prompt?: string
   err?: string
   /** Pasted vision inputs. Handles, not pixels — the bytes live under GET
    *  /input-images/:image_id. */

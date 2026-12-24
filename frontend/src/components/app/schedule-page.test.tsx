@@ -264,6 +264,17 @@ describe("Scheduled task table", () => {
     expect(fake.marked.mock.calls).toEqual([["earlier-result"]])
   })
 
+  it("bounds historical lookup without probing hundreds of archived quiet runs", async () => {
+    fake.runs = Array.from({ length: 500 }, (_, i) =>
+      run(`quiet_${i}`, `th_quiet_${i}`, { status: "quiet", unread: false }),
+    )
+    renderPage([wait({ run_count: 500 })])
+    fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
+    expect(await screen.findByRole("status")).toHaveTextContent("No conversation is available for this task.")
+    expect(api.thread).not.toHaveBeenCalled()
+    expect(openThread).not.toHaveBeenCalled()
+  })
+
   it("shows lookup failures on the page, with no navigation", async () => {
     vi.mocked(api.schedule).mockRejectedValueOnce(new Error("Unable to load this task"))
     renderPage([wait({ run_count: 1 })])

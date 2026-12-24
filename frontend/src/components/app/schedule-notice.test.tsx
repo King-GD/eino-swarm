@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { ScheduleNotice } from "./schedule-notice"
-import type { Block } from "@/lib/transcript"
+import { MANAGER_ID, emptyTranscript, reduceEvents, type Block } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 
 function notice(partial: Partial<Block> = {}): Block {
@@ -191,7 +191,7 @@ describe("ScheduleNotice", () => {
     expect(screen.queryByRole("button", { name: "Run now" })).toBeNull()
   })
 
-  it("shows the scheduled task instruction extracted from the turn wrapper or schedule source", () => {
+  it("renders the immutable prompt recorded on the schedule_fired event and never substitutes an edited schedule", () => {
     useApp.setState({
       activeId: "th_sched",
       turns: [
@@ -199,7 +199,8 @@ describe("ScheduleNotice", () => {
           id: "tn_hist",
           thread_id: "th_sched",
           seq: 1,
-          user_text: "This turn is a scheduled check. Cancel the schedule when the wait is over.\n\nCollect the daily metrics summary.",
+          // Matches ListTurnOpenings, which blanks user_text on scheduled turns.
+          user_text: "",
           final: "",
           provider_id: "p1",
           model: "m1",
@@ -234,7 +235,7 @@ describe("ScheduleNotice", () => {
           provider_id: "",
           model: "",
           title: "Daily metrics",
-          prompt: "Send live daily metrics summary.",
+          prompt: "Edited later prompt that must not replace historical runs.",
           delay_s: 0,
           every_s: 0,
           cron: "0 9 * * *",
@@ -248,35 +249,37 @@ describe("ScheduleNotice", () => {
         },
       ],
     })
-    const { rerender } = render(
-      <ScheduleNotice
-        block={notice({
-          turnId: "tn_hist",
-          text: "Scheduled check.",
-          detail: undefined,
-          scheduleFired: true,
-          at: "2026-12-23T10:26:00.000Z",
-        })}
-      />,
-    )
+    const state = reduceEvents(emptyTranscript(), [
+      {
+        thread_id: "th_sched",
+        turn_id: "tn_hist",
+        seq: 1,
+        kind: "schedule_fired",
+        agent_id: MANAGER_ID,
+        text: "Scheduled check.",
+        schedule_prompt: "Collect the daily metrics summary.",
+        created_at: "2026-12-23T10:26:00.000Z",
+      },
+      {
+        thread_id: "th_sched",
+        turn_id: "tn_legacy",
+        seq: 2,
+        kind: "schedule_fired",
+        agent_id: MANAGER_ID,
+        text: "Scheduled check.",
+        created_at: "2026-12-23T10:27:00.000Z",
+      },
+    ])
+    const [recorded, legacy] = state.agents[MANAGER_ID].blocks
+    const { rerender } = render(<ScheduleNotice block={recorded} />)
     expect(screen.getByTestId("schedule-fired-prompt")).toHaveTextContent(
       "Collect the daily metrics summary.",
     )
-    expect(screen.getByTestId("schedule-notice").textContent).not.toMatch(/This turn is a scheduled check/)
+    expect(screen.getByTestId("schedule-notice").textContent).not.toMatch(/Edited later prompt/)
 
-    rerender(
-      <ScheduleNotice
-        block={notice({
-          turnId: "tn_live",
-          text: "Scheduled check.",
-          detail: undefined,
-          scheduleFired: true,
-          at: "2026-12-23T10:27:00.000Z",
-        })}
-      />,
-    )
-    expect(screen.getByTestId("schedule-fired-prompt")).toHaveTextContent(
-      "Send live daily metrics summary.",
-    )
+    // A legacy event with no recorded schedule_prompt must not substitute the edited schedule prompt.
+    rerender(<ScheduleNotice block={legacy} />)
+    expect(screen.queryByTestId("schedule-fired-prompt")).toBeNull()
+    expect(screen.getByTestId("schedule-notice").textContent).not.toMatch(/Edited later prompt/)
   })
 })

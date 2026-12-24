@@ -857,3 +857,69 @@ func TestFireDueOnAClosedStoreIsANoop(t *testing.T) {
 	e.startScheduledTurn(*sch, delaySpec, clk.Now(), th.ID)
 	e.fireStandalone(*sch, spec, clk.Now())
 }
+
+func TestScheduleFiredRecordsImmutablePromptSnapshot(t *testing.T) {
+	e := newTestEngine(t)
+	th, err := e.CreateThread("Scheduled thread", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstPrompt := "Check service health and report anomalies."
+	secondPrompt := "Summarize nightly backup verification."
+	sch, err := e.CreateSchedule(ScheduleInput{
+		Kind: store.ScheduleThread, ThreadID: th.ID,
+		Title: "Health check", Prompt: firstPrompt, EveryS: 60,
+		CreatedBy: store.ScheduleCreatedHuman,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn1, err := e.RunScheduleNow(sch.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForScheduleRun(t, e, turn1.ScheduleRunID)
+	e.runtimeFor(th.ID).waitIdle(5 * time.Second)
+
+	if _, err := e.PatchScheduleFields(sch.ID, ScheduleFields{Prompt: &secondPrompt}); err != nil {
+		t.Fatal(err)
+	}
+	turn2, err := e.RunScheduleNow(sch.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForScheduleRun(t, e, turn2.ScheduleRunID)
+	e.runtimeFor(th.ID).waitIdle(5 * time.Second)
+
+	// Reopening via ListTurnOpenings still omits protocol user_text, while
+	// ListClientEvents returns each turn's immutable schedule_prompt snapshot.
+	openings, err := e.Store().ListTurnOpenings(th.ID)
+	if err != nil || len(openings) != 2 || openings[0].UserText != "" || openings[1].UserText != "" {
+		t.Fatalf("openings=%+v err=%v", openings, err)
+	}
+	events, err := e.Store().ListClientEvents(th.ID, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fired []store.Event
+	for _, ev := range events {
+		if ev.Kind == KindScheduleFired {
+			fired = append(fired, ev)
+		}
+	}
+	if len(fired) != 2 {
+		t.Fatalf("fired events=%d, want 2", len(fired))
+	}
+	if fired[0].TurnID != turn1.ID || fired[0].SchedulePrompt != firstPrompt || strings.Contains(fired[0].SchedulePrompt, "This turn is a scheduled check.") {
+		t.Fatalf("first fired snapshot=%+v, want %q", fired[0], firstPrompt)
+	}
+	if fired[1].TurnID != turn2.ID || fired[1].SchedulePrompt != secondPrompt {
+		t.Fatalf("second fired snapshot=%+v, want %q", fired[1], secondPrompt)
+	}
+	if got := ScheduleContinuePrompt("This turn is a scheduled check. Protocol without body."); got != "" {
+		t.Fatalf("protocol-only cue leaked %q", got)
+	}
+	if got := ScheduleContinuePrompt("Direct instruction"); got != "Direct instruction" {
+		t.Fatalf("direct prompt=%q", got)
+	}
+}

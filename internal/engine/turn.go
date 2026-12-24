@@ -461,7 +461,8 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 					Kind: KindGoalContinued, AgentID: swarm.DefaultManagerID, Text: goalContinuedNotice})
 			} else if turn.ScheduleContinue {
 				e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
-					Kind: KindScheduleFired, AgentID: swarm.DefaultManagerID, Text: scheduleFiredNotice})
+					Kind: KindScheduleFired, AgentID: swarm.DefaultManagerID, Text: scheduleFiredNotice,
+					SchedulePrompt: ScheduleContinuePrompt(turn.UserText)})
 			} else if strings.TrimSpace(turn.UserText) != "" || len(images) > 0 {
 				e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
 					Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: turn.UserText, Images: images})
@@ -483,7 +484,8 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 			Kind: KindGoalContinued, AgentID: swarm.DefaultManagerID, Text: goalContinuedNotice})
 	} else if turn.ScheduleContinue {
 		e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
-			Kind: KindScheduleFired, AgentID: swarm.DefaultManagerID, Text: scheduleFiredNotice})
+			Kind: KindScheduleFired, AgentID: swarm.DefaultManagerID, Text: scheduleFiredNotice,
+			SchedulePrompt: ScheduleContinuePrompt(turn.UserText)})
 	} else if !rt.recordingPlanImplement() && !turn.UserEventStored {
 		e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
 			Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: turn.UserText, Images: images})

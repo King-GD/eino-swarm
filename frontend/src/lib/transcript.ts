@@ -92,6 +92,7 @@ export interface Block {
   goalVerification?: GoalVerification
   /** The firing receipt identifies a scheduled result outside its folded process. */
   scheduleFired?: boolean
+  schedulePrompt?: string
   /** Incoming peer messages belong to the conversation even during a quiet check. */
   peerTask?: { threadId?: string; turnId?: string; body: string }
   /** Only successful/in-flight compaction receives secondary status styling. */

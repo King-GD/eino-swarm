@@ -65,7 +65,7 @@ export function SchedulePage() {
     setNotice(undefined)
     state.setError(undefined)
     try {
-      const result = await resolveScheduleConversation(row)
+      const result = await resolveScheduleConversation(row, state.threads)
       if (!canNavigate(request)) return
       if ("id" in result) {
         void state.openThread(result.id)

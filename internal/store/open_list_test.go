@@ -119,6 +119,7 @@ func TestConversationReadsLeaveRestartCheckpointBodiesUnread(t *testing.T) {
 		{ThreadID: th.ID, Kind: "engine_restart_checkpoint", AgentID: "manager", Text: body},
 		{ThreadID: th.ID, Kind: "tool_result", AgentID: "manager", Text: visible},
 		{ThreadID: th.ID, Kind: "scheduled_tool_prose_rejected", AgentID: "manager", MessageID: "rejected", Text: "unexecuted markup"},
+		{ThreadID: th.ID, Kind: "schedule_fired", AgentID: "manager", Text: "Scheduled check.", SchedulePrompt: "Collect daily metrics."},
 	}
 	for i := range rows {
 		if err := s.AppendEvent(&rows[i]); err != nil {
@@ -154,6 +155,9 @@ func TestConversationReadsLeaveRestartCheckpointBodiesUnread(t *testing.T) {
 		}
 		if page[2].Text != "" || page[2].Seq != rows[2].Seq || page[2].MessageID != rows[2].MessageID || page[2].Kind != rows[2].Kind {
 			t.Fatalf("rejected output escaped Trace or lost its identity: %+v", page[2])
+		}
+		if page[3].Kind != "schedule_fired" || page[3].Text != "Scheduled check." || page[3].SchedulePrompt != "Collect daily metrics." {
+			t.Fatalf("schedule_fired lost immutable prompt: %+v", page[3])
 		}
 	}
 	stored, err := s.ListEvents(th.ID, 0, 0)

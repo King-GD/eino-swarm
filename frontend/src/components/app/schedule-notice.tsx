@@ -22,16 +22,6 @@ export function isScheduleNotice(block: Block): boolean {
   )
 }
 
-const SCHEDULE_CHECK_PREFIX = "This turn is a scheduled check."
-
-export function extractScheduledPrompt(userText?: string): string {
-  const raw = (userText ?? "").trim()
-  if (!raw || !raw.startsWith(SCHEDULE_CHECK_PREFIX)) return ""
-  const sep = raw.indexOf("\n\n")
-  if (sep < 0) return ""
-  return raw.slice(sep + 2).trim()
-}
-
 function formatFiredTime(iso?: string): string {
   const raw = iso?.trim()
   if (!raw) return ""
@@ -63,34 +53,13 @@ export function ScheduleNotice({
   const row = useApp((s) =>
     id ? s.schedules.find((item) => item.id === id) : undefined,
   )
-  const firedPrompt = useApp((s) => {
-    const turn = block.turnId ? s.turns.find((item) => item.id === block.turnId) : undefined
-    const fromTurn = extractScheduledPrompt(turn?.user_text)
-    if (fromTurn) return fromTurn
-    const byId = id ? s.schedules.find((item) => item.id === id) : undefined
-    if (byId?.prompt?.trim()) return byId.prompt.trim()
-    const activeId = s.activeId
-    if (!activeId) return ""
-    const activeThread = s.threads.find((item) => item.id === activeId)
-    const sourceId = activeThread?.schedule_source?.schedule_id?.trim()
-    if (sourceId) {
-      const fromSource = s.schedules.find((item) => item.id === sourceId)?.prompt?.trim()
-      if (fromSource) return fromSource
-    }
-    const threadWaits = s.schedules.filter(
-      (item) => item.kind === "thread" && item.thread_id === activeId && item.status === "active",
-    )
-    if (threadWaits.length === 1 && threadWaits[0].prompt?.trim()) {
-      return threadWaits[0].prompt.trim()
-    }
-    return ""
-  })
   if (block.quiet || !block.text) return null
   const armed = block.text === "A wait is armed." && Boolean(id)
   const live = armed && (!row || row.status === "active")
   const fired = !live && (Boolean(block.scheduleFired) || block.text === "Scheduled check.")
   if (fired) {
     const firedAt = formatFiredTime(block.at)
+    const firedPrompt = block.schedulePrompt?.trim() || ""
     if (firedPrompt) {
       return (
         <div
