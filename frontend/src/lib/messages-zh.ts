@@ -306,6 +306,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "sideChat.resize": "调整侧聊宽度",
   "sideChat.model": "侧聊模型",
   "sideChat.followModel": "跟随任务模型",
+  "sideChat.readOnly": "仅只读",
+  "sideChat.readOnlyHint": "侧聊仅基于当前任务上下文回答问题，不修改文件、不运行命令，也不会打断主任务。",
   "sideChat.questionTooLong": "问题太长，请缩短后发送。",
   "sideChat.openUnavailable": "请先选中一个对话，并处理侧聊中已有的草稿。",
   "slash.side": "临时提问，任务继续运行",

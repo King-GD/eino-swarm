@@ -9,6 +9,7 @@ import { useSideChat } from "@/store/app-side-chat"
 afterEach(() => {
   cleanup()
   useSideChat.getState().close()
+  useApp.setState({ locale: "en", palette: "zwai", meta: undefined, models: [] })
   vi.restoreAllMocks()
 })
 
@@ -99,4 +100,44 @@ it("limits requests by UTF-8 size and retains only the four most recent pairs in
   expect(new TextEncoder().encode(request.quote).length).toBeLessThanOrEqual(4096)
   expect(request.history?.map(({ question }) => question)).toEqual(["Question 2", "Question 3", "Question 4", "Question 5"])
   expect(useSideChat.getState().session?.exchanges).toHaveLength(6)
+})
+
+it("shares the main composer shell, embeds quotes, honors palette/model policy, and closes the model menu before the panel on Escape", () => {
+  const onClose = vi.fn()
+  type AppMeta = ReturnType<typeof useApp.getState>["meta"]
+  useApp.setState({
+    locale: "zh",
+    palette: "fofa",
+    meta: { product_mode: "fofa" } as unknown as AppMeta,
+    models: [{ id: "m1", provider_id: "p1", provider_label: "Provider", model: "demo", label: "Demo Model", ready: true }],
+  })
+  useSideChat.getState().open("task", { quote: "Selected finding" })
+  const { container, rerender } = render(<SideChat threadId="task" onClose={onClose} />)
+
+  const box = container.querySelector("[data-composer-box]")
+  expect(box).toBeTruthy()
+  expect(box?.contains(screen.getByTestId("side-chat-quote"))).toBe(true)
+  expect(container.querySelector("form")?.className).not.toContain("border-t")
+  expect(screen.getByText("仅只读").closest("[data-slot='side-chat-readonly']")).toHaveAttribute("tabindex", "0")
+  expect(screen.queryByRole("button", { name: "侧聊模型" })).toBeNull()
+  const send = screen.getByRole("button", { name: "发送侧聊问题" })
+  expect(send).toHaveClass("wb-submit")
+  expect(send.querySelector(".wb-submit-icon")).toBeTruthy()
+
+  // Configurable models show the picker and Escape closes the open menu without closing side chat.
+  act(() => {
+    useApp.setState({
+      palette: "zwai",
+      meta: { product_mode: "zwai", model_policy: { mode: "local", configurable: true } } as unknown as AppMeta,
+    })
+  })
+  rerender(<SideChat threadId="task" onClose={onClose} />)
+  const picker = screen.getByRole("button", { name: "侧聊模型" })
+  fireEvent.click(picker)
+  expect(box).toHaveAttribute("data-menu-open", "model")
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "侧聊问题" }), { key: "Escape" })
+  expect(onClose).not.toHaveBeenCalled()
+  expect(box).not.toHaveAttribute("data-menu-open")
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "侧聊问题" }), { key: "Escape" })
+  expect(onClose).toHaveBeenCalledTimes(1)
 })

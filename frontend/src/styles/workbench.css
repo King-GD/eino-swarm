@@ -217,6 +217,41 @@ html[data-palette=fofa] [data-composer-box] > .composer-toolbar {
   padding-right: 18px;
   padding-bottom: 10px;
 }
+/* Side chat shares the main composer shell and keeps a single-row toolbar across narrow widths. */
+[data-slot="side-chat-stage"] {
+  --composer-fade-overhang: 24px;
+  container-type: inline-size;
+}
+[data-slot="side-chat-stage"] .composer-slab {
+  background: hsl(var(--card));
+}
+[data-slot="side-chat-stage"] .composer-fade {
+  background: linear-gradient(to top, hsl(var(--card)) 0%, hsl(var(--card) / 0) 100%);
+}
+@container (max-width: 340px) {
+  [data-slot="side-chat-stage"] [data-slot="side-chat-readonly-label"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  [data-slot="side-chat-stage"] [data-slot="side-chat-readonly"] {
+    padding-inline: 6px;
+  }
+}
+@container (max-width: 300px) {
+  [data-slot="side-chat-stage"] [data-slot="side-chat-status"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  [data-slot="side-chat-stage"] .wb-composer-actions > .relative:has(> .composer-picker) {
+    min-width: 4.5rem;
+  }
+}
 .wb-composer-actions > .relative:has(> .composer-picker) {
   display: flex; align-items: center; justify-content: flex-end;
   contain: inline-size; min-width: 6rem; flex: 1 1 auto; max-width: 14rem;
