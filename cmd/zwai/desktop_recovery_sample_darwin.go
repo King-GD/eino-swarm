@@ -11,25 +11,36 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/desktop"
 )
 
-func collectDesktopRecoveryResources(engineURL string) *desktop.RecoveryResources {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
+const desktopRecoverySampleWait = 2 * time.Second
+
+// Start the budget before dispatch. Reserve time for reaping top and writing
+// the journal before the reporter stops waiting for the sample.
+func desktopRecoverySampleContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), desktopRecoverySampleWait-500*time.Millisecond)
+}
+
+func collectDesktopRecoveryResources(ctx context.Context, engineURL string) *desktop.RecoveryResources {
 	cpu := make(chan string, 1)
 	go func() {
 		output, err := exec.CommandContext(ctx, "/usr/bin/top", "-l", "2", "-s", "1", "-n", "0").Output()
-		usage := "unavailable"
-		if err == nil {
-			for _, line := range strings.Split(string(output), "\n") {
-				if strings.HasPrefix(line, "CPU usage: ") {
-					usage = strings.TrimSpace(strings.TrimPrefix(line, "CPU usage: "))
-				}
-			}
-		}
-		cpu <- usage
+		cpu <- desktopHostCPU(output, err)
 	}()
 	resources := probeDesktopRecoveryEngine(ctx, engineURL)
 	resources.HostCPU = <-cpu
 	return resources
+}
+
+func desktopHostCPU(output []byte, err error) string {
+	if err != nil {
+		return "unavailable"
+	}
+	usage := "unavailable"
+	for _, line := range strings.Split(string(output), "\n") {
+		if value, found := strings.CutPrefix(line, "CPU usage: "); found && strings.TrimSpace(value) != "" {
+			usage = strings.TrimSpace(value)
+		}
+	}
+	return usage
 }
 
 func probeDesktopRecoveryEngine(ctx context.Context, engineURL string) *desktop.RecoveryResources {

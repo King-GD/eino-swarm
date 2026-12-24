@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/desktop"
 )
@@ -84,5 +85,32 @@ func TestRecoveryEngineProbeDistinguishesResponseFromTimeout(t *testing.T) {
 				t.Fatalf("unexpected evidence: %+v", got)
 			}
 		})
+	}
+}
+
+func TestRecoverySamplingReservesTimeForJournal(t *testing.T) {
+	ctx, cancel := desktopRecoverySampleContext()
+	defer cancel()
+	deadline, ok := ctx.Deadline()
+	if !ok || time.Until(deadline) > desktopRecoverySampleWait-500*time.Millisecond {
+		t.Fatal("resource collection can exhaust the whole journal wait")
+	}
+	cancel()
+	engine := httptest.NewServer(http.NotFoundHandler())
+	defer engine.Close()
+	got := collectDesktopRecoveryResources(ctx, engine.URL)
+	if got.HostCPU != "unavailable" || got.EngineHTTP != "unavailable" {
+		t.Fatalf("cancelled collection claimed a reading: %+v", got)
+	}
+}
+
+func TestDesktopHostCPUUsesLastCompleteReading(t *testing.T) {
+	output := []byte("CPU usage: first\nLoad Avg: other\nCPU usage: last  \n")
+	if got := desktopHostCPU(output, nil); got != "last" {
+		t.Fatalf("last reading = %q", got)
+	}
+	if desktopHostCPU(output, context.DeadlineExceeded) != "unavailable" ||
+		desktopHostCPU([]byte("CPU usage:  \n"), nil) != "unavailable" {
+		t.Fatal("partial or empty sample was reported as a CPU reading")
 	}
 }

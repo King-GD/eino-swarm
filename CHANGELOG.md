@@ -46,6 +46,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   and replay status so wrapped toolbar controls stay consistently left-aligned
   without leaving a wide gap on the first row.
 
+- On macOS, slow CPU sampling now leaves time to save the engine response
+  in the local recovery journal before the window exits.
+
 - Windows keeps manual restart instructions visible when the message box
   regains focus after a reload.
 
