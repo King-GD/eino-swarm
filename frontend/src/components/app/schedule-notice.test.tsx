@@ -191,7 +191,7 @@ describe("ScheduleNotice", () => {
     expect(screen.queryByRole("button", { name: "Run now" })).toBeNull()
   })
 
-  it("shows the scheduled task instruction extracted from the turn wrapper or schedule source", () => {
+  it("shows the scheduled task instruction only when the historical turn contains it", () => {
     useApp.setState({
       activeId: "th_sched",
       turns: [
@@ -275,8 +275,6 @@ describe("ScheduleNotice", () => {
         })}
       />,
     )
-    expect(screen.getByTestId("schedule-fired-prompt")).toHaveTextContent(
-      "Send live daily metrics summary.",
-    )
+    expect(screen.queryByTestId("schedule-fired-prompt")).toBeNull()
   })
 })

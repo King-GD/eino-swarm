@@ -65,25 +65,7 @@ export function ScheduleNotice({
   )
   const firedPrompt = useApp((s) => {
     const turn = block.turnId ? s.turns.find((item) => item.id === block.turnId) : undefined
-    const fromTurn = extractScheduledPrompt(turn?.user_text)
-    if (fromTurn) return fromTurn
-    const byId = id ? s.schedules.find((item) => item.id === id) : undefined
-    if (byId?.prompt?.trim()) return byId.prompt.trim()
-    const activeId = s.activeId
-    if (!activeId) return ""
-    const activeThread = s.threads.find((item) => item.id === activeId)
-    const sourceId = activeThread?.schedule_source?.schedule_id?.trim()
-    if (sourceId) {
-      const fromSource = s.schedules.find((item) => item.id === sourceId)?.prompt?.trim()
-      if (fromSource) return fromSource
-    }
-    const threadWaits = s.schedules.filter(
-      (item) => item.kind === "thread" && item.thread_id === activeId && item.status === "active",
-    )
-    if (threadWaits.length === 1 && threadWaits[0].prompt?.trim()) {
-      return threadWaits[0].prompt.trim()
-    }
-    return ""
+    return extractScheduledPrompt(turn?.user_text)
   })
   if (block.quiet || !block.text) return null
   const armed = block.text === "A wait is armed." && Boolean(id)

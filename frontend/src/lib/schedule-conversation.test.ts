@@ -1,0 +1,68 @@
+import { describe, expect, it, vi } from "vitest"
+
+import type { Schedule } from "@/lib/types"
+import { resolveScheduleConversation } from "./schedule-conversation"
+
+const fake = vi.hoisted(() => ({
+  threads: [] as Array<{ id: string; archived: boolean }>,
+  runs: [] as Array<{ id: string; thread_id: string; status: string; unread: boolean }>,
+}))
+
+vi.mock("@/lib/api", () => {
+  class ApiError extends Error {
+    constructor(readonly message: string, readonly status: number) {
+      super(message)
+    }
+  }
+  return {
+    ApiError,
+    api: {
+      schedule: async () => ({
+        schedule: { ...schedule(), run_count: fake.runs.length },
+        runs: fake.runs,
+      }),
+      threads: async () => fake.threads,
+    },
+  }
+})
+
+function schedule(): Schedule {
+  return {
+    id: "sch_1",
+    kind: "standalone",
+    origin_thread_id: "",
+    thread_id: "",
+    project_id: "",
+    provider_id: "",
+    model: "",
+    title: "Periodic check",
+    prompt: "Continue the wait.",
+    delay_s: 0,
+    every_s: 60,
+    cron: "",
+    status: "active",
+    next_run_at: "2026-09-19T04:00:00.000Z",
+    run_count: 0,
+    max_runs: 0,
+    created_by: "manager",
+    created_at: "2026-09-19T00:00:00.000Z",
+    updated_at: "2026-09-19T00:00:00.000Z",
+  }
+}
+
+describe("resolveScheduleConversation", () => {
+  it("checks quiet-only history in one batch and preserves a surviving result", async () => {
+    fake.threads = [{ id: "thread_999", archived: false }]
+    fake.runs = Array.from({ length: 1000 }, (_, index) => ({
+      id: `run_${index}`,
+      thread_id: `thread_${index}`,
+      status: "quiet",
+      unread: false,
+    }))
+
+    await expect(resolveScheduleConversation(schedule())).resolves.toEqual({
+      id: "thread_999",
+      unreadRunIds: [],
+    })
+  })
+})

@@ -20,6 +20,7 @@ const fake = vi.hoisted(() => ({
   patchFail: false,
   marked: [] as string[],
   listFail: false,
+  listGate: undefined as Promise<void> | undefined,
 }))
 
 vi.mock("@/lib/api", () => {
@@ -58,6 +59,7 @@ vi.mock("@/lib/api", () => {
       files: async () => ({ workspace: "/tmp/ws", files: [] }),
       followups: async () => [],
       schedules: async () => {
+        if (fake.listGate) await fake.listGate
         fake.listed += 1
         if (fake.listFail) throw new Error("offline")
         return { schedules: fake.rows, unread: fake.unread }
@@ -147,6 +149,7 @@ beforeEach(() => {
   fake.runFail = ""
   fake.marked = []
   fake.listFail = false
+  fake.listGate = undefined
   useApp.setState({
     threads: [],
     activeId: undefined,
@@ -234,6 +237,23 @@ describe("schedule store", () => {
       id: "tn_1", thread_id: "th_result",
     })
     expect(useApp.getState().activeId).toBe("th_old")
+  })
+
+  it("returns the accepted turn before the schedule refresh completes", async () => {
+    await useApp.getState().refreshSchedules()
+    let release!: () => void
+    fake.listGate = new Promise<void>((resolve) => { release = resolve })
+    let settled = false
+    const run = useApp.getState().runScheduleNow("sch_1").then((turn) => {
+      settled = true
+      return turn
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(settled).toBe(true)
+    await expect(run).resolves.toMatchObject({ id: "tn_1", thread_id: "th_result" })
+    release()
+    fake.listGate = undefined
   })
 
   it("paints the open conversation running when run-now fires a thread wake", async () => {

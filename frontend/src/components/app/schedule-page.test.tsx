@@ -25,7 +25,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       schedule: fake.rows.find((row) => row.id === id)!,
       runs: fake.runs.filter((run) => run.schedule_id === id),
     })),
-    threads: vi.fn(async () => []),
+    threads: vi.fn(async () => useApp.getState().threads),
     thread: vi.fn(async (id: string) => {
       const thread = useApp.getState().threads.find((thread) => thread.id === id)
       if (!thread) throw new ApiError("Gone", 404)
@@ -228,15 +228,15 @@ describe("Scheduled task table", () => {
 
   it.each(["deleted", "archived"])("rejects a stale %s target and uses a surviving manual quiet conversation", async (status) => {
     const stale = { id: "stale", archived: false } as Thread
-    useApp.setState({ threads: [stale, { id: "quiet", archived: false } as Thread] })
-    if (status === "deleted") vi.mocked(api.thread).mockRejectedValueOnce(new ApiError("Gone", 404))
-    else vi.mocked(api.thread).mockResolvedValueOnce({ thread: { ...stale, archived: true }, status: { running: false } })
+    useApp.setState({ threads: status === "deleted"
+      ? [{ id: "quiet", archived: false } as Thread]
+      : [stale, { id: "quiet", archived: false } as Thread] })
+    if (status === "archived") useApp.setState({ threads: [{ ...stale, archived: true }, { id: "quiet", archived: false } as Thread] })
     fake.runs = [run("removed", "stale"), run("quiet-run", "quiet", { status: "quiet", unread: false })]
     renderPage([wait({ target_thread_id: "stale", run_count: 2 })])
     fireEvent.click(screen.getByRole("button", { name: "Periodic check" }))
     await waitFor(() => expect(openThread).toHaveBeenCalledExactlyOnceWith("quiet"))
-    expect(api.thread).toHaveBeenNthCalledWith(1, "stale")
-    expect(api.thread).toHaveBeenNthCalledWith(2, "quiet")
+    expect(api.threads).toHaveBeenCalledOnce()
     expect(fake.marked).not.toHaveBeenCalled()
   })
 

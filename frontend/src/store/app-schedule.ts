@@ -217,7 +217,7 @@ export function scheduleActions(
           }))
         }
         const turn = await api.runSchedule(id)
-        await get().refreshSchedules()
+        void get().refreshSchedules()
         void get().refreshThreads()
         return turn
       } catch (e) {

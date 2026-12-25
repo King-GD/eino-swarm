@@ -31,15 +31,12 @@ export async function resolveScheduleConversation(
     ...newest.filter((run) => run.status === "running" || run.status === "findings" || run.status === "error").map((run) => run.thread_id),
     ...newest.filter((run) => run.status === "quiet").map((run) => run.thread_id),
   ]
+  const threads = await api.threads(false, schedule.project_id || undefined)
+  const available = new Set(threads.filter((thread) => !thread.archived).map((thread) => thread.id))
   for (const id of new Set(candidates.map((id) => id?.trim()))) {
     if (!id) continue
-    try {
-      if ((await api.thread(id)).thread.archived) continue
-      return { id, unreadRunIds: unread.filter((run) => run.thread_id.trim() === id).map((run) => run.id) }
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) continue
-      throw error
-    }
+    if (!available.has(id)) continue
+    return { id, unreadRunIds: unread.filter((run) => run.thread_id.trim() === id).map((run) => run.id) }
   }
   return { notice: schedule.kind === "standalone" && schedule.run_count === 0
     ? "schedule.noConversationYet" : "schedule.conversationUnavailable" }
