@@ -294,9 +294,13 @@ type Event struct {
 	// results and maintenance reads have no task provenance.
 	SkillRead *memory.TaskSkillRead `gorm:"serializer:json" json:"skill_read,omitempty"`
 	MessageID string                `gorm:"size:64" json:"message_id,omitempty"`
-	Err       string                `json:"err,omitempty"`
-	Images    []ImageRef            `gorm:"serializer:json" json:"images,omitempty"`
-	CreatedAt time.Time             `json:"created_at"`
+	// ReasoningSegment distinguishes incremental thinking rows that share one
+	// model-output identity across hosted-tool batches. Zero is the first
+	// segment and every legacy row; later batches increment it.
+	ReasoningSegment int        `json:"reasoning_segment,omitempty"`
+	Err              string     `json:"err,omitempty"`
+	Images           []ImageRef `gorm:"serializer:json" json:"images,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
 	// RewindTurns identifies removed turns with events before the rewind cut.
 	RewindTurns []string `gorm:"serializer:json" json:"rewind_turns,omitempty"`
 	// The navigation list has turn ordinals even when its user rows are unloaded.

@@ -416,6 +416,7 @@ func (e *Engine) closeAllRuntimes() {
 		rts = append(rts, rt)
 		delete(e.runtimes, id)
 	}
+	e.accumulators = nil
 	e.mu.Unlock()
 	for _, rt := range rts {
 		rt.close()

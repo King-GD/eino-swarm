@@ -209,7 +209,7 @@ function preserveLiveOutput(state: TranscriptState, current: TranscriptState) {
     if (previous.status !== "running" || agent?.status !== "running") continue
     for (const b of previous.blocks) {
       if (!b.streaming || !b.messageId || (b.kind !== "reasoning" && b.kind !== "answer")) continue
-      const index = agent.blocks.findIndex((stored) => stored.kind === b.kind && stored.messageId === b.messageId)
+      const index = agent.blocks.findIndex((stored) => stored.kind === b.kind && stored.messageId === b.messageId && (b.kind !== "reasoning" || (stored.reasoningSegment ?? 0) === (b.reasoningSegment ?? 0)))
       if (index === -1) {
         // A first token has an identity before it has a checkpoint. Retain it
         // unless HTTP has advanced to a different output beyond the live cursor.
@@ -218,7 +218,7 @@ function preserveLiveOutput(state: TranscriptState, current: TranscriptState) {
       replaceStreaming(agent, {
         thread_id: threadId, turn_id: b.turnId, agent_id: id, role: b.role,
         kind: b.kind === "reasoning" ? "reasoning_delta" : "delta", seq: 0,
-        text: b.text, message_id: b.messageId, created_at: b.at,
+        text: b.text, message_id: b.messageId, reasoning_segment: b.reasoningSegment, created_at: b.at,
       }, b.kind)
     }
   }

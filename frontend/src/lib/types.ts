@@ -104,6 +104,8 @@ export interface SwarmEvent {
   text?: string
   /** Identity of one model output, retained by cumulative checkpoints across manager turns. */
   message_id?: string
+  /** Incremental thinking paragraph inside one output, split at hosted-tool batches. */
+  reasoning_segment?: number
   tool_call_id?: string
   /** Chat disposition on a scheduled turn's successful terminal event. */
   schedule_quiet?: boolean

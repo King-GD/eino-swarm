@@ -3959,6 +3959,14 @@ overlap: apply a stored `(thread_id, seq)` only once, including side effects.
 `message_id` does not replace `tool_call_id` or the SSE resume cursor. Pairlink
 also preserves the optional field; clients that do not use it remain compatible.
 
+Hosted-tool turns may also carry optional `reasoning_segment` on `reasoning`
+and `reasoning_delta`. Inside one `message_id`, each Gateway tool batch flushes
+the current thinking paragraph and later thinking uses the next segment.
+Clients match both fields so collapse, refresh and phone history keep
+thinking, each cloud-tool batch and the answer in run order. Missing or zero
+segment keeps the previous `message_id` merge, including unsegmented history
+and local-tool rounds.
+
 Generation interruption `reason` is `engine_restart`, `process_exit`,
 `output_limit`, `model_error`, `model_request_blocked`, `timeout`, `cancelled`
 or `unknown`. `detail` contains the recorded cause when available. A process
@@ -3994,8 +4002,8 @@ shortening only the bounded detail text.
 | `generation_completed` | the output finished normally; closes its generation identity without completing its worker |
 | `generation_interrupted` | interrupted model output; `message_id` identifies that output and `text` is JSON `{reason,detail,recovery}` (see below). It does not mark the worker failed |
 | `generation_recovered` | the interrupted output now has an actual resumed generation; updates its recovery state without erasing the interruption or claiming task success. A worker retry of a peer reset records recovery after opening the replacement response stream. The worker generation is unchanged and the replacement output has a new message ID. |
-| `reasoning` | a durable reasoning snapshot; it may checkpoint a still-running worker output identified by `message_id` |
-| `reasoning_delta` | streamed thinking, **full text so far**, not a fragment |
+| `reasoning` | a durable reasoning snapshot; it may checkpoint a still-running worker output identified by `message_id`. After a hosted-tool batch the snapshot is the increment for that `reasoning_segment`, not the whole output |
+| `reasoning_delta` | streamed thinking for the current `reasoning_segment`, **full text so far in that paragraph**, not a fragment |
 | `delta` | streamed answer, **full text so far** |
 | `agent_message` | a completed assistant message |
 | `tool_call` | `Text` is `name(args)`, paired by `tool_call_id` |
@@ -5440,7 +5448,9 @@ provider-reported completion produces a completed status.
 
 On a Gateway Responses conversation with negotiated `tool_events_version: "2"`,
 the desktop manager requests live tool lifecycle events. These `builtin_tool`
-receipts are durable as each event arrives. The JSON has `type: "aigateway.tool"`,
+receipts are durable as each event arrives. When a call starts, the engine
+first persists the thinking that belongs before that batch, then records the
+receipt, so Trace and replay keep the causal order. The JSON has `type: "aigateway.tool"`,
 `request_id`, `id` (call ID), `tool_name` and `status`. The transcript updates
 one row per request and call. It stores the Gateway's public projection and
 the arguments explicitly marked for display. An accepted argument update sets

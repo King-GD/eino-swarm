@@ -11,6 +11,7 @@ export function block(ev: SwarmEvent, kind: BlockKind, text: string): Block {
     role: ev.role,
     text,
     messageId: ev.message_id,
+    reasoningSegment: ev.reasoning_segment,
     turnId: ev.turn_id,
     seq: ev.seq,
     at: ev.created_at,
@@ -113,7 +114,7 @@ export function replaceComplete(
 function replaceIdentified(agent: AgentState, ev: SwarmEvent, kind: "reasoning" | "answer", streaming: boolean): boolean {
   if (!ev.message_id) return false
   const blocks = agent.blocks.slice()
-  const i = blocks.findIndex((b) => b.kind === kind && b.messageId === ev.message_id)
+  const i = blocks.findIndex((b) => b.kind === kind && b.messageId === ev.message_id && sameReasoningSegment(b, ev, kind))
   const interrupted = blocks.findIndex((b) => b.generation && b.messageId === ev.message_id)
   if (interrupted !== -1) streaming = false
   const text = ev.text ?? ""
@@ -129,7 +130,7 @@ function replaceIdentified(agent: AgentState, ev: SwarmEvent, kind: "reasoning" 
   } else {
     const prev = blocks[i]
     if (ev.seq > 0 && prev.seq > ev.seq) return true
-    if (streaming && blocks.slice(i + 1).some((b) => b.kind === kind && b.messageId && b.messageId !== ev.message_id)) return true
+    if (streaming && blocks.slice(i + 1).some((b) => b.kind === kind && b.messageId && (b.messageId !== ev.message_id || !sameReasoningSegment(b, ev, kind)))) return true
     // A queued delta can arrive after a longer durable snapshot, and an HTTP
     // snapshot can lag live tokens. Neither may roll back visible content.
     if (text.length < prev.text.length) {
@@ -147,8 +148,13 @@ function replaceIdentified(agent: AgentState, ev: SwarmEvent, kind: "reasoning" 
  *  way to tell a late broadcast from new work. */
 export function supersededDelta(agent: AgentState, ev: SwarmEvent, kind: "reasoning" | "answer"): boolean {
   if (!ev.message_id) return false
-  const prev = agent.blocks.find((b) => b.kind === kind && b.messageId === ev.message_id)
+  const prev = agent.blocks.find((b) => b.kind === kind && b.messageId === ev.message_id && sameReasoningSegment(b, ev, kind))
   return Boolean(prev && prev.seq > 0 && !prev.streaming && (ev.text ?? "").length <= prev.text.length)
+}
+
+function sameReasoningSegment(block: Block, ev: SwarmEvent, kind: "reasoning" | "answer"): boolean {
+  if (kind !== "reasoning") return true
+  return (block.reasoningSegment ?? 0) === (ev.reasoning_segment ?? 0)
 }
 
 /** Exact copy of a sealed paragraph, with only tool rows after it. */

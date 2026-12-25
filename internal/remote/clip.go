@@ -97,6 +97,7 @@ func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
 		Text:                 text,
 		ToolCallID:           ev.ToolCallID,
 		MessageID:            ev.MessageID,
+		ReasoningSegment:     ev.ReasoningSegment,
 		Err:                  ev.Err,
 		HasImages:            len(ev.Images) > 0,
 		ImageIDs:             imageIDs,

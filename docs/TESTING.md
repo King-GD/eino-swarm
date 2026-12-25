@@ -11565,7 +11565,22 @@ boundary keeps merged refused-spawn calls paired without resurrecting discarded
 calls from raw Responses metadata. `internal/engine/builtin_tools_test.go` drives the
 actual Responses HTTP adapter and Eino manager: cloud and local declarations
 coexist; hosted calls never execute locally; usage, sources and attributed
-receipts persist once in the original turn. `internal/provider/gateway_tool_events_test.go`
+receipts persist once in the original turn. `internal/engine/gateway_reasoning_segments_test.go`
+drives a multi-batch hosted-tool Responses fixture and requires incremental
+`reasoning` rows with a shared `message_id` and distinct `reasoning_segment`
+values in causal order, including a late cumulative delta after the tool
+boundary, a provider snapshot that ran ahead of the notification consumer,
+and a retained worker whose segmented output continues across a replaced
+manager accumulator, including a later hosted-tool batch on that continuing
+output. A later checkpoint of that same segment replaces the
+growing paragraph on PC and phone without rewriting the first thought.
+Deleting the conversation must release that cursor. `frontend/src/lib/transcript-gateway-reasoning.test.ts` and
+`mobile/src/lib/transcript-gateway-reasoning.test.ts` replay live, collapsed
+and stored history on PC and phone, and keep unsegmented legacy rows merged.
+`frontend/e2e/work-fold.spec.ts` expands a completed hosted-tool process and
+reloads it, requiring each thinking paragraph to stay between the cloud-tool
+batches that produced it.
+`internal/provider/gateway_tool_events_test.go`
 keeps `tool_result.v2` off the live chat projection until completion, admits
 result frames up to the 32 KiB payload limit, and
 `internal/store/graph_evidence_builtin_test.go` /

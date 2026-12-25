@@ -106,6 +106,7 @@ func readResponsesStream(resp *http.Response, state *responsesStreamState) error
 			// The Gateway can forward empty-data heartbeats from its source.
 			// Empty frames carry no model event or event name into the next frame.
 		case frameType == gatewayToolEventType:
+			state.gatewayTools.noteReasoning(state.reasoning)
 			state.gatewayTools.accept(raw)
 		default:
 			if raw == "[DONE]" {

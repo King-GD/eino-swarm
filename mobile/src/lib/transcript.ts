@@ -66,6 +66,7 @@ export type CompactBlock = {
   turnId?: string
   agentId?: string
   messageId?: string
+  reasoningSegment?: number
   writing?: boolean
   sourceSeq?: number
   graphSource?: { threadId: string; turnId: string; seq: number; rawText: string }
@@ -218,6 +219,7 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       if (event?.type !== "aigateway.tool" || typeof event.tool_name !== "string") return blocks
       const callId = gatewayToolCallID(event.request_id, event.id)
       if (!callId) return blocks
+      settleReasoning(next)
       const index = next.findIndex((block) => block.gatewayActivity && block.turnId === ev.turn_id && block.callId === callId)
       const existing = next[index]
       const parentCallId = gatewayToolCallID(event.request_id, event.parent_call_id)

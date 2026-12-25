@@ -701,6 +701,22 @@ it("keeps a timed-out worker failed without moving Earlier or reviving it", () =
   expect(view.oldestSeq).toBe(20)
 })
 
+it("keeps a later hosted-tool thought on its own segment when older history is prepended", () => {
+  let view = applyPush(openView(detail()), ready({
+    seq: 3, more: true,
+    events: [
+      ev({ seq: 2, kind: "reasoning", message_id: "output", reasoning_segment: 0, text: "Need the first lookup." }),
+      ev({ seq: 3, kind: "builtin_tool", text: JSON.stringify({ type: "aigateway.tool", request_id: "req", id: "lookup-a", tool_name: "inventory_lookup", status: "started" }) }),
+    ],
+  }))
+  view = applyPush(view, push(ev({ seq: 0, kind: "reasoning_delta", message_id: "output", reasoning_segment: 1, text: "Need a second lookup." })))
+  view = prependOlder(view, [ev({ seq: 1, kind: "user_message", text: "look up" })], true)
+  expect(view.blocks.filter((block) => block.kind === "reasoning").map((block) => [block.text, block.reasoningSegment])).toEqual([
+    ["Need the first lookup.", 0],
+    ["Need a second lookup.", 1],
+  ])
+})
+
 it("drops a rewound running worker and does not duplicate it when Earlier arrives", () => {
   let view = applyPush(openView(detail()), ready({
     seq: 30, more: true, history_before: 20,
