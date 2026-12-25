@@ -6963,3 +6963,6 @@ First GitHub Release. Tag `v0.1.0` is `1faf1a8`.
 - Added a FOFA batch-collection/local HTTP-check example with country shading, incremental geographic markers and separate collection/check progress. No real query or public probe runs automatically.
 - Fixed task-panel ordering faults found by model checks and real-boundary regressions: hidden iframe retries, snapshot/live-update merging and deleted-instance recovery, running source write ownership, per-conversation recovery isolation and cancelled delivery of already observed HTTP results. Equivalent default-port origins now share one asset/check; known collection failures retain their recorded reason.
 - Added paired-phone task panels using the same bundled HTML/JS, full-screen touch presentation and immutable chunked Pairlink snapshots/patches. PC/conversation/database-generation changes fence old reads; hidden panes retain their iframe/zoom without restarting sources. Corrected two postal-code fallbacks that incorrectly colored unrelated map regions.
+# 2026-12-25
+
+- Answer start control now matches the compact copy action and shows its label on hover.

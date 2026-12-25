@@ -46,6 +46,7 @@ import { QueuedSteers } from "@/components/app/queued-steers"
 import { QuotedMessageBody } from "@/components/app/quoted-message"
 import { TurnNav } from "@/components/app/turn-nav"
 import { CopyButton } from "@/components/app/copy-button"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { TranscriptError } from "@/components/app/transcript-error"
 import { InputThumbs } from "@/components/app/input-thumbs"
 import { GeneratedImageCard } from "@/components/app/generated-image-card"
@@ -574,13 +575,20 @@ function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAns
           {copy}
           {copy ? <SpeechReadButton id={block.id} text={block.text} /> : null}
           {finalAnswer && longAnswer ? (
-            <Button type="button" variant="ghost" size="sm" onClick={() => {
-              onReadAnswer()
-              answerRef.current?.focus({ preventScroll: true })
-              answerRef.current?.scrollIntoView({ block: "start" })
-            }}>
-              <ArrowUpToLine aria-hidden />{t("transcript.answerStart")}
-            </Button>
+            <TooltipProvider delayDuration={200}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="ghost" size="icon-2xs" aria-label={t("transcript.answerStart")} title={t("transcript.answerStart")} className="text-muted-foreground hover:text-teal-600 dark:hover:text-teal-400" onClick={() => {
+                    onReadAnswer()
+                    answerRef.current?.focus({ preventScroll: true })
+                    answerRef.current?.scrollIntoView({ block: "start" })
+                  }}>
+                    <ArrowUpToLine aria-hidden />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t("transcript.answerStart")}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
           ) : null}
           {completion}
         </MessageMeta>
