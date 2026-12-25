@@ -75,4 +75,19 @@ describe("resolveScheduleConversation", () => {
       unreadRunIds: ["run_1"],
     })
   })
+
+  it("opens an unread historical result before the current target", async () => {
+    fake.threads = [
+      { id: "thread_target", archived: false },
+      { id: "thread_unread", archived: false },
+    ]
+    fake.runs = [
+      { id: "run_unread", thread_id: "thread_unread", status: "findings", unread: true },
+    ]
+
+    await expect(resolveScheduleConversation({ ...schedule(), target_thread_id: "thread_target" })).resolves.toEqual({
+      id: "thread_unread",
+      unreadRunIds: ["run_unread"],
+    })
+  })
 })

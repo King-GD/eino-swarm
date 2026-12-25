@@ -239,6 +239,14 @@ describe("schedule store", () => {
     expect(useApp.getState().activeId).toBe("th_old")
   })
 
+  it("loads a missing schedule before running it", async () => {
+    fake.rows = [wait()]
+    await expect(useApp.getState().runScheduleNow("sch_1")).resolves.toMatchObject({
+      id: "tn_1", thread_id: "th_result",
+    })
+    expect(fake.ran).toEqual(["sch_1"])
+  })
+
   it("returns the accepted turn before the schedule refresh completes", async () => {
     await useApp.getState().refreshSchedules()
     let release!: () => void

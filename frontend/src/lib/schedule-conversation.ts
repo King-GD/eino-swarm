@@ -26,8 +26,8 @@ export async function resolveScheduleConversation(
   // leave quiet runs reachable after newer actionable results are checked.
   const newest = [...runs].reverse()
   const candidates = [
-    scheduleTarget(schedule),
     ...unread.map((run) => run.thread_id),
+    scheduleTarget(schedule),
     ...newest.filter((run) => run.status === "running" || run.status === "findings" || run.status === "error").map((run) => run.thread_id),
     ...newest.filter((run) => run.status === "quiet").map((run) => run.thread_id),
   ]

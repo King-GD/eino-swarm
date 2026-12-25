@@ -202,17 +202,23 @@ export function scheduleActions(
     runScheduleNow: async (id) => {
       const { meta, runningNowIds } = get()
       if (meta?.startup === "restoring" || runningNowIds.has(id)) return
-      const row = get().schedules.find((schedule) => schedule.id === id)
-      if (!row || row.status !== "active" || row.running === true) return
       set({ runningNowIds: new Set(runningNowIds).add(id), error: undefined })
-      const activeId = get().activeId
-      const already = get().status.running
-      const painted = wakeTargetsOpenThread(row, activeId) && !already
+      let activeId: string | undefined
+      let painted = false
       try {
+        let row = get().schedules.find((schedule) => schedule.id === id)
+        if (!row) {
+          const detail = await api.schedule(id)
+          row = detail.schedule
+        }
+        if (!row || row.status !== "active" || row.running === true) return
+        activeId = get().activeId
+        const already = get().status.running
+        painted = wakeTargetsOpenThread(row, activeId) && !already
         if (painted && activeId) {
           set((s) => ({
             status: withRunningClock(s.status),
-            threads: setThreadRunning(s.threads, activeId, true),
+            threads: setThreadRunning(s.threads, activeId!, true),
             error: undefined,
           }))
         }
@@ -227,7 +233,7 @@ export function scheduleActions(
             status: s.activeId === activeId
               ? { running: false, goal_verification: s.status.goal_verification }
               : s.status,
-            threads: setThreadRunning(s.threads, activeId, false),
+            threads: setThreadRunning(s.threads, activeId!, false),
           }))
         }
         if (busy) {
