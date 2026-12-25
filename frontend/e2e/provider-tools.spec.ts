@@ -74,7 +74,7 @@ test("invalid JSON and a legacy protocol never silently save or discard cloud to
   }
 })
 
-test("deleting a provider also discards its JSON draft when a new provider reuses the ID", async ({ page, request }) => {
+test("deleting a provider also discards its JSON draft before a new row is added", async ({ page, request }) => {
   const { settings } = await (await request.get("/api/settings")).json()
   await request.put("/api/settings", {
     data: { models: { ...settings.models, providers: [...settings.models.providers, { ...settings.models.providers[0], id: "provider-2", label: "Second", api_mode: "responses", builtin_tools: [] }] } },
@@ -86,14 +86,14 @@ test("deleting a provider also discards its JSON draft when a new provider reuse
     await dialog.getByRole("button", { name: "Remove Second", exact: true }).click()
     await page.getByRole("button", { name: "Remove provider", exact: true }).click()
     await dialog.getByRole("button", { name: "Add a provider", exact: true }).click()
-    await expect(dialog.getByRole("button", { name: "provider-2 details", exact: true })).toBeVisible()
+    await expect(dialog.getByRole("button", { name: "provider-1 details", exact: true })).toBeVisible()
     await expect(dialog.getByLabel("Cloud built-in tools (JSON)")).toHaveValue("[]")
     await expect(dialog.getByLabel("Cloud built-in tools (JSON)")).toHaveAttribute("aria-invalid", "false")
     await expect(dialog.getByLabel("API mode", { exact: true })).toContainText("Chat Completions")
     await dialog.getByRole("button", { name: "Back to app" }).click()
     await expect(dialog).toBeHidden()
     const saved = await (await request.get("/api/settings")).json()
-    expect(saved.settings.models.providers[1].id).toBe("provider-2")
+    expect(saved.settings.models.providers[1].id).toBe("provider-1")
     expect(saved.settings.models.providers[1].builtin_tools ?? []).toEqual([])
     expect(saved.settings.models.providers[1].api_mode).toBe("chat_completions")
   } finally {

@@ -102,6 +102,8 @@ export interface Block {
   backoff?: BackoffContext
   /** One model output can span several manager turns and durable checkpoints. */
   messageId?: string
+  /** Incremental thinking paragraph inside that output, after a hosted-tool batch. */
+  reasoningSegment?: number
   historyWork?: HistoryWork
   /** Still being streamed. Complete blocks stop showing a cursor and can be
    *  collapsed. */
@@ -744,7 +746,7 @@ export function collapseLiveEvents(events: SwarmEvent[]): SwarmEvent[] {
   for (let i = events.length - 1; i >= 0; i--) {
     const ev = events[i]
     if (ev.kind === "delta" || ev.kind === "reasoning_delta") {
-      const key = `${ev.agent_id || MANAGER_ID}:${ev.kind}:${ev.message_id || ""}`
+      const key = `${ev.agent_id || MANAGER_ID}:${ev.kind}:${ev.message_id || ""}:${ev.reasoning_segment ?? 0}`
       if (seen.has(key)) continue
       seen.add(key)
     }

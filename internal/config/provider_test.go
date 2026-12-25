@@ -7,6 +7,16 @@ import (
 	"testing"
 )
 
+func TestUnusedProviderIDSkipsNamesThatAreAlreadyTaken(t *testing.T) {
+	seen := map[string]bool{"provider-1": true, "provider-2": true}
+	if got := unusedProviderID(seen, 1); got != "provider-3" {
+		t.Fatalf("unused id=%q", got)
+	}
+	if got := unusedProviderID(map[string]bool{}, 0); got != "provider-1" {
+		t.Fatalf("blank start assigned %q", got)
+	}
+}
+
 func TestProviderHelpers(t *testing.T) {
 	p := Provider{ID: "x"}
 	if p.Ready() {

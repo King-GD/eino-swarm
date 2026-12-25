@@ -38,6 +38,7 @@ import {
   OpEvent,
   OpFiles,
   OpSideChat,
+  OpSideChatHistory,
   OpFileChunk,
   OpGeneratedImageChunk,
   OpInputImageChunk,
@@ -728,6 +729,7 @@ export class MockLink {
   private listed = false
   private readonly outputFiles = mockOutputFiles()
   private watcher: Watcher | null = null
+  private readonly sideChats = new Map<string, { question: string; answer: string }[]>()
 
   constructor(private readonly host: MockHost = mockHost()) {}
 
@@ -815,8 +817,17 @@ export class MockLink {
           return this.ok({ id, ...page })
         }
         return this.ok({ id, threads: [this.host.older()], more: false, next: "" })
-      case OpSideChat:
-        return this.ok({ id, op: req.op, thread_id: thread()?.id, side_chat_answer: "See [the task result](results/report.txt)." })
+      case OpSideChat: {
+        const threadId = thread()?.id
+        const question = req.side_chat?.question ?? ""
+        const answer = "See [the task result](results/report.txt)."
+        if (threadId && question) {
+          this.sideChats.set(threadId, [...(this.sideChats.get(threadId) ?? []), { question, answer }])
+        }
+        return this.ok({ id, op: req.op, thread_id: threadId, side_chat_answer: answer })
+      }
+      case OpSideChatHistory:
+        return this.ok({ id, op: req.op, thread_id: thread()?.id, side_chat_exchanges: this.sideChats.get(thread()?.id ?? "") ?? [] })
       case OpFiles:
       case OpFileChunk:
       case OpGeneratedImageChunk:

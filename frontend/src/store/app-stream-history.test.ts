@@ -327,6 +327,24 @@ describe("stored rewind markers", () => {
 })
 
 describe("live output during a history request", () => {
+  it("keeps a later hosted-tool thought off the first stored segment after history reload", () => {
+    const cloud = (seq: number, id: string, status: string) => event(seq, "builtin_tool", JSON.stringify({
+      type: "aigateway.tool", request_id: "req", id, tool_name: "inventory_lookup", status,
+    }), { agent_id: "manager" })
+    state.transcript = applyTail("th_1", [
+      event(1, "user_message", "look up", { agent_id: "manager" }),
+      event(2, "reasoning", "Need the first lookup.", { agent_id: "manager", message_id: "output", reasoning_segment: 0 }),
+      cloud(3, "lookup-a", "started"),
+    ])
+    emit(event(0, "reasoning_delta", "Need a second lookup.", { agent_id: "manager", message_id: "output", reasoning_segment: 1 }))
+    state.transcript = prependOlder("th_1", [], state.transcript) ?? state.transcript
+    const thoughts = state.transcript.agents.manager?.blocks.filter((b) => b.kind === "reasoning") ?? []
+    expect(thoughts.map((b) => [b.text, b.reasoningSegment])).toEqual([
+      ["Need the first lookup.", 0],
+      ["Need a second lookup.", 1],
+    ])
+  })
+
   it("does not restore live text from the discarded side of a rewind", () => {
     state.transcript = applyTail("th_1", [
       event(2, "reasoning", "retained", { message_id: "output-a" }),

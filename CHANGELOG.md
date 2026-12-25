@@ -44,6 +44,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The composer tools menu list now uses the app's thin scrollbar styling instead
   of the unstyled native scrollbar.
 
+- Gateway hosted-tool turns keep thinking, each cloud-tool batch and the answer
+  in the order they ran. Later thinking no longer folds back into the first
+  thought after collapse, refresh or phone history. `message_id` still identifies
+  the model output; `reasoning_segment` distinguishes incremental paragraphs
+  inside that output. A lagged notification consumer still stores the provider's
+  complete thought before the tool batch, and a retained worker keeps that
+  segment cursor across later manager checks. Older unsegmented history and
+  local-tool turns stay as they were.
+
 - Side chat now reuses the main composer card shell without a top divider, aligns vertically with the main composer across FOFA and zwai themes, embeds selected quotes inside the card, honors the model-hiding policy, shows an explicit read-only indicator, and adapts its toolbar on a single row down to 260px.
   Escape dismisses the read-only hint while keeping the panel, draft, quote
   and history intact.
@@ -56,6 +65,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Removed auto right margins from the work-record graph toolbar scope selector
   and replay status so wrapped toolbar controls stay consistently left-aligned
   without leaving a wide gap on the first row.
+
+- Each conversation keeps one side chat. Switching away while a reply is
+  waiting, or closing and reopening the panel, restores the same questions
+  and answers instead of a blank panel.
+
+- Adding another model provider no longer reuses an existing `provider-N`
+  id, so a second endpoint is kept instead of overwriting the first.
 
 - Phone conversations now keep the final reply visible and collapse earlier
   replies, thoughts and tool calls together when a turn ends. Tap the process

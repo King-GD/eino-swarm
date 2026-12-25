@@ -3,7 +3,7 @@ import type { SelectedMessageRef } from "../../../frontend/src/lib/selection"
 import { linkFault } from "./client"
 import { t } from "./i18n"
 import type { RemoteLink } from "./link"
-import { clipSideChatQuote, requestSideChat, SideChatFailure, sideChatQuestionTooLong } from "./remote-side-chat"
+import { clipSideChatQuote, requestSideChat, requestSideChatHistory, SideChatFailure, sideChatQuestionTooLong } from "./remote-side-chat"
 import type { SideChatExchange } from "./rpc"
 
 export { SIDE_CHAT_QUESTION_BYTES, sideChatQuestionTooLong } from "./remote-side-chat"
@@ -20,9 +20,26 @@ export type SideChatSession = {
 
 type Request = { link: RemoteLink; controller: AbortController }
 
+const sideChatMemory = new Map<string, SideChatSession>()
+
+function memoryKey(owner: string, threadId: string) {
+  return `${owner}\0${threadId}`
+}
+
+function idleSession(session: SideChatSession): SideChatSession {
+  return { ...session, pending: false, partial: "" }
+}
+
+export function resetSideChatMemory() {
+  sideChatMemory.clear()
+}
+
 export function useSideChat(link: RemoteLink | null | undefined, threadId: string, owner: string) {
   const [session, setSession] = useState<SideChatSession | null>(null)
   const active = useRef<Request | null>(null)
+  const sessionRef = useRef<SideChatSession | null>(null)
+  sessionRef.current = session
+  const key = memoryKey(owner, threadId)
 
   const abandon = useCallback(() => {
     const request = active.current
@@ -31,10 +48,19 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
     return Boolean(request)
   }, [])
 
+  const remember = useCallback((next: SideChatSession | null) => {
+    if (next) sideChatMemory.set(key, idleSession(next))
+    else sideChatMemory.delete(key)
+  }, [key])
+
   useLayoutEffect(() => {
     setSession(null)
-    return () => { abandon() }
-  }, [owner, threadId, abandon])
+    return () => {
+      abandon()
+      const current = sessionRef.current
+      if (current) sideChatMemory.set(key, idleSession(current))
+    }
+  }, [owner, threadId, abandon, key])
 
   useLayoutEffect(() => {
     if (active.current && active.current.link !== link && abandon()) {
@@ -42,15 +68,36 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
     }
   }, [link, abandon])
 
+  const hydrate = () => {
+    if (!link?.alive()) return
+    void requestSideChatHistory(link, threadId).then(saved => {
+      setSession(current => {
+        if (!current) return current
+        const extras = current.exchanges.filter(row => !saved.some(item => item.question === row.question && item.answer === row.answer))
+        const next = { ...current, exchanges: saved.length ? [...saved, ...extras] : current.exchanges }
+        remember(next)
+        return next
+      })
+    }).catch(() => undefined)
+  }
+
   const open = (quote?: string, source?: SelectedMessageRef) => setSession(current => {
     if (current && (quote === undefined || current.pending)) return current
     const clipped = quote === undefined ? "" : clipSideChatQuote(quote)
     const selection = { quote: clipped, quoteSource: clipped ? source : undefined }
-    return current ? { ...current, ...selection } : {
+    const restored = current ?? sideChatMemory.get(key) ?? {
       ...selection, question: "", exchanges: [], partial: "", pending: false, error: "",
     }
+    const next = current ? { ...current, ...selection } : { ...restored, ...selection, pending: false, partial: "" }
+    remember(next)
+    hydrate()
+    return next
   })
-  const close = () => { abandon(); setSession(null) }
+  const close = () => {
+    abandon()
+    remember(sessionRef.current)
+    setSession(null)
+  }
   const cancel = () => {
     if (abandon()) setSession(current => current && { ...current, pending: false, partial: "" })
   }
@@ -69,8 +116,11 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
       }, session.quoteSource)
       if (active.current !== request) return
       if (!link.alive()) throw new SideChatFailure("side_chat_cancelled")
-      setSession(current => current && {
-        ...current, question: "", pending: false, partial: "", exchanges: [...current.exchanges, { question, answer }],
+      setSession(current => {
+        if (!current) return current
+        const next = { ...current, question: "", pending: false, partial: "", exchanges: [...current.exchanges, { question, answer }] }
+        remember(next)
+        return next
       })
     } catch (error) {
       if (active.current === request) {

@@ -898,3 +898,41 @@ test("every settings category uses one content column and fits a narrow window",
   expect(new Set(boxes.map(box => box.width)).size).toBe(1)
   await page.setViewportSize(desktop)
 })
+
+test("adding a second provider keeps the existing endpoint", async ({ page, request }) => {
+  const { settings } = await (await request.get("/api/settings")).json()
+  const first = {
+    ...settings.models.providers[0],
+    id: "provider-2",
+    label: "Local endpoint",
+    base_url: "http://127.0.0.1:9/v1",
+    model: "local-model",
+    catalog: ["local-model"],
+  }
+  await request.put("/api/settings", {
+    data: { models: { default: "provider-2", providers: [first] } },
+  })
+  try {
+    await page.goto("/")
+    await page.getByRole("button", { name: "Settings" }).click()
+    const dialog = page.getByRole("dialog")
+    await dialog.getByRole("tab", { name: "Models" }).click()
+    await dialog.getByRole("button", { name: "Add a provider" }).click()
+    await expect(dialog.getByRole("button", { name: "provider-1 details" })).toBeVisible()
+    const added = dialog.locator("#provider-details-provider-1")
+    await added.getByLabel("Provider", { exact: true }).fill("Remote endpoint")
+    await added.getByLabel("Base URL", { exact: true }).fill("http://127.0.0.1:9/v1")
+    await added.getByLabel("Default model", { exact: true }).fill("remote-model")
+    await dialog.getByRole("button", { name: "Back to app" }).click()
+    await expect(dialog).toBeHidden()
+    const saved = await (await request.get("/api/settings")).json()
+    const ids = saved.settings.models.providers.map((row: { id: string }) => row.id)
+    expect(ids).toEqual(["provider-2", "provider-1"])
+    expect(saved.settings.models.providers.map((row: { label: string }) => row.label)).toEqual([
+      "Local endpoint",
+      "Remote endpoint",
+    ])
+  } finally {
+    await request.put("/api/settings", { data: { models: settings.models } })
+  }
+})

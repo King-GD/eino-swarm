@@ -580,7 +580,9 @@ exchange, it tabs to the read-only badge and presses Escape. The hint closes,
 the badge keeps focus and the next request carries the quote and history.
 At 260px, a second Escape closes the panel. The test also opens a prefilled
 panel with `/side`, resizes it by pointer and keyboard, and dismisses the
-model menu with Escape before selecting a model.
+model menu with Escape before selecting a model. Closing and reopening the
+panel, or switching to another conversation and back, restores the same saved
+exchanges.
 Run it with a private port, data directory and output directory.
 
 ```bash
@@ -598,7 +600,7 @@ seen both stored `ask_ready` and `tool_call` events for the same thread, turn
 and call ID. They may arrive in either order. Compare the full event list
 before and after the side reply, including the original human question.
 The phone unit tests exercise pending-RPC delivery, UTF-8 and frame limits, late frames,
-metadata readiness, and temporary history. `mobile/e2e/side-chat.spec.ts`
+metadata readiness, and restoring a closed panel's saved history. `mobile/e2e/side-chat.spec.ts`
 uses a disposable loopback host and a gated SSE model fixture. Chromium and
 WebKit drive transcript selection, side cancellation and real socket
 replacement, verify the next model request's quote and history, and check
@@ -624,8 +626,9 @@ python3 tools/model_check.py --out "$PRIVATE_TLC_OUTPUT" $(python3 tools/model_c
 `models/sidechat/MobileSideChat.tla` checks phone request and link ownership,
 completed-history admission, reconnect without replay, data-generation
 boundaries, and authorization. Seeded guard removals and reachability cases
-exercise stale frames, cancellation, silent loss and retry. The existing
-desktop model checks task lifecycle isolation.
+exercise stale frames, cancellation, silent loss and retry. The desktop model
+keeps saved history across hide, navigation and reopen; `DiscardOnHide` is the
+seeded case that drops that history.
 
 ## External MCP tools (`F-176`, `C-041`)
 
@@ -9465,7 +9468,7 @@ Several things are tested here, some as pure logic and some in jsdom:
 - **`src/components/app/model-settings.tsx`**, rendered in jsdom: providers
   start as a collapsed list (name, model, default badge) so a second
   endpoint is not a wall of fields; opening a row reveals Provider / URL /
-  key / default; Add a provider appends a row and opens it; a settings
+  key / default; Add a provider appends a row with an unused id and opens it; a settings
   search that matches a field opens the matching rows. Discover fills the
   default-model dropdown from the catalog. A catalog of two names gets two
   window fields — typing one must not write the provider fallback.
@@ -11565,7 +11568,22 @@ boundary keeps merged refused-spawn calls paired without resurrecting discarded
 calls from raw Responses metadata. `internal/engine/builtin_tools_test.go` drives the
 actual Responses HTTP adapter and Eino manager: cloud and local declarations
 coexist; hosted calls never execute locally; usage, sources and attributed
-receipts persist once in the original turn. `internal/provider/gateway_tool_events_test.go`
+receipts persist once in the original turn. `internal/engine/gateway_reasoning_segments_test.go`
+drives a multi-batch hosted-tool Responses fixture and requires incremental
+`reasoning` rows with a shared `message_id` and distinct `reasoning_segment`
+values in causal order, including a late cumulative delta after the tool
+boundary, a provider snapshot that ran ahead of the notification consumer,
+and a retained worker whose segmented output continues across a replaced
+manager accumulator, including a later hosted-tool batch on that continuing
+output. A later checkpoint of that same segment replaces the
+growing paragraph on PC and phone without rewriting the first thought.
+Deleting the conversation must release that cursor. `frontend/src/lib/transcript-gateway-reasoning.test.ts` and
+`mobile/src/lib/transcript-gateway-reasoning.test.ts` replay live, collapsed
+and stored history on PC and phone, and keep unsegmented legacy rows merged.
+`frontend/e2e/work-fold.spec.ts` expands a completed hosted-tool process and
+reloads it, requiring each thinking paragraph to stay between the cloud-tool
+batches that produced it.
+`internal/provider/gateway_tool_events_test.go`
 keeps `tool_result.v2` off the live chat projection until completion, admits
 result frames up to the 32 KiB payload limit, and
 `internal/store/graph_evidence_builtin_test.go` /

@@ -51,6 +51,34 @@ func TestGatewayToolResultPersistsOnCompletedReceiptOnly(t *testing.T) {
 	}
 }
 
+func TestGatewayToolReceiptKeepsProviderReasoningOffTheWire(t *testing.T) {
+	const request = "request"
+	var observed []GatewayToolLifecycle
+	ctx := context.WithValue(context.Background(), gatewayToolObserverKey{}, func(event GatewayToolLifecycle) {
+		observed = append(observed, event)
+	})
+	stream := newGatewayToolStream(ctx, request)
+	stream.noteReasoning("Need the lookup.")
+	body, err := json.Marshal(map[string]any{
+		"type": "aigateway.tool", "version": "2", "request_id": request,
+		"kind": "lifecycle", "call_id": "lookup", "tool_name": "inventory_lookup", "status": "started",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream.accept(string(body))
+	if len(observed) != 1 || observed[0].ReasoningSoFar != "Need the lookup." {
+		t.Fatalf("hosted-tool observer lost the thinking snapshot: %+v", observed)
+	}
+	wire, err := json.Marshal(observed[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(wire), "Need the lookup.") || strings.Contains(string(wire), "ReasoningSoFar") {
+		t.Fatalf("thinking snapshot leaked into the public receipt: %s", wire)
+	}
+}
+
 func TestGatewayDelegationPreservesIndependentChannelsAndParents(t *testing.T) {
 	const request = "request"
 	var observed []GatewayToolLifecycle

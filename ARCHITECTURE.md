@@ -91,8 +91,9 @@ admission so a newly busy target refuses it. Busy goal updates and bare planning
 keep their existing metadata operations.
 
 Task side chat uses a separate HTTP request on PC and a correlated sealed
-Pairlink RPC on paired phones. Each panel keeps exchanges in memory for the
-selected conversation. The engine reads a bounded textual snapshot of
+Pairlink RPC on paired phones. Each conversation keeps one saved side chat.
+Closing the panel or switching conversations hides it; reopening or returning
+restores the saved exchanges. The engine reads a bounded textual snapshot of
 that conversation, including recent task evidence, project notes and the
 skill index, and makes an independently cancelable model call. A text
 selection can identify one saved message by turn and event sequence. The
@@ -105,21 +106,24 @@ request carries no provider-specific tool-call history.
 The PC panel can override the model for its own request. The phone panel uses
 the task's model. With no selected or global thinking level, the engine uses
 thinking off when the model advertises it. Both clients receive answer deltas
-and commit local history on the final answer. When a provider streams prose
+and commit a successful answer to that conversation's saved side chat. When a provider streams prose
 before asking for a lookup, the first chunk of the final answer replaces that
 preview. A recognized output cap can finish with an explicitly clipped text
 answer if usable text arrived without a pending tool call. The engine shares a
 four-request admission limit across both transports. A LinkPump admits one side
 question at a time.
 There is no side-chat write path into the turn runtime, durable transcript,
-event bus, follow-up queue or schedule controls. Isolated provider recovery
+event bus, follow-up queue or schedule controls. Successful answers are stored
+in `side_chats` for that conversation. Isolated provider recovery
 keeps the side call out of the main task's service-health state. A panel
-cancellation or selection change invalidates its in-flight response locally.
-Reconnecting the same paired phone cancels the superseded pump's call. A
-silent peer loss can leave the PC call alive until its model deadline. The
-phone drops the partial reply and waits for fresh PC metadata before allowing
-explicit resend. The same pair, task and data generation retain completed
-exchanges while the panel stays open.
+cancellation invalidates its in-flight response locally. Switching
+conversations hides the panel without discarding the original task's saved
+exchanges or its in-flight PC reply. Reconnecting the same paired phone
+cancels the superseded pump's call. A silent peer loss can leave the PC call
+alive until its model deadline. The phone drops the partial reply and waits
+for fresh PC metadata before allowing explicit resend. The same pair, task
+and data generation retain completed exchanges, including after the panel is
+closed and opened again.
 
 Before creating a conversation or changing a model, the paired composer
 reserves only the named uploads. It validates all images outside the staging

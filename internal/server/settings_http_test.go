@@ -188,6 +188,29 @@ func TestSettingsNeverReturnsTheAPIKey(t *testing.T) {
 	}
 }
 
+func TestSettingsKeepsBothProvidersWhenANewRowReusesAnExistingID(t *testing.T) {
+	h := newHarness(t)
+	h.json(http.MethodPut, "/api/settings", map[string]any{
+		"models": map[string]any{
+			"default": "provider-2",
+			"providers": []map[string]any{
+				{"id": "provider-2", "label": "First", "base_url": "http://first.invalid/v1", "model": "m1"},
+				{"id": "provider-2", "label": "Second", "base_url": "http://second.invalid/v1", "model": "m2"},
+			},
+		},
+	}, http.StatusOK)
+	saved := h.json(http.MethodGet, "/api/settings", nil, http.StatusOK)
+	providers := saved["settings"].(map[string]any)["models"].(map[string]any)["providers"].([]any)
+	if len(providers) != 2 {
+		t.Fatalf("saving two endpoints kept %d providers: %v", len(providers), providers)
+	}
+	first := providers[0].(map[string]any)
+	second := providers[1].(map[string]any)
+	if first["id"] == second["id"] || first["base_url"] != "http://first.invalid/v1" || second["base_url"] != "http://second.invalid/v1" {
+		t.Fatalf("duplicate ids overwrote an endpoint: %v", providers)
+	}
+}
+
 func TestSwitchingAProviderOffHidesItFromTheComposer(t *testing.T) {
 	h := newHarness(t)
 	off := h.json(http.MethodPut, "/api/settings", map[string]any{

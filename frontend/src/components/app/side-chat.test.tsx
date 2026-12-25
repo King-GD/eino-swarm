@@ -1,15 +1,19 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { SideChat } from "./side-chat"
 import { api } from "@/lib/api"
 import { useApp } from "@/store/app"
 import { useSideChat } from "@/store/app-side-chat"
 
+beforeEach(() => {
+  vi.spyOn(api, "sideChat").mockResolvedValue([])
+})
+
 afterEach(() => {
   cleanup()
-  useSideChat.getState().close()
+  useSideChat.getState().reset()
   useApp.setState({ locale: "en", palette: "zwai", meta: undefined, models: [] })
   vi.restoreAllMocks()
 })

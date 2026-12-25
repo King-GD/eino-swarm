@@ -808,7 +808,7 @@ func (c *Config) normalize() {
 		p := &c.Models.Providers[i]
 		p.ID = strings.TrimSpace(p.ID)
 		if p.ID == "" || seen[p.ID] {
-			p.ID = fmt.Sprintf("provider-%d", i+1)
+			p.ID = unusedProviderID(seen, i+1)
 		}
 		seen[p.ID] = true
 		if p.TimeoutSeconds <= 0 {

@@ -34,7 +34,10 @@ func (e *Engine) recordGatewayTool(threadID, turnID, agentID string, event provi
 		e.log.Warn("could not encode a gateway tool receipt", "turn", turnID, "err", err)
 		return
 	}
-	e.record(store.Event{ThreadID: threadID, TurnID: turnID, AgentID: agentID, Kind: KindBuiltinTool, Text: string(body)})
+	e.recordHostedTool(threadID, turnID, agentID, store.Event{
+		ThreadID: threadID, TurnID: turnID, AgentID: agentID,
+		Kind: KindBuiltinTool, Text: string(body),
+	}, event.ReasoningSoFar, event.Status == "started")
 }
 
 func (e *Engine) recordBuiltinTools(call *store.LLMCall, events []provider.BuiltinToolEvent) {

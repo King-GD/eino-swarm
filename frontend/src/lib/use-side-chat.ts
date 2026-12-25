@@ -8,12 +8,10 @@ import { useSideChat } from "@/store/app-side-chat"
 export function useSideChatScope(activeId: string | undefined) {
   const pane = useVisibleDest()
   const owner = pane === "scheduled" ? undefined : activeId
-  const shown = useSideChat((s) => Boolean(owner && s.session?.threadId === owner))
+  const shown = useSideChat((s) => Boolean(owner && s.openIds[owner] && s.sessions[owner]))
   const button = useRef<HTMLButtonElement>(null)
-
-  useLayoutEffect(() => () => {
-    const side = useSideChat.getState()
-    if (owner && side.session?.threadId === owner) side.close()
+  useLayoutEffect(() => {
+    useSideChat.getState().select(owner)
   }, [owner])
 
   const open = useCallback((options?: { question?: string; quote?: string; quoteSource?: SelectedMessageRef }) => {
@@ -22,9 +20,9 @@ export function useSideChatScope(activeId: string | undefined) {
   }, [owner])
 
   const close = useCallback(() => {
-    useSideChat.getState().close()
+    if (owner) useSideChat.getState().close(owner)
     button.current?.focus()
-  }, [])
+  }, [owner])
 
   const toggle = owner ? { open: shown, buttonRef: button, toggle: () => shown ? close() : open() } : undefined
   const fromQuote = owner ? (quote: string, quoteSource?: SelectedMessageRef) => open({ quote, quoteSource }) : undefined

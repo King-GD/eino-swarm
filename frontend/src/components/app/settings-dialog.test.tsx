@@ -621,7 +621,7 @@ describe("Settings dialog", () => {
     expect(vi.mocked(api.saveSettings).mock.calls.at(-1)?.[0].swarm?.max_concurrent).toBe(2)
   })
 
-  it.each(["[", '[{"type":"file_search"}]'])("drops a deleted provider's cloud draft before its ID is reused: %s", async (draft) => {
+  it.each(["[", '[{"type":"file_search"}]'])("drops a deleted provider's cloud draft before a new row is added: %s", async (draft) => {
     vi.mocked(api.settings).mockResolvedValue({
       ...base,
       models: { ...base.models, providers: [base.models.providers[0], { ...base.models.providers[0], id: "provider-2", label: "Second", api_mode: "responses" }] },
@@ -635,11 +635,12 @@ describe("Settings dialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove Second" }))
     fireEvent.click(screen.getByRole("button", { name: "Remove provider" }))
     fireEvent.click(screen.getByRole("button", { name: "Add a provider" }))
-    expect(screen.getByRole("button", { name: "provider-2 details" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "provider-1 details" })).toBeVisible()
     expect(screen.getByLabelText("Cloud built-in tools (JSON)")).toHaveValue("[]")
     expect(screen.getByLabelText("Cloud built-in tools (JSON)")).toHaveAttribute("aria-invalid", "false")
     fireEvent.click(screen.getByRole("button", { name: "Back to app" }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(vi.mocked(api.saveSettings).mock.calls.at(-1)?.[0].models?.providers[1].id).toBe("provider-1")
     expect(vi.mocked(api.saveSettings).mock.calls.at(-1)?.[0].models?.providers[1].builtin_tools).toEqual([])
     expect(vi.mocked(api.saveSettings).mock.calls.at(-1)?.[0].models?.providers[1].api_mode).toBe("chat_completions")
   })

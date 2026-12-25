@@ -13,6 +13,7 @@ import { useApp } from "@/store/app"
 import { useProjects } from "@/store/projects"
 import { resetScheduleInboxUI } from "@/store/schedule-inbox-ui"
 import { resetToasts, useToasts } from "@/store/toasts"
+import { useSideChat } from "@/store/app-side-chat"
 import { useTraceFocus } from "@/store/trace-focus"
 import { useWorkspaceWorkbench } from "@/store/workspace-workbench"
 
@@ -45,6 +46,7 @@ describe("App Escape handling", () => {
 
   afterEach(() => {
     cleanup()
+    useSideChat.getState().reset()
     useApp.setState(initialState)
     resetScheduleInboxUI()
     setDeskDest("chats")
@@ -155,7 +157,7 @@ describe("App Escape handling", () => {
     expect(create).toHaveBeenCalledExactlyOnceWith({ kind: "standalone", prompt: "Verify stored state.", cron: "40 8 * * *" })
   })
 
-  it("discards an old side reply on navigation and closes the new panel without stopping the task", async () => {
+  it("keeps a waiting side reply with its task and restores it after returning", async () => {
     useApp.setState({ activeId: "side-a", locale: "en" })
     vi.spyOn(api, "composerDraft").mockImplementation(async (key) => ({
       key, revision: 1, text: "", files: [], quotes: [], state: "editing",
@@ -163,6 +165,7 @@ describe("App Escape handling", () => {
     vi.spyOn(api, "library").mockResolvedValue({
       dir: "", enabled: false, memory: { text: "", entries: [], chars: 0, limit: 0, rev: "" }, skills: [],
     })
+    vi.spyOn(api, "sideChat").mockResolvedValue([])
     let complete!: (answer: { answer: string }) => void
     const response = new Promise<{ answer: string }>((resolve) => { complete = resolve })
     const ask = vi.spyOn(api, "askSideChat").mockReturnValue(response)
@@ -179,7 +182,7 @@ describe("App Escape handling", () => {
     expect(signal.aborted).toBe(false)
 
     await act(async () => { useApp.setState({ activeId: "side-b" }) })
-    expect(signal.aborted).toBe(true)
+    expect(signal.aborted).toBe(false)
     expect(screen.queryByRole("complementary", { name: "Side chat" })).toBeNull()
     const trigger = screen.getByRole("button", { name: "Open side chat" })
     fireEvent.click(trigger)
@@ -188,15 +191,35 @@ describe("App Escape handling", () => {
     const newQuestion = screen.getByRole("textbox", { name: "Side chat question" })
     expect(newQuestion).toHaveValue("")
 
-    fireEvent.keyDown(newQuestion, { key: "Escape" })
+    await act(async () => { useApp.setState({ activeId: "side-a" }) })
+    expect(screen.getByRole("complementary", { name: "Side chat" })).toBeVisible()
+    expect(screen.getByRole("log")).toHaveTextContent("Old task reply")
+
+    fireEvent.click(within(screen.getByRole("complementary", { name: "Side chat" })).getByRole("button", { name: "Close side chat" }))
     expect(screen.queryByRole("complementary", { name: "Side chat" })).toBeNull()
-    expect(trigger).toHaveFocus()
-    fireEvent.click(trigger)
-    await act(async () => { useTraceFocus.getState().open("turn-b") })
+    fireEvent.click(screen.getByRole("button", { name: "Open side chat" }))
+    expect(screen.getByRole("log")).toHaveTextContent("Old task reply")
+    await act(async () => { useTraceFocus.getState().open("turn-a") })
     expect(screen.queryByRole("complementary", { name: "Side chat" })).toBeNull()
     expect(screen.getByRole("tab", { name: "Trace" })).toHaveAttribute("aria-selected", "true")
     expect(useApp.getState().interrupt).not.toHaveBeenCalled()
     expect(useApp.getState().status.running).toBe(true)
+  })
+
+  it("closes the side chat after the conversation becomes active", async () => {
+    vi.spyOn(api, "composerDraft").mockImplementation(async (key) => ({
+      key, revision: 1, text: "", files: [], quotes: [], state: "editing",
+    }))
+    vi.spyOn(api, "library").mockResolvedValue({
+      dir: "", enabled: false, memory: { text: "", entries: [], chars: 0, limit: 0, rev: "" }, skills: [],
+    })
+    vi.spyOn(api, "sideChat").mockResolvedValue([])
+    await act(async () => { render(<App />) })
+    await act(async () => { useApp.setState({ activeId: "side-late", locale: "en" }) })
+    fireEvent.click(screen.getByRole("button", { name: "Open side chat" }))
+    expect(screen.getByRole("complementary", { name: "Side chat" })).toBeVisible()
+    fireEvent.click(within(screen.getByRole("complementary", { name: "Side chat" })).getByRole("button", { name: "Close side chat" }))
+    expect(screen.queryByRole("complementary", { name: "Side chat" })).toBeNull()
   })
 })
 

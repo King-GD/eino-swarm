@@ -427,7 +427,7 @@ function restoreStreaming(blocks: CompactBlock[], prev: CompactBlock[]): Compact
       next = applyEvent(next, {
         thread_id: "", agent_id: live.agentId, message_id: live.messageId, seq: 0,
         kind: live.kind === "reasoning" ? live.streaming ? "reasoning_delta" : "reasoning" : live.streaming ? "delta" : "agent_message",
-        text: live.text, created_at: "",
+        text: live.text, reasoning_segment: live.reasoningSegment, created_at: "",
       })
       continue
     }

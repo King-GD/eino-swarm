@@ -24,7 +24,7 @@ async function seedConversation(page: Page, projectName?: string): Promise<strin
   return (await created.json()).thread.id
 }
 
-async function selectConversation(page: Page, id: string) {
+export async function selectConversation(page: Page, id: string) {
   const row = page.locator(`[data-testid="thread-row"][data-id="${id}"]`)
   await row.getByTestId("row-label").click()
   await expect(row).toHaveAttribute("aria-current", "true")

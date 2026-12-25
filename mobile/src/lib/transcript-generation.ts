@@ -50,19 +50,25 @@ export function identifiedOutput(blocks: CompactBlock[], ev: RemoteEvent): Compa
   if (!ev.message_id || !["reasoning", "reasoning_delta", "delta", "agent_message"].includes(ev.kind)) return
   const kind = ev.kind.startsWith("reasoning") ? "reasoning" : "answer"
   const interrupted = blocks.findIndex((b) => b.generation && b.messageId === ev.message_id)
-  const index = blocks.findIndex((b) => b.kind === kind && b.messageId === ev.message_id)
+  const index = blocks.findIndex((b) => b.kind === kind && b.messageId === ev.message_id && samePhoneReasoningSegment(b, ev, kind))
   const streaming = interrupted === -1 && (ev.kind === "reasoning_delta" || ev.kind === "delta")
   const next = blocks.slice()
   if (index !== -1) {
     const old = next[index]
     if (ev.seq > 0 && (old.sourceSeq ?? 0) > ev.seq || ev.text.length < old.text.length) return next
-    if (streaming && next.slice(index + 1).some((b) => b.kind === kind && b.messageId !== ev.message_id && b.messageId)) return next
-    next[index] = { ...old, text: ev.text, streaming: streaming && (old.streaming || ev.text !== old.text), sourceSeq: ev.seq || old.sourceSeq }
+    if (streaming && next.slice(index + 1).some((b) => b.kind === kind && b.messageId && (b.messageId !== ev.message_id || !samePhoneReasoningSegment(b, ev, kind)))) return next
+    next[index] = { ...old, text: ev.text, streaming: streaming && (old.streaming || ev.text !== old.text), sourceSeq: ev.seq || old.sourceSeq, reasoningSegment: ev.reasoning_segment ?? old.reasoningSegment }
   } else {
     for (let i = 0; i < next.length; i++) if (interrupted === -1 && (next[i].kind === kind && next[i].streaming || kind === "answer" && next[i].kind === "reasoning" && next[i].streaming)) next[i] = { ...next[i], streaming: false }
-    const row: CompactBlock = { id: `${kind}:${ev.message_id}`, kind, text: ev.text, messageId: ev.message_id, sourceSeq: ev.seq, streaming }
+    const segment = ev.reasoning_segment ?? 0
+    const row: CompactBlock = { id: segment ? `${kind}:${ev.message_id}:${segment}` : `${kind}:${ev.message_id}`, kind, text: ev.text, messageId: ev.message_id, reasoningSegment: ev.reasoning_segment, sourceSeq: ev.seq, streaming }
     if (interrupted === -1) next.push(row)
     else next.splice(interrupted, 0, row)
   }
   return next
+}
+
+function samePhoneReasoningSegment(block: CompactBlock, ev: RemoteEvent, kind: "reasoning" | "answer"): boolean {
+  if (kind !== "reasoning") return true
+  return (block.reasoningSegment ?? 0) === (ev.reasoning_segment ?? 0)
 }

@@ -275,7 +275,7 @@ export function ModelsTab({
           size="sm"
           className="gap-1.5 self-start"
           onClick={() => {
-            const id = `provider-${settings.models.providers.length + 1}`
+            const id = nextProviderId(settings.models.providers)
             setOpen(new Set([id]))
             onChange({
               ...settings,
@@ -753,4 +753,11 @@ function unique(names: string[]): string[] {
  *  form that looks like a configured service. */
 function noOwnProvider(settings: Settings): boolean {
   return settings.models.providers.every((p) => !p.ready)
+}
+
+function nextProviderId(providers: { id: string }[]): string {
+  const used = new Set(providers.map((provider) => provider.id))
+  let n = 1
+  while (used.has(`provider-${n}`)) n++
+  return `provider-${n}`
 }

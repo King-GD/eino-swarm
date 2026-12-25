@@ -26,6 +26,7 @@ type accumulator struct {
 	reasoning map[string]outputSnapshot
 	answer    map[string]outputSnapshot
 	roles     map[string]string
+	cursors   map[string]reasoningCursor
 
 	// live holds the latest streamed delta per agent and kind until the
 	// coalesce timer fires. Without it a 50-token-per-second model would
@@ -49,18 +50,29 @@ type accumulator struct {
 type outputSnapshot struct {
 	text      string
 	messageID string
+	segment   int
+}
+
+type reasoningCursor struct {
+	full      string
+	flushed   string
+	segment   int
+	messageID string
 }
 
 func newAccumulator(e *Engine, threadID, turnID string, coalesce time.Duration) *accumulator {
-	return &accumulator{
+	a := &accumulator{
 		engine: e, threadID: threadID, turnID: turnID,
 		reasoning: map[string]outputSnapshot{},
 		answer:    map[string]outputSnapshot{},
 		roles:     map[string]string{},
+		cursors:   map[string]reasoningCursor{},
 		coalesce:  coalesce,
 		live:      map[string]store.Event{},
 		liveTimer: map[string]*time.Timer{},
 	}
+	e.bindAccumulator(a)
+	return a
 }
 
 func (a *accumulator) event(n swarm.Notification, kind string) store.Event {
@@ -76,6 +88,7 @@ func (a *accumulator) event(n swarm.Notification, kind string) store.Event {
 		GraphWrite:        n.Kind == swarm.NotifyToolResult && n.ToolName == ToolUpdateGraph && graphWriteCommitted(n.Text),
 		ModelBinding:      n.ModelBinding,
 		WorkerGeneration:  n.WorkerGeneration, ConfigTag: n.ConfigTag,
+		ReasoningSegment: a.reasoningSegment(n),
 	}
 	if n.Err != nil {
 		ev.Err = n.Err.Error()
@@ -101,9 +114,22 @@ func (a *accumulator) onNotify(n swarm.Notification) {
 	switch n.Kind {
 	case swarm.NotifyGenerationStarted, swarm.NotifyGenerationCompleted, swarm.NotifyGenerationInterrupted:
 		a.generation(n)
+		if n.Kind == swarm.NotifyGenerationStarted {
+			a.noteGeneration(n)
+		}
 	case swarm.NotifyReasoningDelta:
+		// Hosted tools flush on the stream-reader goroutine. Holding gate
+		// keeps a late cumulative delta from rewriting a paragraph that
+		// the tool boundary already persisted.
+		a.gate.Lock()
+		n = a.segmentReasoning(n)
+		if strings.TrimSpace(n.Text) == "" {
+			a.gate.Unlock()
+			return
+		}
 		a.setReasoning(n)
 		a.pushLive(n)
+		a.gate.Unlock()
 
 	case swarm.NotifyDelta:
 		// answer text has started, so the thinking for this turn is complete.
@@ -156,6 +182,7 @@ func (a *accumulator) onNotify(n swarm.Notification) {
 	case swarm.NotifyTurn:
 		if n.MessageID != "" {
 			a.generation(n)
+			a.noteGeneration(n)
 		}
 		// The next model round is starting. Drop unpersisted deltas from a
 		// preempted generate so a later tool_call cannot flush them as a
@@ -166,6 +193,13 @@ func (a *accumulator) onNotify(n swarm.Notification) {
 		a.clearAnswer(n.AgentID)
 		a.mu.Lock()
 		delete(a.reasoning, n.AgentID)
+		// Hosted tools can flush thinking after generation_started and before
+		// the first swarm Recv. That Recv emits NotifyTurn for the same
+		// output; dropping the cursor would lose message_id and the flushed
+		// prefix, so later cumulative deltas would persist the paragraph again.
+		if cursor := a.cursors[n.AgentID]; n.MessageID == "" || cursor.messageID != n.MessageID {
+			delete(a.cursors, n.AgentID)
+		}
 		a.mu.Unlock()
 		a.engine.emit(a.event(n, n.Kind.String()))
 		a.gate.Unlock()
@@ -192,7 +226,7 @@ func (a *accumulator) onNotify(n swarm.Notification) {
 
 func (a *accumulator) setReasoning(n swarm.Notification) {
 	a.mu.Lock()
-	a.reasoning[n.AgentID] = outputSnapshot{text: n.Text, messageID: n.MessageID}
+	a.reasoning[n.AgentID] = outputSnapshot{text: n.Text, messageID: n.MessageID, segment: a.cursors[n.AgentID].segment}
 	a.mu.Unlock()
 }
 
@@ -224,6 +258,7 @@ func (a *accumulator) flushReasoning(agentID string) {
 	a.engine.record(store.Event{
 		ThreadID: a.threadID, TurnID: a.turnID,
 		Kind: KindReasoning, AgentID: agentID, Role: role, Text: snapshot.text, MessageID: snapshot.messageID,
+		ReasoningSegment: snapshot.segment,
 	})
 }
 

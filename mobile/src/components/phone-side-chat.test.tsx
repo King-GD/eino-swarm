@@ -1,5 +1,7 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { beforeEach, expect, it, vi } from "vitest"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+
+import { resetSideChatMemory } from "@/lib/use-side-chat"
 
 import { setLocale } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
@@ -7,12 +9,21 @@ import { OpSideChat, OpSideChatCancel, OpSideChatDelta, PROTOCOL_V, type RemoteR
 import type { CompactBlock } from "@/lib/transcript"
 import { ThreadScreen } from "./thread-screen"
 
-beforeEach(() => setLocale("en"))
+beforeEach(() => {
+  setLocale("en")
+  resetSideChatMemory()
+})
+
+afterEach(() => {
+  cleanup()
+  resetSideChatMemory()
+})
 
 function fixture() {
   const jobs: { reply: (message: RemoteResponse) => void; requestId: string }[] = []
   const rpc = vi.fn<RemoteLink["rpc"]>((request, options) => {
     const base = { v: PROTOCOL_V, id: request.id ?? "", ok: true, thread_id: request.thread_id }
+    if (request.op === "side_chat_history") return Promise.resolve({ ...base, op: request.op, side_chat_exchanges: [] })
     if (request.op !== OpSideChat) return Promise.resolve(base)
     return new Promise((resolve, reject) => {
       options?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
