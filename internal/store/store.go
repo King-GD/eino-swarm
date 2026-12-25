@@ -87,7 +87,7 @@ func Open(path string) (*Store, error) {
 	if err := s.dropThreadOwnership(); err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&Project{}, &InstructionVersion{}, &Thread{}, &Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &Schedule{}, &ScheduleRun{}, &RemoteDevice{}, &PeerRecord{}, &PeerDraft{}, &ThreadWakeDecision{}, &ComposerDraft{}, &ComposerDraftBlob{}, &PendingScheduleAnswer{}, &TaskPanelRow{}, &TaskPanelMutation{}, &TaskPanelChangeRow{}, &ProjectDistillation{}, &ProjectDistillationSource{}, &GraphSubject{}, &GraphSubjectKey{}, &GraphLink{}, &GraphTodo{}, &GraphRevision{}); err != nil {
+	if err := db.AutoMigrate(&Project{}, &InstructionVersion{}, &Thread{}, &Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &Schedule{}, &ScheduleRun{}, &RemoteDevice{}, &PeerRecord{}, &PeerDraft{}, &ThreadWakeDecision{}, &ComposerDraft{}, &ComposerDraftBlob{}, &PendingScheduleAnswer{}, &TaskPanelRow{}, &TaskPanelMutation{}, &TaskPanelChangeRow{}, &ProjectDistillation{}, &ProjectDistillationSource{}, &GraphSubject{}, &GraphSubjectKey{}, &GraphLink{}, &GraphTodo{}, &GraphRevision{}, &SideChatRow{}); err != nil {
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
 	if err := installInstructionGuard(db); err != nil {
@@ -396,7 +396,7 @@ func (s *Store) DeleteThread(id string) error {
 		if err := deleteSearchForThread(tx, id); err != nil {
 			return err
 		}
-		for _, m := range []any{&Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &ThreadWakeDecision{}, &PendingScheduleAnswer{}, &PeerDraft{}} {
+		for _, m := range []any{&Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &ThreadWakeDecision{}, &PendingScheduleAnswer{}, &PeerDraft{}, &SideChatRow{}} {
 			if err := tx.Where("thread_id = ?", id).Delete(m).Error; err != nil {
 				return err
 			}
@@ -404,7 +404,10 @@ func (s *Store) DeleteThread(id string) error {
 		if err := tx.Where("id = ?", id).Delete(&Thread{}).Error; err != nil {
 			return err
 		}
-		return verifyDeletion(tx, append(checks, deletionCheck{"threads", "id = ?", []any{id}}))
+		return verifyDeletion(tx, append(checks,
+			deletionCheck{"threads", "id = ?", []any{id}},
+			deletionCheck{"side_chats", "thread_id = ?", []any{id}},
+		))
 	})
 	if err != nil {
 		return fmt.Errorf("store: delete thread: %w", err)

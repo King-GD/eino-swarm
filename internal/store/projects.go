@@ -142,7 +142,7 @@ func (s *Store) DeleteProject(id string) error {
 			return err
 		}
 		if len(threadIDs) > 0 {
-			for _, m := range []any{&Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &ThreadWakeDecision{}, &PendingScheduleAnswer{}, &PeerDraft{}} {
+			for _, m := range []any{&Message{}, &Turn{}, &Event{}, &LLMCall{}, &Attachment{}, &Followup{}, &ThreadWakeDecision{}, &PendingScheduleAnswer{}, &PeerDraft{}, &SideChatRow{}} {
 				if err := tx.Where("thread_id IN ?", threadIDs).Delete(m).Error; err != nil {
 					return err
 				}
@@ -162,6 +162,9 @@ func (s *Store) DeleteProject(id string) error {
 		}
 		if err := tx.Where("id = ?", id).Delete(&Project{}).Error; err != nil {
 			return err
+		}
+		if len(threadIDs) > 0 {
+			checks = append(checks, deletionCheck{"side_chats", "thread_id IN ?", []any{threadIDs}})
 		}
 		return verifyDeletion(tx, append(checks,
 			deletionCheck{"projects", "id = ?", []any{id}},

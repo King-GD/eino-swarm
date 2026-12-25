@@ -1,5 +1,5 @@
-import { act, renderHook } from "@testing-library/react"
-import { expect, it, vi } from "vitest"
+import { act, cleanup, renderHook } from "@testing-library/react"
+import { afterEach, expect, it, vi } from "vitest"
 
 import type { RPCOptions } from "./client"
 import { SEALED_OVERHEAD } from "./crypto"
@@ -8,7 +8,12 @@ import { t } from "./i18n"
 import type { RemoteLink } from "./link"
 import { clipSideChatQuote, requestSideChat } from "./remote-side-chat"
 import { encodeRequest, OpSideChatCancel, OpSideChatDelta, PROTOCOL_V, type RemoteRequest, type RemoteResponse } from "./rpc"
-import { useSideChat } from "./use-side-chat"
+import { resetSideChatMemory, useSideChat } from "./use-side-chat"
+
+afterEach(() => {
+  cleanup()
+  resetSideChatMemory()
+})
 
 function scriptedLink() {
   type Request = Omit<RemoteRequest, "v" | "id"> & { id?: string }
@@ -18,6 +23,7 @@ function scriptedLink() {
       v: PROTOCOL_V, id: request.id ?? "", ok: true, op: request.op, thread_id: request.thread_id, ...body,
     })
     if (request.op === OpSideChatCancel) finish({})
+    else if (request.op === "side_chat_history") finish({ side_chat_exchanges: [] })
     else calls.push({ request, options, finish })
   }))
   const link = { rpc, alive: vi.fn(() => true), path: "relay", close: vi.fn(), announceDevice: vi.fn() } satisfies RemoteLink
@@ -101,6 +107,37 @@ it("keeps completed exchanges through reconnect and fences cancel, old links and
   expect(next.calls[2].options?.signal?.aborted).toBe(true)
   next.calls[2].finish({ side_chat_answer: "Unmounted result" })
   await fifth
+})
+
+it("loads saved exchanges from the paired computer after the in-memory panel is gone", async () => {
+  const { link } = scriptedLink()
+  link.rpc.mockImplementation((request: Omit<RemoteRequest, "v" | "id"> & { id?: string }) => Promise.resolve({
+    v: PROTOCOL_V, id: request.id ?? "", ok: true, op: request.op, thread_id: request.thread_id,
+    side_chat_exchanges: request.op === "side_chat_history"
+      ? [{ question: "What remains?", answer: "The recorded finding." }]
+      : undefined,
+  }))
+  const { result } = renderHook(() => useSideChat(link, "task", "pc"))
+  act(() => result.current.open())
+  await vi.waitFor(() => {
+    expect(result.current.session?.exchanges).toEqual([
+      { question: "What remains?", answer: "The recorded finding." },
+    ])
+  })
+})
+
+it("restores a closed side chat for the same task instead of starting blank", async () => {
+  const { link, calls } = scriptedLink()
+  const { result } = renderHook(() => useSideChat(link, "task", "pc"))
+  act(() => result.current.open())
+  act(() => result.current.edit("First"))
+  let pending!: Promise<void>
+  act(() => { pending = result.current.ask() })
+  await act(async () => { calls[0].finish({ side_chat_answer: "Kept" }); await pending })
+  act(() => result.current.close())
+  expect(result.current.session).toBeNull()
+  act(() => result.current.open())
+  expect(result.current.session?.exchanges).toEqual([{ question: "First", answer: "Kept" }])
 })
 
 it("removes oldest exchanges until the escaped request fits a sealed Pairlink frame", async () => {

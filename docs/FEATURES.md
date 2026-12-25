@@ -20,7 +20,7 @@ This is the current user-facing capability map. The code and tests named below a
     - `F-140` Files and attachments
     - `F-145` Durable composer drafts
     - `F-146` Next-step composer suggestions
-    - `F-147` Temporary task side chat
+    - `F-147` Task side chat
     - `F-148` Voice input and spoken answers
     - `F-150` Goals and scheduled waits
     - `F-160` Trace and diagnostics
@@ -343,12 +343,12 @@ This is the current user-facing capability map. The code and tests named below a
 - 目的：一次可见回复结束后，在 PC 最新回复下方给出基于当前会话的下一步建议，并在空输入框提供第一条的快捷插入；使用者：PC 桌面和 Web 用户；入口：最新回复下方的建议标签、空输入框占位符，设置 → 模型 → 可选 AI 功能 → 建议下一步；输入：最近的人类消息和可见回复；输出：最多三条、每条不超过 240 字、可直接发送的下一步，或没有建议；前置条件：功能开启（新安装默认关闭，旧配置缺键时保留开启），本轮正常结束、最终回复非空、不是安静完成，且会话已经空闲；失败表现：无建议、超时、模型出错、或下一次对话已经开始时不显示标签或占位符；仅最新空闲轮次显示标签，生成期间显示骨架占位，继续对话或按 Escape 后整行消失；点击标签按输入框规则分发斜杠命令或显式排队发送普通文本，并在丢回执时保留持久化 `uncertain` 状态且不覆盖已有草稿；Tab 只填入第一条，回车才发送草稿；Pairlink 裁剪前投影第一条纯文本，手机空输入框上方显示该条建议，点击或 Tab 填入，关闭只影响当前页面；关联契约：`C-039`、`C-009`、`C-012`；实现证据：`internal/engine/composer_prediction.go`、`internal/engine/composer_prediction_test.go`、`internal/remote/clip.go`、`internal/remote/composer_prediction_clip_test.go`、`frontend/src/lib/composer-prediction.ts`、`frontend/src/components/app/next-step-chips.tsx`、`frontend/src/components/app/next-step-chips.test.tsx`、`frontend/src/components/app/composer.tsx`、`frontend/e2e/composer-prediction.spec.ts`、`mobile/src/lib/composer-prediction.ts`、`mobile/e2e/composer-prediction.spec.ts`。
 - 建议是 Trace 事件，不是对话消息。下一次模型请求不会把它当成已经发送的人类输入。关闭开关后不再发起这次调用；省略该字段的设置保存保留原值。
 
-### F-147 Temporary task side chat
+### F-147 Task side chat
 
 - 入口：桌面／Web 会话标题栏的侧聊按钮、在主输入框提交 `/side [问题]`，或在对话记录中选中文字后点击「在侧聊中提问」。带问题的命令预填侧聊输入框，由用户单独发送。
-- 输入与输出：拖动面板左边界可调整宽度，聚焦边界后也可用左右键调整。侧聊读取当前任务的近期记录、项目笔记和技能索引，资料够用时直接流式回答。缺少必要资料时，模型可一次请求最多四项只读查找，包括搜索本任务记录与打开已记录的技能，再用查找结果回答原问题。查找前如果已有临时正文，最终回复会从第一段开始替换它。支持连续问答，模型默认跟随任务，也可单独切换。未指定推理强度时，侧聊优先使用模型声明支持的关闭思考模式。面板关闭、切换会话或重新加载后清除临时记录。发送失败可在面板内重试，取消等待不会停止主任务。
+- 输入与输出：拖动面板左边界可调整宽度，聚焦边界后也可用左右键调整。侧聊读取当前任务的近期记录、项目笔记和技能索引，资料够用时直接流式回答。缺少必要资料时，模型可一次请求最多四项只读查找，包括搜索本任务记录与打开已记录的技能，再用查找结果回答原问题。查找前如果已有临时正文，最终回复会从第一段开始替换它。支持连续问答，模型默认跟随任务，也可单独切换。未指定推理强度时，侧聊优先使用模型声明支持的关闭思考模式。每个会话固定一份侧聊。关闭面板只隐藏它，再次打开或切回该会话会恢复已完成问答；重新加载后也会从保存记录恢复。发送失败可在面板内重试，取消等待不会停止主任务。切换会话不会中止仍在等待的侧聊回复。
 - 前置条件：需要已有会话和可用的模型。关联契约 `C-042`。实现证据： `frontend/e2e/side-chat.spec.ts`，HTTP 流式交付与隔离见 `internal/server/side_chat_http_test.go`。
-- 配对手机可从任务标题栏打开「任务侧聊」，也可选中文字后点「引用到侧聊」。侧面板沿用任务模型，主输入框保留当时的草稿。点「取消侧聊回复」保留可编辑的问题。断线后同一任务内已经完成的问答继续显示，未完成的回复由用户在重连后手动重发。验证见 `internal/remote/side_chat_test.go` 和 `mobile/e2e/side-chat.spec.ts`。
+- 配对手机可从任务标题栏打开「任务侧聊」，也可选中文字后点「引用到侧聊」。侧面板沿用任务模型，主输入框保留当时的草稿。点「取消侧聊回复」保留可编辑的问题。关闭后再打开同一任务会恢复已完成问答。断线后同一任务内已经完成的问答继续显示，未完成的回复由用户在重连后手动重发。验证见 `internal/remote/side_chat_test.go` 和 `mobile/e2e/side-chat.spec.ts`。
 
 ### F-150 Goals and scheduled waits
 

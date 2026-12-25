@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -17,7 +19,84 @@ const (
 	sideChatContextRows     = 12
 	sideChatEvidenceRows    = 8
 	sideChatSearchRows      = 8
+	sideChatStoredExchanges = 32
 )
+
+// SideChatExchange is one completed side question and its answer. It is stored
+// with the conversation and never written into the main transcript.
+type SideChatExchange struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+}
+
+// SideChatRow keeps one conversation's saved side chat. Closing the panel or
+// switching tasks must not discard it.
+type SideChatRow struct {
+	ThreadID  string `gorm:"primaryKey;size:64"`
+	Exchanges string `gorm:"type:text"`
+	UpdatedAt time.Time
+}
+
+func (SideChatRow) TableName() string { return "side_chats" }
+
+// SideChatHistory returns the saved exchanges for a conversation. A missing
+// conversation is not found; a conversation with no side chat returns empty.
+func (s *Store) SideChatHistory(threadID string) ([]SideChatExchange, error) {
+	if _, err := s.GetThread(threadID); err != nil {
+		return nil, err
+	}
+	var row SideChatRow
+	err := s.db.Where("thread_id = ?", threadID).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return []SideChatExchange{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("store: read side chat: %w", err)
+	}
+	var exchanges []SideChatExchange
+	if strings.TrimSpace(row.Exchanges) == "" {
+		return []SideChatExchange{}, nil
+	}
+	if err := json.Unmarshal([]byte(row.Exchanges), &exchanges); err != nil {
+		return nil, fmt.Errorf("store: decode side chat: %w", err)
+	}
+	if exchanges == nil {
+		exchanges = []SideChatExchange{}
+	}
+	return exchanges, nil
+}
+
+// AppendSideChatExchange records a completed side answer on its conversation.
+func (s *Store) AppendSideChatExchange(threadID string, exchange SideChatExchange) error {
+	if _, err := s.GetThread(threadID); err != nil {
+		return err
+	}
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var row SideChatRow
+		err := tx.Where("thread_id = ?", threadID).Take(&row).Error
+		var exchanges []SideChatExchange
+		if err == nil && strings.TrimSpace(row.Exchanges) != "" {
+			if err := json.Unmarshal([]byte(row.Exchanges), &exchanges); err != nil {
+				return fmt.Errorf("store: decode side chat: %w", err)
+			}
+		} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("store: read side chat: %w", err)
+		}
+		exchanges = append(exchanges, exchange)
+		if len(exchanges) > sideChatStoredExchanges {
+			exchanges = exchanges[len(exchanges)-sideChatStoredExchanges:]
+		}
+		raw, err := json.Marshal(exchanges)
+		if err != nil {
+			return fmt.Errorf("store: encode side chat: %w", err)
+		}
+		row = SideChatRow{ThreadID: threadID, Exchanges: string(raw), UpdatedAt: time.Now()}
+		if err := tx.Save(&row).Error; err != nil {
+			return fmt.Errorf("store: save side chat: %w", err)
+		}
+		return nil
+	})
+}
 
 // SideChatMessageRef identifies an event within the requested conversation.
 type SideChatMessageRef struct {

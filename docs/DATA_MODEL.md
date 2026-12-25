@@ -108,6 +108,7 @@ erDiagram
   TURN ||--o{ MESSAGE : produced
   TURN ||--o{ LLMCALL : made
   THREAD ||--o{ PENDING_SCHEDULE_ANSWER : owns
+  THREAD ||--o| SIDE_CHAT : keeps
   TURN ||--o{ PENDING_SCHEDULE_ANSWER : verifies
   SCHEDULE ||--o{ SCHEDULERUN : fires
 ```
@@ -244,6 +245,15 @@ The revision hashes the thread ID and complete projected document. The
 selection, account binding and newly returned URL are transient. The gateway
 stores a separately encrypted snapshot under its own account-scoped grant.
 A local rewind, thread deletion or backup restore does not change that grant.
+
+## Saved side chat (`F-147` / `C-042`)
+
+`side_chats` stores one row per conversation: `thread_id` (primary key), JSON
+`exchanges` of `{question, answer}` pairs, and `updated_at`. Only a successful
+side-chat answer is appended. The table is independent of the main transcript.
+Closing the panel, switching conversations or reloading does not delete the
+row. Thread or project deletion removes it with the conversation. Backup
+archives written before this table omit it and still restore.
 
 ## Durable composer snapshots (`F-145` / `C-033`)
 

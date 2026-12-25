@@ -295,7 +295,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "sideChat.title": "侧聊",
   "sideChat.open": "打开侧聊",
   "sideChat.close": "关闭侧聊",
-  "sideChat.intro": "任务继续运行时，可以在这里临时提问。",
+  "sideChat.intro": "任务继续运行时，可以在这里提问。这个对话会保留自己的侧聊。",
   "sideChat.messages": "侧聊消息",
   "sideChat.you": "你",
   "sideChat.question": "侧聊问题",
@@ -313,7 +313,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "sideChat.readOnlyHint": "侧聊仅基于当前任务上下文回答问题，不修改文件、不运行命令，也不会打断主任务。",
   "sideChat.questionTooLong": "问题太长，请缩短后发送。",
   "sideChat.openUnavailable": "请先选中一个对话，并处理侧聊中已有的草稿。",
-  "slash.side": "临时提问，任务继续运行",
+  "slash.side": "打开这个任务的侧聊",
 
   "find.label": "在会话中查找",
   "find.close": "关闭查找",

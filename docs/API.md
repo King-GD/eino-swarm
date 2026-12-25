@@ -2014,6 +2014,10 @@ Older hosts return `unknown_op` and the phone requests a PC update.
 
 #### Paired task side chat
 
+`side_chat_history` takes `{thread_id}` and returns the conversation's saved
+exchanges as `side_chat_exchanges`. An unknown thread returns `not_found`.
+The reply drops oldest exchanges if the sealed frame would otherwise overflow.
+
 `side_chat` takes `{thread_id,side_chat:{question,quote?,quote_source?,history?}}` on a
 live sealed link. The engine accepts the same inputs, optional `provider_id`
 and `model` pair, and byte limits as [the PC route](#post-apithreadsid-side-chat--200).
@@ -2038,9 +2042,10 @@ request on the same live link and conversation. A superseded or closed host
 pump cancels and joins its model request. If the relay silently loses the
 phone, the model request may run until the engine's 90-second deadline.
 On reconnect, the phone discards the partial reply and waits for the user to
-send again. Completed exchanges and the unanswered draft remain in phone memory
-across a same-task, same-binding reconnect to the same data generation while
-the panel stays open. Only terminal success adds an exchange.
+send again. Completed exchanges and the unanswered draft remain available
+across a same-task, same-binding reconnect to the same data generation.
+Closing and reopening the panel restores the saved exchanges. Only terminal
+success adds an exchange.
 
 `tune` `{thread_id, provider_id, model, reasoning, web_execution}` sets that conversation.
 Omitting `reasoning` leaves the level; `""` is the model's default. An
@@ -3158,9 +3163,15 @@ same URL filters the response the way `GET /api/threads` does. The sidebar
 sends the ids of one group (Recents or one project) and lists everything
 afterwards. Responds `{"threads": […]}`.
 
+### `GET /api/threads/:id/side-chat` → `200`
+
+Return the saved side-chat exchanges for the named conversation as
+`{"exchanges":[{"question":"…","answer":"…"}]}`. An unknown thread returns
+`404`. The list is independent of the main transcript.
+
 ### `POST /api/threads/:id/side-chat` → `200`
 
-Ask a temporary text question about the named conversation. Send
+Ask a text question about the named conversation. Send
 `{"question":"…","quote":"…","history":[{"question":"…","answer":"…"}]}`.
 `quote` and `history` are optional. The nonblank question and the quote may
 each contain up to 4096 UTF-8 bytes. Send at most four complete exchanges,
@@ -3200,7 +3211,10 @@ response modes use `Cache-Control: no-store`.
 Side chat works during a running turn or a pause for human input. It uses a
 separate model request. Its only tools are the read-only lookups above; it
 creates no turn, event, queued follow-up or answer to a main-task prompt.
-The client owns the temporary exchange and can cancel the request by closing it.
+A successful answer is stored on that conversation and returned by
+`GET /api/threads/:id/side-chat`. Closing the panel or switching conversations
+does not delete it. The client can cancel the in-flight request without
+stopping the main task.
 
 Invalid input returns `400 invalid_side_chat`, an oversized body returns
 `413 invalid_side_chat`, and an unknown thread returns `404`. During startup

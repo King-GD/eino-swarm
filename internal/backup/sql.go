@@ -46,6 +46,7 @@ var copyOrder = []string{
 	"task_panel_change_rows",
 	"thread_wake_decisions",
 	"pending_schedule_answers",
+	"side_chats",
 	"composer_drafts",
 	"composer_draft_blobs",
 	"peer_records",
@@ -242,7 +243,7 @@ func copyTable(ctx context.Context, q queryer, src, dst, table, where string, ar
 			return err
 		}
 	}
-	if graphTables[table] || desktopPeerTables[table] {
+	if graphTables[table] || desktopPeerTables[table] || sideChatTables[table] {
 		if have, err := tableExists(ctx, q, src, table); err != nil || !have {
 			return err
 		}
@@ -330,7 +331,7 @@ func projectFilter(table, projectID string) (string, []any, bool, error) {
 	case "composer_drafts", "composer_draft_blobs":
 		return `draft_key = ? OR draft_key IN (SELECT 'thread:' || id FROM main.threads WHERE project_id = ?)`,
 			[]any{"new:" + projectID, projectID}, false, nil
-	case "turns", "events", "messages", "attachments", "followups", "llm_calls", "thread_wake_decisions", "pending_schedule_answers", "search_docs", "search_chunks", "task_panel_rows", "task_panel_mutations", "task_panel_change_rows", "peer_drafts":
+	case "turns", "events", "messages", "attachments", "followups", "llm_calls", "thread_wake_decisions", "pending_schedule_answers", "side_chats", "search_docs", "search_chunks", "task_panel_rows", "task_panel_mutations", "task_panel_change_rows", "peer_drafts":
 		return `thread_id IN (` + threads + `)`, []any{projectID}, false, nil
 	default:
 		return "", nil, false, invalidf("no project filter for %s", table)

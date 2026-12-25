@@ -204,6 +204,7 @@ func New(opts Options) (*Server, error) {
 		api.POST("/threads/:id/turns", s.startTurn)
 		api.POST("/threads/:id/steer", s.steer)
 		api.POST("/threads/:id/deliver", s.deliverComposer)
+		api.GET("/threads/:id/side-chat", s.getSideChat)
 		api.POST("/threads/:id/side-chat", s.askSideChat)
 		api.POST("/threads/:id/translation", s.translateSelection)
 		api.POST("/threads/:id/decision", s.decideThread)

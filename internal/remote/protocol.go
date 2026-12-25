@@ -83,6 +83,7 @@ const (
 	OpSideChat            = "side_chat"
 	OpSideChatDelta       = "side_chat_delta"
 	OpSideChatCancel      = "side_chat_cancel"
+	OpSideChatHistory     = "side_chat_history"
 	OpTranslateSelection  = "translate_selection"
 	OpCancelTranslation   = "cancel_translation"
 	OpRefreshCapabilities = "refresh_capabilities"
@@ -147,7 +148,7 @@ type Request struct {
 	// OpTranslateSelection uses the requesting client’s mode and nearby text.
 	SelectionContext engine.SelectionContext `json:"context,omitzero"`
 	TranslationMode  string                  `json:"translation_mode,omitempty"`
-	// Side chat carries its own temporary prompt and never changes composer input.
+	// Side chat carries its own prompt and never changes composer input.
 	SideChat *engine.SideChatInput `json:"side_chat,omitempty"`
 	// Continue is explicit so a missing decision cannot decline a paused turn.
 	Continue        *bool  `json:"continue,omitempty"`
@@ -240,46 +241,47 @@ type Response struct {
 
 	TranslationFailure *engine.TranslationFailure `json:"translation_failure,omitempty"`
 
-	SideChatDelta   string                  `json:"side_chat_delta,omitempty"`
-	SideChatReplace bool                    `json:"side_chat_replace,omitempty"`
-	SideChatAnswer  string                  `json:"side_chat_answer,omitempty"`
-	Translation     string                  `json:"translation,omitempty"`
-	TranslationMode string                  `json:"translation_mode,omitempty"`
-	ModelPolicy     *provider.ModelPolicy   `json:"model_policy,omitempty"`
-	Speech          *speech.SnapshotView    `json:"speech,omitempty"`
-	SpeechError     string                  `json:"speech_error,omitempty"`
-	Audio           *AudioView              `json:"audio,omitempty"`
-	Startup         string                  `json:"startup,omitempty"`
-	Restore         *engine.RestoreProgress `json:"restore,omitempty"`
-	DataGeneration  *int64                  `json:"data_generation,omitempty"`
-	ProductMode     string                  `json:"product_mode,omitempty"`
-	V               int                     `json:"v"`
-	ID              string                  `json:"id"`
-	OK              bool                    `json:"ok"`
-	Error           string                  `json:"error,omitempty"`
-	Code            string                  `json:"code,omitempty"`
-	Path            string                  `json:"path,omitempty"`
-	SessionID       string                  `json:"session_id,omitempty"`
-	Host            string                  `json:"host,omitempty"`
-	Projects        []ProjectView           `json:"projects,omitempty"`
-	Threads         []ThreadView            `json:"threads,omitempty"`
-	SearchHits      *[]ThreadSearchHit      `json:"search_hits,omitempty"`
-	InboxRevision   string                  `json:"inbox_revision,omitempty"`
-	InboxMembers    *[]InboxMember          `json:"inbox_members,omitempty"`
-	Running         []RunningView           `json:"running,omitempty"`
-	Attention       []ThreadView            `json:"attention,omitempty"`
-	AttentionMore   bool                    `json:"attention_more,omitempty"`
-	AttentionCursor string                  `json:"attention_cursor,omitempty"`
-	More            bool                    `json:"more,omitempty"`
-	Next            string                  `json:"next,omitempty"`
-	Detail          *ThreadDetail           `json:"detail,omitempty"`
-	Op              string                  `json:"op,omitempty"`
-	ThreadID        string                  `json:"thread_id,omitempty"`
-	WatchID         string                  `json:"watch_id,omitempty"`
-	TurnID          string                  `json:"turn_id,omitempty"`
-	Seq             int64                   `json:"seq,omitempty"`
-	Event           *EventView              `json:"event,omitempty"`
-	Events          []EventView             `json:"events,omitempty"`
+	SideChatDelta     string                   `json:"side_chat_delta,omitempty"`
+	SideChatReplace   bool                     `json:"side_chat_replace,omitempty"`
+	SideChatAnswer    string                   `json:"side_chat_answer,omitempty"`
+	SideChatExchanges []store.SideChatExchange `json:"side_chat_exchanges,omitempty"`
+	Translation       string                   `json:"translation,omitempty"`
+	TranslationMode   string                   `json:"translation_mode,omitempty"`
+	ModelPolicy       *provider.ModelPolicy    `json:"model_policy,omitempty"`
+	Speech            *speech.SnapshotView     `json:"speech,omitempty"`
+	SpeechError       string                   `json:"speech_error,omitempty"`
+	Audio             *AudioView               `json:"audio,omitempty"`
+	Startup           string                   `json:"startup,omitempty"`
+	Restore           *engine.RestoreProgress  `json:"restore,omitempty"`
+	DataGeneration    *int64                   `json:"data_generation,omitempty"`
+	ProductMode       string                   `json:"product_mode,omitempty"`
+	V                 int                      `json:"v"`
+	ID                string                   `json:"id"`
+	OK                bool                     `json:"ok"`
+	Error             string                   `json:"error,omitempty"`
+	Code              string                   `json:"code,omitempty"`
+	Path              string                   `json:"path,omitempty"`
+	SessionID         string                   `json:"session_id,omitempty"`
+	Host              string                   `json:"host,omitempty"`
+	Projects          []ProjectView            `json:"projects,omitempty"`
+	Threads           []ThreadView             `json:"threads,omitempty"`
+	SearchHits        *[]ThreadSearchHit       `json:"search_hits,omitempty"`
+	InboxRevision     string                   `json:"inbox_revision,omitempty"`
+	InboxMembers      *[]InboxMember           `json:"inbox_members,omitempty"`
+	Running           []RunningView            `json:"running,omitempty"`
+	Attention         []ThreadView             `json:"attention,omitempty"`
+	AttentionMore     bool                     `json:"attention_more,omitempty"`
+	AttentionCursor   string                   `json:"attention_cursor,omitempty"`
+	More              bool                     `json:"more,omitempty"`
+	Next              string                   `json:"next,omitempty"`
+	Detail            *ThreadDetail            `json:"detail,omitempty"`
+	Op                string                   `json:"op,omitempty"`
+	ThreadID          string                   `json:"thread_id,omitempty"`
+	WatchID           string                   `json:"watch_id,omitempty"`
+	TurnID            string                   `json:"turn_id,omitempty"`
+	Seq               int64                    `json:"seq,omitempty"`
+	Event             *EventView               `json:"event,omitempty"`
+	Events            []EventView              `json:"events,omitempty"`
 	// Roster is set only on a live-edge watch ready. A non-nil empty slice
 	// means that snapshot has no running worker outside its event page.
 	// Older log pages leave it nil so a phone cannot walk its cursor from a

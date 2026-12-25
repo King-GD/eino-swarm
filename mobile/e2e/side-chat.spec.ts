@@ -119,7 +119,7 @@ test("paired side chat streams, quotes, cancels and reconnects without sending t
     await expect(transcript).not.toContainText(rendered)
     await page.getByRole("button", { name: "Task side chat", exact: true }).click()
     await expect(panel).toBeVisible()
-    await expect(replies).toHaveCount(0)
+    await expect(replies).toHaveCount(2)
     await expect(panel.getByTestId("side-chat-quote")).toHaveCount(0)
   } finally {
     await fixture.cleanup()

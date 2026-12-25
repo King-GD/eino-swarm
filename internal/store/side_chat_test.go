@@ -9,6 +9,80 @@ import (
 	"unicode/utf8"
 )
 
+func TestSideChatHistorySurvivesReloadAndThreadDeletion(t *testing.T) {
+	s := open(t)
+	th := mustThread(t, s)
+	other := mustThread(t, s)
+	if err := s.AppendSideChatExchange(th.ID, SideChatExchange{Question: "What remains?", Answer: "The recorded finding."}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SideChatHistory(th.ID)
+	if err != nil || len(got) != 1 || got[0].Answer != "The recorded finding." {
+		t.Fatalf("saved history=%v err=%v", got, err)
+	}
+	empty, err := s.SideChatHistory(other.ID)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("other thread history=%v err=%v", empty, err)
+	}
+	if err := s.DeleteThread(th.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SideChatHistory(th.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted thread still exposed side chat: %v", err)
+	}
+}
+
+func TestSideChatHistoryKeepsTheNewestSavedExchanges(t *testing.T) {
+	s := open(t)
+	th := mustThread(t, s)
+	for i := 0; i < sideChatStoredExchanges+2; i++ {
+		if err := s.AppendSideChatExchange(th.ID, SideChatExchange{
+			Question: fmt.Sprintf("q-%d", i), Answer: fmt.Sprintf("a-%d", i),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.SideChatHistory(th.ID)
+	if err != nil || len(got) != sideChatStoredExchanges || got[0].Question != "q-2" || got[len(got)-1].Question != fmt.Sprintf("q-%d", sideChatStoredExchanges+1) {
+		t.Fatalf("capped history=%v err=%v", got, err)
+	}
+	if err := s.AppendSideChatExchange("missing", SideChatExchange{Question: "q", Answer: "a"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing thread accepted a side chat: %v", err)
+	}
+	if err := s.db.Model(&SideChatRow{}).Where("thread_id = ?", th.ID).Update("exchanges", "{").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SideChatHistory(th.ID); err == nil {
+		t.Fatal("corrupt side chat JSON was treated as empty history")
+	}
+	if err := s.AppendSideChatExchange(th.ID, SideChatExchange{Question: "q", Answer: "a"}); err == nil {
+		t.Fatal("append treated corrupt side chat JSON as empty history")
+	}
+	if err := s.db.Model(&SideChatRow{}).Where("thread_id = ?", th.ID).Update("exchanges", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	empty, err := s.SideChatHistory(th.ID)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("blank stored history=%v err=%v", empty, err)
+	}
+	if err := s.db.Model(&SideChatRow{}).Where("thread_id = ?", th.ID).Update("exchanges", "null").Error; err != nil {
+		t.Fatal(err)
+	}
+	nullHistory, err := s.SideChatHistory(th.ID)
+	if err != nil || len(nullHistory) != 0 {
+		t.Fatalf("null stored history=%v err=%v", nullHistory, err)
+	}
+	if err := s.db.Migrator().DropTable(&SideChatRow{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SideChatHistory(th.ID); err == nil {
+		t.Fatal("missing side chat table was treated as empty history")
+	}
+	if err := s.AppendSideChatExchange(th.ID, SideChatExchange{Question: "q", Answer: "a"}); err == nil {
+		t.Fatal("append ignored a missing side chat table")
+	}
+}
+
 func TestSideChatPreviewStartsAtTheRequestWithoutAnOrphanedCloser(t *testing.T) {
 	storage := open(t)
 	quote := "<selected_text>\n" + strings.Repeat("界", sideChatTaskCharacters+1) + "\n</selected_text>"

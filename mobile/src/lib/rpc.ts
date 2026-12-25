@@ -79,6 +79,7 @@ export const OpCancelTranslation = "cancel_translation"
 export const OpSideChat = "side_chat"
 export const OpSideChatDelta = "side_chat_delta"
 export const OpSideChatCancel = "side_chat_cancel"
+export const OpSideChatHistory = "side_chat_history"
 export const OpSpeechConfig = "speech_config"
 export const OpAudioTranscribe = "audio_transcribe"
 export const OpAudioSpeech = "audio_speech"
@@ -481,6 +482,7 @@ export type RemoteResponse = EngineStartup & {
   side_chat_delta?: string
   side_chat_replace?: boolean
   side_chat_answer?: string
+  side_chat_exchanges?: SideChatExchange[]
   speech?: import("../../../frontend/src/lib/speech-types").SpeechSnapshot
   audio?: { audio_id: string; text?: string; mime?: string; size?: number; offset?: number; next?: number; data?: string; more?: boolean }
 }

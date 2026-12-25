@@ -296,7 +296,7 @@ export const en = {
   "sideChat.title": "Side chat",
   "sideChat.open": "Open side chat",
   "sideChat.close": "Close side chat",
-  "sideChat.intro": "Ask about this task while it continues. This chat is temporary.",
+  "sideChat.intro": "Ask about this task while it continues. This conversation keeps its own side chat.",
   "sideChat.messages": "Side chat messages",
   "sideChat.you": "You",
   "sideChat.question": "Side chat question",
@@ -314,7 +314,7 @@ export const en = {
   "sideChat.readOnlyHint": "Side chat only reads this task's context. It does not edit files, run commands, or interrupt the task.",
   "sideChat.questionTooLong": "This question is too long. Shorten it to send.",
   "sideChat.openUnavailable": "Select a conversation and finish any draft in side chat first.",
-  "slash.side": "Open a temporary side chat about this task",
+  "slash.side": "Open this task's side chat",
 
   "find.label": "Find in conversation",
   "find.close": "Close find",

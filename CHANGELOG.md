@@ -62,6 +62,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   and replay status so wrapped toolbar controls stay consistently left-aligned
   without leaving a wide gap on the first row.
 
+- Each conversation keeps one side chat. Switching away while a reply is
+  waiting, or closing and reopening the panel, restores the same questions
+  and answers instead of a blank panel.
+
+- Adding another model provider no longer reuses an existing `provider-N`
+  id, so a second endpoint is kept instead of overwriting the first.
+
 - Phone conversations now keep the final reply visible and collapse earlier
   replies, thoughts and tool calls together when a turn ends. Tap the process
   row to review the steps in order.

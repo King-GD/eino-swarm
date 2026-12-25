@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -100,6 +101,21 @@ func (p Provider) GroupName() string {
 		return s
 	}
 	return p.ID
+}
+
+// unusedProviderID picks provider-N that is not already taken. Starting at the
+// row index is not enough: a remaining provider-2 after the first row was
+// deleted would otherwise be assigned again and Settings would overwrite it.
+func unusedProviderID(seen map[string]bool, start int) string {
+	if start < 1 {
+		start = 1
+	}
+	for n := start; ; n++ {
+		id := fmt.Sprintf("provider-%d", n)
+		if !seen[id] {
+			return id
+		}
+	}
 }
 
 // Ready reports whether this provider has enough configuration to be called.

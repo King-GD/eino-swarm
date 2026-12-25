@@ -40,8 +40,9 @@ healthy paint, an unknown capture does not become a blank frame, and the one
 reload precedes a bounded successor only in the foreground (C-034).
 models/skills/InstalledSkills.tla checks project-scoped skill publication,
 lookup, removal and separation from learned memory.
-models/sidechat/SideChat.tla checks that temporary replies stay within their
-request owner and never write to or take control of the main task.
+models/sidechat/SideChat.tla checks that side-chat replies stay within their
+request owner, survive hide and reopen, and never write to or take control of
+the main task.
 models/sidechat/MobileSideChat.tla checks sealed link ownership, cancel and
 reconnect fencing, and publication of completed exchanges on the phone.
 models/backup/DataBackup.tla checks that a restore waits until the data
@@ -596,9 +597,10 @@ MODELS = {
         ),
         Model(
             "side-chat", ROOT / "models" / "sidechat" / "SideChat.tla",
-            ("UseMainSend", "RebindContext", "SkipReplyOwner", "EnableSideTools", "HoldMainDuringModel"),
+            ("UseMainSend", "RebindContext", "SkipReplyOwner", "EnableSideTools", "HoldMainDuringModel", "DiscardOnHide"),
             ("TypeOK", "SideLeavesMainUntouched", "ModelReadsBoundThread",
-             "ReplyMatchesActiveOwner", "SideHasNoTools", "MainCanAdvanceWhileSideWaits"),
+             "ReplyMatchesActiveOwner", "SideHasNoTools", "MainCanAdvanceWhileSideWaits",
+             "SavedHistorySurvivesHide"),
             (),
         ),
         Model(
@@ -2003,6 +2005,8 @@ CASES: tuple[Case, ...] = (
           ("EnableSideTools",), "SideHasNoTools", model="side-chat"),
     _case("side-chat-holds-main", "seeded: a side model call holds the main task's progress lock",
           ("HoldMainDuringModel",), "MainCanAdvanceWhileSideWaits", model="side-chat"),
+    _case("side-chat-discard-on-hide", "seeded: closing or switching conversations discards saved side-chat history",
+          ("DiscardOnHide",), "SavedHistorySurvivesHide", model="side-chat"),
     *(_case(name, "witness", witness=witness, model="side-chat") for name, witness in (
         ("side-chat-reach-main-progress", "NeverAnswerAcrossMainProgress"),
         ("side-chat-reach-follow-up", "NeverTwoSideAnswers"),

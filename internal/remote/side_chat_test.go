@@ -125,6 +125,55 @@ func TestPhoneSideChatSealedStreamCarriesQuoteHistoryAndFinalAnswer(t *testing.T
 	if len(turns) != 0 || len(events) != 0 || len(followups) != 0 || turnErr != nil || eventErr != nil || queueErr != nil {
 		t.Fatalf("side chat wrote to the task: turns=%v/%v events=%v/%v queue=%v/%v", turns, turnErr, events, eventErr, followups, queueErr)
 	}
+	history := hostUpdateRPC(t, phone, Request{ID: "history", Op: OpSideChatHistory, ThreadID: thread.ID})
+	if !history.OK || history.Op != OpSideChatHistory || len(history.SideChatExchanges) != 1 ||
+		history.SideChatExchanges[0].Question != question || history.SideChatExchanges[0].Answer != first+last {
+		t.Fatalf("saved phone side chat=%+v", history)
+	}
+}
+
+func TestPhoneSideChatHistoryRejectsMissingConversations(t *testing.T) {
+	e := sideChatTestModel(t, func(http.ResponseWriter, *http.Request, sideChatModelRequest) {})
+	if got := Handle(e, config.RemoteConfig{}, Request{ID: "history", Op: OpSideChatHistory}, "relay", "session"); got.Code != "bad_request" {
+		t.Fatalf("history without a thread: %+v", got)
+	}
+	if got := Handle(e, config.RemoteConfig{}, Request{ID: "history", Op: OpSideChatHistory, ThreadID: "missing"}, "relay", "session"); got.Code != "not_found" {
+		t.Fatalf("history for a missing thread: %+v", got)
+	}
+	thread, err := e.CreateThread("side discussion", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if err := e.Store().AppendSideChatExchange(thread.ID, store.SideChatExchange{
+			Question: strings.Repeat("q", 200), Answer: strings.Repeat("a", 200),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	full := Handle(e, config.RemoteConfig{}, Request{ID: "history", Op: OpSideChatHistory, ThreadID: thread.ID}, "relay", "session")
+	if !full.OK || len(full.SideChatExchanges) != 3 {
+		t.Fatalf("full history=%+v", full)
+	}
+	raw, err := json.Marshal(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := maxCatalogFrame
+	maxCatalogFrame = len(raw) - 1
+	t.Cleanup(func() { maxCatalogFrame = prev })
+	got := Handle(e, config.RemoteConfig{}, Request{ID: "history", Op: OpSideChatHistory, ThreadID: thread.ID}, "relay", "session")
+	if !got.OK || len(got.SideChatExchanges) == 0 || len(got.SideChatExchanges) >= 3 {
+		t.Fatalf("oversized history was not clipped to one frame: %+v", got)
+	}
+	if got.SideChatExchanges[len(got.SideChatExchanges)-1] != full.SideChatExchanges[len(full.SideChatExchanges)-1] {
+		t.Fatalf("clipped history dropped the newest exchange: %+v", got.SideChatExchanges)
+	}
+	maxCatalogFrame = 1
+	got = Handle(e, config.RemoteConfig{}, Request{ID: "history", Op: OpSideChatHistory, ThreadID: thread.ID}, "relay", "session")
+	if got.OK || got.Code != "too_large" {
+		t.Fatalf("history that cannot fit one frame: %+v", got)
+	}
 }
 
 func TestPhoneSideChatSealedStreamReplacesProvisionalReply(t *testing.T) {

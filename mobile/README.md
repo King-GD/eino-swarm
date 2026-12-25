@@ -571,7 +571,9 @@ Tap a workspace file in a completed reply to preview it. Back returns to the
 same side chat and its unsent draft. **Cancel side reply / 取消侧聊回复** stops that reply and keeps the side question editable. If the connection drops,
 the draft and completed exchanges remain available when the same task reconnects
 on the same PC. Send the interrupted question again when ready. Closing the
-panel, leaving the task or reloading clears the temporary exchanges.
+panel keeps that task's saved exchanges; opening it again restores them.
+Leaving the task hides the panel. Reloading reads the saved exchanges from
+the paired computer.
 
 A conversation with sub-agents offers **Agents / 子 Agent** above the message
 box. Its number counts running workers. That entry and count are visible as

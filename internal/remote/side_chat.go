@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -180,4 +181,30 @@ func (p *LinkPump) stopSideChat() {
 	}
 	p.sideChatMu.Unlock()
 	p.sideChatWG.Wait()
+}
+
+func handleSideChatHistory(eng *engine.Engine, req Request, path, sessionID string) Response {
+	if !validSideChatID(req.ThreadID) {
+		return fail(req.ID, path, sessionID, "bad_request", "valid thread_id required")
+	}
+	exchanges, err := eng.Store().SideChatHistory(req.ThreadID)
+	if err != nil {
+		return mapErr(req.ID, path, sessionID, err)
+	}
+	resp := okBase(req.ID, path, sessionID)
+	resp.Op, resp.ThreadID, resp.SideChatExchanges = OpSideChatHistory, req.ThreadID, exchanges
+	return boundSideChatHistory(resp)
+}
+
+func boundSideChatHistory(resp Response) Response {
+	for {
+		raw, err := json.Marshal(resp)
+		if err == nil && len(raw) <= maxCatalogFrame {
+			return resp
+		}
+		if len(resp.SideChatExchanges) == 0 {
+			return fail(resp.ID, resp.Path, resp.SessionID, "too_large", "side chat history does not fit one frame")
+		}
+		resp.SideChatExchanges = resp.SideChatExchanges[1:]
+	}
 }

@@ -3,8 +3,9 @@ import { afterEach, expect, it, vi } from "vitest"
 import { useSideChat } from "./app-side-chat"
 
 afterEach(() => {
-  useSideChat.getState().close()
+  useSideChat.getState().reset()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 it("replaces provisional side-chat text and keeps only the completed answer", async () => {
@@ -18,6 +19,8 @@ it("replaces provisional side-chat text and keeps only the completed answer", as
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(frames, {
     headers: { "Content-Type": "text/event-stream" },
   })))
+  const { api } = await import("@/lib/api")
+  vi.spyOn(api, "sideChat").mockResolvedValue([])
 
   const question = "What was the earlier reading?"
   useSideChat.getState().open("th_measurement", { question })
@@ -39,15 +42,73 @@ it("replaces provisional side-chat text and keeps only the completed answer", as
   }
 })
 
-it("ignores replacement and completion frames after switching tasks", async () => {
+it("keeps a waiting side reply with its own task after switching away and back", async () => {
+  let finish!: (value: { answer: string }) => void
+  const pending = new Promise<{ answer: string }>((resolve) => { finish = resolve })
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
+    'event: done\ndata: {"answer":"Held reply"}\n\n',
+    { headers: { "Content-Type": "text/event-stream" } },
+  )))
+  const { api } = await import("@/lib/api")
+  vi.spyOn(api, "askSideChat").mockReturnValue(pending)
+  vi.spyOn(api, "sideChat").mockResolvedValue([])
+
+  useSideChat.getState().open("th_previous", { question: "Read the previous record" })
+  const previous = useSideChat.getState().ask()
+  useSideChat.getState().hide()
+  useSideChat.getState().open("th_current", { question: "Read the current record" })
+  finish({ answer: "Held reply" })
+  await previous
+
+  expect(useSideChat.getState().sessions.th_previous).toMatchObject({
+    threadId: "th_previous",
+    exchanges: [{ question: "Read the previous record", answer: "Held reply" }],
+  })
+  useSideChat.getState().open("th_previous")
+  expect(useSideChat.getState().session).toMatchObject({
+    threadId: "th_previous",
+    exchanges: [{ question: "Read the previous record", answer: "Held reply" }],
+  })
+})
+
+it("restores a closed side chat for the same task instead of starting blank", async () => {
+  const { api } = await import("@/lib/api")
+  vi.spyOn(api, "askSideChat").mockResolvedValue({ answer: "Kept answer" })
+  vi.spyOn(api, "sideChat").mockResolvedValue([])
+
+  useSideChat.getState().open("th_keep", { question: "What remains?" })
+  await useSideChat.getState().ask()
+  useSideChat.getState().close()
+  expect(useSideChat.getState().session).toBeUndefined()
+  useSideChat.getState().open("th_keep")
+  expect(useSideChat.getState().session?.exchanges).toEqual([
+    { question: "What remains?", answer: "Kept answer" },
+  ])
+})
+
+it("reloads a conversation's saved side chat after the in-memory session is gone", async () => {
+  const { api } = await import("@/lib/api")
+  vi.spyOn(api, "sideChat").mockResolvedValue([
+    { question: "What remains?", answer: "The recorded finding." },
+  ])
+  useSideChat.getState().open("th_reload")
+  await vi.waitFor(() => {
+    expect(useSideChat.getState().session?.exchanges).toEqual([
+      { question: "What remains?", answer: "The recorded finding." },
+    ])
+  })
+})
+
+it("does not show another task's late side reply on the newly opened panel", async () => {
   let body!: ReadableStreamDefaultController<Uint8Array>
   const stream = new ReadableStream<Uint8Array>({
     start(controller) { body = controller },
   })
-  // An in-flight frame can arrive even after the panel aborts its request.
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(stream, {
     headers: { "Content-Type": "text/event-stream" },
   })))
+  const { api } = await import("@/lib/api")
+  vi.spyOn(api, "sideChat").mockResolvedValue([])
 
   useSideChat.getState().open("th_previous", { question: "Read the previous record" })
   const previous = useSideChat.getState().ask()
@@ -62,4 +123,7 @@ it("ignores replacement and completion frames after switching tasks", async () =
     exchanges: [],
   })
   expect(useSideChat.getState().session?.preview).toBeUndefined()
+  expect(useSideChat.getState().sessions.th_previous?.exchanges).toEqual([
+    { question: "Read the previous record", answer: "Old reply" },
+  ])
 })
