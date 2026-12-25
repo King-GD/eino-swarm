@@ -1,3 +1,4 @@
+import type { InstructionProposal, InstructionDecision, InstructionVersion } from "../../../frontend/src/lib/project-instructions"
 import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import type { GraphCorrectionRequest, GraphCorrectionResult } from "../../../frontend/src/lib/graph/corrections"
 import type { GraphEnrichmentMode, GraphReplayMode } from "../../../frontend/src/lib/graph/types"
@@ -153,6 +154,7 @@ export type RemoteRequest = {
   transfer_id?: string
   /** OpFiles: one workspace directory. Empty or omitted is the root. */
   directory?: string
+  instruction_version?: number
   project_patch?: ProjectPatch
   timeout_settings?: TimeoutSettingsPatch
   max_completion_tokens?: number
@@ -222,6 +224,8 @@ export type ModelChoice = {
 }
 
 export type ProjectSettings = {
+  instruction_revision?: number
+  instruction_proposal?: InstructionProposal
   id: string
   name: string
   system_prompt: string
@@ -229,7 +233,7 @@ export type ProjectSettings = {
   resolved_workdir?: string
   memory_enabled: boolean
 }
-export type ProjectPatch = Partial<Omit<ProjectSettings, "id" | "resolved_workdir">>
+export type ProjectPatch = Partial<Omit<ProjectSettings, "id" | "resolved_workdir" | "instruction_proposal">> & { instruction_decision?: InstructionDecision }
 
 export type ProjectView = { id: string; name: string }
 
@@ -419,6 +423,7 @@ export type RemoteResponse = EngineStartup & {
   path?: string
   session_id?: string
   host?: string
+  instruction_version?: InstructionVersion
   project?: ProjectSettings
   memory_available?: boolean
   projects?: ProjectView[]

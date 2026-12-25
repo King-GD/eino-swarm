@@ -1,3 +1,4 @@
+import { instructionsEn } from "../../../frontend/src/lib/project-instructions"
 import { duckdbEn } from "../../../frontend/src/lib/messages-duckdb"
 import { translationFailureEn } from "../../../frontend/src/lib/translation-failure"
 import { verificationEn } from "../../../frontend/src/lib/answer-verification"
@@ -13,6 +14,7 @@ export const en = {
   "workRecords.updatePC": "Update the paired PC to replay or enrich the graph.",
   ...pcWaitEn,
   ...verificationEn,
+  ...instructionsEn,
   ...translationFailureEn,
   ...scheduledResultEn,
   ...speechEn,

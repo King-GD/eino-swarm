@@ -1962,15 +1962,20 @@ limit is implied. See `C-029` and
 
 ## Project description edits
 
-Each project turn loads `projects.system_prompt` into the manager's system
-prompt. For a human-initiated project turn outside planning, the engine gives
-the manager a project-bound `update_project_description` tool. Its SQLite
-write compares the description seen by that turn and checks the running
-turn's current project membership. The success result contains the saved
-description. This turn has no separate tool for reading it back. A later
-turn loads the committed value.
-The project settings editor reads the current record when opened and omits an
-untouched description from its patch.
+Project turns read only the active `projects.system_prompt`. The manager's
+`update_project_description` tool creates a single pending proposal on an
+eligible human turn. The store checks project membership, origin, running
+state, current text and revision before accepting a proposal. The engine
+publishes the project-list change and reports pending review. No agent tool
+can approve, reject or restore. Both editors send the proposal ID and the
+revision the user saw. Rejection discards only that proposal.
+
+A manual replacement, approval or rollback archives the previous text and
+increments the revision in the same transaction. Any pending proposal then
+expires. SQLite refuses unversioned replacements. A process with unrestricted
+access to the user's account can still use editor APIs or change the database
+schema. These checks protect application write paths and accidental SQL edits,
+without isolating same-user processes.
 
 ## Conversation search
 

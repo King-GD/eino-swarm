@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Project editors on desktop, Web and paired phones can review agent proposals
+  and restore previous instructions. Agent proposals require explicit approval.
+  Unversioned direct SQL overwrites are rejected.
+
 - Schedule list and detail responses expose the current result or wake
   conversation and indicate when execution is in progress.
 

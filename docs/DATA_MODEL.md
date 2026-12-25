@@ -285,11 +285,21 @@ in this database: notes and skills are files, so a person can read and fix them
 |---|---|---|
 | `id` | text, PK | `pj_` + 8 random bytes hex. **Also a directory name**, so it stays free of separators |
 | `name` | text | what the sidebar shows |
-| `system_prompt` | text | global description added to the manager's prompt on each project turn. The project editor and the project-bound manager tool can save it. |
+| `system_prompt` | text | global description added to the manager's prompt on each project turn. Only editor saves change it. |
+| `instruction_revision` | integer | increases with each actual text change, starting at zero |
+| `instruction_proposal` | nullable JSON text | one pending, project-bound draft with a random ID, source turn, timestamp and proposed text |
 | `workdir` | text | the directory the user chose; empty means zwai manages one |
 | `memory_enabled` | bool | whether this project remembers anything. `memory.enabled` in the config can override it off, never on |
 | `sort_rank` | int | sidebar drag order. `0` means never dragged: those rows interleave by `updated_at` with ranked rows |
 | `created_at`, `updated_at` | time | gorm-managed. `updated_at` is also bumped when a conversation in the project is used, so the default project list is last used, not created |
+
+`instruction_versions` stores the exact previous text under the composite key
+`(project_id, revision)` with `archived_at` and `replaced_by` (edit, approve,
+restore). The project instruction trigger checks the previous text's archive
+and a single revision step. Rollback writes a new revision. Project deletion
+removes the history. Project and full backups include the instruction history
+and pending draft, which can contain private text. Existing instructions are
+revision zero on upgrade. Older transcript content is never auto-promoted.
 
 Projects written before the Nuwa mode was removed may still carry its `nuwa_*` columns. The application neither reads nor writes them. See [Legacy tables and columns](#legacy-tables-and-columns).
 

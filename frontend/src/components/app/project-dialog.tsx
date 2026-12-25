@@ -14,7 +14,8 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { WorkdirInput } from "@/components/app/workdir-input"
-import { ApiError, type ProjectPatch } from "@/lib/api"
+import { InstructionReview } from "./instruction-review"
+import { api, ApiError, type ProjectPatch } from "@/lib/api"
 import type { Project } from "@/lib/types"
 import { useT } from "@/lib/use-t"
 import { errorMessage, toastError, useToasts } from "@/store/toasts"
@@ -55,7 +56,7 @@ function ProjectForm({ open, project: initial, memoryAvailable, onOpenChange, on
     return () => { active.current = false }
   }, [])
 
-  const submit = async () => {
+  const submit = async (decision?: ProjectPatch["instruction_decision"]) => {
     setSaving(true)
     setWorkdirError(undefined)
     useToasts.getState().dismiss("project:save")
@@ -65,7 +66,8 @@ function ProjectForm({ open, project: initial, memoryAvailable, onOpenChange, on
       if (!project || workdir !== project.workdir) patch.workdir = workdir
       if (!project || memory !== project.memory_enabled) patch.memory_enabled = memory
       if (!project || prompt !== project.system_prompt) patch.system_prompt = prompt
-      const saved = await onSave(patch)
+      if (project?.instruction_revision !== undefined && patch.system_prompt !== undefined) patch.instruction_revision = project.instruction_revision
+      const saved = await onSave(decision ? { instruction_decision: decision } : patch)
       if (active.current && !project && onCreated) await onCreated(saved.id)
       if (active.current) onOpenChange(false)
     } catch (e) {
@@ -74,7 +76,7 @@ function ProjectForm({ open, project: initial, memoryAvailable, onOpenChange, on
       if (e instanceof ApiError && e.code === "workdir") {
         setWorkdirError(e.message)
       } else {
-        toastError(errorMessage(e), {
+        toastError(e instanceof ApiError && e.code === "instruction_conflict" ? t("instructions.conflict") : errorMessage(e), {
           id: "project:save",
           title: t("project.saveFailed"),
         })
@@ -118,6 +120,9 @@ function ProjectForm({ open, project: initial, memoryAvailable, onOpenChange, on
             <p className="text-xs text-muted-foreground">
               {t("project.instructionHint")}
             </p>
+            {project && <InstructionReview project={project} t={t} disabled={saving || choosingWorkdir}
+              dirty={name !== project.name || prompt !== project.system_prompt || workdir !== project.workdir || memory !== project.memory_enabled}
+              load={(index) => api.instructionVersion(project.id, index)} decide={(decision) => void submit(decision)} />}
           </div>
 
           <div className="grid gap-1.5">

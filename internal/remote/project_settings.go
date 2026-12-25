@@ -14,19 +14,23 @@ import (
 // ProjectSettings stays off the inbox list: instructions may be large and
 // belong only in an explicit editor read, never every phone poll.
 type ProjectSettings struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	SystemPrompt    string `json:"system_prompt"`
-	Workdir         string `json:"workdir"`
-	ResolvedWorkdir string `json:"resolved_workdir"`
-	MemoryEnabled   bool   `json:"memory_enabled"`
+	Revision        int64                      `json:"instruction_revision"`
+	Proposal        *store.InstructionProposal `json:"instruction_proposal,omitempty"`
+	ID              string                     `json:"id"`
+	Name            string                     `json:"name"`
+	SystemPrompt    string                     `json:"system_prompt"`
+	Workdir         string                     `json:"workdir"`
+	ResolvedWorkdir string                     `json:"resolved_workdir"`
+	MemoryEnabled   bool                       `json:"memory_enabled"`
 }
 
 type projectPatch struct {
-	Name          *string `json:"name"`
-	SystemPrompt  *string `json:"system_prompt"`
-	Workdir       *string `json:"workdir"`
-	MemoryEnabled *bool   `json:"memory_enabled"`
+	Revision      *int64                     `json:"instruction_revision"`
+	Decision      *store.InstructionDecision `json:"instruction_decision"`
+	Name          *string                    `json:"name"`
+	SystemPrompt  *string                    `json:"system_prompt"`
+	Workdir       *string                    `json:"workdir"`
+	MemoryEnabled *bool                      `json:"memory_enabled"`
 
 	// The removed Nuwa mode's fields. An older phone still sends them, and
 	// DisallowUnknownFields would otherwise refuse its whole save.
@@ -38,7 +42,7 @@ type projectPatch struct {
 }
 
 func projectSettings(e *engine.Engine, p *store.Project) *ProjectSettings {
-	v := &ProjectSettings{ID: p.ID, Name: p.Name, SystemPrompt: p.SystemPrompt, Workdir: p.Workdir,
+	v := &ProjectSettings{Revision: p.InstructionRevision, Proposal: p.InstructionProposal, ID: p.ID, Name: p.Name, SystemPrompt: p.SystemPrompt, Workdir: p.Workdir,
 		ResolvedWorkdir: e.ProjectWorkdir(p), MemoryEnabled: p.MemoryEnabled}
 	return v
 }
@@ -57,7 +61,14 @@ func handleProjectSettings(e *engine.Engine, req Request, path, sessionID string
 		}
 	}
 	if req.Op == OpProjectGet {
-		resp.Project = projectSettings(e, current)
+		if req.InstructionVersion != nil {
+			resp.InstructionVersion, err = e.ProjectInstructionVersion(current.ID, *req.InstructionVersion)
+			if err != nil {
+				return mapErr(req.ID, path, sessionID, err)
+			}
+		} else {
+			resp.Project = projectSettings(e, current)
+		}
 		if !timeoutReplyFits(resp) {
 			return fail(req.ID, path, sessionID, "too_large", "project settings do not fit one frame")
 		}
@@ -74,7 +85,7 @@ func handleProjectSettings(e *engine.Engine, req Request, path, sessionID string
 		return fail(req.ID, path, sessionID, "bad_request", "project settings required")
 	}
 	if req.Op == OpProjectCreate {
-		if patch.Name == nil {
+		if patch.Name == nil || patch.Decision != nil || patch.Revision != nil {
 			return fail(req.ID, path, sessionID, "bad_request", "project name required")
 		}
 		memory := e.Config().MemorySnapshot().Enabled
@@ -90,7 +101,10 @@ func handleProjectSettings(e *engine.Engine, req Request, path, sessionID string
 		}
 		current, err = e.CreateProject(*patch.Name, text, dir, memory)
 	} else {
-		current, err = e.UpdateProject(req.ProjectID, patch.Name, patch.SystemPrompt, patch.Workdir, patch.MemoryEnabled)
+		current, err = e.EditProject(req.ProjectID, patch.Name, patch.SystemPrompt, patch.Workdir, patch.MemoryEnabled, patch.Revision, patch.Decision)
+	}
+	if errors.Is(err, store.ErrProjectDescriptionConflict) {
+		return fail(req.ID, path, sessionID, "instruction_conflict", err.Error())
 	}
 	if errors.Is(err, engine.ErrInvalidWorkdir) {
 		return fail(req.ID, path, sessionID, "workdir", err.Error())

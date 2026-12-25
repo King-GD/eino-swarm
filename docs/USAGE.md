@@ -1310,13 +1310,17 @@ desktop or web sidebar on its next refresh, including empty projects.
   keeps one for you. It does not modify your repository's ignore rules;
 - **memory**, on by default.
 
-When a durable project instruction changes, ask the manager in a conversation
-in that project to update its global description. It saves the revised
-description separately from Memory and Skills, even if Memory is disabled.
-The new instruction reaches the manager on subsequent turns, including in
-other conversations in the same project. If someone edited the description
-while the manager was working, start a new turn to reconcile the changes.
-You can inspect the saved description in the project's **Edit** dialog.
+An agent can propose a complete replacement. Open **Review proposed
+instructions** in the sidebar or choose **Edit** on the project. Compare the
+current instruction with the proposed text. **Approve replacement** applies
+it to subsequent turns across the project. **Reject** keeps the current text.
+Closing the editor leaves the proposal pending. A manual instruction change
+also dismisses a pending proposal. Memory and Skills are separate.
+
+Under **Version history**, choose a version, review the full text and select
+**Confirm restore**. Each replacement archives the previous instruction, so
+you can undo a rollback. History starts with the text present at upgrade.
+Keep project backups private because they include previous instructions.
 
 In the desktop window, **Choose directory** opens the system folder picker.
 Cancelling keeps the current value. A selection error appears below the field.

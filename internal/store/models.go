@@ -30,7 +30,9 @@ type Project struct {
 	Name string `gorm:"size:200" json:"name"`
 	// SystemPrompt is added to the manager's prompt for every conversation in
 	// this project. It is the user's text, verbatim.
-	SystemPrompt string `json:"system_prompt"`
+	SystemPrompt        string               `json:"system_prompt"`
+	InstructionRevision int64                `gorm:"not null;default:0" json:"instruction_revision"`
+	InstructionProposal *InstructionProposal `gorm:"type:text;serializer:json" json:"-"`
 	// Workdir is the directory the agents work in. Empty means the managed one
 	// under the data directory, so a project is usable before anyone has a
 	// path in mind.

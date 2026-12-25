@@ -270,3 +270,18 @@ describe("Project dialog", () => {
     expect(screen.getByLabelText("Memory")).not.toBeChecked()
   })
 })
+
+it("keeps a suggested clear separate from manual edits and requires the specific decision", async () => {
+  const { onSave } = renderDialog({ project: { ...project, instruction_revision: 3,
+    instruction_proposal: { id: "draft", turn_id: "turn", text: "", created_at: project.created_at } } })
+  expect(screen.getByText(/Empty instruction/)).toBeVisible()
+  const approve = screen.getByRole("button", { name: "Approve replacement" })
+  const input = screen.getByLabelText("Instruction")
+  expect(input).toHaveValue(project.system_prompt)
+  fireEvent.change(input, { target: { value: "manual" } })
+  expect(approve).toBeDisabled()
+  expect(onSave).not.toHaveBeenCalled()
+  fireEvent.change(input, { target: { value: project.system_prompt } })
+  fireEvent.click(approve)
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ instruction_decision: { action: "approve", proposal_id: "draft", revision: 3 } }))
+})
