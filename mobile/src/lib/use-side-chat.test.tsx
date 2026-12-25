@@ -126,6 +126,39 @@ it("loads saved exchanges from the paired computer after the in-memory panel is 
   })
 })
 
+it("does not apply a late history reply after the owner or thread changes", async () => {
+  const pending: Array<(exchanges: { question: string; answer: string }[]) => void> = []
+  const rpc = vi.fn((request: Omit<RemoteRequest, "v" | "id"> & { id?: string }) => {
+    if (request.op === "side_chat_history") {
+      return new Promise<RemoteResponse>((resolve) => {
+        pending.push((exchanges) => resolve({
+          v: PROTOCOL_V, id: request.id ?? "", ok: true, op: request.op, thread_id: request.thread_id,
+          side_chat_exchanges: exchanges,
+        }))
+      })
+    }
+    return Promise.resolve({
+      v: PROTOCOL_V, id: request.id ?? "", ok: true, op: request.op, thread_id: request.thread_id,
+    })
+  })
+  const link = { rpc, alive: vi.fn(() => true), path: "relay", close: vi.fn(), announceDevice: vi.fn() } satisfies RemoteLink
+  const { result, rerender } = renderHook(
+    ({ threadId, owner }) => useSideChat(link, threadId, owner),
+    { initialProps: { threadId: "task-a", owner: "pc/1" } },
+  )
+  act(() => result.current.open())
+  expect(pending).toHaveLength(1)
+  rerender({ threadId: "task-b", owner: "pc/2" })
+  act(() => result.current.open())
+  expect(pending).toHaveLength(2)
+  await act(async () => { pending[0]([{ question: "Old owner?", answer: "Stale history." }]) })
+  expect(result.current.session?.exchanges).toEqual([])
+  await act(async () => { pending[1]([{ question: "Current?", answer: "Owned history." }]) })
+  expect(result.current.session?.exchanges).toEqual([
+    { question: "Current?", answer: "Owned history." },
+  ])
+})
+
 it("restores a closed side chat for the same task instead of starting blank", async () => {
   const { link, calls } = scriptedLink()
   const { result } = renderHook(() => useSideChat(link, "task", "pc"))

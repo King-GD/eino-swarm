@@ -71,7 +71,14 @@ func (s *Store) AppendSideChatExchange(threadID string, exchange SideChatExchang
 	if _, err := s.GetThread(threadID); err != nil {
 		return err
 	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var thread Thread
+		if err := tx.Where("id = ?", threadID).Take(&thread).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("store: read side chat thread: %w", err)
+		}
 		var row SideChatRow
 		err := tx.Where("thread_id = ?", threadID).Take(&row).Error
 		var exchanges []SideChatExchange
@@ -96,6 +103,7 @@ func (s *Store) AppendSideChatExchange(threadID string, exchange SideChatExchang
 		}
 		return nil
 	})
+	return s.threadWriteErr(threadID, err)
 }
 
 // SideChatMessageRef identifies an event within the requested conversation.

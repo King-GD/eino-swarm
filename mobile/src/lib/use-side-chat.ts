@@ -38,7 +38,14 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
   const [session, setSession] = useState<SideChatSession | null>(null)
   const active = useRef<Request | null>(null)
   const sessionRef = useRef<SideChatSession | null>(null)
+  const hydrateEpoch = useRef(0)
+  const linkRef = useRef(link)
+  const threadRef = useRef(threadId)
+  const ownerRef = useRef(owner)
   sessionRef.current = session
+  linkRef.current = link
+  threadRef.current = threadId
+  ownerRef.current = owner
   const key = memoryKey(owner, threadId)
 
   const abandon = useCallback(() => {
@@ -54,8 +61,10 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
   }, [key])
 
   useLayoutEffect(() => {
+    hydrateEpoch.current++
     setSession(null)
     return () => {
+      hydrateEpoch.current++
       abandon()
       const current = sessionRef.current
       if (current) sideChatMemory.set(key, idleSession(current))
@@ -63,6 +72,7 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
   }, [owner, threadId, abandon, key])
 
   useLayoutEffect(() => {
+    hydrateEpoch.current++
     if (active.current && active.current.link !== link && abandon()) {
       setSession(current => current && { ...current, pending: false, partial: "", error: t("sideChat.interrupted") })
     }
@@ -70,7 +80,12 @@ export function useSideChat(link: RemoteLink | null | undefined, threadId: strin
 
   const hydrate = () => {
     if (!link?.alive()) return
-    void requestSideChatHistory(link, threadId).then(saved => {
+    const epoch = hydrateEpoch.current
+    const startedLink = link
+    const startedThread = threadId
+    const startedOwner = owner
+    void requestSideChatHistory(startedLink, startedThread).then(saved => {
+      if (hydrateEpoch.current !== epoch || startedOwner !== ownerRef.current || startedThread !== threadRef.current || startedLink !== linkRef.current) return
       setSession(current => {
         if (!current) return current
         const extras = current.exchanges.filter(row => !saved.some(item => item.question === row.question && item.answer === row.answer))

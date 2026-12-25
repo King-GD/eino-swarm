@@ -285,6 +285,32 @@ describe("ModelsTab", () => {
     expect(new Set(next.models.providers.map((row) => row.id)).size).toBe(2)
   })
 
+  it("does not reuse a deleted provider id before that deletion is saved", () => {
+    const onChange = vi.fn()
+    const three: Settings = {
+      ...base,
+      models: {
+        ...base.models,
+        default: "default",
+        providers: [
+          base.models.providers[0],
+          { ...base.models.providers[0], id: "provider-1", label: "Local endpoint", has_api_key: true },
+          { ...base.models.providers[0], id: "provider-2", label: "Other endpoint" },
+        ],
+      },
+    }
+    const { rerender } = render(<ModelsTab settings={three} onChange={onChange} />)
+    fireEvent.click(screen.getByRole("button", { name: "Remove Local endpoint" }))
+    fireEvent.click(screen.getByRole("button", { name: "Remove provider" }))
+    const remaining = onChange.mock.calls[0][0] as Settings
+    rerender(<ModelsTab settings={remaining} onChange={onChange} />)
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }))
+    const next = onChange.mock.calls[1][0] as Settings
+    expect(next.models.providers.map((row) => row.id)).not.toContain("provider-1")
+    expect(next.models.providers.at(-1)?.api_key).toBe("")
+    expect(next.models.providers.at(-1)?.has_api_key).toBe(false)
+  })
+
   it("opens a newly added provider so the blank row can be filled", () => {
     const onChange = vi.fn()
     const { rerender } = render(<ModelsTab settings={base} onChange={onChange} />)

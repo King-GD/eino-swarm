@@ -44,6 +44,19 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The composer tools menu list now uses the app's thin scrollbar styling instead
   of the unstyled native scrollbar.
 
+- C-038 now quotes `F-120` and records implementation evidence, so documentation
+  checks accept the project-description contract.
+
+- A deleted model provider id stays reserved until that deletion is saved, and
+  a newly added row sends an empty API key, so Discover cannot reuse the
+  previous endpoint's stored secret against a new URL.
+
+- Side chat still loads a conversation's saved history when a local answer
+  finishes first, and retries that history after a failed read. A pending side
+  question is kept when the panel is closed and a new `/side` question arrives.
+  Phone history replies apply only to the pairing, task and panel generation
+  that requested them. A side-chat append cannot recreate a deleted conversation.
+
 - Gateway hosted-tool turns keep thinking, each cloud-tool batch and the answer
   in the order they ran. Later thinking no longer folds back into the first
   thought after collapse, refresh or phone history. `message_id` still identifies
