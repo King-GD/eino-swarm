@@ -68,22 +68,13 @@ export function replaceStreaming(
     // A cloud tool can arrive mid-thought. Drop stale echoes of the sealed
     // prefix, and if the same stream appends new reasoning after cloud tools,
     // open only the newly added tail below the cloud tools so order never flips.
-    const priorCloud = reasoningBeforeCloudTools(blocks, ev, kind)
-    if (priorCloud !== -1) {
-      const incoming = ev.text ?? ""
-      const prevText = blocks[priorCloud].text
-      if (incoming === prevText) {
+    const stripped = stripCloudReasoningPrefix(blocks, ev, kind)
+    if (stripped.afterCloud) {
+      if (!stripped.text) {
         agent.blocks = blocks
         return
       }
-      const nextText = prevText && incoming.startsWith(prevText)
-        ? incoming.slice(prevText.length).replace(/^\n+/, "")
-        : incoming
-      if (!nextText) {
-        agent.blocks = blocks
-        return
-      }
-      blocks.push({ ...block(ev, kind, nextText), streaming: true, id: openId(ev, kind) })
+      blocks.push({ ...block(ev, kind, stripped.text), streaming: true, id: openId(ev, kind) })
       agent.blocks = blocks
       return
     }
@@ -95,7 +86,12 @@ export function replaceStreaming(
     }
     blocks.push({ ...block(ev, kind, ev.text ?? ""), streaming: true, id: openId(ev, kind) })
   } else {
-    blocks[i] = { ...blocks[i], text: ev.text ?? "", streaming: true }
+    const stripped = stripCloudReasoningPrefix(blocks.slice(0, i), ev, kind)
+    if (stripped.afterCloud && !stripped.text) {
+      agent.blocks = blocks
+      return
+    }
+    blocks[i] = { ...blocks[i], text: stripped.text, streaming: true }
   }
   agent.blocks = blocks
 }
@@ -117,22 +113,13 @@ export function replaceComplete(
     // A cloud tool can arrive mid-thought. Drop stale echoes of the sealed
     // prefix, and if the same stream appends new reasoning after cloud tools,
     // open only the newly added tail below the cloud tools so order never flips.
-    const priorCloud = reasoningBeforeCloudTools(blocks, ev, kind)
-    if (priorCloud !== -1) {
-      const incoming = ev.text ?? ""
-      const prevText = blocks[priorCloud].text
-      if (incoming === prevText) {
+    const stripped = stripCloudReasoningPrefix(blocks, ev, kind)
+    if (stripped.afterCloud) {
+      if (!stripped.text) {
         agent.blocks = blocks
         return
       }
-      const nextText = prevText && incoming.startsWith(prevText)
-        ? incoming.slice(prevText.length).replace(/^\n+/, "")
-        : incoming
-      if (!nextText) {
-        agent.blocks = blocks
-        return
-      }
-      blocks.push({ ...block(ev, kind, nextText), streaming: false })
+      blocks.push({ ...block(ev, kind, stripped.text), streaming: false })
       agent.blocks = blocks
       return
     }
@@ -148,7 +135,12 @@ export function replaceComplete(
       }
     }
   } else {
-    blocks[i] = { ...blocks[i], text: ev.text ?? "", streaming: false, seq: ev.seq }
+    const stripped = stripCloudReasoningPrefix(blocks.slice(0, i), ev, kind)
+    if (stripped.afterCloud && !stripped.text) {
+      agent.blocks = blocks
+      return
+    }
+    blocks[i] = { ...blocks[i], text: stripped.text, streaming: false, seq: ev.seq }
   }
   agent.blocks = blocks
 }
@@ -240,23 +232,41 @@ function paragraphBeforeTools(
   return -1
 }
 
-function reasoningBeforeCloudTools(
+function stripCloudReasoningPrefix(
   blocks: Block[],
   ev: SwarmEvent,
   kind: "reasoning" | "answer",
-): number {
-  if (kind !== "reasoning") return -1
+): { afterCloud: boolean; text: string } {
+  const incoming = ev.text ?? ""
+  if (kind !== "reasoning") return { afterCloud: false, text: incoming }
+  const prior: string[] = []
   let sawCloudTool = false
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i]
+    if (b.turnId !== ev.turn_id) break
     if (b.cloudTool) {
       sawCloudTool = true
       continue
     }
-    if (sawCloudTool && b.kind === "reasoning" && !b.streaming && b.turnId === ev.turn_id) return i
-    return -1
+    if (b.kind === "reasoning" && !b.streaming) {
+      if (!sawCloudTool) break
+      prior.push(b.text)
+      continue
+    }
+    break
   }
-  return -1
+  if (!sawCloudTool || prior.length === 0) return { afterCloud: false, text: incoming }
+  prior.reverse()
+  let rest = incoming
+  let matched = false
+  for (const segment of prior) {
+    if (!segment || !rest.startsWith(segment)) {
+      return { afterCloud: true, text: matched ? rest : incoming }
+    }
+    rest = rest.slice(segment.length).replace(/^\n+/, "")
+    matched = true
+  }
+  return { afterCloud: true, text: rest }
 }
 
 export function closeStreaming(agent: AgentState, kind: "reasoning" | "answer") {

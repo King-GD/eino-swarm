@@ -282,7 +282,7 @@ test("manager commentary splits the work folds live and in paged replay", async 
         await process.click()
         await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
       } else {
-        await expect(transcript.getByTestId("work-fold")).toHaveAttribute("aria-expanded", "true")
+        await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
       }
       await expect(rows).toHaveCount(finished ? 7 : 6)
       await expect(rows.nth(0)).toHaveAttribute("data-testid", "thought-toggle")

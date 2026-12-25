@@ -169,17 +169,20 @@ describe("provider-executed tool events", () => {
     const afterEcho = reduceEvent(afterCloud, { ...base, text: "First step.\nChecking sources." })
     expect(afterEcho.agents[MANAGER_ID].blocks).toHaveLength(2)
 
-    // Newly appended reasoning after cloud tools opens below them with only the new suffix.
-    const afterContinuation = reduceEvent(afterEcho, {
-      ...base,
-      text: "First step.\nChecking sources.\nComparing returned records.",
-    })
+    // Newly appended reasoning after cloud tools opens below them with only the new suffix,
+    // and later cumulative deltas plus the final flush must not re-include earlier prefixes.
+    const afterContinuation = reduceEvents(afterEcho, [
+      { ...base, text: "First step.\nChecking sources.\nComparing returned records." },
+      { ...base, text: "First step.\nChecking sources.\nComparing returned records.\nDrafting final summary." },
+      { ...base, seq: 2, kind: "reasoning", text: "First step.\nChecking sources.\nComparing returned records.\nDrafting final summary." },
+    ])
     expect(afterContinuation.agents[MANAGER_ID].blocks).toHaveLength(3)
-    expect(afterContinuation.agents[MANAGER_ID].blocks[0]).toMatchObject({ kind: "reasoning", streaming: false })
+    expect(afterContinuation.agents[MANAGER_ID].blocks[0]).toMatchObject({ kind: "reasoning", streaming: false, text: "First step.\nChecking sources." })
     expect(afterContinuation.agents[MANAGER_ID].blocks[2]).toMatchObject({
       kind: "reasoning",
-      streaming: true,
-      text: "Comparing returned records.",
+      streaming: false,
+      seq: 2,
+      text: "Comparing returned records.\nDrafting final summary.",
     })
   })
 })

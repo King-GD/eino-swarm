@@ -71,7 +71,9 @@ export function TurnBlockList({
   // another action follows it, it belongs to the execution history.
   const tail = processItems.at(-1)
   const visibleAnswer = completedAnswer ?? (running && tail?.type === "block" && tail.block.kind === "answer" ? tail.block.id : undefined)
-  const hasStreamingAnswer = Boolean(tail?.type === "block" && tail.block.kind === "answer" && tail.block.streaming)
+  const hasStreamingAnswer = processItems.some((item) =>
+    item.type === "block" && item.block.kind === "answer" && Boolean(item.block.streaming),
+  )
   const isProcess = (item: typeof items[number]) =>
     item.type === "work" || !keepOutsideProcess(item.block, visibleAnswer)
   const first = turnFold ? processItems.find(isProcess) : undefined
@@ -92,7 +94,7 @@ export function TurnBlockList({
   const activeCloudTool = hasActiveCloudTool(blocks)
   const pendingInteraction = hasPendingInteraction(blocks)
   const inPlanningGap = planningTail || !frame || frame.kind === "planning"
-  const showLiveActivity = running && Boolean(first) && !hasStreamingAnswer && !activeCloudTool && !pendingInteraction && (hiddenPending || inPlanningGap || hasSupersededStreamingThought)
+  const showLiveActivity = running && shared?.standaloneActivity !== false && Boolean(first) && !hasStreamingAnswer && !activeCloudTool && !pendingInteraction && (hiddenPending || inPlanningGap || hasSupersededStreamingThought)
   const renderTimelineBlock = (b: Block, elapsed?: ReactNode, revealHistory?: boolean) =>
     renderBlock(
       supersededThoughtIds.has(b.id) ? { ...b, streaming: false } : b,
