@@ -8,6 +8,7 @@ import { CloudToolNotice } from "./cloud-tool-notice"
 import { Reasoning } from "./transcript-reasoning"
 import { WorkFold, TurnBlockList } from "./work-fold"
 import { revealBlockIds } from "@/lib/find"
+import { foldTurnItems } from "@/lib/work-fold"
 import { emptyTranscript, MANAGER_ID, reduceEvent, type Block } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 
@@ -561,6 +562,35 @@ describe("TurnBlockList live ticker", () => {
     expect(toggles[0]).toHaveAttribute("aria-expanded", "false")
     expect(toggles[1]).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByTestId("thought-scroll")).toHaveTextContent("Reviewing returned rows before batch two.")
+    expect(screen.queryByTestId("live-activity")).toBeNull()
+  })
+
+  it("renders only one live-activity row across slices of a split running turn", () => {
+    const firstSlice = [block({ id: "r1", kind: "reasoning", text: "Checking", seq: 1 })]
+    const secondSlice = [block({ id: "t1", kind: "tool", text: "read", seq: 2, tool: { callId: "c1", name: "read", args: "{}", pending: false } })]
+    const combinedItems = foldTurnItems([...firstSlice, ...secondSlice], "user")
+    const shared = { items: combinedItems, open: false, setOpen: () => {} }
+    render(
+      <>
+        <TurnBlockList running mode="user" blocks={firstSlice} shared={{ ...shared, standaloneActivity: false }} renderBlock={paint} />
+        <TurnBlockList running mode="user" blocks={secondSlice} shared={{ ...shared, standaloneActivity: true }} renderBlock={paint} />
+      </>,
+    )
+    expect(screen.getAllByTestId("live-activity")).toHaveLength(1)
+  })
+
+  it("does not add a live-activity row when a notice follows a streaming answer", () => {
+    const thought = block({ id: "r1", kind: "reasoning", text: "Done thinking", seq: 1 })
+    const streamingAnswer = block({ id: "a1", kind: "answer", text: "Streaming final reply...", streaming: true, seq: 0 })
+    const notice = block({ id: "n1", kind: "notice", text: "Status update", seq: 2 })
+    render(
+      <TurnBlockList
+        running
+        mode="user"
+        blocks={[thought, streamingAnswer, notice]}
+        renderBlock={paint}
+      />,
+    )
     expect(screen.queryByTestId("live-activity")).toBeNull()
   })
 
