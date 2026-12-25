@@ -578,7 +578,7 @@ function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAns
             <TooltipProvider delayDuration={200}>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button type="button" variant="ghost" size="icon-2xs" aria-label={t("transcript.answerStart")} title={t("transcript.answerStart")} className="text-muted-foreground hover:text-teal-600 dark:hover:text-teal-400" onClick={() => {
+                  <Button type="button" variant="ghost" size="icon-2xs" aria-label={t("transcript.answerStart")} title={t("transcript.answerStart")} className="text-muted-foreground" onClick={() => {
                     onReadAnswer()
                     answerRef.current?.focus({ preventScroll: true })
                     answerRef.current?.scrollIntoView({ block: "start" })
