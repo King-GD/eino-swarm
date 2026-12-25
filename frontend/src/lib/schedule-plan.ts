@@ -222,7 +222,7 @@ function scheduleCalendar(timeZone?: string): Intl.DateTimeFormat {
   const zone = timeZone?.trim()
   try {
     return new Intl.DateTimeFormat("en", {
-      ...options, timeZone: zone && !/^[+-]/.test(zone) ? zone : undefined,
+      ...options, timeZone: zone === "" ? "UTC" : zone && !/^[+-]/.test(zone) ? zone : undefined,
     })
   } catch {
     return new Intl.DateTimeFormat("en", options)
@@ -251,15 +251,30 @@ export function formatScheduleNextRun(
   if (!row.next_run_at || !Number.isFinite(Date.parse(row.next_run_at))) return ""
   if (isScheduleDue(row.next_run_at, nowMs)) return t("schedule.nextRunNow")
 
-  const calendar = scheduleCalendar(timeZone)
+  // Older WebViews only accept named zones. Shift both instants and format
+  // the resulting wall clock in UTC for offsets published by the engine.
+  const fixed = /^UTC([+-])([01]\d|2[0-3]):([0-5]\d)$/.exec(timeZone?.trim() ?? "")
+  const offsetMs = fixed
+    ? (fixed[1] === "-" ? -1 : 1) * (Number(fixed[2]) * 60 + Number(fixed[3])) * 60_000
+    : 0
+  const calendar = scheduleCalendar(fixed ? "UTC" : timeZone)
   const zone = calendar.resolvedOptions().timeZone
-  const at = new Date(row.next_run_at)
+  const at = new Date(Date.parse(row.next_run_at) + offsetMs)
   const time = at.toLocaleTimeString(t.locale, { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-  const daysAway = civilDay(calendar, at) - civilDay(calendar, nowMs)
+  const daysAway = civilDay(calendar, at) - civilDay(calendar, nowMs + offsetMs)
   if (daysAway === 0) return t("schedule.metaToday", { time })
   if (daysAway === 1) return t("schedule.metaTomorrow", { time })
   const date = at.toLocaleDateString(t.locale, { timeZone: zone, month: "short", day: "numeric" })
   return t("schedule.metaOn", { date, time })
+}
+
+export function scheduleMetaLine(
+  row: PlanRow & Pick<Schedule, "status" | "next_run_at">,
+  t: PlanTranslate,
+  nowMs?: number,
+  timeZone?: string,
+): string {
+  return [formatScheduleNextRun(row, t, nowMs, timeZone), formatSchedulePlan(row, t)].filter(Boolean).join(" · ")
 }
 
 export function localTimeZoneLabel(locale: string, timeZone?: string): string {

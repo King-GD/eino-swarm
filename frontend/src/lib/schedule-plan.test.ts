@@ -9,6 +9,7 @@ import {
   localTimeZoneLabel,
   planDraftFromSchedule,
   schedulePlanPatchDiff,
+  scheduleMetaLine,
   type ScheduleCadence,
   type SchedulePlanDraft,
 } from "./schedule-plan"
@@ -161,7 +162,7 @@ describe("schedule plan display", () => {
     expect(formatScheduleNextRun(later, en, now, "Asia/Shanghai")).toBe("Dec 2 00:10")
   })
 
-  it.each(["", "   ", "+03:00", "UTC+08:00", "Invalid/Zone"])(
+  it.each(["+03:00", "Invalid/Zone"])(
     "uses the browser calendar for a missing or non-IANA timezone (%j)",
     (timeZone) => {
       const now = Date.parse("2026-11-30T15:50:00Z")
@@ -170,6 +171,14 @@ describe("schedule plan display", () => {
       expect(formatScheduleNextRun(schedule, en, now, timeZone)).toBe(formatScheduleNextRun(schedule, en, now))
     },
   )
+
+  it.each([
+    ["UTC+05:30", "2026-11-30T19:00:00Z", "2026-12-01T01:15:00Z", "Today 06:45"],
+    ["UTC-03:30", "2026-11-30T23:45:00Z", "2026-12-01T04:00:00Z", "Tomorrow 00:30"],
+    ["", "2026-11-30T23:45:00Z", "2026-12-01T04:00:00Z", "Tomorrow 04:00"],
+  ])("uses the engine's explicit clock %j for time and day boundaries", (zone, now, next, label) => {
+    expect(formatScheduleNextRun({ status: "active", next_run_at: next }, translate("en"), Date.parse(now), zone)).toBe(label)
+  })
 
   it("finds tomorrow across a daylight saving transition", () => {
     const now = Date.parse("2026-03-08T04:00:00Z")
@@ -192,5 +201,53 @@ describe("schedule plan display", () => {
 
   it.each(["UTC+08:00", "Invalid/Zone"])("keeps a non-Intl zone label as text (%j)", (timeZone) => {
     expect(localTimeZoneLabel("en", ` ${timeZone} `)).toBe(timeZone)
+  })
+})
+
+function metaWait(partial: Partial<Parameters<typeof scheduleMetaLine>[0]> = {}) {
+  return { ...row({ every_s: 60 }), status: "active", next_run_at: "2026-09-21T06:00:00.000Z", ...partial }
+}
+
+describe("scheduleMetaLine", () => {
+  const now = Date.parse("2026-09-21T05:00:00.000Z")
+  const tr = translate("en")
+
+  it("puts the clock ahead of the cadence in the conversation rail", () => {
+    expect(scheduleMetaLine(metaWait(), tr, now)).toMatch(/^Today .+ · Every 1 minute$/)
+    expect(scheduleMetaLine(metaWait({ every_s: 45 }), tr, now)).toMatch(/^Today .+ · Every 45 seconds$/)
+    const tomorrow = new Date(now)
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    expect(
+      scheduleMetaLine(metaWait({ next_run_at: tomorrow.toISOString() }), tr, now),
+    ).toMatch(/^Tomorrow .+ · Every 1 minute$/)
+    expect(
+      scheduleMetaLine(
+        metaWait({ every_s: 0, delay_s: 120, next_run_at: "2026-09-21T04:00:00.000Z" }),
+        tr,
+        now,
+      ),
+    ).toBe("Next run now · In 2 minutes")
+    expect(
+      scheduleMetaLine(metaWait({ every_s: 0, delay_s: 0, cron: "0 * * * *" }), tr, now),
+    ).toMatch(/^Today .+ · 0 \* \* \* \*$/)
+    expect(scheduleMetaLine(metaWait({ next_run_at: "" }), tr, now)).toBe("Every 1 minute")
+    expect(JSON.stringify(scheduleMetaLine(metaWait(), tr, now))).not.toMatch(/CI|deploy|GitHub/)
+  })
+
+  it.each([
+    ["paused", "Paused"],
+    ["done", "Done"],
+    ["cancelled", "Cancelled"],
+  ])("shows %s instead of an expired next run", (status, label) => {
+    expect(
+      scheduleMetaLine(
+        metaWait({ status, next_run_at: "2026-09-21T04:00:00.000Z" }),
+        tr,
+        now,
+      ),
+    ).toBe(`${label} · Every 1 minute`)
+    expect(
+      scheduleMetaLine(metaWait({ status, next_run_at: "", every_s: 0 }), tr, now),
+    ).toBe(label)
   })
 })

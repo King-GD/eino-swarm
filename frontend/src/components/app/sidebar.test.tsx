@@ -13,6 +13,7 @@ import type { Thread } from "@/lib/types"
 vi.mock("@/lib/api", () => ({
   api: {
     clients: async () => ({ enabled: false, pending: false, tools: [] }),
+    schedules: async () => ({ schedules: [], unread: 0 }),
   },
 }))
 
@@ -142,6 +143,49 @@ describe("Sidebar chrome", () => {
     expect(
       within(screen.getByTestId("recents-list")).getByRole("button", { name: "Conversations" }),
     ).toHaveAttribute("aria-expanded", "true")
+  })
+
+  it("keeps the same Recents section and row controls on Scheduled without selecting a conversation", async () => {
+    setDeskDest("chats")
+    render(<Sidebar threads={[thread("th_1", "A long conversation title")]} activeId="th_1" {...noop} />)
+    const list = screen.getByTestId("recents-list")
+    const row = within(list).getByTestId("thread-row")
+    expect(row).toHaveAttribute("aria-current", "true")
+    await act(async () => fireEvent.click(screen.getByTestId("schedule-inbox")))
+    expect(screen.getByTestId("recents-list")).toBe(list)
+    expect(screen.getByTestId("thread-row")).toBe(row)
+    expect(row).not.toHaveAttribute("aria-current")
+    expect(within(row).getByTestId("row-label")).toHaveClass("truncate")
+    fireEvent.click(within(row).getByRole("button", { name: "A long conversation title" }))
+    expect(noop.onOpen).toHaveBeenCalledWith("th_1")
+    fireEvent.click(within(list).getByTestId("recents-new"))
+    expect(noop.onNew).toHaveBeenCalledOnce()
+  })
+
+  it("renders scheduled result conversations as a compact single-line row without schedule ID links", () => {
+    setDeskDest("chats")
+    render(
+      <Sidebar
+        threads={[
+          {
+            ...thread("th_sched", "Daily summary"),
+            schedule_source: {
+              schedule_id: "sch_1234567890abcdef",
+              origin_thread_id: "th_origin",
+              origin_title: "Origin chat",
+              origin_available: true,
+            },
+          },
+        ]}
+        {...noop}
+      />,
+    )
+    const row = within(screen.getByTestId("recents-list")).getByTestId("thread-row")
+    expect(row).toHaveTextContent("Daily summary")
+    expect(row).not.toHaveTextContent("sch_1234567890abcdef")
+    expect(row).not.toHaveTextContent("Scheduled result")
+    expect(row).not.toHaveTextContent("Origin chat")
+    expect(row.querySelector("svg")).toBeInTheDocument()
   })
 
   it("starts a conversation from a project row without using the list button", () => {

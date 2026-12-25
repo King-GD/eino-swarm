@@ -4973,8 +4973,9 @@ conversation that created the job. A missing conversation is `404`.
 
 This association response retains completed conversation wakes. The desktop/Web
 right rail shows only `active`/`paused` bound wakes plus `created_by` jobs, with
-terminal jobs labelled by status. Completed wakes remain available in Scheduled
-→ Completed; a past `next_run_at` on a terminal row is not a pending run.
+terminal jobs labelled by status. The Scheduled tasks table shows completed
+wakes alongside active and paused tasks. The task name opens its available
+conversation and marks unread findings or errors for that conversation as read.
 A one-shot that fires becomes `done` when its bound `schedule_run` and turn
 are saved. The run and turn can still be `running` until execution ends.
 

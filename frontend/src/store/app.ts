@@ -455,6 +455,7 @@ export const useApp = create<AppState>((set, get, store) => ({
   startDraft: (projectId) => {
     setDeskDest(listDestForThread(projectId))
     closeClient()
+    if (get().scheduleInboxOpen) get().closeScheduleInbox()
     set((s) => ({ completionVisit: (s.completionVisit ?? 0) + 1, scheduleInboxOpen: false }))
     // Recovery reads the scope synchronously. Select the destination while
     // the previous thread still owns its location to avoid reporting a
@@ -465,17 +466,14 @@ export const useApp = create<AppState>((set, get, store) => ({
 
   openThread: async (id, opts) => {
     set((s) => ({ completionVisit: (s.completionVisit ?? 0) + 1 }))
-    // Leave Scheduled even when this conversation is already open; Open
-    // findings would otherwise be a no-op and leave the page up. A project
+    // Leave Scheduled even when this conversation is already open. A project
     // topic stays on the project list; a loose one opens Conversations.
     // keepList leaves the rail where the reader already put it.
     const known = get().threads.find((th) => th.id === id)
     const guess = listDestForThread(known?.project_id)
     if (!opts?.keepList) setDeskDest(guess)
     closeClient()
-    if (get().scheduleInboxOpen) {
-      set({ scheduleInboxOpen: false, error: undefined })
-    }
+    if (get().scheduleInboxOpen) get().closeScheduleInbox()
     if (get().activeId === id) return
     const generation = switchConversation(set, id, opts?.freshlyCreated)
     await loadOpenedThread(

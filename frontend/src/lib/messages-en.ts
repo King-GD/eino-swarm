@@ -9,6 +9,7 @@ import { imageGenerationEn } from "./messages-image-generation"
 import { modelSettingsEn } from "./messages-model-settings"
 import { backoffEn } from "./messages-backoff"
 import { scheduleAnswerSettingsEn } from "./messages-schedule-answer-settings"
+import { schedulePageEn } from "./messages-schedule-page"
 import { schedulePlanEn } from "./messages-schedule-plan"
 import { modelPolicyEn } from "./messages-model-policy"
 import { remoteLoginEn } from "./messages-remote-login"
@@ -621,22 +622,7 @@ export const en = {
   "notice.scheduleCancelled": "A wait was cancelled.",
   "notice.scheduleFired": "Scheduled check.",
 
-  "schedule.inboxTitle": "Scheduled",
-  "schedule.inboxHint": "Waits the manager armed, and jobs you added.",
-  "schedule.stageEmpty": "Select a wait, or create one.",
-  "schedule.empty": "No waits yet.",
-  "schedule.emptyFilter": "No waits in this view.",
-  "schedule.emptySearch": "No matching waits.",
-  "schedule.sectionUpcoming": "Upcoming",
-  "schedule.filterBy": "Filter by",
-  "schedule.filterAll": "All",
-  "schedule.filterActive": "Active",
-  "schedule.filterPaused": "Paused",
-  "schedule.filterCompleted": "Completed",
-  "schedule.search": "Search waits",
-  "schedule.searchPlaceholder": "Search waits",
-  "schedule.filter": "Wait status",
-  "schedule.createOpen": "New task",
+  ...schedulePageEn,
   ...schedulePlanEn,
   "schedule.createDrawerTitle": "New",
   "schedule.createClose": "Close",
@@ -667,8 +653,6 @@ export const en = {
   "schedule.details": "Details",
   "schedule.runsIn": "Runs in",
   "schedule.runsInNew": "Independent results conversation",
-  "schedule.resultSource": "Scheduled result · {id}",
-  "schedule.sourceConversation": "Source · {title}",
   "schedule.runsInPinned": "Pinned",
   "schedule.runsInSearch": "Search chats",
   "schedule.runsInEmpty": "No matching chats",
@@ -692,8 +676,6 @@ export const en = {
   "schedule.statusPaused": "Paused",
   "schedule.statusDone": "Done",
   "schedule.statusCancelled": "Cancelled",
-  "schedule.openFindings": "Open findings",
-  "schedule.openFindingsCount": "Open findings ({n})",
   "schedule.skippedBusy": "The conversation is already running a turn.",
   "schedule.waiting": "Waiting",
   "schedule.error": "Error",

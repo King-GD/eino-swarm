@@ -9,6 +9,7 @@ import { imageGenerationZh } from "./messages-image-generation"
 import { modelSettingsZh } from "./messages-model-settings"
 import { backoffZh } from "./messages-backoff"
 import { scheduleAnswerSettingsZh } from "./messages-schedule-answer-settings"
+import { schedulePageZh } from "./messages-schedule-page"
 import { schedulePlanZh } from "./messages-schedule-plan"
 import { modelPolicyZh } from "./messages-model-policy"
 import { remoteLoginZh } from "./messages-remote-login"
@@ -605,22 +606,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "notice.scheduleCancelled": "等待已取消。",
   "notice.scheduleFired": "定时检查。",
 
-  "schedule.inboxTitle": "定时任务",
-  "schedule.inboxHint": "主管设下的等待，以及你添加的独立任务。",
-  "schedule.stageEmpty": "选一个等待，或新建一个。",
-  "schedule.empty": "还没有等待。",
-  "schedule.emptyFilter": "这一栏没有等待。",
-  "schedule.emptySearch": "没有匹配的等待。",
-  "schedule.sectionUpcoming": "即将到来",
-  "schedule.filterBy": "筛选",
-  "schedule.filterAll": "全部",
-  "schedule.filterActive": "进行中",
-  "schedule.filterPaused": "已暂停",
-  "schedule.filterCompleted": "已完成",
-  "schedule.search": "搜索等待",
-  "schedule.searchPlaceholder": "搜索等待",
-  "schedule.filter": "等待状态",
-  "schedule.createOpen": "新任务",
+  ...schedulePageZh,
   ...schedulePlanZh,
   "schedule.createDrawerTitle": "新建",
   "schedule.createClose": "关闭",
@@ -651,8 +637,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "schedule.details": "详情",
   "schedule.runsIn": "运行于",
   "schedule.runsInNew": "独立结果会话",
-  "schedule.resultSource": "定时结果 · {id}",
-  "schedule.sourceConversation": "来源 · {title}",
   "schedule.runsInPinned": "置顶",
   "schedule.runsInSearch": "搜索会话",
   "schedule.runsInEmpty": "没有匹配的会话",
@@ -676,8 +660,6 @@ export const zh: { [K in keyof typeof en]: string } = {
   "schedule.statusPaused": "已暂停",
   "schedule.statusDone": "已完成",
   "schedule.statusCancelled": "已取消",
-  "schedule.openFindings": "打开发现",
-  "schedule.openFindingsCount": "打开发现（{n}）",
   "schedule.skippedBusy": "当前会话正在进行回合。",
   "schedule.waiting": "等待中",
   "schedule.error": "错误",

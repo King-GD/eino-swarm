@@ -34,35 +34,11 @@ export function isLiveSchedule(row: Pick<Schedule, "status">): boolean {
   return status !== "done" && status !== "cancelled"
 }
 
-/** Inbox status tabs. Completed is done + cancelled. */
-export type InboxFilter = "all" | "active" | "paused" | "completed"
-
-export function inboxStatusTab(
-  status: string | undefined,
-): Exclude<InboxFilter, "all"> {
-  const s = (status ?? "").trim()
-  if (s === "paused") return "paused"
-  if (s === "done" || s === "cancelled") return "completed"
-  return "active"
-}
-
-export function inboxFilterMatch(
-  row: Pick<Schedule, "status">,
-  filter: InboxFilter,
+export function isScheduleRunning(
+  row: Schedule,
+  runningNowIds: ReadonlySet<string>,
 ): boolean {
-  if (filter === "all") return true
-  return inboxStatusTab(row.status) === filter
-}
-
-export function inboxSearchMatch(
-  row: Pick<Schedule, "title" | "prompt">,
-  query: string,
-): boolean {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return true
-  const title = (row.title ?? "").toLowerCase()
-  const prompt = (row.prompt ?? "").toLowerCase()
-  return title.includes(needle) || prompt.includes(needle)
+  return runningNowIds.has(row.id) || row.running === true
 }
 
 /** Live waits aimed here, or the job that minted this conversation.
@@ -92,18 +68,6 @@ export function inboxScheduleOrder(rows: Schedule[]): Schedule[] {
     if (rank !== 0) return rank
     return (a.next_run_at || "").localeCompare(b.next_run_at || "")
   })
-}
-
-export function inboxFilteredSchedules(
-  rows: Schedule[],
-  filter: InboxFilter,
-  query: string,
-): Schedule[] {
-  return inboxScheduleOrder(
-    rows.filter(
-      (row) => inboxFilterMatch(row, filter) && inboxSearchMatch(row, query),
-    ),
-  )
 }
 
 export type CadenceSpec =

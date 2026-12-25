@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { ScheduleDetail } from "./schedule-inbox"
+import { SchedulePage } from "./schedule-page"
 import { useApp } from "@/store/app"
 import { useScheduleInboxUI } from "@/store/schedule-inbox-ui"
 
@@ -18,11 +18,11 @@ vi.mock("@/lib/api", () => ({ ApiError: Error, api: {
 beforeEach(() => {
   fake.error = ""; fake.created = []; fake.waiting = undefined
   useApp.setState({ locale: "en", schedules: [], scheduleInboxOpen: true, meta: undefined, error: undefined, activeId: undefined })
-  useScheduleInboxUI.getState().reset()
+  useScheduleInboxUI.getState().closeDrawer()
   useScheduleInboxUI.getState().openCreate()
 })
 function prepare() {
-  render(<ScheduleDetail />)
+  render(<SchedulePage />)
   fireEvent.change(screen.getByLabelText("Task"), { target: { value: "Keep this scheduled instruction" } })
   fireEvent.change(screen.getByLabelText("Time"), { target: { value: "10:45" } })
 }

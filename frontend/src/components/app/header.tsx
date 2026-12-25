@@ -1,4 +1,4 @@
-import { Folder, MessageSquare, PanelLeft, PanelRight, Share2, SquareTerminal, WifiOff } from "lucide-react"
+import { Folder, MessageSquare, PanelLeft, PanelRight, Plus, Share2, SquareTerminal, WifiOff } from "lucide-react"
 import { useEffect, useState, type RefObject } from "react"
 
 import { AskMark } from "@/components/app/ask-mark"
@@ -21,6 +21,7 @@ import { cn, formatDuration } from "@/lib/utils"
 import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
 import { openConversationExport } from "@/store/conversation-export"
+import { useScheduleInboxUI } from "@/store/schedule-inbox-ui"
 
 export interface SideChatToggle {
   open: boolean
@@ -69,6 +70,9 @@ export function Header({
 }) {
   const t = useT()
   const scheduled = useApp((s) => s.scheduleInboxOpen)
+  const restoring = useApp((s) => s.meta?.startup === "restoring")
+  const creatingSchedule = useScheduleInboxUI((s) => s.drawer?.mode === "create")
+  const openCreate = useScheduleInboxUI((s) => s.openCreate)
   // The elapsed clock ticks here, not in App: a once-a-second setState in
   // the shell used to re-parse every markdown block in the conversation.
   const [now, setNow] = useState(() => Date.now())
@@ -81,12 +85,13 @@ export function Header({
     status.running && status.started_at
       ? Math.max(0, now - new Date(status.started_at).getTime())
       : 0
-  const title = scheduled ? t("schedule.inboxTitle") : thread?.title.trim()
+  const title = thread?.title.trim()
   const listLabel = sidebarOpen
     ? t("header.hideConversations")
     : t("header.showConversations")
   return (
     <header
+      data-scheduled={scheduled || undefined}
       data-drag-region
       className={cn(
         "wb-titlebar flex shrink-0 items-center bg-background",
@@ -116,9 +121,14 @@ export function Header({
           <PanelLeft />
         </Button>
       </div>
-      <div className="flex min-w-0 flex-1 items-center gap-2 px-3">
+      <div className={cn("flex min-w-0 flex-1 items-center gap-2 px-3",
+        scheduled && "self-stretch border-b border-border sm:px-6!")}>
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {title ? <p
+          {scheduled ? (
+            <h1 id="schedule-page-title" className="min-w-0 truncate text-lg font-semibold sm:text-2xl">
+              {t("schedule.inboxTitle")}
+            </h1>
+          ) : title ? <p
             className={cn(chromeTypeClass, "wb-chat-title min-w-0 truncate font-medium")}
             title={title}
             data-testid="thread-title"
@@ -175,7 +185,7 @@ export function Header({
           </Badge>
         )}
 
-        {!connected ? (
+        {!connected && !scheduled ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <Badge variant="danger">
@@ -192,64 +202,80 @@ export function Header({
         ) : null}
 
         <div className="flex shrink-0 items-center gap-1" data-no-drag>
-          {thread?.id && !scheduled && (
-            <Button type="button" variant="ghost" size="icon-sm"
-              className={cn(actionClass, "text-muted-foreground")}
-              aria-label={t("export.open")} title={t("export.open")}
-              onClick={() => openConversationExport(thread.id)}>
-              <Share2 />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={onOpenTerminal}
-            disabled={!terminalEnabled}
-            aria-label={t("header.terminal")}
-            title={
-              terminalEnabled
-                ? `${t("header.terminal")} (⌘J)`
-                : t("header.terminalDisabled")
-            }
-            aria-pressed={terminalOpen}
-            className={cn(
-              actionClass,
-              terminalOpen ? "text-foreground" : "text-muted-foreground",
-            )}
-          >
-            <SquareTerminal />
-          </Button>
-          {sideChat ? (
+          {scheduled ? (
             <Button
-              ref={sideChat.buttonRef}
               type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={sideChat.toggle}
-              aria-label={t(sideChat.open ? "sideChat.close" : "sideChat.open")}
-              title={t(sideChat.open ? "sideChat.close" : "sideChat.open")}
-              aria-expanded={sideChat.open}
-              aria-controls={sideChat.open ? "side-chat" : undefined}
-              className={cn(
-                actionClass,
-                sideChat.open ? "text-foreground" : "text-muted-foreground",
+              variant="outline"
+              className="rounded-full border-primary/40 bg-primary/10 text-(--wb-ink)"
+              data-testid="schedule-create"
+              aria-haspopup="dialog"
+              aria-expanded={creatingSchedule}
+              disabled={restoring}
+              onClick={openCreate}
+            >
+              <Plus aria-hidden="true" />
+              {t("schedule.createOpen")}
+            </Button>
+          ) : (
+            <>
+              {thread?.id && (
+                <Button type="button" variant="ghost" size="icon-sm"
+                  className={cn(actionClass, "text-muted-foreground")}
+                  aria-label={t("export.open")} title={t("export.open")}
+                  onClick={() => openConversationExport(thread.id)}>
+                  <Share2 />
+                </Button>
               )}
-            >
-              <MessageSquare />
-            </Button>
-          ) : null}
-          {scheduled ? null : (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={onTogglePanel}
-              aria-label={t("header.togglePanel")}
-              aria-expanded={panelOpen}
-              title={`${t("header.togglePanel")} (⌘\\)`}
-              className={cn(actionClass, panelOpen ? "text-foreground" : "text-muted-foreground")}
-            >
-              <PanelRight />
-            </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onOpenTerminal}
+                disabled={!terminalEnabled}
+                aria-label={t("header.terminal")}
+                title={
+                  terminalEnabled
+                    ? `${t("header.terminal")} (⌘J)`
+                    : t("header.terminalDisabled")
+                }
+                aria-pressed={terminalOpen}
+                className={cn(
+                  actionClass,
+                  terminalOpen ? "text-foreground" : "text-muted-foreground",
+                )}
+              >
+                <SquareTerminal />
+              </Button>
+              {sideChat ? (
+                <Button
+                  ref={sideChat.buttonRef}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={sideChat.toggle}
+                  aria-label={t(sideChat.open ? "sideChat.close" : "sideChat.open")}
+                  title={t(sideChat.open ? "sideChat.close" : "sideChat.open")}
+                  aria-expanded={sideChat.open}
+                  aria-controls={sideChat.open ? "side-chat" : undefined}
+                  className={cn(
+                    actionClass,
+                    sideChat.open ? "text-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  <MessageSquare />
+                </Button>
+              ) : null}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onTogglePanel}
+                aria-label={t("header.togglePanel")}
+                aria-expanded={panelOpen}
+                title={`${t("header.togglePanel")} (⌘\\)`}
+                className={cn(actionClass, panelOpen ? "text-foreground" : "text-muted-foreground")}
+              >
+                <PanelRight />
+              </Button>
+            </>
           )}
         </div>
       </div>
