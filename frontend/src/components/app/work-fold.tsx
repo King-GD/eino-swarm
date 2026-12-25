@@ -88,11 +88,15 @@ export function TurnBlockList({
   const setOpen = shared?.setOpen ?? setHistoryOpen
   const paths = useContext(ToolPathContext)
   const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale, paths)[0] : undefined
-  const supersededThoughtIds = useMemo(() => findSupersededStreamingThoughts(blocks), [blocks])
+  const turnBlocks = useMemo(
+    () => (shared?.items ? flattenTurnItems(shared.items) : blocks),
+    [shared?.items, blocks],
+  )
+  const supersededThoughtIds = useMemo(() => findSupersededStreamingThoughts(turnBlocks), [turnBlocks])
   const hasSupersededStreamingThought = supersededThoughtIds.size > 0
   const hiddenPending = liveItem?.type === "work" && hasHiddenPendingTool(liveItem.blocks)
-  const activeCloudTool = hasActiveCloudTool(blocks)
-  const pendingInteraction = hasPendingInteraction(blocks)
+  const activeCloudTool = hasActiveCloudTool(turnBlocks)
+  const pendingInteraction = hasPendingInteraction(turnBlocks)
   const inPlanningGap = planningTail || !frame || frame.kind === "planning"
   const showLiveActivity = running && shared?.standaloneActivity !== false && Boolean(first) && !hasStreamingAnswer && !activeCloudTool && !pendingInteraction && (hiddenPending || inPlanningGap || hasSupersededStreamingThought)
   const renderTimelineBlock = (b: Block, elapsed?: ReactNode, revealHistory?: boolean) =>
@@ -176,6 +180,15 @@ export function TurnBlockList({
     )}
     {activity && !first && shared?.standaloneActivity !== false && <Heartbeat {...activity} />}
   </div>
+}
+
+function flattenTurnItems(items: ReturnType<typeof foldTurnItems>): Block[] {
+  const out: Block[] = []
+  for (const item of items) {
+    if (item.type === "work") out.push(...item.blocks)
+    else out.push(item.block)
+  }
+  return out
 }
 
 function hasHiddenPendingTool(blocks: Block[]): boolean {
