@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,9 +43,19 @@ func (g *execWorkDir) InvokableRun(ctx context.Context, args string, opts ...too
 // refusedExecResult uses exec's own failure keys for a command that never
 // started, so the model reads an ordinary failed call it can correct.
 func refusedExecResult(err error) string {
-	out, _ := json.Marshal(map[string]any{
+	return refusedExecResultWithTimeout(err, 0)
+}
+
+// A deadline can expire before Start. Keep the configured budget without
+// inventing a process, elapsed execution time or background session.
+func refusedExecResultWithTimeout(err error, timeoutMS int64) string {
+	payload := map[string]any{
 		"exit_code": -1, "stdout": "", "stderr": "", "failed": true, "error": err.Error(),
-	})
+	}
+	if timeoutMS > 0 && errors.Is(err, context.DeadlineExceeded) {
+		payload["timeout_ms"] = timeoutMS
+	}
+	out, _ := json.Marshal(payload)
 	return string(out)
 }
 

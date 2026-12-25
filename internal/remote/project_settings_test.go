@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
 
 // The phone must edit the PC's real project, not an independent phone copy.
@@ -190,5 +191,57 @@ func TestPhoneCatalogReportsExplicitlyDisabledComposerPredictions(t *testing.T) 
 		if !r.OK || !strings.Contains(string(raw), `"composer_predictions":false`) {
 			t.Fatalf("%s missing explicit false: %s", op, raw)
 		}
+	}
+}
+
+func TestPhoneProjectInstructionReviewAndRollback(t *testing.T) {
+	e := testEngine(t)
+	p, err := e.CreateProject("Project", "old", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err := e.CreateThread("Review", "", p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := &store.Turn{ThreadID: th.ID, ProjectID: p.ID}
+	if err = e.Store().CreateTurn(turn); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.Store().ProposeProjectInstruction(t.Context(), p, turn.ID, "new"); err != nil {
+		t.Fatal(err)
+	}
+	call := func(req Request) Response {
+		req.ProjectID = p.ID
+		return Handle(e, config.RemoteConfig{}, req, "direct", "s")
+	}
+	read := call(Request{Op: OpProjectGet})
+	if !read.OK || read.Project.SystemPrompt != "old" || read.Project.Proposal == nil || read.Project.Proposal.Text != "new" {
+		t.Fatal(read)
+	}
+	patch := func(action string, revision int64, id string, restore *int64) Response {
+		data, err := json.Marshal(projectPatch{Decision: &store.InstructionDecision{Action: action, Revision: &revision, ProposalID: id, Restore: restore}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return call(Request{Op: OpProjectUpdate, ProjectPatch: data})
+	}
+	if r := patch("approve", 0, "wrong", nil); r.Code != "instruction_conflict" {
+		t.Fatal(r)
+	}
+	if r := patch("approve", 0, read.Project.Proposal.ID, nil); !r.OK {
+		t.Fatal(r)
+	}
+	var zero int64
+	v := call(Request{Op: OpProjectGet, InstructionVersion: &zero})
+	if !v.OK || v.InstructionVersion.Text != "old" || v.Project != nil {
+		t.Fatal(v)
+	}
+	if r := patch("restore", 1, "", &zero); !r.OK {
+		t.Fatal(r)
+	}
+	read = call(Request{Op: OpProjectGet})
+	if !read.OK || read.Project.Revision != 2 || read.Project.SystemPrompt != "old" || read.Project.Proposal != nil {
+		t.Fatal(read)
 	}
 }

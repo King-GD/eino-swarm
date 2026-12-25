@@ -221,8 +221,9 @@ type Request struct {
 	PanelBaseRevision *int64 `json:"base_revision,omitempty"`
 	PanelTransferID   string `json:"transfer_id,omitempty"`
 
-	ProjectPatch    json.RawMessage `json:"project_patch,omitempty"`
-	TimeoutSettings json.RawMessage `json:"timeout_settings,omitempty"`
+	InstructionVersion *int64          `json:"instruction_version,omitempty"`
+	ProjectPatch       json.RawMessage `json:"project_patch,omitempty"`
+	TimeoutSettings    json.RawMessage `json:"timeout_settings,omitempty"`
 	// MaxCompletionTokens raises or lowers the host output budget from a phone.
 	MaxCompletionTokens *int `json:"max_completion_tokens,omitempty"`
 	timeoutInvalid      bool
@@ -308,6 +309,7 @@ type Response struct {
 	PanelTransfer            *PanelTransferView         `json:"panel_transfer,omitempty"`
 	Graph                    *GraphReply                `json:"graph,omitempty"`
 
+	InstructionVersion  *store.InstructionVersion `json:"instruction_version,omitempty"`
 	Project             *ProjectSettings          `json:"project,omitempty"`
 	ComposerPredictions *bool                     `json:"composer_predictions,omitempty"`
 	MemoryAvailable     *bool                     `json:"memory_available,omitempty"`

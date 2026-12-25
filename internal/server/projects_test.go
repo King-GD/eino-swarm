@@ -644,3 +644,45 @@ func TestTidySkillsRefusesAfterShutdown(t *testing.T) {
 		t.Fatalf("tidy after shutdown=%v", got)
 	}
 }
+
+func TestProjectInstructionEditor(t *testing.T) {
+	h := newHarness(t)
+	id := h.newProject(map[string]any{"name": "Editor", "system_prompt": "before"})["id"].(string)
+	path := "/api/projects/" + id
+	p, _ := h.app.Store.GetProject(id)
+	th := &store.Thread{ProjectID: id}
+	if err := h.app.Store.CreateThread(th); err != nil {
+		t.Fatal(err)
+	}
+	turn := &store.Turn{ThreadID: th.ID, ProjectID: id}
+	if err := h.app.Store.CreateTurn(turn); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.app.Store.ProposeProjectInstruction(t.Context(), p, turn.ID, "proposed"); err != nil {
+		t.Fatal(err)
+	}
+	get := func() map[string]any { return h.json("GET", path, nil, 200)["project"].(map[string]any) }
+	draft := get()
+	if draft["system_prompt"] != "before" || draft["has_proposal"] != true {
+		t.Fatal(draft)
+	}
+	candidate := draft["instruction_proposal"].(map[string]any)
+	decision := map[string]any{"action": "approve", "proposal_id": candidate["id"], "revision": 0}
+	h.json("PATCH", path, map[string]any{"instruction_decision": decision, "system_prompt": "overridden"}, 409)
+	h.json("PATCH", path, map[string]any{"instruction_decision": decision}, 200)
+	h.json("PATCH", path, map[string]any{"instruction_decision": decision}, 409)
+	h.json("PATCH", path, map[string]any{"system_prompt": "stale", "instruction_revision": 0}, 409)
+	if got := get(); got["system_prompt"] != "proposed" || got["instruction_proposal"] != nil {
+		t.Fatal(got)
+	}
+	h.json("GET", path+"?instruction_version=bad", nil, 400)
+	h.json("GET", path+"?instruction_version=1", nil, 404)
+	v := h.json("GET", path+"?instruction_version=0", nil, 200)["version"].(map[string]any)
+	if v["text"] != "before" {
+		t.Fatal(v)
+	}
+	h.json("PATCH", path, map[string]any{"instruction_decision": map[string]any{"action": "restore", "revision": 1, "restore": 0}}, 200)
+	if got := get(); got["system_prompt"] != "before" || got["instruction_revision"] != float64(2) {
+		t.Fatal(got)
+	}
+}

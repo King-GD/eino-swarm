@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ScheduleDetail } from "./schedule-inbox"
 import { ConversationSchedules } from "./conversation-schedules"
 import { setDeskDest } from "@/lib/desk-nav"
-import type { Schedule } from "@/lib/types"
+import type { Meta, Schedule } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { resetScheduleInboxUI, useScheduleInboxUI } from "@/store/schedule-inbox-ui"
 
@@ -52,6 +52,7 @@ beforeEach(() => {
   resetScheduleInboxUI()
   useApp.setState({
     locale: "en",
+    meta: undefined,
     schedules: [],
     scheduleInboxOpen: false,
     activeId: "th_home",
@@ -63,7 +64,10 @@ describe("conversation schedules", () => {
   it("lists a bound wait and the job that created the chat, then opens that job", async () => {
     fake.createdBy = ["sch_mint"]
     fake.rows = [
-      row({ id: "sch_bound", title: "Aimed here" }),
+      row({
+        id: "sch_bound", title: "Aimed here", cron: "10 0 * * *", every_s: 0,
+        next_run_at: "2099-11-30T16:10:00Z",
+      }),
       row({
         id: "sch_mint",
         kind: "standalone",
@@ -74,7 +78,7 @@ describe("conversation schedules", () => {
       row({ id: "sch_else", thread_id: "th_other", title: "Aimed elsewhere" }),
       row({ id: "sch_dead", status: "cancelled", title: "Cancelled wake" }),
     ]
-    useApp.setState({ schedules: fake.rows })
+    useApp.setState({ schedules: fake.rows, meta: { timezone: "Asia/Shanghai" } as Meta })
     render(
       <>
         <ConversationSchedules threadId="th_home" />
@@ -83,13 +87,14 @@ describe("conversation schedules", () => {
     )
     const list = await screen.findByTestId("conversation-schedules")
     expect(list).toHaveTextContent("Aimed here")
+    expect(list).toHaveTextContent("Dec 1 00:10 · Daily 00:10")
     await waitFor(() => expect(list).toHaveTextContent("Created this chat"))
     expect(list).not.toHaveTextContent("Aimed elsewhere")
     expect(list).not.toHaveTextContent("Cancelled wake")
 
     fireEvent.click(screen.getByRole("button", { name: /Created this chat/ }))
     expect(useApp.getState().scheduleInboxOpen).toBe(true)
-    expect(useScheduleInboxUI.getState().drawer).toEqual({ mode: "edit", id: "sch_mint" })
+    expect(useScheduleInboxUI.getState().drawer).toMatchObject({ mode: "edit", schedule: { id: "sch_mint" } })
     expect(await screen.findByRole("heading", { name: "Created this chat" })).toBeInTheDocument()
   })
 

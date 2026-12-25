@@ -439,6 +439,7 @@ Client startup metadata. During recovery, clients poll it until `startup` is `re
 ```json
 {
   "version": "dev",
+  "timezone": "America/New_York",
   "startup": "restoring",
   "restore": {"completed": 1, "total": 3},
   "mode": "engine",
@@ -475,6 +476,11 @@ Client startup metadata. During recovery, clients poll it until `startup` is `re
   "clients": [{"id": "pc_ab12", "surface": "desktop", "pid": 4242}]
 }
 ```
+
+`timezone` describes the engine's local clock used by calendar schedules.
+It is an IANA timezone name when identifiable. Otherwise it is the current
+offset in `UTC±HH:MM` form, with no future DST rules implied. Older engines
+may omit the field.
 
 `configured` is true when a model can answer: the offline provider, a configured
 provider with a usable endpoint, **or** a signed-in server account whose models
@@ -2265,11 +2271,23 @@ cannot be continued or retried`, and startup restoration ends such a turn with
 that error. The mode's old records stay on disk, are neither imported nor shown,
 are deleted with their conversation or project, and are omitted from backups.
 
-`system_prompt` is also the global description saved by the manager's
-project-bound `update_project_description` tool. A successful tool result
-contains the saved description. Subsequent GET requests and
-turns read the saved value. When editing another field, omit `system_prompt`
-to preserve the current description.
+`update_project_description` returns `status: "pending_review"` and
+`applied: false` on success. The list exposes `has_proposal` when true. GET
+detail includes `instruction_revision` (zero-based) and an optional
+`instruction_proposal` with `id`, `text`, `created_at` and `turn_id`. The
+current instruction remains in `system_prompt`. Omit untouched fields.
+Send the current `instruction_revision` with manual text edits for stale
+editor protection. Older clients can still save manual changes.
+
+For review, PATCH only `{"instruction_decision":{"action":"approve","proposal_id":"…","revision":0}}`.
+Use `reject` to discard. Read an archived revision with
+`GET /api/projects/:id?instruction_version=0` (returns `version` containing
+`revision`, `text`, `archived_at` and `replaced_by`). To restore, PATCH only
+`{"instruction_decision":{"action":"restore","restore":0,"revision":1}}`.
+Missing versions return 404. Stale decisions and mixed edits return 409
+`instruction_conflict`. The paired phone uses `project_get` with optional
+`instruction_version` (reply field of the same name) and `project_update`
+with the same fields in `project_patch`. Existing frame limits apply.
 
 ### `GET /api/threads/:id/graph` · `GET /api/projects/:id/graph`
 

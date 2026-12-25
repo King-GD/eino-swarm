@@ -730,3 +730,48 @@ func TestManagedWorkspaceExecReportsBadArgumentsWithoutLaunching(t *testing.T) {
 		t.Fatalf("bad arguments launched a command: %v", err)
 	}
 }
+
+func TestManagedWorkspaceExecDeadlineBeforeSpawn(t *testing.T) {
+	for _, mode := range []string{"foreground", "session"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			base := workspaceExecForTest(t, dir)
+			tl := ManagedExec(base).(tool.InvokableTool)
+			ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+			defer cancel()
+			if mode == "session" {
+				sessions := NewManagedExecSessions(t.Context())
+				defer func() {
+					if err := sessions.Close(); err != nil {
+						t.Error(err)
+					}
+				}()
+				tl = ManagedExec(base, sessions).(tool.InvokableTool)
+				ctx = BindExecOutput(ctx, func(string) {}, einoexec.ToolName, "expired-call")
+			}
+			got, err := tl.InvokableRun(ctx, `{"command":"touch launched","timeout_ms":37}`)
+			var result map[string]any
+			if err != nil || json.Unmarshal([]byte(got), &result) != nil || result["failed"] != true ||
+				result["timeout_ms"] != float64(37) || result["exit_code"] != float64(-1) ||
+				!strings.Contains(got, context.DeadlineExceeded.Error()) || result["session_id"] != nil ||
+				result["elapsed_ms"] != nil || result["stdout"] != "" || result["stderr"] != "" {
+				t.Fatalf("pre-start refusal = %s, err = %v", got, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "launched")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("command ran or marker unavailable: %v", err)
+			}
+		})
+	}
+}
+
+func TestManagedExecRefusalDoesNotInventTimeout(t *testing.T) {
+	for _, text := range []string{
+		refusedExecResultWithTimeout(context.Canceled, 37),
+		refusedExecResultWithTimeout(errors.New(context.DeadlineExceeded.Error()), 37),
+		refusedExecResult(context.DeadlineExceeded),
+	} {
+		if strings.Contains(text, "timeout_ms") || !strings.Contains(text, `"failed":true`) {
+			t.Fatalf("unexpected refusal: %s", text)
+		}
+	}
+}

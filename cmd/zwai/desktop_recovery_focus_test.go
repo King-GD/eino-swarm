@@ -55,7 +55,7 @@ func TestDesktopRecoveryFocusProtocolChild(t *testing.T) {
 		os.Exit(3)
 	}
 	boundary := os.Getenv("ZWAI_TEST_RECOVERY_FOCUS_BOUNDARY")
-	if os.WriteFile(boundary+".spec", []byte(fmt.Sprint(os.Getpid())), 0600) != nil {
+	if publishRecoveryChildPID(boundary+".spec") != nil {
 		os.Exit(4)
 	}
 	if mode == "exit" {

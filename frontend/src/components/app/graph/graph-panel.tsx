@@ -97,7 +97,7 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
       <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
         {threadId && projectId && <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="outline" className="mr-auto gap-1 [&_svg]:size-3.5">
+            <Button size="sm" variant="outline" className="gap-1 [&_svg]:size-3.5">
               {t(taskScope ? "graph.taskScope" : "graph.projectScope")}
               <ChevronDown aria-hidden className="text-muted-foreground" />
             </Button>
@@ -109,7 +109,7 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>}
-        {taskScope && running && replayMode && <span className="mr-auto text-xs text-muted-foreground" role="status">
+        {taskScope && running && replayMode && <span className="text-xs text-muted-foreground" role="status">
           {t(replayMode === "local" ? "graph.extracting" : "graph.enriching")}
         </span>}
         {extract}

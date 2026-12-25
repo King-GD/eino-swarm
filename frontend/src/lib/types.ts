@@ -123,6 +123,9 @@ export interface ImageRef {
 }
 
 export interface Project {
+  instruction_revision?: number
+  has_proposal?: boolean
+  instruction_proposal?: import("./project-instructions").InstructionProposal
   id: string
   name: string
   /** Added to the manager's prompt for every conversation in the project. */
@@ -482,6 +485,7 @@ export interface Meta {
   speech_by_source?: Record<string, SpeechSnapshot>
   startup?: "restoring" | "ready"
   restore?: { completed: number; total: number; failed?: number }
+  timezone?: string
   version: string
   mode: "web" | "desktop" | "engine"
   mock: boolean

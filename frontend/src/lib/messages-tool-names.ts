@@ -68,7 +68,7 @@ export const toolNamesZh: Record<keyof typeof toolNamesEn, string> = {
   "tool.name.list_tasks": "查看任务列表",
   "tool.name.send_task_message": "发送任务消息",
   "tool.name.read_task_messages": "读取任务消息",
-  "tool.name.update_project_description": "更新项目说明",
+  "tool.name.update_project_description": "提议修改项目指令",
   "tool.name.exec": "运行命令",
   "tool.name.exec_status": "查看命令状态",
   "tool.name.exec_session": "管理命令会话",

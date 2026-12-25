@@ -282,12 +282,10 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-038 Agent edits to the current project description
 
-- `project-description`：参数必须是仅含一个 `description` 字符串的对象；重复键、大小写变体及额外目标均拒绝。提供工具和提交时均排除自动目标、定时运行（含仅有运行 ID 的记录）、图谱回放和图片专用回合。提交成功后，先更新项目列表版本再返回成功；拒绝不触发版本变化。模型抽象有效参数与回合来源，不判断自然语言授权，也不保证进程崩溃后通知送达。
-- 状态 active。作用范围为项目全局描述及 PC 项目编辑，关联 `F-120`。
-- 入口为有人类请求的项目对话。manager 使用 `update_project_description` 提交完整新描述，保留与请求无关的说明。工具随当前项目绑定，无目标 ID 参数。独立会话、计划模式、自动目标续跑、定时运行、worker 和复盘不提供此写入口。描述与 Memory 和 Skills 分开保存。
-- SQLite 在一次条件更新中检查该回合仍在运行、对话仍属于同一项目且未进入计划模式，以及当前描述与该回合看到的一致。成功回执在写入后返回，并包含已保存的完整描述。本回合没有单独的读取工具。缺失或非法参数、过期快照、失去归属及存储错误返回失败回执。描述及更新时间之外的项目字段保持原值。
-- 新描述进入该项目后续回合的 manager 系统提示。PC 编辑窗口读取当前项目数据，保存时省略未改动的描述。
-- 实现 `internal/engine/project_description.go`、`internal/store/projects.go`。验证 `internal/engine/project_description_http_test.go`、`internal/store/projects_test.go`、`frontend/e2e/projects.spec.ts`。来源 GitHub Issue #148。
+- 状态 active，关联 F-120。项目内普通人类回合的 manager 可用 `update_project_description` 提交仅含一个 `description` 字符串的完整草稿。重复键、大小写变体、额外目标、独立会话、计划、自动目标、定时、图谱回放、图片回合和 worker 均无此权限。
+- 存储层检查来源、运行状态、项目归属、原文、版本和现有待审项。一次只保留一个草稿，提交成功通知侧栏并返回待审状态。空文本同样需要确认。用户在项目编辑页按版本和草稿 ID 确认或拒绝。仅确认才使建议生效，拒绝不影响原文。
+- 修改、采用和回滚在同一事务中保存旧版本、递增版本并清理过期待审项。回滚绑定当前版本和同项目历史版本。触发器拒绝缺少旧版记录或版本递增的直接更新。项目删除同时清理历史。已启动的回合沿用原快照。
+- `project-description` 模型验证参数、来源、归属、版本竞争、确认、历史保留及侧栏通知。模型抽象用户决定，不验证操作系统身份。实现和验证见 `internal/store/project_instructions.go`、`internal/engine/project_description_http_test.go`、`frontend/e2e/project-history.spec.ts` 和 `mobile/e2e/project-management.spec.ts`。
 
 ## C-037 Worker model binding survives recovery and never silently changes
 

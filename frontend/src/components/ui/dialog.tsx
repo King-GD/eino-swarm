@@ -30,15 +30,16 @@ const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     hideClose?: boolean
+    overlayClassName?: string
     side?: "right"
     /** Portal target; the phone sheet keeps dialogs inside its own layer. */
     container?: HTMLElement | null
   }
->(({ className, children, hideClose = false, side, container, ...props }, ref) => {
+>(({ className, children, hideClose = false, overlayClassName, side, container, ...props }, ref) => {
   const surface = useSurface()
   return (
     <DialogPortal container={container}>
-      <DialogOverlay />
+      <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content
         ref={ref}
         data-surface={surface}

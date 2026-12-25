@@ -66,23 +66,73 @@ func TestRecoverySuccessorNeedsRealReadyAndCommitAndReapsOnlyItsChild(t *testing
 	}
 	for _, mode := range []string{"ready", "wrong_pid", "wait"} {
 		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+			// The real child must start before a wrong PID can be rejected.
+			// Only the silent child is expected to hit the short deadline.
+			budget := 3 * time.Second
+			if mode == "wait" {
+				budget = 600 * time.Millisecond
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), budget)
 			defer cancel()
 			command := exec.Command(os.Args[0], "-test.run=^TestDesktopRecoveryChildProtocol$")
 			command.Env = append(os.Environ(), "ZWAI_TEST_RECOVERY_CHILD="+mode)
 			spec := desktopRecoverySpec{SessionID: "protocol", Generation: 3, Attempts: 2, Token: "unique"}
 			err := runRecoverySuccessor(ctx, spec, command)
-			if mode == "ready" {
+			switch mode {
+			case "ready":
 				if err != nil {
 					t.Fatal(err)
 				}
-			} else if err == nil {
-				t.Fatal("unready successor was accepted")
+			case "wrong_pid":
+				if err == nil || !strings.Contains(err.Error(), "ready identity mismatch") {
+					t.Fatalf("wrong PID must fail identity validation: %v", err)
+				}
+			case "wait":
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("silent child must reach the deadline: %v", err)
+				}
 			}
 			if mode != "ready" && command.ProcessState == nil {
 				t.Fatal("failed child was not reaped")
 			}
 		})
+	}
+}
+
+// Each private test boundary has one writer. Its first observable value
+// must contain the complete PID, even when the parent polls during startup.
+func publishRecoveryChildPID(path string) error {
+	pending := path + ".pending"
+	if err := os.WriteFile(pending, []byte(fmt.Sprint(os.Getpid())), 0600); err != nil {
+		return err
+	}
+	defer os.Remove(pending)
+	return os.Rename(pending, path)
+}
+
+func TestRecoveryChildMarkerPublishesOnlyACompletePID(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "child")
+	if err := publishRecoveryChildPID(path); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := os.ReadFile(path); err != nil || string(body) != fmt.Sprint(os.Getpid()) {
+		t.Fatalf("PID marker = %q, error = %v", body, err)
+	}
+	if err := publishRecoveryChildPID(filepath.Join(path, "child")); err == nil {
+		t.Fatal("accepted a file as the marker directory")
+	}
+	target := filepath.Join(dir, "directory")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishRecoveryChildPID(target); err == nil {
+		t.Fatal("published over a directory")
+	}
+	for _, marker := range []string{path, target} {
+		if _, err := os.Stat(marker + ".pending"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected staging file: %v", err)
+		}
 	}
 }
 
@@ -114,7 +164,9 @@ func TestDesktopRecoveryChildProtocol(t *testing.T) {
 		os.Exit(0)
 	}
 	if mode == "pause_ready" {
-		_ = os.WriteFile(os.Getenv("ZWAI_TEST_RECOVERY_BOUNDARY"), []byte(fmt.Sprint(os.Getpid())), 0600)
+		if publishRecoveryChildPID(os.Getenv("ZWAI_TEST_RECOVERY_BOUNDARY")) != nil {
+			os.Exit(14)
+		}
 		time.Sleep(time.Minute)
 		os.Exit(12)
 	}
@@ -145,7 +197,9 @@ func TestDesktopRecoveryChildProtocol(t *testing.T) {
 		os.Exit(5)
 	}
 	if mode == "pause_commit" {
-		_ = os.WriteFile(os.Getenv("ZWAI_TEST_RECOVERY_BOUNDARY"), []byte(fmt.Sprint(os.Getpid())), 0600)
+		if publishRecoveryChildPID(os.Getenv("ZWAI_TEST_RECOVERY_BOUNDARY")) != nil {
+			os.Exit(14)
+		}
 		time.Sleep(time.Minute)
 		os.Exit(13)
 	}
