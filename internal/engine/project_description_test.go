@@ -25,8 +25,8 @@ func TestProjectDescriptionToolRequiresAnExplicitDescription(t *testing.T) {
 	}
 	writer := e.projectDescriptionTool(project, turn).(tool.InvokableTool)
 	info, err := writer.Info(context.Background())
-	if err != nil || !strings.Contains(info.Desc, "no separate tool") || !strings.Contains(info.Desc, "saved description") {
-		t.Fatalf("description tool does not say the success result is the saved text: %+v %v", info, err)
+	if err != nil || !strings.Contains(info.Desc, "review") || !strings.Contains(info.Desc, "does not change") {
+		t.Fatalf("description tool does not explain approval: %+v %v", info, err)
 	}
 	ctx := context.Background()
 	for _, args := range []string{
@@ -46,24 +46,64 @@ func TestProjectDescriptionToolRequiresAnExplicitDescription(t *testing.T) {
 
 	const revised = "Keep the revised policy."
 	out, err := writer.InvokableRun(ctx, `{"description":"`+revised+`"}`)
-	if err != nil || out != `{"ok":true,"description":"`+revised+`"}` {
-		t.Fatalf("saved description was not returned: %s %v", out, err)
+	if err != nil || !strings.Contains(out, "pending_review") {
+		t.Fatalf("proposal: %s %v", out, err)
 	}
 	got, err = e.GetProject(project.ID)
-	if err != nil || got.SystemPrompt != revised {
-		t.Fatalf("description did not persist: %+v %v", got, err)
+	if err != nil || got.SystemPrompt != project.SystemPrompt || got.InstructionProposal == nil || got.InstructionProposal.Text != revised {
+		t.Fatalf("draft: %+v %v", got, err)
 	}
-	writer = e.projectDescriptionTool(got, turn).(tool.InvokableTool)
+	decide := func(action string) {
+		t.Helper()
+		got, err = e.EditProject(project.ID, nil, nil, nil, nil, nil, &store.InstructionDecision{Action: action, ProposalID: got.InstructionProposal.ID, Revision: &got.InstructionRevision})
+		if err != nil || got.InstructionProposal != nil {
+			t.Fatalf("decision: %+v %v", got, err)
+		}
+	}
+	decide("reject")
+	if got.SystemPrompt != project.SystemPrompt {
+		t.Fatal("rejected change applied")
+	}
 	out, err = writer.InvokableRun(ctx, `{"description":""}`)
-	if err != nil || out != `{"ok":true,"description":""}` {
-		t.Fatalf("explicit clear: %s %v", out, err)
+	if err != nil || !strings.Contains(out, "pending_review") {
+		t.Fatalf("clear: %s %v", out, err)
 	}
 	got, err = e.GetProject(project.ID)
-	if err != nil || got.SystemPrompt != "" {
-		t.Fatalf("clear did not persist: %+v %v", got, err)
+	if err != nil || got.SystemPrompt != project.SystemPrompt || got.InstructionProposal == nil {
+		t.Fatal("cleared before approval")
 	}
-	out, err = writer.InvokableRun(ctx, `{"description":"Overwrite from the stale snapshot"}`)
+	decide("approve")
+	if got.SystemPrompt != "" {
+		t.Fatal("clear not applied")
+	}
+	out, err = writer.InvokableRun(ctx, `{"description":"stale"}`)
 	if err != nil || !strings.Contains(out, `"ok":false`) {
-		t.Fatalf("stale overwrite: %s %v", out, err)
+		t.Fatalf("stale: %s %v", out, err)
+	}
+}
+
+func TestProjectInstructionStaleEditorsAndVersionLookup(t *testing.T) {
+	e := newTestEngine(t)
+	p, err := e.CreateProject("Policy", "first", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := "second"
+	if _, err = e.EditProject(p.ID, nil, &text, nil, nil, &p.InstructionRevision, nil); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.ProjectInstructionVersion(p.ID, 0)
+	if err != nil || v.Text != "first" {
+		t.Fatalf("history: %+v %v", v, err)
+	}
+	decision := &store.InstructionDecision{Action: "restore", Revision: &p.InstructionRevision, Restore: &p.InstructionRevision}
+	rev := e.ProjectsRevision()
+	for _, d := range []*store.InstructionDecision{nil, decision} {
+		if _, err = e.EditProject(p.ID, nil, &text, nil, nil, &p.InstructionRevision, d); err != store.ErrProjectDescriptionConflict {
+			t.Fatalf("stale or mixed request: %v", err)
+		}
+	}
+	if _, err = e.EditProject(p.ID, nil, nil, nil, nil, nil, decision); err != store.ErrProjectDescriptionConflict || e.ProjectsRevision() != rev {
+		t.Fatalf("stale restore: %v", err)
 	}
 }

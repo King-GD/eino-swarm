@@ -10,7 +10,7 @@ type HistoryResult = { ok?: boolean; columns?: string[]; rows?: Record<string, u
 // `report` is the explicit project-report entry. Without it the manager may
 // still read history, but answers in its own words and never sees the report
 // protocol in its System prompt.
-export async function startProjectHistoryFixture({ repairWrite = false, omitProjectFilter = false, report = true }: { repairWrite?: boolean; omitProjectFilter?: boolean; report?: boolean } = {}) {
+export async function startProjectHistoryFixture({ proposal, repairWrite = false, omitProjectFilter = false, report = true }: { proposal?: string; repairWrite?: boolean; omitProjectFilter?: boolean; report?: boolean } = {}) {
   const errors: string[] = []
   const requests: Input[] = []
   const sourceReplies = new Map<string, string>()
@@ -53,6 +53,14 @@ export async function startProjectHistoryFixture({ repairWrite = false, omitProj
           const hostReport = typeof candidate === "string" && finalSourceTexts.length === 2 && finalSourceTexts.every((text) => candidate.includes(text)) && sourceIDs.every((id) => candidate.includes(id) || candidate.includes(id.replaceAll("_", "\\_"))) && candidate.includes("原文证据") && [...sourceReplies.keys()].every((text) => finalSourceTexts.includes(text) || !candidate.includes(text))
           if (!Array.isArray(source.messages) || source.messages.length !== 1 || typeof candidate !== "string" || !knownAnswers.has(candidate) && !hostReport) throw new Error("Unknown answer cannot be approved by this fixture")
           reply(response, input, { role: "assistant", content: JSON.stringify({ claims: [] }) })
+          return
+        }
+        if (proposal !== undefined) {
+          const answer = "Review the proposed instruction."
+          knownAnswers.add(answer)
+          if (input.messages.some((m) => m.role === "tool")) reply(response, input, { role: "assistant", content: answer })
+          else reply(response, input, { role: "assistant", tool_calls: [{ index: 0, id: "propose", type: "function",
+            function: { name: "update_project_description", arguments: JSON.stringify({ description: proposal }) } }] }, "tool_calls")
           return
         }
         const lastUser = input.messages.findLast((message) => message.role === "user")?.content ?? ""

@@ -322,6 +322,8 @@ func (s *Server) rejectForeignOrigin() gin.HandlerFunc {
 // a missing conversation is not a bad request.
 func (s *Server) fail(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, store.ErrProjectDescriptionConflict):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "instruction_conflict"})
 	case errors.Is(err, remote.ErrShareLogin):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "share_login"})
 	case errors.Is(err, remote.ErrShareChanged):

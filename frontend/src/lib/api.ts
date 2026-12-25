@@ -56,6 +56,8 @@ import type { MCPServerInput, MCPServerView, MCPToolCatalog } from "./mcp-settin
 /** The fields a project dialog can send. Each is optional so a patch changes
  *  only what the user touched. */
 export interface ProjectPatch {
+  instruction_revision?: number
+  instruction_decision?: import("./project-instructions").InstructionDecision
   name?: string
   system_prompt?: string
   workdir?: string
@@ -574,6 +576,8 @@ export const api = {
     request<{ projects: Project[] }>("/api/projects").then((r) => r.projects),
   project: (id: string, signal?: AbortSignal) =>
     request<{ project: Project }>(`/api/projects/${id}`, { signal, cache: "no-store" }).then((r) => r.project),
+  instructionVersion: (id: string, revision: number) =>
+    request<{ version: import("./project-instructions").InstructionVersion }>(`/api/projects/${id}?instruction_version=${revision}`, { cache: "no-store" }).then((r) => r.version),
   createProject: (patch: ProjectPatch) =>
     request<{ project: Project }>("/api/projects", {
       method: "POST",

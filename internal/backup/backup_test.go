@@ -412,6 +412,12 @@ func TestOmitSecretsKeepsDestinationCredentials(t *testing.T) {
 
 func TestProjectBackupAddsAndReplaceKeepsTheExternalDirectory(t *testing.T) {
 	src := seed(t)
+	if err := src.st.UpdateProject(src.project.ID, map[string]any{"system_prompt": "archived policy"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.st.UpdateProject(src.project.ID, map[string]any{"system_prompt": "current policy"}); err != nil {
+		t.Fatal(err)
+	}
 	out := filepath.Join(t.TempDir(), "project.zwai-backup")
 	sqlDB, err := src.st.DB().DB()
 	if err != nil {
@@ -466,6 +472,9 @@ func TestProjectBackupAddsAndReplaceKeepsTheExternalDirectory(t *testing.T) {
 	}
 	if readText(t, filepath.Join(destCfg.ProjectMemoryDir(src.project.ID), "MEMORY.md")) != "memory-alpha" {
 		t.Fatal("added project memory missing")
+	}
+	if v, err := destSt.ProjectInstructionVersion(src.project.ID, 1); err != nil || v.Text != "archived policy" {
+		t.Fatalf("added project lost instruction version %+v %v", v, err)
 	}
 	if readText(t, filepath.Join(destCfg.ProjectMemoryDir(src.project.ID), "KNOWLEDGE.md")) != "separate facts\n\nsecond paragraph" {
 		t.Fatal("added project lost its separate knowledge document")

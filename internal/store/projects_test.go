@@ -75,7 +75,7 @@ func TestProjectDescriptionRejectsNonChatOrigins(t *testing.T) {
 			if err := database.CreateTurn(turn); err != nil {
 				t.Fatal(err)
 			}
-			if err := database.UpdateProjectDescriptionForTurn(context.Background(), project.ID, turn.ID, project.SystemPrompt, "replacement"); !errors.Is(err, ErrProjectDescriptionConflict) {
+			if err := database.ProposeProjectInstruction(context.Background(), project, turn.ID, "replacement"); !errors.Is(err, ErrProjectDescriptionConflict) {
 				t.Fatalf("unexpected write result: %v", err)
 			}
 		})
@@ -97,7 +97,7 @@ func TestProjectDescriptionWriteRequiresCurrentSnapshotAndTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Both managers may read the same snapshot. At most one replacement can
+	// Both managers may read the same snapshot. At most one proposal can
 	// commit, even if neither has received the other's result yet.
 	type write struct {
 		description string
@@ -107,7 +107,7 @@ func TestProjectDescriptionWriteRequiresCurrentSnapshotAndTurn(t *testing.T) {
 	ctx := context.Background()
 	for _, description := range []string{"replacement A", "replacement B"} {
 		go func() {
-			results <- write{description, s.UpdateProjectDescriptionForTurn(ctx, project.ID, turn.ID, "initial", description)}
+			results <- write{description, s.ProposeProjectInstruction(ctx, project, turn.ID, description)}
 		}()
 	}
 	var winner string
@@ -130,19 +130,22 @@ func TestProjectDescriptionWriteRequiresCurrentSnapshotAndTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SystemPrompt != winner || got.Name != project.Name || got.MemoryEnabled != project.MemoryEnabled {
+	if got.InstructionProposal == nil || got.InstructionProposal.Text != winner || got.SystemPrompt != "initial" || got.Name != project.Name || got.MemoryEnabled != project.MemoryEnabled {
 		t.Fatalf("saved project: %+v", got)
 	}
 
+	if err := s.DecideProjectInstruction(project.ID, InstructionDecision{Action: "reject", ProposalID: got.InstructionProposal.ID, Revision: &got.InstructionRevision}); err != nil {
+		t.Fatal(err)
+	}
 	assertRefused := func() {
 		t.Helper()
-		if err := s.UpdateProjectDescriptionForTurn(ctx, project.ID, turn.ID, winner, "stale"); !errors.Is(err, ErrProjectDescriptionConflict) {
+		if err := s.ProposeProjectInstruction(ctx, got, turn.ID, "stale"); !errors.Is(err, ErrProjectDescriptionConflict) {
 			t.Fatalf("write after loss of ownership: %v", err)
 		}
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := s.UpdateProjectDescriptionForTurn(canceled, project.ID, turn.ID, winner, "canceled"); !errors.Is(err, context.Canceled) {
+	if err := s.ProposeProjectInstruction(canceled, got, turn.ID, "canceled"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled write: %v", err)
 	}
 	if err := s.UpdateThread(thread.ID, map[string]any{"plan_mode": true}); err != nil {

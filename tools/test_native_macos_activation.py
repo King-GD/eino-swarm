@@ -462,7 +462,7 @@ int main(int argc,const char **argv) {@autoreleasepool {
                 snapshot = subprocess.run([str(self.window_binary), mode, "snapshot"], capture_output=True,
                                           text=True, timeout=3)
                 self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
-                self.assertEqual(json.loads(snapshot.stdout)["button_ready"], ready)
+                self.assertIs(json.loads(snapshot.stdout)["button_ready"], ready)
                 self.assertEqual(json.loads(snapshot.stderr.splitlines()[-1])["presses"], 0)
                 press = subprocess.run([str(self.window_binary), mode, "press"], capture_output=True,
                                        text=True, timeout=3)

@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Project editors on desktop, Web and paired phones can review agent proposals
+  and restore previous instructions. Agent proposals require explicit approval.
+  Unversioned direct SQL overwrites are rejected.
+
 - Schedule list and detail responses expose the current result or wake
   conversation and indicate when execution is in progress.
 
@@ -39,6 +43,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - The composer tools menu list now uses the app's thin scrollbar styling instead
   of the unstyled native scrollbar.
+
+- Replaced the clipped `focus-within` border ring on deep-linked settings rows
+  with a brief edge-to-edge wash when jumping to an anchor, and kept focused
+  settings inputs free of extra accent borders or outlines beyond the text
+  caret.
+
+- Removed auto right margins from the work-record graph toolbar scope selector
+  and replay status so wrapped toolbar controls stay consistently left-aligned
+  without leaving a wide gap on the first row.
 
 - Phone conversations now keep the final reply visible and collapse earlier
   replies, thoughts and tool calls together when a turn ends. Tap the process
@@ -262,6 +275,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   so operators can correlate the two observations without task content.
 
 ### Changed
+
+- Desktop and Web open scheduled-task creation and editing in a dialog with
+  daily, weekday, weekly, monthly, interval and one-time plans. Editing a
+  prompt keeps the task name and next run. An existing custom Cron expression
+  stays editable, and the dialog retains the draft during saves and after a
+  refusal. Calendar plans and next-run times use the engine’s time zone when
+  available, and finished tasks show their destination.
 
 - Desktop and Web group file attachments and tool switches in the composer’s
   add menu. The tool pane fits smaller windows, and Tool settings waits for

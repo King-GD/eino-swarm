@@ -1091,16 +1091,23 @@ clock time you asked for is still honored.
 **Scheduled** opens the wait list in the left column. The title sits beside a
 search icon. **New task** is the next row. **Upcoming** is the active list.
 The menu on that row filters **Active / Paused / Completed**. **New task**
-opens the editor in the task column: the task description, then Details
-(**Runs in**: an independent results conversation, or wake an existing one;
-**Project** selects the project for an independent check) and Frequency.
-**Expand** hides the wait list so a long instruction can use the task column.
-Click a wait to edit it. Changing cadence recomputes the next run from now.
-Changing Runs in or Project does not. **Runs in** searches live conversations
-and offers an independent results conversation. **Project** applies to the
-independent option. Pause, resume, cancel, and Run now live there too. A finished wait keeps the
-destination it was given. A run already in progress stays on the conversation
-it started on. A short inbox name is generated, the same namer as conversations.
+opens a dialog for the task prompt and repeat plan. A new task defaults to
+daily at 09:00. You can also choose weekdays, a day of the week or month, an
+interval, or a one-time delay. Calendar schedules use the engine's local
+time zone (exposed via tooltip and assistive description on the time control).
+The Scheduled list and conversation rail show
+the next run in that same time zone when the engine reports an IANA name.
+Saving creates an independent task whose name is generated automatically.
+Its results conversation is created when a run needs it.
+
+Click a task to edit its prompt and plan. Existing custom Cron expressions
+remain editable. Changing the plan recomputes the next run from now. Saving
+only the prompt preserves the task name and next run. If a save is refused,
+the dialog keeps your draft. Use **Runs in** to change an existing task's
+destination or choose the project for independent results. The task dialog
+also offers **Pause**, **Resume**, **Cancel wait**, and **Run now** as applicable.
+Finished tasks appear under **Completed** with their destination shown as
+read-only. A run in progress stays in the conversation where it began.
 
 An open conversation's right rail lists active or paused waits aimed at that
 chat, and any job whose run created it. Completed or cancelled conversation
@@ -1310,13 +1317,17 @@ desktop or web sidebar on its next refresh, including empty projects.
   keeps one for you. It does not modify your repository's ignore rules;
 - **memory**, on by default.
 
-When a durable project instruction changes, ask the manager in a conversation
-in that project to update its global description. It saves the revised
-description separately from Memory and Skills, even if Memory is disabled.
-The new instruction reaches the manager on subsequent turns, including in
-other conversations in the same project. If someone edited the description
-while the manager was working, start a new turn to reconcile the changes.
-You can inspect the saved description in the project's **Edit** dialog.
+An agent can propose a complete replacement. Open **Review proposed
+instructions** in the sidebar or choose **Edit** on the project. Compare the
+current instruction with the proposed text. **Approve replacement** applies
+it to subsequent turns across the project. **Reject** keeps the current text.
+Closing the editor leaves the proposal pending. A manual instruction change
+also dismisses a pending proposal. Memory and Skills are separate.
+
+Under **Version history**, choose a version, review the full text and select
+**Confirm restore**. Each replacement archives the previous instruction, so
+you can undo a rollback. History starts with the text present at upgrade.
+Keep project backups private because they include previous instructions.
 
 In the desktop window, **Choose directory** opens the system folder picker.
 Cancelling keeps the current value. A selection error appears below the field.

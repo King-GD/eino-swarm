@@ -1,3 +1,4 @@
+import { instructionsZh } from "./project-instructions"
 import { duckdbZh } from "./messages-duckdb"
 import { translationFailureZh } from "./translation-failure"
 import { scheduledResultZh } from "./scheduled-result-notice"
@@ -8,6 +9,7 @@ import { imageGenerationZh } from "./messages-image-generation"
 import { modelSettingsZh } from "./messages-model-settings"
 import { backoffZh } from "./messages-backoff"
 import { scheduleAnswerSettingsZh } from "./messages-schedule-answer-settings"
+import { schedulePlanZh } from "./messages-schedule-plan"
 import { modelPolicyZh } from "./messages-model-policy"
 import { remoteLoginZh } from "./messages-remote-login"
 import { desktopAccountZh } from "./messages-desktop-account"
@@ -43,6 +45,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...mcpZH,
   ...backoffZh,
   ...scheduleAnswerSettingsZh,
+  ...instructionsZh,
   ...translationFailureZh,
   ...scheduledResultZh,
   ...desktopAccountZh,
@@ -616,6 +619,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "schedule.searchPlaceholder": "搜索等待",
   "schedule.filter": "等待状态",
   "schedule.createOpen": "新任务",
+  ...schedulePlanZh,
   "schedule.createDrawerTitle": "新建",
   "schedule.createClose": "关闭",
   "schedule.createExpand": "展开",

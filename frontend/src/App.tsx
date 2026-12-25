@@ -380,12 +380,9 @@ function AppShell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // A local dialog or the focused side chat owns Escape.
-      if (
-        e.key === "Escape" &&
-        (document.querySelector('[role="dialog"][data-state="open"]') ||
-          (e.target instanceof Element && e.target.closest("#side-chat")))
-      ) return
+      // Let the active dialog handle keys before any shell action can navigate away.
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return
+      if (e.key === "Escape" && e.target instanceof Element && e.target.closest("#side-chat")) return
       const dialogOpen =
         paletteOpen ||
         useSettingsSheet.getState().open ||

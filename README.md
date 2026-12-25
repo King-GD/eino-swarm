@@ -138,6 +138,7 @@ and a Trace tab with the turn id (`zwai trace <id>`). `/goal` keeps pursuing a
 standing objective. Expand the checklist to see the evidence, counts and
 remaining work. `/goal --verify "<command>" <objective>` adds a visible
 completion check. `/plan` explores and writes a plan before changing files.
+Use **Edit project** to review proposed instructions or restore a previous version.
 Composer, schedule, projects and memory are in [Using zwai](docs/USAGE.md). Use **Distill** in a project’s Memory panel to update notes and Skills in one run. Open **Note activity** in the same panel to sort notes by date or use.
 
 To send just the final answer, open **Export & share** from the conversation
