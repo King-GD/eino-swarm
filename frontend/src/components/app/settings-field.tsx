@@ -102,10 +102,7 @@ export function SettingsRow({
   if (!settingsMatch(query, label, hint, ...(search ?? []))) return null
   return (
     <div
-      className={cn(
-        settingsRowClass,
-        anchor && "rounded-md focus-within:ring-2 focus-within:ring-ring",
-      )}
+      className={settingsRowClass}
       data-settings-row=""
       data-settings-field=""
       data-settings-key={anchor || undefined}
