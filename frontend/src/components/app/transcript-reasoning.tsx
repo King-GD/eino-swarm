@@ -155,6 +155,8 @@ function ThoughtBody({ text, streaming, onReadingScrollChange }: {
     pinnedRef.current = follows
     if (streamingRef.current) {
       onReadingScrollChange(!follows)
+    } else if (follows) {
+      onReadingScrollChange(false)
     }
   }, [onReadingScrollChange])
 
