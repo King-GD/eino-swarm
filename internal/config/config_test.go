@@ -499,6 +499,40 @@ func TestNormalizeRepairsHandEditedConfig(t *testing.T) {
 	}
 }
 
+func TestDuplicateProviderIDsStayDistinctWhenTheGeneratedNameIsTaken(t *testing.T) {
+	dir := t.TempDir()
+	raw := strings.Join([]string{
+		"models:",
+		"  default: provider-2",
+		"  providers:",
+		"    - id: provider-2",
+		"      label: First endpoint",
+		"      base_url: http://first.invalid/v1",
+		"      model: m-a",
+		"    - id: provider-2",
+		"      label: Second endpoint",
+		"      base_url: http://second.invalid/v1",
+		"      model: m-b",
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Models.Providers) != 2 {
+		t.Fatalf("providers=%d, want both endpoints kept", len(cfg.Models.Providers))
+	}
+	if cfg.Models.Providers[0].ID == cfg.Models.Providers[1].ID {
+		t.Fatalf("duplicate id %q would make Settings overwrite one endpoint", cfg.Models.Providers[0].ID)
+	}
+	if cfg.Models.Providers[0].BaseURL != "http://first.invalid/v1" || cfg.Models.Providers[1].BaseURL != "http://second.invalid/v1" {
+		t.Fatalf("normalize rewrote the wrong endpoint: %+v", cfg.Models.Providers)
+	}
+}
+
 func TestObsoleteGoalSessionMaxSecondsIsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	raw := "swarm:\n  goal_session_max_seconds: 600\n  goal_max_auto_turns: 12\n"

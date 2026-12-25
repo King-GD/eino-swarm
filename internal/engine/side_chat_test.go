@@ -193,6 +193,10 @@ func TestSideChatAnswersWhileTheSameMainTurnKeepsRunning(t *testing.T) {
 	if res := waitSideChatResult(t, got); res.err != nil || res.answer != answer {
 		t.Fatalf("side answer=%q err=%v", res.answer, res.err)
 	}
+	saved, err := e.store.SideChatHistory(thread.ID)
+	if err != nil || len(saved) != 1 || saved[0].Question != question || saved[0].Answer != answer {
+		t.Fatalf("successful side chat was not saved on the conversation: %+v err=%v", saved, err)
+	}
 	if turns, err := e.store.ListTurns(thread.ID); err != nil || len(turns) != 1 || turns[0].ID != turn.ID {
 		t.Fatalf("side chat wrote a turn: %+v err=%v", turns, err)
 	}

@@ -16,6 +16,19 @@ import (
 // separately checks the decoded text and history limits.
 const sideChatBodyLimit = 384 << 10
 
+func (s *Server) getSideChat(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	if s.rejectSignedOut(c) {
+		return
+	}
+	exchanges, err := s.engine.Store().SideChatHistory(c.Param("id"))
+	if err != nil {
+		s.fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"exchanges": exchanges})
+}
+
 func (s *Server) askSideChat(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	body := http.MaxBytesReader(c.Writer, c.Request.Body, sideChatBodyLimit)

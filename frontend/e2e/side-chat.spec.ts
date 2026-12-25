@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { composer, freshConversation, send, statusBadge, waitForIdle } from "./session"
+import { composer, freshConversation, openSavedConversation, selectConversation, send, statusBadge, waitForIdle } from "./session"
 import { pinTheme } from "./theme"
 
 test("asks follow-up questions about selected task text without feeding the task", async ({ page }) => {
@@ -82,7 +82,7 @@ test("asks follow-up questions about selected task text without feeding the task
   await expect(transcript.getByText(first, { exact: true })).toHaveCount(0)
 })
 
-test("opens, resizes and selects a model in a temporary side chat", async ({ page }) => {
+test("opens, resizes and selects a model in a task side chat", async ({ page }) => {
   await freshConversation(page)
   await composer(page).fill("/side What is known so far?")
   await composer(page).press("Enter")
@@ -128,6 +128,7 @@ test("opens, resizes and selects a model in a temporary side chat", async ({ pag
   await side.getByRole("button", { name: "Close side chat" }).click()
   await expect(side).toHaveCount(0)
   await page.getByRole("button", { name: "Open side chat" }).click()
+  await expect(side.getByRole("log")).toContainText("Side chat: What is known so far?")
   await expect(side.getByRole("textbox", { name: "Side chat question" })).toHaveValue("")
 })
 
@@ -212,5 +213,26 @@ test("aligns the side chat composer with the main composer in zwai and FOFA pale
   await page.keyboard.press("Escape")
   await expect(side.locator('[data-slot="side-chat-readonly"]')).toBeFocused()
   await page.keyboard.press("Escape")
+  await expect(side).toHaveCount(0)
+})
+
+test("keeps a waiting side chat after switching conversations and back", async ({ page }) => {
+  await freshConversation(page)
+  await send(page, "Compare the two designs and summarize the tradeoffs.")
+  await waitForIdle(page)
+  const first = page.locator('[data-testid="thread-row"][aria-current="true"]')
+  const firstId = await first.getAttribute("data-id")
+  expect(firstId).toBeTruthy()
+  await page.getByRole("button", { name: "Open side chat" }).click()
+  const side = page.getByRole("complementary", { name: "Side chat" })
+  await side.getByRole("textbox", { name: "Side chat question" }).fill("What is known so far?")
+  const pending = page.waitForRequest((req) => req.method() === "POST" && req.url().includes("/side-chat"))
+  await side.getByRole("button", { name: "Send side question" }).click()
+  await pending
+  const secondId = await openSavedConversation(page)
+  await expect(side).toHaveCount(0)
+  await selectConversation(page, firstId!)
+  await expect(side.getByRole("log")).toContainText("Side chat: What is known so far?")
+  await selectConversation(page, secondId)
   await expect(side).toHaveCount(0)
 })

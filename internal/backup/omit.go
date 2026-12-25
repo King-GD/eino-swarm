@@ -90,6 +90,7 @@ func omitThreads(ctx context.Context, q queryer, schema string, ids []string) er
 		{"task_panel_rows", `DELETE FROM ` + prefix + `task_panel_rows WHERE ` + in("thread_id"), args},
 		{"search_docs", `DELETE FROM ` + prefix + `search_docs WHERE ` + in("thread_id"), args},
 		{"pending_schedule_answers", `DELETE FROM ` + prefix + `pending_schedule_answers WHERE ` + in("thread_id"), args},
+		{"side_chats", `DELETE FROM ` + prefix + `side_chats WHERE ` + in("thread_id"), args},
 		{"thread_wake_decisions", `DELETE FROM ` + prefix + `thread_wake_decisions WHERE ` + in("thread_id"), args},
 		{"llm_calls", `DELETE FROM ` + prefix + `llm_calls WHERE ` + in("thread_id"), args},
 		{"followups", `DELETE FROM ` + prefix + `followups WHERE ` + in("thread_id"), args},

@@ -754,6 +754,8 @@ export const api = {
   },
 
   askSideChat,
+  sideChat: (id: string) =>
+    request<{ exchanges: SideChatExchange[] }>(`/api/threads/${id}/side-chat`).then((r) => r.exchanges ?? []),
   translateSelection,
   startTurn: (
     id: string,

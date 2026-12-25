@@ -68,8 +68,8 @@ SwitchTask(target) ==
 Close ==
     /\ panel /\ visit < 2
     /\ panel' = FALSE /\ visit' = visit + 1
-    /\ active' = None /\ partial' = None /\ history' = {}
-    /\ UNCHANGED <<link, connected, thread, jobs, retired, freshMeta, library, checks>>
+    /\ active' = None /\ partial' = None
+    /\ UNCHANGED <<link, connected, thread, history, jobs, retired, freshMeta, library, checks>>
 
 Open ==
     /\ ~panel /\ panel' = TRUE

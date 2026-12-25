@@ -43,6 +43,34 @@ func TestSideChatKeepsConversationHistoryAndFollowupsSeparate(t *testing.T) {
 	}
 }
 
+func TestSideChatHistoryReturnsAfterReloadAndStaysOffTheMainTranscript(t *testing.T) {
+	h := newHarness(t)
+	id := h.newThread()
+	path := "/api/threads/" + id
+	question := "What has been established?"
+	got := h.json(http.MethodPost, path+"/side-chat", map[string]any{"question": question}, http.StatusOK)
+	answer, _ := got["answer"].(string)
+	if strings.TrimSpace(answer) == "" {
+		t.Fatalf("side chat returned no answer: %v", got)
+	}
+	history := h.json(http.MethodGet, path+"/side-chat", nil, http.StatusOK)
+	exchanges, _ := history["exchanges"].([]any)
+	if len(exchanges) != 1 {
+		t.Fatalf("saved side chat=%v", history)
+	}
+	row, _ := exchanges[0].(map[string]any)
+	if row["question"] != question || row["answer"] != answer {
+		t.Fatalf("saved exchange=%v", row)
+	}
+	turns, turnErr := h.app.Store.ListTurns(id)
+	events, eventErr := h.app.Store.ListEvents(id, 0, 10)
+	if turnErr != nil || eventErr != nil || len(turns) != 0 || len(events) != 0 {
+		t.Fatalf("persisting side chat wrote the main conversation: turns=%v (%v), events=%v (%v)",
+			turns, turnErr, events, eventErr)
+	}
+	h.json(http.MethodGet, "/api/threads/th_missing/side-chat", nil, http.StatusNotFound)
+}
+
 func TestSideChatRejectsInvalidRequestsAtHTTPBoundary(t *testing.T) {
 	h := newHarness(t)
 	path := "/api/threads/" + h.newThread() + "/side-chat"

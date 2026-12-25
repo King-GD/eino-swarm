@@ -2,7 +2,7 @@ import { SEALED_OVERHEAD } from "./crypto"
 import { MAX_PAYLOAD } from "./frame"
 import type { RemoteLink } from "./link"
 import type { SelectedMessageRef } from "../../../frontend/src/lib/selection"
-import { encodeRequest, nextRPCId, OpSideChat, OpSideChatCancel, OpSideChatDelta, PROTOCOL_V, type RemoteRequest, type SideChatExchange } from "./rpc"
+import { encodeRequest, nextRPCId, OpSideChat, OpSideChatCancel, OpSideChatDelta, OpSideChatHistory, PROTOCOL_V, type RemoteRequest, type SideChatExchange } from "./rpc"
 
 export const SIDE_CHAT_QUESTION_BYTES = 4096
 const ANSWER_BYTES = 8192
@@ -25,6 +25,16 @@ export function clipSideChatQuote(quote: string): string {
 }
 
 export class SideChatFailure extends Error {}
+
+export async function requestSideChatHistory(link: RemoteLink, threadId: string): Promise<SideChatExchange[]> {
+  const reply = await link.rpc({ op: OpSideChatHistory, thread_id: threadId })
+  if (!reply.ok) throw new SideChatFailure(reply.code ?? "side_chat_unavailable")
+  const exchanges = reply.side_chat_exchanges ?? []
+  if (reply.op !== OpSideChatHistory || reply.thread_id !== threadId || !Array.isArray(exchanges)) {
+    throw new SideChatFailure("side_chat_unavailable")
+  }
+  return exchanges.filter((row) => row && typeof row.question === "string" && typeof row.answer === "string")
+}
 
 export async function requestSideChat(link: RemoteLink, threadId: string, question: string, quote: string,
   exchanges: SideChatExchange[], signal: AbortSignal, onPreview: (preview: string) => void,

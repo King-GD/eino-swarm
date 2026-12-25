@@ -58,6 +58,10 @@ func TestFOFAInstallOmitsTheModeAndRejectsCustomModelsUntilLocal(t *testing.T) {
 	if translated["code"] != "login_required" {
 		t.Fatalf("translation refusal = %v", translated)
 	}
+	history := h.json(http.MethodGet, "/api/threads/"+id+"/side-chat", nil, http.StatusForbidden)
+	if history["code"] != "login_required" {
+		t.Fatalf("side chat history refusal = %v", history)
+	}
 
 	changed := h.json(http.MethodPut, "/api/settings", map[string]any{
 		"models": map[string]any{

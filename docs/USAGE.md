@@ -651,9 +651,11 @@ Drag the panel's left edge to resize it. Its model
 picker can follow the task model or use another one. Press Tab from the
 question field to show the **Read-only** hint. Escape dismisses the hint
 and keeps your draft, quote and history. Press Escape again to close the
-panel. Closing the panel, switching conversations or reloading clears its
-temporary history. Side chat does not write
-into the turn, the transcript, the notes, the skills, or the schedule.
+panel. Each conversation keeps one side chat. Closing the panel hides it;
+opening it again, or returning to that conversation, restores the same
+questions and answers. Reloading the app also restores the saved exchanges.
+Side chat does not write into the turn, the transcript, the notes, the
+skills, or the schedule.
 
 ### How workers are used
 

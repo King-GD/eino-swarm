@@ -33,8 +33,14 @@ var desktopPeerTables = map[string]bool{
 	"peer_drafts":  true,
 }
 
+// sideChatTables arrived after the first archives were written. An older
+// archive has none of them and is still restorable.
+var sideChatTables = map[string]bool{
+	"side_chats": true,
+}
+
 func optionalTable(name string) bool {
-	return legacyTables[name] || graphTables[name] || desktopPeerTables[name]
+	return legacyTables[name] || graphTables[name] || desktopPeerTables[name] || sideChatTables[name]
 }
 
 func tableExists(ctx context.Context, q queryer, schema, table string) (bool, error) {

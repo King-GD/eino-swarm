@@ -19,7 +19,7 @@ import { SIDE_CHAT_QUESTION_BYTES, sideChatQuestionTooLong, useSideChat } from "
 
 export function SideChat({ threadId, onClose }: { threadId: string; onClose: () => void }) {
   const t = useT()
-  const session = useSideChat((s) => s.session?.threadId === threadId ? s.session : undefined)
+  const session = useSideChat((s) => s.openIds[threadId] ? s.sessions[threadId] : undefined)
   const models = useApp((s) => s.models)
   const hideModels = useApp((s) => s.meta?.model_policy ? !s.meta.model_policy.configurable : s.meta?.product_mode === "fofa")
   const [width, setWidth] = useState(384)

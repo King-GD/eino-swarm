@@ -266,6 +266,25 @@ describe("ModelsTab", () => {
     expect(screen.getByLabelText("Default model")).toBeTruthy()
   })
 
+  it("adds another provider without reusing an existing provider-2 id", () => {
+    const onChange = vi.fn()
+    const remaining = {
+      ...base,
+      models: {
+        ...base.models,
+        default: "provider-2",
+        providers: [{ ...base.models.providers[0], id: "provider-2", label: "Local endpoint" }],
+      },
+    }
+    render(<ModelsTab settings={remaining} onChange={onChange} />)
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }))
+    const next = onChange.mock.calls[0][0] as Settings
+    expect(next.models.providers).toHaveLength(2)
+    expect(next.models.providers[0].id).toBe("provider-2")
+    expect(next.models.providers[1].id).not.toBe("provider-2")
+    expect(new Set(next.models.providers.map((row) => row.id)).size).toBe(2)
+  })
+
   it("opens a newly added provider so the blank row can be filled", () => {
     const onChange = vi.fn()
     const { rerender } = render(<ModelsTab settings={base} onChange={onChange} />)
@@ -273,11 +292,11 @@ describe("ModelsTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add a provider" }))
     const next = onChange.mock.calls[0][0] as Settings
     expect(next.models.providers).toHaveLength(2)
-    expect(next.models.providers[1].id).toBe("provider-2")
+    expect(next.models.providers[1].id).toBe("provider-1")
     expect(next.models.providers[1].api_mode).toBe("chat_completions")
     expect(next.models.providers[1].builtin_tools).toEqual([])
     rerender(<ModelsTab settings={next} onChange={onChange} />)
-    expect(screen.getByRole("button", { name: "provider-2 details" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "provider-1 details" })).toHaveAttribute(
       "aria-expanded",
       "true",
     )
