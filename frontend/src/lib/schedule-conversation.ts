@@ -31,7 +31,9 @@ export async function resolveScheduleConversation(
     ...newest.filter((run) => run.status === "running" || run.status === "findings" || run.status === "error").map((run) => run.thread_id),
     ...newest.filter((run) => run.status === "quiet").map((run) => run.thread_id),
   ]
-  const threads = await api.threads(false, schedule.project_id || undefined)
+  // A result thread can be moved after the schedule fired. Historical runs
+  // remain valid even when the schedule's current project differs.
+  const threads = await api.threads(false)
   const available = new Set(threads.filter((thread) => !thread.archived).map((thread) => thread.id))
   for (const id of new Set(candidates.map((id) => id?.trim()))) {
     if (!id) continue

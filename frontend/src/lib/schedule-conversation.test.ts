@@ -65,4 +65,14 @@ describe("resolveScheduleConversation", () => {
       unreadRunIds: [],
     })
   })
+
+  it("keeps a historical result after the schedule moves to another project", async () => {
+    fake.threads = [{ id: "thread_result", archived: false }]
+    fake.runs = [{ id: "run_1", thread_id: "thread_result", status: "findings", unread: true }]
+
+    await expect(resolveScheduleConversation({ ...schedule(), project_id: "current-project" })).resolves.toEqual({
+      id: "thread_result",
+      unreadRunIds: ["run_1"],
+    })
+  })
 })
