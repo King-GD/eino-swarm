@@ -277,6 +277,8 @@ function ProjectRow({
             </span>
           ) : null}
         </button>
+        {project.has_proposal && <button type="button" data-no-drag className="shrink-0 rounded bg-primary/10 px-1.5 py-1 text-xs font-medium text-primary"
+          onClick={() => onEdit(project)}>{t("instructions.pending")}</button>}
         {!open && unread > 0 ? (
           <UnreadMark count={unread} testId="project-unread-completion" />
         ) : null}

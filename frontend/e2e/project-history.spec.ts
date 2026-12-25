@@ -187,3 +187,47 @@ test(`a project ${menu ? "uses its history menu and an unfiltered query for" : r
   }
 })
 }
+
+test("instruction review keeps the agent proposal inactive until approved and supports rollback", async ({ page, request }) => {
+  test.skip(process.env.ZWAI_E2E_PROJECT_HISTORY !== "1", "requires a keyless model")
+  const proposal = "Revised " + randomUUID()
+  const fixture = await startProjectHistoryFixture({ proposal })
+  const name = "Review " + randomUUID()
+  const id = await createProject(request, name)
+  const path = "/api/projects/" + id
+  const current = async () => (await (await request.get(path)).json()).project
+  try {
+    const { settings } = await (await request.get("/api/settings")).json()
+    expect((await request.put("/api/settings", { data: {
+      models: { default: "review", providers: [{ id: "review", label: "Review", base_url: fixture.url, model: "fixture-model", api_key: "", context_window: 128000 }] },
+      swarm: { ...settings.swarm, auto_title: false, composer_predictions: false }, memory: { ...settings.memory, auto_review: false },
+    } })).ok()).toBe(true)
+    await page.goto("/")
+    const propose = async () => {
+      const thread = await createThread(request, id, "Review")
+      expect((await request.post("/api/threads/" + thread + "/turns", { data: { text: "Review this change." } })).status()).toBe(202)
+      await expect.poll(current).toMatchObject({ system_prompt: "", instruction_revision: 0, instruction_proposal: { text: proposal } })
+      await page.getByRole("button", { name: "Review proposed instructions" }).click()
+      await expect(page.getByLabel("Instruction", { exact: true })).toHaveValue("")
+      await expect(page.getByText(proposal, { exact: true })).toBeVisible()
+    }
+    await propose()
+    await page.getByRole("button", { name: "Reject", exact: true }).click()
+    await expect.poll(async () => (await current()).instruction_proposal).toBeUndefined()
+    await propose()
+    await page.getByRole("button", { name: "Approve replacement" }).click()
+    await expect.poll(current).toMatchObject({ system_prompt: proposal, instruction_revision: 1 })
+    await page.reload()
+    await page.getByRole("button", { name: "Project options for " + name }).click()
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click()
+    await expect(page.getByLabel("Instruction", { exact: true })).toHaveValue(proposal)
+    await page.getByRole("combobox", { name: "Version history" }).selectOption("0")
+    await expect(page.getByText(/Empty instruction/)).toBeVisible()
+    await page.getByRole("button", { name: "Confirm restore" }).click()
+    await expect.poll(current).toMatchObject({ system_prompt: "", instruction_revision: 2 })
+    expect(await (await request.get(path + "?instruction_version=1")).json()).toMatchObject({ version: { text: proposal } })
+  } finally {
+    await request.delete(path)
+    await fixture.close()
+  }
+})

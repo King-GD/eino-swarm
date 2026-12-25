@@ -5801,7 +5801,7 @@ origin separately, including a schedule run without the continuation bit.
 `internal/engine/project_description_http_test.go` drives a gateway migration
 through the manager's real model adapter and tool runner. Memory and Skills
 already describe the new setup while the project description still names the
-retired gateway. Check the successful write receipt, the saved description,
+retired gateway. Check the pending receipt, unchanged active text, explicit approval,
 the unrelated project, and the actual system prompts of both the next turn in
 the existing conversation and a fresh conversation.
 The model endpoint is scripted and the addresses are test fixtures.
@@ -5809,6 +5809,14 @@ The model endpoint is scripted and the addresses are test fixtures.
 loss of write ownership. `frontend/e2e/projects.spec.ts` checks that Edit
 shows the latest description and that a name-only save preserves a later
 concurrent description change.
+
+Run `description-*` including the missing approval and missing archive
+counterexamples. `TestProjectInstruction*` covers unversioned SQL, upgrade,
+restart, duplicate decisions, manual edits, archive failure and rollback.
+With `ZWAI_E2E_PROJECT_HISTORY=1`, the instruction review case in
+`project-history.spec.ts` drives a real proposal through the editor and
+rolls back after reload. Phone project-management cases use a mock transport.
+Go RPC tests verify the same decisions against the real store.
 
 ## Project working-directory selection (F-120 / C-026)
 

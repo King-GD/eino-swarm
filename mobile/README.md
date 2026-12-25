@@ -129,6 +129,10 @@ from New conversation. Create or edit the PC's project name, shared instruction,
 existing PC working directory (blank uses a managed directory) and project memory.
 Settings apply to subsequent tasks, while running workers retain their model.
 Open desktop and web sidebars show new or renamed projects automatically.
+In the project editor, compare the agent proposal with the active instruction
+before approving or rejecting it. Choose a previous version in **Version
+history** and tap **Confirm restore** to restore it. These actions require
+a PC with instruction review support. Use the PC editor for oversized texts.
 
 In a paired conversation, **Files** opens the task's **Results** first. Its
 working files and uploads are separate. **Project folder** is a read-only

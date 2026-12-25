@@ -57,14 +57,16 @@ func TestManagerUpdatesProjectDescriptionForFreshConversations(t *testing.T) {
 					continue
 				}
 				var receipt struct {
-					OK bool `json:"ok"`
+					OK      bool   `json:"ok"`
+					Status  string `json:"status"`
+					Applied *bool  `json:"applied"`
 				}
-				if err := json.Unmarshal([]byte(message.Content), &receipt); err == nil && receipt.OK {
-					reply("The project description is updated.")
+				if err := json.Unmarshal([]byte(message.Content), &receipt); err == nil && receipt.OK && receipt.Status == "pending_review" && receipt.Applied != nil && !*receipt.Applied {
+					reply("Please review the proposed edit.")
 					return
 				}
 			}
-			t.Error("the real ADK tool did not return a successful project description update receipt")
+			t.Error("the real ADK tool did not return a pending review receipt")
 			reply("The project update failed.")
 		case 3, 4:
 			if strings.Contains(system, oldRoute) || !strings.Contains(system, policy) {
@@ -126,7 +128,11 @@ func TestManagerUpdatesProjectDescriptionForFreshConversations(t *testing.T) {
 	if e.ProjectsRevision() == revision {
 		t.Error("successful manager edit did not invalidate open project lists")
 	}
-	updated, err := e.GetProject(project.ID)
+	draft, err := e.GetProject(project.ID)
+	if err != nil || draft.SystemPrompt != before || draft.InstructionProposal == nil || draft.InstructionProposal.Text != after {
+		t.Fatalf("unreviewed edit: %+v %v", draft, err)
+	}
+	updated, err := e.EditProject(project.ID, nil, nil, nil, nil, nil, &store.InstructionDecision{Action: "approve", ProposalID: draft.InstructionProposal.ID, Revision: &draft.InstructionRevision})
 	if err != nil {
 		t.Fatal(err)
 	}

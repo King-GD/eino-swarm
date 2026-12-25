@@ -1,3 +1,4 @@
+import { InstructionReview } from "../../../frontend/src/components/app/instruction-review"
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { X } from "lucide-react"
@@ -78,13 +79,15 @@ export function ProjectManager({ link, projects, onSaved, onClose }: {
   }
 
   function change(patch: ProjectPatch) { setDraft((value) => value ? { ...value, ...patch } : value); setError("") }
-  async function save() {
+  async function save(decision?: ProjectPatch["instruction_decision"]) {
     if (!draft || !original || saving) return
     const gen = generation.current
     const patch: ProjectPatch = {}
     for (const key of ["name", "system_prompt", "workdir", "memory_enabled"] as const) {
       if (!draft.id || draft[key] !== original[key]) Object.assign(patch, { [key]: key === "name" ? draft.name.trim() : draft[key] })
     }
+    if (decision) patch.instruction_decision = decision
+    if (draft.id && patch.system_prompt !== undefined && original.instruction_revision !== undefined) patch.instruction_revision = original.instruction_revision
     if (!Object.keys(patch).length) return
     setSaving(true); setError("")
     try {
@@ -92,7 +95,7 @@ export function ProjectManager({ link, projects, onSaved, onClose }: {
       if (!mounted.current || generation.current !== gen) return
       if (!r.ok || !r.projects?.[0]) {
         setUnsupported(r.code === "unknown_op")
-        setError(r.code === "unknown_op" ? t("projects.unsupported") : r.error || t("projects.failed")); return
+        setError(r.code === "instruction_conflict" ? t("instructions.conflict") : r.code === "unknown_op" ? t("projects.unsupported") : r.error || t("projects.failed")); return
       }
       const row = r.projects[0]
       setRows((prev) => prev.some((p) => p.id === row.id) ? prev.map((p) => p.id === row.id ? row : p) : [...prev, row])
@@ -121,6 +124,13 @@ export function ProjectManager({ link, projects, onSaved, onClose }: {
             <fieldset disabled={busy || unsupported} className="flex min-w-0 flex-col gap-4">
               <label className="flex flex-col gap-1 text-sm">{t("projects.name")}<Input value={draft.name} onChange={(e) => change({ name: e.target.value })} /></label>
               <label className="flex flex-col gap-1 text-sm">{t("projects.instruction")}<Textarea rows={5} value={draft.system_prompt} onChange={(e) => change({ system_prompt: e.target.value })} /></label>
+              {draft.id && original && <InstructionReview key={draft.id} project={original} t={t} dirty={Boolean(dirty)}
+                disabled={busy || unsupported} decide={(decision) => void save(decision)}
+                load={async (index) => {
+                  const result = await link.rpc({ op: OpProjectGet, project_id: draft.id, instruction_version: index }, { dropOnTimeout: false })
+                  if (!result.ok || !result.instruction_version) throw new Error()
+                  return result.instruction_version
+                }} />}
               <label className="flex flex-col gap-1 text-sm">{t("projects.workdir")}<Input autoCapitalize="none" autoCorrect="off" spellCheck={false} value={draft.workdir} onChange={(e) => change({ workdir: e.target.value })} /></label>
               <p className="break-all text-xs text-muted-foreground">{t("projects.workdirHint")}{draft.resolved_workdir ? ` (${draft.resolved_workdir})` : ""}</p>
               <label className="flex items-center justify-between gap-3 text-sm">{t("projects.memory")}<input type="checkbox" checked={draft.memory_enabled && memory} disabled={!memory} onChange={(e) => change({ memory_enabled: e.target.checked })} /></label>

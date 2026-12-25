@@ -1,3 +1,4 @@
+import { instructionsEn } from "./project-instructions"
 import { duckdbEn } from "./messages-duckdb"
 import { translationFailureEn } from "./translation-failure"
 import { scheduledResultEn } from "./scheduled-result-notice"
@@ -42,6 +43,7 @@ export const en = {
   ...mcpEN,
   ...backoffEn,
   ...scheduleAnswerSettingsEn,
+  ...instructionsEn,
   ...translationFailureEn,
   ...scheduledResultEn,
   ...desktopAccountEn,

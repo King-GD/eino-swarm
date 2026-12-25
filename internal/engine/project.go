@@ -65,8 +65,27 @@ func (e *Engine) CreateProject(name, systemPrompt, workdir string, memoryEnabled
 // clearing the working directory (back to the managed one) is a different
 // request from leaving it alone.
 func (e *Engine) UpdateProject(id string, name, systemPrompt, workdir *string, memoryEnabled *bool) (*store.Project, error) {
+	return e.EditProject(id, name, systemPrompt, workdir, memoryEnabled, nil, nil)
+}
+
+// EditProject keeps review decisions separate from ordinary form fields.
+// Only editor transports call this method. Managers can only propose.
+func (e *Engine) EditProject(id string, name, systemPrompt, workdir *string, memoryEnabled *bool, revision *int64, decision *store.InstructionDecision) (*store.Project, error) {
 	e.workspaceMu.Lock()
 	defer e.workspaceMu.Unlock()
+	if decision != nil {
+		if name != nil || systemPrompt != nil || workdir != nil || memoryEnabled != nil || revision != nil {
+			return nil, store.ErrProjectDescriptionConflict
+		}
+		e.generations.Lock()
+		err := e.store.DecideProjectInstruction(id, *decision)
+		e.generations.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		e.markProjectsChanged()
+		return e.store.GetProject(id)
+	}
 	candidate, err := e.store.GetProject(id)
 	if err != nil {
 		return nil, err
@@ -81,6 +100,9 @@ func (e *Engine) UpdateProject(id string, name, systemPrompt, workdir *string, m
 	}
 	if systemPrompt != nil {
 		fields["system_prompt"] = strings.TrimSpace(*systemPrompt)
+		if revision != nil {
+			fields["instruction_revision"] = *revision
+		}
 	}
 	if workdir != nil {
 		normalized, err := normalizeWorkdir(*workdir)

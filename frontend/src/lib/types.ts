@@ -123,6 +123,9 @@ export interface ImageRef {
 }
 
 export interface Project {
+  instruction_revision?: number
+  has_proposal?: boolean
+  instruction_proposal?: import("./project-instructions").InstructionProposal
   id: string
   name: string
   /** Added to the manager's prompt for every conversation in the project. */

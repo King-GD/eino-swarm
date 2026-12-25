@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
@@ -12,9 +13,12 @@ import (
 )
 
 type projectView struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	SystemPrompt string `json:"system_prompt"`
+	InstructionRevision int64                      `json:"instruction_revision"`
+	HasProposal         bool                       `json:"has_proposal,omitempty"`
+	Proposal            *store.InstructionProposal `json:"instruction_proposal,omitempty"`
+	ID                  string                     `json:"id"`
+	Name                string                     `json:"name"`
+	SystemPrompt        string                     `json:"system_prompt"`
 	// Workdir is what the user chose, empty when zwai manages it.
 	Workdir string `json:"workdir"`
 	// ResolvedWorkdir is where the agents actually work, so the UI can show
@@ -34,6 +38,7 @@ type projectView struct {
 
 func (s *Server) viewProject(p *store.Project) projectView {
 	v := projectView{
+		InstructionRevision: p.InstructionRevision, HasProposal: p.InstructionProposal != nil,
 		ID:              p.ID,
 		Name:            p.Name,
 		SystemPrompt:    p.SystemPrompt,
@@ -102,14 +107,34 @@ func (s *Server) getProject(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"project": s.viewProject(p)})
+	if raw, has := c.GetQuery("instruction_version"); has {
+		rev, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || rev < 0 {
+			badRequest(c, "invalid instruction version")
+			return
+		}
+		v, err := s.engine.ProjectInstructionVersion(p.ID, rev)
+		if err != nil {
+			s.fail(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, gin.H{"version": v})
+		return
+	}
+	view := s.viewProject(p)
+	view.Proposal = p.InstructionProposal
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"project": view})
 }
 
 type patchProjectRequest struct {
-	Name          *string `json:"name"`
-	SystemPrompt  *string `json:"system_prompt"`
-	Workdir       *string `json:"workdir"`
-	MemoryEnabled *bool   `json:"memory_enabled"`
+	Revision      *int64                     `json:"instruction_revision"`
+	Decision      *store.InstructionDecision `json:"instruction_decision"`
+	Name          *string                    `json:"name"`
+	SystemPrompt  *string                    `json:"system_prompt"`
+	Workdir       *string                    `json:"workdir"`
+	MemoryEnabled *bool                      `json:"memory_enabled"`
 }
 
 func (s *Server) patchProject(c *gin.Context) {
@@ -121,7 +146,7 @@ func (s *Server) patchProject(c *gin.Context) {
 		badRequest(c, "could not read the request body: %v", err)
 		return
 	}
-	p, err := s.engine.UpdateProject(c.Param("id"), req.Name, req.SystemPrompt, req.Workdir, req.MemoryEnabled)
+	p, err := s.engine.EditProject(c.Param("id"), req.Name, req.SystemPrompt, req.Workdir, req.MemoryEnabled, req.Revision, req.Decision)
 	if err != nil {
 		s.fail(c, err)
 		return

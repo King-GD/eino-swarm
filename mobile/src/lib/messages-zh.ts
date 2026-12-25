@@ -1,3 +1,4 @@
+import { instructionsZh } from "../../../frontend/src/lib/project-instructions"
 import { duckdbZh } from "../../../frontend/src/lib/messages-duckdb"
 import { translationFailureZh } from "../../../frontend/src/lib/translation-failure"
 import { verificationZh } from "../../../frontend/src/lib/answer-verification"
@@ -15,6 +16,7 @@ export const zh: Record<MessageKey, string> = {
   "workRecords.updatePC": "更新配对电脑后即可按回合写入图谱或使用语义补全。",
   ...pcWaitZh,
   ...verificationZh,
+  ...instructionsZh,
   ...translationFailureZh,
   ...scheduledResultZh,
   ...speechZh,

@@ -10,9 +10,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrProjectDescriptionConflict means the turn no longer owns a write against
-// the description it saw. It must not resubmit its stale replacement.
-var ErrProjectDescriptionConflict = errors.New("project description changed or the turn can no longer edit this project")
+// ErrProjectDescriptionConflict requires a fresh review of the project.
+var ErrProjectDescriptionConflict = errors.New("project instruction changed, is awaiting review, or cannot be edited here. Reopen project settings to review it")
 
 // CreateProject inserts a new project, filling in the id and timestamps.
 func (s *Store) CreateProject(p *Project) error {
@@ -73,6 +72,23 @@ func (s *Store) UpdateProject(id string, fields map[string]any) error {
 	if len(fields) == 0 {
 		return nil
 	}
+	if _, ok := fields["system_prompt"]; ok {
+		return s.db.Transaction(func(tx *gorm.DB) error {
+			var p Project
+			err := tx.First(&p, "id=?", id).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if expected, has := fields["instruction_revision"]; has && expected != p.InstructionRevision {
+				return ErrProjectDescriptionConflict
+			}
+			delete(fields, "instruction_revision")
+			return saveInstruction(tx, &p, fields, "edit")
+		})
+	}
 	fields["updated_at"] = time.Now().UTC()
 	res := s.db.Model(&Project{}).Where("id = ?", id).Updates(fields)
 	if res.Error != nil {
@@ -80,28 +96,6 @@ func (s *Store) UpdateProject(id string, fields map[string]any) error {
 	}
 	if res.RowsAffected == 0 {
 		return ErrNotFound
-	}
-	return nil
-}
-
-// UpdateProjectDescriptionForTurn compares the manager's snapshot and verifies
-// its live project membership in the same statement that saves the description.
-func (s *Store) UpdateProjectDescriptionForTurn(ctx context.Context, projectID, turnID, previous, description string) error {
-	res := s.db.WithContext(ctx).Model(&Project{}).
-		Where("id = ? AND COALESCE(system_prompt, '') = ?", projectID, previous).
-		Where(`EXISTS (
-			SELECT 1 FROM turns JOIN threads ON threads.id = turns.thread_id
-			WHERE turns.id = ? AND turns.status = ? AND turns.project_id = projects.id
-				AND COALESCE(turns.goal_continue, false) = false AND COALESCE(turns.schedule_continue, false) = false
-				AND COALESCE(turns.schedule_run_id, '') = '' AND turns.graph_replay = false AND turns.image_command = false
-				AND threads.project_id = projects.id AND COALESCE(threads.plan_mode, false) = false
-		)`, turnID, TurnRunning).
-		Updates(map[string]any{"system_prompt": description, "updated_at": time.Now().UTC()})
-	if res.Error != nil {
-		return fmt.Errorf("store: update project description: %w", res.Error)
-	}
-	if res.RowsAffected == 0 {
-		return ErrProjectDescriptionConflict
 	}
 	return nil
 }
@@ -156,6 +150,9 @@ func (s *Store) DeleteProject(id string) error {
 			if err := tx.Where("project_id = ?", id).Delete(&Thread{}).Error; err != nil {
 				return err
 			}
+		}
+		if err := tx.Delete(&InstructionVersion{}, "project_id = ?", id).Error; err != nil {
+			return err
 		}
 		if err := tx.Delete(&ProjectDistillationSource{}, "project_id = ?", id).Error; err != nil {
 			return err

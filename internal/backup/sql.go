@@ -19,6 +19,7 @@ import (
 // triggers, so they are never copied.
 var copyOrder = []string{
 	"projects",
+	"instruction_versions",
 	"project_distillations",
 	"project_wiki_builds",
 	"threads",
@@ -302,7 +303,7 @@ func projectFilter(table, projectID string) (string, []any, bool, error) {
 		return "", nil, true, nil
 	case "projects":
 		return `id = ?`, []any{projectID}, false, nil
-	case "threads":
+	case "threads", "instruction_versions":
 		return `project_id = ?`, []any{projectID}, false, nil
 	case "schedules":
 		return `project_id = ? OR thread_id IN (` + threads + `)`, []any{projectID, projectID}, false, nil

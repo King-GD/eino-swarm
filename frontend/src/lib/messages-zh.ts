@@ -1,3 +1,4 @@
+import { instructionsZh } from "./project-instructions"
 import { duckdbZh } from "./messages-duckdb"
 import { translationFailureZh } from "./translation-failure"
 import { scheduledResultZh } from "./scheduled-result-notice"
@@ -43,6 +44,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   ...mcpZH,
   ...backoffZh,
   ...scheduleAnswerSettingsZh,
+  ...instructionsZh,
   ...translationFailureZh,
   ...scheduledResultZh,
   ...desktopAccountZh,
