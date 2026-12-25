@@ -7,7 +7,7 @@ import (
 
 // threadOwnedTables hold rows that belong to one conversation and can be
 // written by work that outlives it.
-var threadOwnedTables = []string{"turns", "events", "messages", "llm_calls", "attachments", "followups"}
+var threadOwnedTables = []string{"turns", "events", "messages", "llm_calls", "attachments", "followups", "side_chats"}
 
 const (
 	threadDeletedAbort = "zwai: conversation deleted"

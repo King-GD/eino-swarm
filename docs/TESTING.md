@@ -582,7 +582,11 @@ At 260px, a second Escape closes the panel. The test also opens a prefilled
 panel with `/side`, resizes it by pointer and keyboard, and dismisses the
 model menu with Escape before selecting a model. Closing and reopening the
 panel, or switching to another conversation and back, restores the same saved
-exchanges.
+exchanges. `frontend/src/store/app-side-chat.test.ts` holds the history read
+until after a local answer and checks that a closed pending question is not
+replaced. `mobile/src/lib/use-side-chat.test.tsx` delivers a late history
+reply after the owner or thread changes. `internal/store/side_chat_test.go`
+refuses an append that races conversation deletion.
 Run it with a private port, data directory and output directory.
 
 ```bash
@@ -9468,7 +9472,8 @@ Several things are tested here, some as pure logic and some in jsdom:
 - **`src/components/app/model-settings.tsx`**, rendered in jsdom: providers
   start as a collapsed list (name, model, default badge) so a second
   endpoint is not a wall of fields; opening a row reveals Provider / URL /
-  key / default; Add a provider appends a row with an unused id and opens it; a settings
+  key / default; Add a provider appends a row with an unused id and opens it; a deleted
+  id is not reused before that deletion is saved; a settings
   search that matches a field opens the matching rows. Discover fills the
   default-model dropdown from the catalog. A catalog of two names gets two
   window fields — typing one must not write the provider fallback.

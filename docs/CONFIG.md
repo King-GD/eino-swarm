@@ -262,7 +262,7 @@ you can switch names in the composer without adding an endpoint per model.
 Settings → Models shows that list collapsed: open a row to edit URL, key,
 default model, first-byte wait, and stream idle timeout. **Add a provider** sits under the list and opens
 the new row. The new row gets an unused provider id, so a remaining
-`provider-2` is not reused and overwritten. Each provider's waits apply when the corresponding local
+`provider-2` is not reused and overwritten. A deleted id stays reserved until that deletion is saved, and the new row sends an empty `api_key` so it cannot inherit another endpoint's stored secret. Each provider's waits apply when the corresponding local
 Agent limit in [model_timeouts](#model_timeouts) is zero.
 
 Chat Completions reads both `message.reasoning_content` / `delta.reasoning_content`

@@ -46,13 +46,14 @@ func TestWritesAfterDeleteLeaveNothingBehind(t *testing.T) {
 		"messages":       s.AppendMessages(th.ID, tn.ID, []Message{{Role: "assistant", Content: "late answer"}}),
 		"llm call":       s.AppendLLMCall(&LLMCall{ThreadID: th.ID, TurnID: tn.ID}),
 		"attachment":     s.AddAttachment(&Attachment{ThreadID: th.ID, Name: "late.txt", RelPath: "late.txt"}),
+		"side chat":      s.AppendSideChatExchange(th.ID, SideChatExchange{Question: "late", Answer: "late"}),
 	}
 	for name, err := range writes {
 		if !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s written after delete: err = %v, want ErrNotFound", name, err)
 		}
 	}
-	for _, table := range []string{"turns", "events", "messages", "llm_calls", "attachments"} {
+	for _, table := range []string{"turns", "events", "messages", "llm_calls", "attachments", "side_chats"} {
 		var n int64
 		if err := s.db.Table(table).Where("thread_id = ?", th.ID).Count(&n).Error; err != nil {
 			t.Fatal(err)

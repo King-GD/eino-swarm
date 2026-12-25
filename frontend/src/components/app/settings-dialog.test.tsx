@@ -645,6 +645,33 @@ describe("Settings dialog", () => {
     expect(vi.mocked(api.saveSettings).mock.calls.at(-1)?.[0].models?.providers[1].api_mode).toBe("chat_completions")
   })
 
+  it("does not reuse a deleted provider id after leaving and returning to Models", async () => {
+    vi.mocked(api.settings).mockResolvedValue({
+      ...base,
+      models: {
+        ...base.models,
+        providers: [
+          base.models.providers[0],
+          { ...base.models.providers[0], id: "provider-1", label: "Local endpoint", has_api_key: true },
+        ],
+      },
+    })
+    renderDialog()
+    await waitSettingsLoaded()
+    fireEvent.click(screen.getByRole("tab", { name: "Models" }))
+    fireEvent.click(screen.getByRole("button", { name: "Remove Local endpoint" }))
+    fireEvent.click(screen.getByRole("button", { name: "Remove provider" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Swarm" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Models" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider" }))
+    expect(screen.queryByRole("button", { name: "provider-1 details" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Back to app" }))
+    await waitFor(() => expect(api.saveSettings).toHaveBeenCalled())
+    const saved = vi.mocked(api.saveSettings).mock.calls.at(-1)?.[0]
+    expect(saved?.models?.providers.map((row) => row.id)).not.toContain("provider-1")
+    expect(saved?.models?.providers.at(-1)?.api_key).toBe("")
+  })
+
   it("writes personality without a Save button", async () => {
     const user = userEvent.setup()
     renderDialog()
