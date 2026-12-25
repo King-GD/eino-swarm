@@ -126,7 +126,9 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
       <div data-composer-stage="" data-slot="side-chat-stage" className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <div ref={log} role="log" aria-label={t("sideChat.messages")} className="thin-scrollbar min-h-0 flex-1 space-y-4 overflow-auto p-3 pb-composer text-(length:--chrome-font-size)">
           {session.exchanges.length === 0 && !pending ? (
-            <p className="text-muted-foreground">{t("sideChat.intro")}</p>
+            <div className="flex min-h-full items-center justify-center text-center">
+              <p className="text-muted-foreground">{t("sideChat.intro")}</p>
+            </div>
           ) : session.exchanges.map(({ question, answer }, index) => (
             <div key={index} className="space-y-2">
               <p className="ml-5 rounded-lg bg-muted px-3 py-2 wrap-anywhere whitespace-pre-wrap">
