@@ -211,7 +211,7 @@ html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: h
 .wb-idea-icon svg { width: 14px; height: 14px; }
 .wb-idea:hover { background: var(--wb-active); color: hsl(var(--foreground)); }
 .wb-idea:focus-visible { outline: 2px solid var(--wb-ink); }
-[data-composer-stage]:has(.wb-welcome) [data-slot=composer-input] { min-height: 81px; padding: 17px 18px; }
+[data-composer-stage]:has(.wb-welcome) [data-slot=composer-input] { min-height: 75px; margin-bottom: 6px; padding: 16px 18px 8px; }
 /* FOFA's search button sits 19px from the right edge and 12px from the bottom. */
 html[data-palette=fofa] [data-composer-box] > .composer-toolbar {
   padding-right: 18px;
@@ -255,10 +255,6 @@ html[data-palette=fofa] [data-composer-box] > .composer-toolbar {
 .wb-composer-actions > .relative:has(> .composer-picker) {
   display: flex; align-items: center; justify-content: flex-end;
   contain: inline-size; min-width: 6rem; flex: 1 1 auto; max-width: 14rem;
-}
-html[data-palette=fofa][data-font-size=ui][data-ui-font-size=medium] [data-composer-stage]:has(.wb-welcome) [data-slot=composer-input] {
-  font-size: 16px;
-  line-height: 22px;
 }
 /* Keep the transcript and the overlay composer on the same reading column.
    The turn navigator uses only the leading inset on narrow panes. */

@@ -41,6 +41,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Removed the FOFA welcome-only `16px` composer font-size override so the home
+  composer shares the `--ui-font-size` content scale with thread and side-chat
+  composers, and added a 6px bottom breathing margin above the toolbar while
+  preserving the centered empty-box height.
+
 - C-038 now quotes `F-120` and records implementation evidence, so documentation
   checks accept the project-description contract.
 

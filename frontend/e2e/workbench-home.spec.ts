@@ -786,3 +786,115 @@ test("FOFA light sidebar keeps the Alpha badge superscripted and matches the Set
   await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
   await expectSuperscript()
 })
+
+test("FOFA home composer keeps the shared content font size across typing, submission, and font-size settings", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await pinTheme(page, "light", { palette: "fofa" })
+  await page.goto("/")
+
+  const stage = page.getByTestId("composer-stage")
+  const box = stage.locator("[data-composer-box]")
+  const input = page.getByTestId("composer-input")
+  const toolbar = box.locator(".composer-toolbar")
+  const title = page.locator("#welcome-title")
+  await expect(title).toBeVisible()
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "fofa")
+
+  const readMetrics = () => input.evaluate(el => {
+    const s = getComputedStyle(el)
+    const root = getComputedStyle(document.documentElement)
+    return {
+      fontSize: s.fontSize,
+      lineHeight: s.lineHeight,
+      uiFontSize: root.getPropertyValue("--ui-font-size").trim(),
+      chromeFontSize: root.getPropertyValue("--chrome-font-size").trim(),
+    }
+  })
+
+  // Empty welcome composer matches the medium content token (13px / 19.5px).
+  const emptyMetrics = await readMetrics()
+  expect(emptyMetrics.fontSize).toBe(emptyMetrics.uiFontSize)
+  expect(emptyMetrics.fontSize).toBe("13px")
+  expect(Number.parseFloat(emptyMetrics.lineHeight)).toBeCloseTo(19.5, 1)
+
+  const titleBefore = (await title.boundingBox())!
+  const boxBefore = (await box.boundingBox())!
+
+  // Typing a multiline CJK request keeps the same font size, leaves breathing room
+  // above the toolbar when scrolled at max-height, and keeps the title anchored.
+  const multiline = [
+    "请分析该对象是否与持续事件有关，并输出可核验的调查结果。",
+    "",
+    "重点包括：",
+    "1. 确认该标识对应的真实地址、标签或其他对象，无法确认时说明原因。",
+    "2. 汇总首次出现、最近出现、活跃天数、地区、运营商、端口、协议、服务与历史变化。",
+    "3. 按时间整理相关连接、请求、失败记录、扫描特征与异常行为。",
+    "4. 区分观测数据、请求来源、目标资产、标签记录与日志证据。",
+    "5. 列出进一步核查步骤与可验证结论。",
+    "6. 补充关联主机与证书链路变化。",
+  ].join("\n")
+
+  try {
+    const draftSaved = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok())
+    await input.fill(multiline)
+    await draftSaved
+    await expect.poll(async () => (await input.boundingBox())!.height).toBeGreaterThanOrEqual(195)
+
+    const filledMetrics = await readMetrics()
+    expect(filledMetrics.fontSize).toBe("13px")
+    expect(Number.parseFloat(filledMetrics.lineHeight)).toBeCloseTo(19.5, 1)
+
+    const [titleAfter, boxAfter, inputRect, toolbarRect] = await Promise.all([
+      title.boundingBox(),
+      box.boundingBox(),
+      input.boundingBox(),
+      toolbar.boundingBox(),
+    ])
+    expect(Math.abs(titleAfter!.y - titleBefore.y)).toBeLessThan(1)
+    expect(Math.abs(boxAfter!.y - boxBefore.y)).toBeLessThan(1)
+    expect(toolbarRect!.y - (inputRect!.y + inputRect!.height)).toBeGreaterThanOrEqual(5)
+
+    // Sending transitions from welcome to thread with identical composer and user-bubble font size.
+    const send = box.getByRole("button", { name: "Send", exact: true })
+    await expect(send).toBeEnabled()
+    await Promise.all([waitForHomeClear(page), send.click()])
+    await expect(page.getByTestId("thread-title")).toBeVisible()
+
+    const threadMetrics = await readMetrics()
+    expect(threadMetrics.fontSize).toBe("13px")
+    expect(threadMetrics.fontSize).toBe(emptyMetrics.fontSize)
+
+    const userBubbleSize = await page.locator(".wb-user-message").first().evaluate(el => getComputedStyle(el).fontSize)
+    expect(userBubbleSize).toBe("13px")
+
+    // Returning to a new conversation keeps 13px with zero jump.
+    await page.getByRole("button", { name: "New conversation", exact: true }).click()
+    await expect(title).toBeVisible()
+    expect((await readMetrics()).fontSize).toBe("13px")
+
+    // Font size settings scale monotonically on the FOFA home composer (12px < 13px < 16px).
+    for (const [token, expected] of [["small", "12px"], ["medium", "13px"], ["large", "16px"]] as const) {
+      await page.unroute("**/api/meta")
+      await pinTheme(page, "light", { palette: "fofa", ui_font_size: token, font_size: "ui" })
+      await page.reload()
+      await expect(title).toBeVisible()
+      await expect(page.locator("html")).toHaveAttribute("data-ui-font-size", token)
+      expect((await readMetrics()).fontSize).toBe(expected)
+    }
+
+    // Dark mode and narrow viewport keep the same medium content size without overflow.
+    await page.unroute("**/api/meta")
+    await pinTheme(page, "dark", { palette: "fofa", ui_font_size: "medium", font_size: "ui" })
+    await page.setViewportSize({ width: 520, height: 760 })
+    await page.reload()
+    await expect(title).toBeVisible()
+    expect((await readMetrics()).fontSize).toBe("13px")
+  } finally {
+    await page.unrouteAll({ behavior: "ignoreErrors" })
+    if ((await input.inputValue().catch(() => "")) !== "") {
+      const p = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok()).catch(() => undefined)
+      await input.fill("").catch(() => undefined)
+      await p
+    }
+  }
+})
