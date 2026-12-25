@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import type { Project, Thread } from "@/lib/types"
 import {
   RUNS_IN_NEW,
-  applyRunsIn,
   destinationPatch,
   livePickerThreads,
   pickerThreadLabel,
@@ -45,20 +44,6 @@ describe("runs-in destination", () => {
   it("maps a new conversation to standalone, and a picked chat to a thread wake", () => {
     expect(runsInThreadId(RUNS_IN_NEW)).toBeUndefined()
     expect(runsInThreadId(runsInThreadValue("th_1"))).toBe("th_1")
-    expect(applyRunsIn({ prompt: "check" }, RUNS_IN_NEW, "none")).toEqual({
-      prompt: "check",
-      kind: "standalone",
-    })
-    expect(applyRunsIn({ prompt: "check" }, RUNS_IN_NEW, "pj_1")).toEqual({
-      prompt: "check",
-      kind: "standalone",
-      project_id: "pj_1",
-    })
-    expect(applyRunsIn({ prompt: "check" }, runsInThreadValue("th_1"), "pj_1")).toEqual({
-      prompt: "check",
-      kind: "thread",
-      thread_id: "th_1",
-    })
     expect(runsInFromSchedule({ kind: "standalone", thread_id: "" })).toBe(RUNS_IN_NEW)
     expect(runsInFromSchedule({ kind: "thread", thread_id: "th_1" })).toBe(
       runsInThreadValue("th_1"),

@@ -29,26 +29,19 @@ function row(partial: Partial<Schedule> = {}): Schedule {
 }
 
 describe("schedule inbox ui", () => {
-  it("toggles create and edit without leaving a dirty form behind", () => {
+  it("opens each dialog as a new editing session", () => {
     resetScheduleInboxUI()
     const ui = useScheduleInboxUI.getState()
     ui.openCreate()
+    const first = useScheduleInboxUI.getState().dialogRevision
     expect(useScheduleInboxUI.getState().drawer).toEqual({ mode: "create" })
+    ui.closeDrawer()
     ui.openCreate()
-    expect(useScheduleInboxUI.getState().drawer).toBeNull()
-
+    expect(useScheduleInboxUI.getState().dialogRevision).toBeGreaterThan(first)
     ui.openEdit(row())
-    expect(useScheduleInboxUI.getState().form.title).toBe("Periodic check")
-    expect(useScheduleInboxUI.getState().form.cadence).toBe("every")
-    ui.setExpanded(true)
-    ui.openEdit(row())
-    expect(useScheduleInboxUI.getState().drawer).toBeNull()
-    expect(useScheduleInboxUI.getState().expanded).toBe(false)
-
-    ui.openEdit(row())
-    ui.patchForm({ title: "Mine" })
+    expect(useScheduleInboxUI.getState().drawer).toEqual({ mode: "edit", schedule: row() })
     ui.reset()
-    expect(useScheduleInboxUI.getState().form.title).toBe("")
+    expect(useScheduleInboxUI.getState().drawer).toBeNull()
     expect(useScheduleInboxUI.getState().filter).toBe("active")
   })
 })

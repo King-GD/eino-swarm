@@ -1,6 +1,5 @@
 import { Check, ChevronDown } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
+import { useState } from "react"
 
 import { settingsSelectTriggerClass } from "@/components/app/settings-field"
 import {
@@ -11,6 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   RUNS_IN_NEW,
   pickerThreadLabel,
@@ -24,28 +24,21 @@ import { cn } from "@/lib/utils"
 import { useApp } from "@/store/app"
 import { useProjects } from "@/store/projects"
 
-/** Searchable "Runs in" control. Same choices as create: a new
- *  conversation each fire, or one that already exists. */
 export function ScheduleRunsInPicker({
   id,
   value,
   disabled,
-  expanded,
   onChange,
 }: {
   id: string
   value: string
   disabled?: boolean
-  expanded?: boolean
   onChange: (value: string) => void
 }) {
   const t = useT()
   const threads = useApp((s) => s.threads)
   const projects = useProjects((s) => s.projects)
   const [open, setOpen] = useState(false)
-  const [pos, setPos] = useState({ right: 0, top: 0 })
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
   const pinned = pinnedPickerThreads(threads)
   const groups = unpinnedPickerGroups(threads, projects)
   const untitled = t("sidebar.untitled")
@@ -54,120 +47,74 @@ export function ScheduleRunsInPicker({
     ? pickerThreadLabel(selected ?? { title: "" }, untitled)
     : t("schedule.runsInNew")
 
-  useLayoutEffect(() => {
-    if (!open || !wrapRef.current) return
-    const r = wrapRef.current.getBoundingClientRect()
-    setPos({ right: window.innerWidth - r.right, top: r.bottom + 4 })
-  }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    const onDown = (event: PointerEvent) => {
-      const node = event.target as Node
-      if (wrapRef.current?.contains(node) || menuRef.current?.contains(node)) return
-      setOpen(false)
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      event.preventDefault()
-      event.stopPropagation()
-      setOpen(false)
-    }
-    document.addEventListener("pointerdown", onDown)
-    document.addEventListener("keydown", onKey)
-    return () => {
-      document.removeEventListener("pointerdown", onDown)
-      document.removeEventListener("keydown", onKey)
-    }
-  }, [open])
-
   const pick = (next: string) => {
     onChange(next)
     setOpen(false)
   }
 
-  const menu =
-    open && typeof document !== "undefined"
-      ? createPortal(
-          <div
-            ref={menuRef}
-            className="fixed toast-layer w-72 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md"
-            style={{ right: pos.right, top: pos.top }}
-          >
-            <Command
-              label={t("schedule.runsInSearch")}
-              className="h-auto **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-[11px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground"
-            >
-              <CommandInput
-                placeholder={t("schedule.runsInSearch")}
-                aria-label={t("schedule.runsInSearch")}
-                className="h-8 py-2 text-xs"
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") event.preventDefault()
-                }}
-              />
-              <CommandList className="max-h-64">
-                <CommandEmpty>{t("schedule.runsInEmpty")}</CommandEmpty>
-                <CommandGroup>
-                  <CommandItem value={t("schedule.runsInNew")} onSelect={() => pick(RUNS_IN_NEW)}>
-                    <Check className={cn("size-3.5", value === RUNS_IN_NEW ? "opacity-100" : "opacity-0")} />
-                    <span className="truncate">{t("schedule.runsInNew")}</span>
-                  </CommandItem>
-                </CommandGroup>
-                {pinned.length > 0 ? (
-                  <CommandGroup heading={t("schedule.runsInPinned")}>
-                    {pinned.map((row) => (
-                      <ThreadChoice
-                        key={row.id}
-                        id={row.id}
-                        title={pickerThreadLabel(row, untitled)}
-                        selected={value === runsInThreadValue(row.id)}
-                        onSelect={() => pick(runsInThreadValue(row.id))}
-                      />
-                    ))}
-                  </CommandGroup>
-                ) : null}
-                {groups.map((g) => (
-                  <CommandGroup key={g.key || "none"} heading={g.label || undefined}>
-                    {g.threads.map((row) => (
-                      <ThreadChoice
-                        key={row.id}
-                        id={row.id}
-                        title={pickerThreadLabel(row, untitled)}
-                        selected={value === runsInThreadValue(row.id)}
-                        onSelect={() => pick(runsInThreadValue(row.id))}
-                      />
-                    ))}
-                  </CommandGroup>
-                ))}
-              </CommandList>
-            </Command>
-          </div>,
-          document.body,
-        )
-      : null
-
   return (
-    <div ref={wrapRef} className="min-w-0">
-      <button
+    <Popover open={open} onOpenChange={setOpen} modal>
+      <PopoverTrigger
         id={id}
         type="button"
         aria-label={t("schedule.runsIn")}
-        aria-expanded={open}
-        aria-haspopup="listbox"
         disabled={disabled}
-        onClick={() => setOpen((on) => !on)}
-        className={cn(
-          settingsSelectTriggerClass,
-          "inline-flex items-center justify-between gap-1",
-          expanded ? "max-w-88" : "max-w-52",
-        )}
+        className={cn(settingsSelectTriggerClass, "inline-flex min-w-0 max-w-52 items-center justify-between gap-1")}
       >
         <span className="truncate">{label}</span>
         <ChevronDown className="size-3.5 shrink-0 opacity-60" />
-      </button>
-      {menu}
-    </div>
+      </PopoverTrigger>
+      <PopoverContent aria-label={t("schedule.runsInSearch")} align="end" className="toast-layer! w-72 overflow-hidden">
+      <Command
+        label={t("schedule.runsInSearch")}
+        className="h-auto **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-[11px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground"
+      >
+        <CommandInput
+          placeholder={t("schedule.runsInSearch")}
+          aria-label={t("schedule.runsInSearch")}
+          className="h-8 py-2 text-xs"
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.preventDefault()
+          }}
+        />
+        <CommandList className="max-h-64">
+          <CommandEmpty>{t("schedule.runsInEmpty")}</CommandEmpty>
+          <CommandGroup>
+            <CommandItem value={t("schedule.runsInNew")} onSelect={() => pick(RUNS_IN_NEW)}>
+              <Check className={cn("size-3.5", value === RUNS_IN_NEW ? "opacity-100" : "opacity-0")} />
+              <span className="truncate">{t("schedule.runsInNew")}</span>
+            </CommandItem>
+          </CommandGroup>
+          {pinned.length > 0 ? (
+            <CommandGroup heading={t("schedule.runsInPinned")}>
+              {pinned.map((row) => (
+                <ThreadChoice
+                  key={row.id}
+                  id={row.id}
+                  title={pickerThreadLabel(row, untitled)}
+                  selected={value === runsInThreadValue(row.id)}
+                  onSelect={() => pick(runsInThreadValue(row.id))}
+                />
+              ))}
+            </CommandGroup>
+          ) : null}
+          {groups.map((g) => (
+            <CommandGroup key={g.key || "none"} heading={g.label || undefined}>
+              {g.threads.map((row) => (
+                <ThreadChoice
+                  key={row.id}
+                  id={row.id}
+                  title={pickerThreadLabel(row, untitled)}
+                  selected={value === runsInThreadValue(row.id)}
+                  onSelect={() => pick(runsInThreadValue(row.id))}
+                />
+              ))}
+            </CommandGroup>
+          ))}
+        </CommandList>
+      </Command>
+      </PopoverContent>
+    </Popover>
   )
 }
 

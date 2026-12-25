@@ -9,6 +9,7 @@ import { imageGenerationZh } from "./messages-image-generation"
 import { modelSettingsZh } from "./messages-model-settings"
 import { backoffZh } from "./messages-backoff"
 import { scheduleAnswerSettingsZh } from "./messages-schedule-answer-settings"
+import { schedulePlanZh } from "./messages-schedule-plan"
 import { modelPolicyZh } from "./messages-model-policy"
 import { remoteLoginZh } from "./messages-remote-login"
 import { desktopAccountZh } from "./messages-desktop-account"
@@ -308,6 +309,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "sideChat.resize": "调整侧聊宽度",
   "sideChat.model": "侧聊模型",
   "sideChat.followModel": "跟随任务模型",
+  "sideChat.readOnly": "仅只读",
+  "sideChat.readOnlyHint": "侧聊仅基于当前任务上下文回答问题，不修改文件、不运行命令，也不会打断主任务。",
   "sideChat.questionTooLong": "问题太长，请缩短后发送。",
   "sideChat.openUnavailable": "请先选中一个对话，并处理侧聊中已有的草稿。",
   "slash.side": "临时提问，任务继续运行",
@@ -618,6 +621,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "schedule.searchPlaceholder": "搜索等待",
   "schedule.filter": "等待状态",
   "schedule.createOpen": "新任务",
+  ...schedulePlanZh,
   "schedule.createDrawerTitle": "新建",
   "schedule.createClose": "关闭",
   "schedule.createExpand": "展开",

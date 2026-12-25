@@ -1,4 +1,4 @@
-import type { Project, ScheduleCreate, SchedulePatch, Thread } from "@/lib/types"
+import type { Project, SchedulePatch, Thread } from "@/lib/types"
 
 /** Destination for a human-created wait. Not a third kind: standalone
  *  mints a conversation per fire; thread wakes one that already exists. */
@@ -39,20 +39,6 @@ export function destinationPatch(
   const nextProject = projectId !== "none" && projectId.trim() ? projectId.trim() : ""
   if (current === RUNS_IN_NEW && currentProject === nextProject) return undefined
   return { kind: "standalone", thread_id: "", project_id: nextProject }
-}
-
-export function applyRunsIn(
-  body: ScheduleCreate,
-  value: string,
-  projectId: string,
-): ScheduleCreate {
-  const threadId = runsInThreadId(value)
-  if (threadId) {
-    return { ...body, kind: "thread", thread_id: threadId }
-  }
-  const next: ScheduleCreate = { ...body, kind: "standalone" }
-  if (projectId !== "none" && projectId.trim()) next.project_id = projectId
-  return next
 }
 
 export function livePickerThreads(threads: Thread[]): Thread[] {

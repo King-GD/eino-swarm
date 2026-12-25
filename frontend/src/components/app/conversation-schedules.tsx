@@ -27,6 +27,7 @@ function scheduleLinkKey(rows: Schedule[]): string {
 export function ConversationSchedules({ threadId }: { threadId?: string }) {
   const t = useT()
   const schedules = useApp((s) => s.schedules)
+  const timeZone = useApp((s) => s.meta?.timezone)
   const openSchedule = useApp((s) => s.openScheduleDetails)
   const linkKey = scheduleLinkKey(schedules)
   const [createdBy, setCreatedBy] = useState<string[]>([])
@@ -66,7 +67,7 @@ export function ConversationSchedules({ threadId }: { threadId?: string }) {
       <ul className="thin-scrollbar max-h-40 overflow-y-auto px-1 pb-1">
         {rows.map((row) => {
           const headline = scheduleHeadline(row) || row.id
-          const meta = scheduleMetaLine(row, t)
+          const meta = scheduleMetaLine(row, t, undefined, timeZone)
           return (
             <li key={row.id}>
               <Button

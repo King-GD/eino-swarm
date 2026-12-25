@@ -2,7 +2,8 @@ import { render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { t, type MessageKey, type Vars } from "@/lib/i18n"
-import type { Schedule } from "@/lib/types"
+import type { Meta, Schedule } from "@/lib/types"
+import { useApp } from "@/store/app"
 import { ScheduleInboxRow, scheduleMetaLine } from "./schedule-inbox-row"
 
 function wait(partial: Partial<Schedule> = {}): Schedule {
@@ -35,11 +36,24 @@ function tr(key: MessageKey, vars?: Vars) {
 }
 
 describe("ScheduleInboxRow", () => {
+  it("displays the next run in the timezone advertised by the engine", () => {
+    const { locale, meta } = useApp.getState()
+    useApp.setState({ locale: "en", meta: { timezone: "Asia/Shanghai" } as Meta })
+    try {
+      const row = wait({ cron: "10 0 * * *", every_s: 0, next_run_at: "2099-11-30T16:10:00Z" })
+      render(<ScheduleInboxRow row={row} runs={[]} onSelect={vi.fn()} onOpenFindings={vi.fn()} />)
+      expect(screen.getByText("Dec 1 00:10 · Daily 00:10")).toBeVisible()
+    } finally {
+      useApp.setState({ locale, meta })
+    }
+  })
+
   it("shows the last check alongside the next run and cadence once the wait has run", () => {
     const actions = { onSelect: vi.fn(), onOpenFindings: vi.fn() }
     const row = wait({ next_run_at: "2099-09-21T06:00:00.000Z", run_count: 0 })
     const nextTime = new Date(row.next_run_at).toLocaleTimeString(undefined, {
-      hour: "numeric",
+      hour: "2-digit",
+      hourCycle: "h23",
       minute: "2-digit",
     })
     const { rerender } = render(<ScheduleInboxRow row={row} runs={[]} {...actions} />)

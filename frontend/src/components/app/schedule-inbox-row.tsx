@@ -1,73 +1,18 @@
 import { Button } from "@/components/ui/button"
-import { type MessageKey, type Vars } from "@/lib/i18n"
-import { cn } from "@/lib/utils"
-import { useT } from "@/lib/use-t"
+import { formatScheduleNextRun, formatSchedulePlan } from "@/lib/schedule-plan"
+import { formatScheduleTimestamp, scheduleHeadline, unreadFindings } from "@/lib/schedule-view"
 import type { Schedule, ScheduleRun } from "@/lib/types"
-import {
-  cadenceAmount,
-  formatScheduleTimestamp,
-  isScheduleDue,
-  scheduleCadenceSpec,
-  scheduleHeadline,
-  unreadFindings,
-  type CadenceUnit,
-} from "@/lib/schedule-view"
+import { useT } from "@/lib/use-t"
+import { cn } from "@/lib/utils"
+import { useApp } from "@/store/app"
 
-function dayKey(ms: number): string {
-  const d = new Date(ms)
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-}
-
-/** Compact clock for a list row: today, tomorrow, or a short date. */
-export function formatScheduleWhen(iso: string, t: TFn, nowMs = Date.now()): string {
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return iso
-  const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-  const day = dayKey(at.getTime())
-  if (day === dayKey(nowMs)) return t("schedule.metaToday", { time })
-  const next = new Date(nowMs)
-  next.setDate(next.getDate() + 1)
-  if (day === dayKey(next.getTime())) return t("schedule.metaTomorrow", { time })
-  const date = at.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-  return t("schedule.metaOn", { date, time })
-}
-
-type TFn = (key: MessageKey, vars?: Vars) => string
-
-function unitWord(n: number, unit: CadenceUnit, t: TFn): string {
-  if (unit === "hour") return n === 1 ? t("schedule.unitHour") : t("schedule.unitHours")
-  if (unit === "minute") {
-    return n === 1 ? t("schedule.unitMinute") : t("schedule.unitMinutes")
-  }
-  return n === 1 ? t("schedule.unitSecond") : t("schedule.unitSeconds")
-}
-
-export function scheduleMetaLine(row: Schedule, t: TFn, nowMs?: number): string {
-  const spec = scheduleCadenceSpec(row)
-  let cadence = ""
-  if (spec.kind === "cron") cadence = spec.expr
-  else if (spec.kind === "every" || spec.kind === "delay") {
-    const amt = cadenceAmount(spec.seconds)
-    const unit = unitWord(amt.n, amt.unit, t)
-    cadence =
-      spec.kind === "every"
-        ? t("schedule.metaEvery", { n: amt.n, unit })
-        : t("schedule.metaDelay", { n: amt.n, unit })
-  }
-  const parts: string[] = []
-  const status = (row.status ?? "").trim()
-  if (status === "paused") parts.push(t("schedule.statusPaused"))
-  else if (status === "done") parts.push(t("schedule.statusDone"))
-  else if (status === "cancelled") parts.push(t("schedule.statusCancelled"))
-  else if (row.next_run_at) {
-    parts.push(
-      isScheduleDue(row.next_run_at, nowMs)
-        ? t("schedule.nextRunNow")
-        : formatScheduleWhen(row.next_run_at, t, nowMs),
-    )
-  }
-  if (cadence) parts.push(cadence)
-  return parts.join(" · ")
+export function scheduleMetaLine(
+  row: Schedule,
+  t: Parameters<typeof formatSchedulePlan>[1],
+  nowMs?: number,
+  timeZone?: string,
+): string {
+  return [formatScheduleNextRun(row, t, nowMs, timeZone), formatSchedulePlan(row, t)].filter(Boolean).join(" · ")
 }
 
 export function ScheduleInboxRow({
@@ -84,6 +29,7 @@ export function ScheduleInboxRow({
   onOpenFindings: (run: ScheduleRun) => void
 }) {
   const t = useT()
+  const timeZone = useApp((s) => s.meta?.timezone)
   const headline = scheduleHeadline(row) || row.id
   const last = row.last_run_at
   const findings = unreadFindings(runs)
@@ -92,6 +38,7 @@ export function ScheduleInboxRow({
   return (
     <li
       data-testid="schedule-row"
+      data-schedule-id={row.id}
       data-selected={selected ? "true" : undefined}
       className={cn("min-w-0 shrink-0 rounded-md", selected && "bg-sidebar-accent")}
     >
@@ -99,13 +46,15 @@ export function ScheduleInboxRow({
         <button
           type="button"
           data-testid="schedule-row-toggle"
+          aria-haspopup="dialog"
+          aria-expanded={selected}
           aria-current={selected ? "true" : undefined}
           className="block w-full min-w-0 text-left"
           onClick={onSelect}
         >
           <p className="truncate text-sm font-medium text-sidebar-foreground">{headline}</p>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {scheduleMetaLine(row, t)}
+            {scheduleMetaLine(row, t, undefined, timeZone)}
           </p>
           {last ? (
             <time
