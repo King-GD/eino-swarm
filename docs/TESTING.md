@@ -575,8 +575,12 @@ The model HTTP tests cover advertised thinking-off, existing explicit thinking
 levels, and visible text clipped by an output limit. They refuse incomplete
 tool calls. The browser
 test drives transcript selection, follows up through the side panel and checks
-the same main turn's durable completion. It also opens a prefilled panel with
-`/side`, resizes it by pointer and keyboard, and selects a model for that panel.
+the same main turn's durable completion. With a draft, a quote and a completed
+exchange, it tabs to the read-only badge and presses Escape. The hint closes,
+the badge keeps focus and the next request carries the quote and history.
+At 260px, a second Escape closes the panel. The test also opens a prefilled
+panel with `/side`, resizes it by pointer and keyboard, and dismisses the
+model menu with Escape before selecting a model.
 Run it with a private port, data directory and output directory.
 
 ```bash
