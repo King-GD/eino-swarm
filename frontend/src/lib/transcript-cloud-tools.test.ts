@@ -154,4 +154,35 @@ describe("provider-executed tool events", () => {
     expect(row.detail).toBe("unparseable")
     expect(row.cloudTool).toEqual({})
   })
+
+  it("closes open reasoning on cloud tool arrival and appends later reasoning below the tool without repeating the prefix", () => {
+    const base: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 0, kind: "reasoning_delta", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
+    const receipt = { type: "aigateway.tool", request_id: "req-1", id: "c1", tool_name: "tag_001", status: "running" }
+    const afterCloud = reduceEvents(emptyTranscript(), [
+      { ...base, text: "First step.\nChecking sources." },
+      { ...base, seq: 1, kind: "builtin_tool", text: JSON.stringify(receipt) },
+    ])
+    expect(afterCloud.agents[MANAGER_ID].blocks[0]).toMatchObject({ kind: "reasoning", streaming: false, text: "First step.\nChecking sources." })
+    expect(afterCloud.agents[MANAGER_ID].blocks[1]).toMatchObject({ kind: "notice", cloudTool: receipt })
+
+    // A stale echo with the identical prefix must not reopen or duplicate reasoning.
+    const afterEcho = reduceEvent(afterCloud, { ...base, text: "First step.\nChecking sources." })
+    expect(afterEcho.agents[MANAGER_ID].blocks).toHaveLength(2)
+
+    // Newly appended reasoning after cloud tools opens below them with only the new suffix,
+    // and later cumulative deltas plus the final flush must not re-include earlier prefixes.
+    const afterContinuation = reduceEvents(afterEcho, [
+      { ...base, text: "First step.\nChecking sources.\nComparing returned records." },
+      { ...base, text: "First step.\nChecking sources.\nComparing returned records.\nDrafting final summary." },
+      { ...base, seq: 2, kind: "reasoning", text: "First step.\nChecking sources.\nComparing returned records.\nDrafting final summary." },
+    ])
+    expect(afterContinuation.agents[MANAGER_ID].blocks).toHaveLength(3)
+    expect(afterContinuation.agents[MANAGER_ID].blocks[0]).toMatchObject({ kind: "reasoning", streaming: false, text: "First step.\nChecking sources." })
+    expect(afterContinuation.agents[MANAGER_ID].blocks[2]).toMatchObject({
+      kind: "reasoning",
+      streaming: false,
+      seq: 2,
+      text: "Comparing returned records.\nDrafting final summary.",
+    })
+  })
 })

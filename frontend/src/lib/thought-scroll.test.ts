@@ -39,4 +39,10 @@ describe("thought scroll", () => {
     expect(thoughtExpanded(false, true)).toBe(true)
     expect(thoughtExpanded(false, false)).toBe(false)
   })
+
+  it("holds a thought open while the reader is actively reading, unless explicitly collapsed", () => {
+    expect(thoughtExpanded(false, null, true)).toBe(true)
+    expect(thoughtExpanded(false, false, true)).toBe(false)
+    expect(thoughtExpanded(true, false, true)).toBe(false)
+  })
 })

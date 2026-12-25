@@ -65,6 +65,19 @@ export function replaceStreaming(
       agent.blocks = blocks
       return
     }
+    // A cloud tool can arrive mid-thought. Drop stale echoes of the sealed
+    // prefix, and if the same stream appends new reasoning after cloud tools,
+    // open only the newly added tail below the cloud tools so order never flips.
+    const stripped = stripCloudReasoningPrefix(blocks, ev, kind)
+    if (stripped.afterCloud) {
+      if (!stripped.text) {
+        agent.blocks = blocks
+        return
+      }
+      blocks.push({ ...block(ev, kind, stripped.text), streaming: true, id: openId(ev, kind) })
+      agent.blocks = blocks
+      return
+    }
     const draft = unfinishedDraft(blocks, ev, kind)
     if (draft !== -1) {
       blocks[draft] = { ...blocks[draft], text: ev.text ?? "", streaming: true }
@@ -73,7 +86,12 @@ export function replaceStreaming(
     }
     blocks.push({ ...block(ev, kind, ev.text ?? ""), streaming: true, id: openId(ev, kind) })
   } else {
-    blocks[i] = { ...blocks[i], text: ev.text ?? "", streaming: true }
+    const stripped = stripCloudReasoningPrefix(blocks.slice(0, i), ev, kind)
+    if (stripped.afterCloud && !stripped.text) {
+      agent.blocks = blocks
+      return
+    }
+    blocks[i] = { ...blocks[i], text: stripped.text, streaming: true }
   }
   agent.blocks = blocks
 }
@@ -92,6 +110,19 @@ export function replaceComplete(
     // tool_call seals the open bubble before this flush arrives. The draft
     // still has no stored seq; the flush belongs in it. A later message that
     // happens to repeat the same words is a new sentence and stays.
+    // A cloud tool can arrive mid-thought. Drop stale echoes of the sealed
+    // prefix, and if the same stream appends new reasoning after cloud tools,
+    // open only the newly added tail below the cloud tools so order never flips.
+    const stripped = stripCloudReasoningPrefix(blocks, ev, kind)
+    if (stripped.afterCloud) {
+      if (!stripped.text) {
+        agent.blocks = blocks
+        return
+      }
+      blocks.push({ ...block(ev, kind, stripped.text), streaming: false })
+      agent.blocks = blocks
+      return
+    }
     const draft = unfinishedDraft(blocks, ev, kind)
     if (draft === -1) {
       blocks.push({ ...block(ev, kind, ev.text ?? "") })
@@ -104,7 +135,12 @@ export function replaceComplete(
       }
     }
   } else {
-    blocks[i] = { ...blocks[i], text: ev.text ?? "", streaming: false, seq: ev.seq }
+    const stripped = stripCloudReasoningPrefix(blocks.slice(0, i), ev, kind)
+    if (stripped.afterCloud && !stripped.text) {
+      agent.blocks = blocks
+      return
+    }
+    blocks[i] = { ...blocks[i], text: stripped.text, streaming: false, seq: ev.seq }
   }
   agent.blocks = blocks
 }
@@ -196,6 +232,43 @@ function paragraphBeforeTools(
   return -1
 }
 
+function stripCloudReasoningPrefix(
+  blocks: Block[],
+  ev: SwarmEvent,
+  kind: "reasoning" | "answer",
+): { afterCloud: boolean; text: string } {
+  const incoming = ev.text ?? ""
+  if (kind !== "reasoning") return { afterCloud: false, text: incoming }
+  const prior: string[] = []
+  let sawCloudTool = false
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const b = blocks[i]
+    if (b.turnId !== ev.turn_id) break
+    if (b.cloudTool) {
+      sawCloudTool = true
+      continue
+    }
+    if (b.kind === "reasoning" && !b.streaming) {
+      if (!sawCloudTool) break
+      prior.push(b.text)
+      continue
+    }
+    break
+  }
+  if (!sawCloudTool || prior.length === 0) return { afterCloud: false, text: incoming }
+  prior.reverse()
+  let rest = incoming
+  let matched = false
+  for (const segment of prior) {
+    if (!segment || !rest.startsWith(segment)) {
+      return { afterCloud: true, text: matched ? rest : incoming }
+    }
+    rest = rest.slice(segment.length).replace(/^\n+/, "")
+    matched = true
+  }
+  return { afterCloud: true, text: rest }
+}
+
 export function closeStreaming(agent: AgentState, kind: "reasoning" | "answer") {
   const i = lastOpenIndex(agent.blocks, kind)
   if (i === -1) return
@@ -220,7 +293,7 @@ function lastOpenIndex(blocks: Block[], kind: BlockKind): number {
     }
     // A block of another kind closes the run: thinking then a tool call then
     // more thinking is two separate thinking blocks, not one.
-    if (blocks[i].kind === "tool" || blocks[i].kind === "spawn" || blocks[i].kind === "question") return -1
+    if (blocks[i].kind === "tool" || blocks[i].kind === "spawn" || blocks[i].kind === "question" || Boolean(blocks[i].cloudTool)) return -1
   }
   return -1
 }
