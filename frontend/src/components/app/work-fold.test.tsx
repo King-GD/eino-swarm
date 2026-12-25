@@ -579,6 +579,44 @@ describe("TurnBlockList live ticker", () => {
     expect(screen.getAllByTestId("live-activity")).toHaveLength(1)
   })
 
+  it("collapses an earlier slice's streaming thought when a later slice introduces a tool", () => {
+    const renderReal = (b: Block) => {
+      if (b.kind === "reasoning") return <Reasoning block={b} />
+      if (b.cloudTool) return <CloudToolNotice block={b} />
+      return paint(b)
+    }
+    const thought = block({
+      id: "r-slice-1",
+      kind: "reasoning",
+      text: "Thinking before split",
+      streaming: true,
+      seq: 1,
+    })
+    const runningCloud = block({
+      id: "c-slice-2",
+      kind: "notice",
+      text: "data_005 · Running",
+      seq: 2,
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "data_005",
+        status: "running",
+      },
+    })
+    const combinedItems = foldTurnItems([thought, runningCloud], "user")
+    const shared = { items: combinedItems, open: false, setOpen: () => {} }
+    render(
+      <>
+        <TurnBlockList running mode="user" blocks={[thought]} shared={{ ...shared, standaloneActivity: false }} renderBlock={renderReal} />
+        <TurnBlockList running mode="user" blocks={[runningCloud]} shared={{ ...shared, standaloneActivity: true }} renderBlock={renderReal} />
+      </>,
+    )
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByTestId("thought-toggle")).toHaveTextContent("Thought")
+    expect(screen.queryByTestId("thought-scroll")).toBeNull()
+    expect(screen.queryByTestId("live-activity")).toBeNull()
+  })
+
   it("does not add a live-activity row when a notice follows a streaming answer", () => {
     const thought = block({ id: "r1", kind: "reasoning", text: "Done thinking", seq: 1 })
     const streamingAnswer = block({ id: "a1", kind: "answer", text: "Streaming final reply...", streaming: true, seq: 0 })
