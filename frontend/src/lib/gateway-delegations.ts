@@ -1,6 +1,6 @@
 import { cloudToolSummary, gatewayToolIdentity, parseCloudTool } from "./cloud-tool"
 import type { AgentState, Block } from "./transcript"
-import { append, block } from "./transcript-blocks"
+import { append, block, closeStreaming } from "./transcript-blocks"
 import type { SwarmEvent } from "./types"
 
 function gatewayAgentChannel(tool: Record<string, unknown> | undefined): "reasoning" | "answer" | undefined {
@@ -24,6 +24,7 @@ export function applyCloudToolReceipt(manager: AgentState, ev: SwarmEvent) {
     entry.turnId === ev.turn_id && gatewayToolIdentity(entry.cloudTool) === invocation &&
     (content ? entry.cloudTool?.event_index === metadata.event_index : !gatewayAgentChannel(entry.cloudTool)))
   if (existing === -1) {
+    closeStreaming(manager, "reasoning")
     append(manager, row)
   } else if (!content) {
     const prior = manager.blocks[existing]

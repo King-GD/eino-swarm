@@ -819,6 +819,7 @@ stream still walks forward.
 | `tool_call_id` | pairs `tool_call` with `tool_result` (and live `tool_delta`); agents issue several at once and they finish out of order |
 | `schedule_quiet` | nullable bool on a successful scheduled terminal. The stored Chat decision travels with live and paged events. Legacy rows omit it |
 | `message_id` | optional identity of one streamed model output. Worker checkpoints across manager turns retain it; a new model round or restored stream gets another identity. Legacy rows remain empty. It does not replace event seq or tool-call identity |
+| `reasoning_segment` | optional index of one incremental thinking paragraph inside that output. Hosted-tool batches flush the current paragraph and start the next index. Zero is the first paragraph and every legacy row, so older history still merges by `message_id` alone |
 | `err` | set on `error` and on a failed `finished` |
 | `images` | JSON array of pasted input references on `user_message` / `steer`. A completed `image_generation` event stores the one generated reference with dimensions and uses its image ID as `message_id`. New PC-generated references include the original encoded bytes' hex `sha256`; legacy rows are not backfilled. |
 | `created_at` | UTC; the timeline offsets are computed against the turn's `started_at` |

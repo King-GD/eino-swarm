@@ -31,6 +31,13 @@ func TestGenerationProjectionPreservesStructuredCauseAndOutputIdentityAtSmallTex
 	}
 }
 
+func TestEventViewKeepsHostedThinkingSegmentIdentity(t *testing.T) {
+	view := eventView(store.Event{ThreadID: "thread", TurnID: "turn", Seq: 4, Kind: "reasoning", MessageID: "output", ReasoningSegment: 2, Text: "later thought"}, config.RemoteConfig{})
+	if view.MessageID != "output" || view.ReasoningSegment != 2 || view.Text != "later thought" {
+		t.Fatalf("phone projection lost the thinking segment: %+v", view)
+	}
+}
+
 // A real encrypted Pairlink watch must receive engine lifecycle events. A
 // mobile mock or direct projection test cannot prove the subscription list.
 func TestGenerationInterruptedReasonIsPushedOverActualPairlinkWatch(t *testing.T) {

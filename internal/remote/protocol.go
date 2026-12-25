@@ -443,6 +443,7 @@ type EventView struct {
 	Text                 string          `json:"text"`
 	ToolCallID           string          `json:"tool_call_id,omitempty"`
 	MessageID            string          `json:"message_id,omitempty"`
+	ReasoningSegment     int             `json:"reasoning_segment,omitempty"`
 	Err                  string          `json:"err,omitempty"`
 	HasImages            bool            `json:"has_images,omitempty"`
 	ImageIDs             []string        `json:"image_ids,omitempty"`

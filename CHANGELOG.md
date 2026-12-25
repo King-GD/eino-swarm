@@ -41,6 +41,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Gateway hosted-tool turns keep thinking, each cloud-tool batch and the answer
+  in the order they ran. Later thinking no longer folds back into the first
+  thought after collapse, refresh or phone history. `message_id` still identifies
+  the model output; `reasoning_segment` distinguishes incremental paragraphs
+  inside that output. A lagged notification consumer still stores the provider's
+  complete thought before the tool batch, and a retained worker keeps that
+  segment cursor across later manager checks. Older unsegmented history and
+  local-tool turns stay as they were.
+
 - Side chat now reuses the main composer card shell without a top divider, aligns vertically with the main composer across FOFA and zwai themes, embeds selected quotes inside the card, honors the model-hiding policy, shows an explicit read-only indicator, and adapts its toolbar on a single row down to 260px.
   Escape dismisses the read-only hint while keeping the panel, draft, quote
   and history intact.

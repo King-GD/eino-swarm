@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { freshConversation } from "./session"
+import { expandTurnProcess, freshConversation, reloadOpenConversation } from "./session"
 
 test("opens adjacent thinking and tools from one completed process row", async ({ page }) => {
   await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async (route) => {
@@ -201,6 +201,65 @@ test("opening completed work loads historical rows directly and lets the reader 
   await process.click()
   await expect(tool).toHaveCount(0)
   await expect(page.getByText("Review complete", { exact: true })).toBeVisible()
+})
+
+test("keeps hosted-tool thinking segments in run order after expand and reload", async ({ page }) => {
+  // Replay the stored rows a hosted-tool turn writes. Collapse and reload
+  // used to merge later thinking back into the first thought because those
+  // rows share one output identity.
+  await page.route(/\/api\/threads\/[^/]+\/log(?:\?|$)/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const thread_id = new URL(route.request().url()).pathname.split("/")[3]
+    const base = { thread_id, turn_id: "hosted-thoughts", agent_id: "manager", message_id: "output", created_at: new Date().toISOString() }
+    const cloud = (seq: number, id: string, tool_name: string, status: string) => ({
+      ...base, seq, kind: "builtin_tool",
+      text: JSON.stringify({ type: "aigateway.tool", request_id: "req", id, tool_name, status }),
+    })
+    body.events = [
+      { ...base, seq: 1, kind: "user_message", text: "Look up the fixture", message_id: undefined },
+      { ...base, seq: 2, kind: "reasoning", text: "Need the first lookup.", reasoning_segment: 0 },
+      cloud(3, "lookup-a", "lookup_one", "started"),
+      cloud(4, "lookup-a", "lookup_one", "completed"),
+      { ...base, seq: 5, kind: "reasoning", text: "Need a second lookup.", reasoning_segment: 1 },
+      cloud(6, "lookup-b", "lookup_two", "started"),
+      cloud(7, "lookup-b", "lookup_two", "completed"),
+      { ...base, seq: 8, kind: "reasoning", text: "Ready to answer.", reasoning_segment: 2 },
+      { ...base, seq: 9, kind: "agent_message", text: "The fixture is available." },
+      { ...base, seq: 10, kind: "done", text: "The fixture is available." },
+    ]
+    await route.fulfill({ response, json: body })
+  })
+  await freshConversation(page)
+  const transcript = page.getByTestId("transcript")
+  await expect(transcript.getByText("The fixture is available.")).toBeVisible()
+  const assertOrder = async () => {
+    await expandTurnProcess(transcript.getByTestId("turn-process"))
+    const thoughts = transcript.getByTestId("thought-toggle")
+    await expect(thoughts).toHaveCount(3)
+    for (let i = 0; i < 3; i++) {
+      if (await thoughts.nth(i).getAttribute("aria-expanded") === "false") await thoughts.nth(i).click()
+    }
+    const rows = [
+      transcript.getByText("Need the first lookup.", { exact: true }),
+      transcript.getByTestId("cloud-tool-notice").filter({ hasText: "lookup_one" }),
+      transcript.getByText("Need a second lookup.", { exact: true }),
+      transcript.getByTestId("cloud-tool-notice").filter({ hasText: "lookup_two" }),
+      transcript.getByText("Ready to answer.", { exact: true }),
+    ]
+    let previous = -1
+    for (const row of rows) {
+      await expect(row).toBeVisible()
+      const box = await row.boundingBox()
+      expect(box).toBeTruthy()
+      expect(box!.y).toBeGreaterThan(previous)
+      previous = box!.y
+    }
+  }
+  await assertOrder()
+  await reloadOpenConversation(page)
+  await expect(page.getByTestId("transcript").getByText("The fixture is available.")).toBeVisible()
+  await assertOrder()
 })
 
 test("keeps the current activity, elapsed time and disclosure on one visible line", async ({ page }) => {

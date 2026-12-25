@@ -7,13 +7,13 @@ import "fmt"
 // result, and they sit in overflow pages the Agents list does not paint.
 // The worker's own log still returns them. cleanup, workers_retained and
 // error keep text; those rows are small and the reducer uses them.
-const rosterIdentityColumns = `completion, source_thread_id, source_turn_id, id, thread_id, turn_id, seq, kind, agent_id, role, model_binding, worker_generation, config_tag, tool_call_id, tool_receipt_scope, message_id, CASE WHEN kind IN ('spawned', 'finished') THEN '' ELSE text END AS text, err, images, created_at`
+const rosterIdentityColumns = `completion, source_thread_id, source_turn_id, id, thread_id, turn_id, seq, kind, agent_id, role, model_binding, worker_generation, config_tag, tool_call_id, tool_receipt_scope, message_id, reasoning_segment, CASE WHEN kind IN ('spawned', 'finished') THEN '' ELSE text END AS text, err, images, created_at`
 
 // ClientEventColumns is the conversation log, live catch-up and phone watch
 // projection. Leave checkpoint and rejected model output bodies in SQLite.
 // Trace and the recovery readers use their own queries. work_record_payload stays selected
 // so graph tool text is still redacted on the wire.
-const ClientEventColumns = `completion, source_thread_id, source_turn_id, id, thread_id, turn_id, seq, kind, agent_id, role, model_binding, worker_generation, config_tag, tool_call_id, tool_receipt_scope, message_id, skill_read, CASE WHEN kind = 'engine_restart_checkpoint' OR kind = 'scheduled_tool_prose_rejected' THEN '' ELSE text END AS text, err, images, created_at, work_record_payload, graph_write, rewind_turns, rewind_from_turn, rewind_from_turn_seq, rewind_through_turn_seq, schedule_quiet`
+const ClientEventColumns = `completion, source_thread_id, source_turn_id, id, thread_id, turn_id, seq, kind, agent_id, role, model_binding, worker_generation, config_tag, tool_call_id, tool_receipt_scope, message_id, reasoning_segment, skill_read, CASE WHEN kind = 'engine_restart_checkpoint' OR kind = 'scheduled_tool_prose_rejected' THEN '' ELSE text END AS text, err, images, created_at, work_record_payload, graph_write, rewind_turns, rewind_from_turn, rewind_from_turn_seq, rewind_through_turn_seq, schedule_quiet`
 
 // ListClientEvents is the catch-up after a known sequence. ListEvents remains
 // the full row for recovery, Trace and tests that read what was stored.

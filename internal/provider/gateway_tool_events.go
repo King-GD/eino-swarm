@@ -44,6 +44,10 @@ type GatewayToolLifecycle struct {
 	Result       string `json:"result,omitempty"`
 	ErrorCode    string `json:"error_code,omitempty"`
 	ErrorMessage string `json:"error_message,omitempty"`
+	// ReasoningSoFar is the provider's cumulative thinking at this receipt.
+	// Hosted-tool recording can precede the swarm notification of that thinking,
+	// so the engine uses this snapshot to flush the paragraph before the tool row.
+	ReasoningSoFar string `json:"-"`
 }
 
 type gatewayToolCall struct {
@@ -55,6 +59,14 @@ type gatewayToolStream struct {
 	requestID string
 	observe   func(GatewayToolLifecycle)
 	active    map[string]gatewayToolCall
+	reasoning string
+}
+
+func (s *gatewayToolStream) noteReasoning(text string) {
+	if s == nil {
+		return
+	}
+	s.reasoning = text
 }
 
 // HostedToolStreamError preserves a failed stream's cause after the Gateway
@@ -86,7 +98,12 @@ func newGatewayToolStream(ctx context.Context, requestID string) *gatewayToolStr
 	if observe == nil || requestID == "" {
 		return nil
 	}
-	return &gatewayToolStream{requestID: requestID, observe: observe, active: map[string]gatewayToolCall{}}
+	stream := &gatewayToolStream{requestID: requestID, active: map[string]gatewayToolCall{}}
+	stream.observe = func(event GatewayToolLifecycle) {
+		event.ReasoningSoFar = stream.reasoning
+		observe(event)
+	}
+	return stream
 }
 
 func (s *gatewayToolStream) accept(raw string) {
