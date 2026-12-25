@@ -203,8 +203,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 侧聊读取该会话的有限文本快照，并可做只读查找。快照包含会话目标、当前请求、近期用户消息和主管回复、近期工具结果和 worker 正文、项目笔记、技能索引、选中文字和侧聊历史。模型可用 `search_task` 在本会话的用户消息、主管和 worker 正文、工具结果里继续查找，并用 `skill_view` 打开索引中的技能。查找不写技能使用记录，也不改笔记。内部提示、思考、诊断、附件内容和其他会话不进入侧聊。
 - 运行中或等待人工输入的任务保持自己的 turn 与控制路径。侧聊没有主任务的执行工具，不创建或改写 turn、事件、排队消息、待答问题、目标或唤醒。独立模型请求不读写主任务的共享服务健康状态，也不使用主任务的重试流程。
 - 选区属于一条可引用的已保存消息时，侧聊按当前会话、原 turn 和事件序号读取其有限正文，即使该消息已离开近期预览。找不到合格的原消息时仍发送选中文字。
-- 侧聊模型选择只作用于该面板发起的请求，默认跟随任务。流式片段和最终答复只交付给请求所在的面板和会话，只有成功完成的答复进入该会话的侧聊历史。取消撤销该请求的交付资格。关闭面板或切换会话隐藏当前面板，但不丢弃该会话已保存的问答，也不把迟到结果画到另一个会话。重新加载后按会话读取已保存问答。并发、输入、错误及超时边界见 [API](API.md)。
-- 手机取消以配对连接、任务和原请求 ID 为归属。断线撤销未完成流的客户端归属，重连后须收到新连接的 PC 元数据才可手动提交。同一绑定、任务和任务库代次保留已完成问答；关闭面板后再打开同一任务会恢复这些问答。任务库代次变化清除已保存问答和草稿。配对手机通过 `side_chat_history` 读取该会话在 PC 上保存的问答。
+- 侧聊模型选择只作用于该面板发起的请求，默认跟随任务。流式片段和最终答复只交付给请求所在的面板和会话，只有成功完成的答复进入该会话的侧聊历史。取消撤销该请求的交付资格。关闭面板或切换会话隐藏当前面板，但不丢弃该会话已保存的问答，也不把迟到结果画到另一个会话。重新加载后按会话读取已保存问答；本地答复先完成时仍合并随后返回的已保存历史。历史读取失败后，再次打开会重试。面板关闭期间若仍有未完成请求，带问题的 `/side` 不得覆盖该请求。并发、输入、错误及超时边界见 [API](API.md)。
+- 手机取消以配对连接、任务和原请求 ID 为归属。断线撤销未完成流的客户端归属，重连后须收到新连接的 PC 元数据才可手动提交。同一绑定、任务和任务库代次保留已完成问答；关闭面板后再打开同一任务会恢复这些问答。任务库代次变化清除已保存问答和草稿。配对手机通过 `side_chat_history` 读取该会话在 PC 上保存的问答；迟到的历史回复只在原配对连接、任务和面板代次仍然有效时写入。
 - 实现 `internal/engine/side_chat.go`、`internal/store/side_chat.go`、`internal/server/side_chat.go`、`frontend/src/store/app-side-chat.ts`、`internal/remote/side_chat.go`、`mobile/src/lib/use-side-chat.ts`。回归入口见 [Testing](TESTING.md#task-side-chat-f-147-c-042)。来源为 GitHub Issue #161。
 
 ## C-041 Explicit MCP servers keep private configuration and scoped sessions
@@ -282,10 +282,10 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-038 Agent edits to the current project description
 
-- 状态 active，关联 F-120。项目内普通人类回合的 manager 可用 `update_project_description` 提交仅含一个 `description` 字符串的完整草稿。重复键、大小写变体、额外目标、独立会话、计划、自动目标、定时、图谱回放、图片回合和 worker 均无此权限。
+- 状态 active，关联 `F-120`。项目内普通人类回合的 manager 可用 `update_project_description` 提交仅含一个 `description` 字符串的完整草稿。重复键、大小写变体、额外目标、独立会话、计划、自动目标、定时、图谱回放、图片回合和 worker 均无此权限。
 - 存储层检查来源、运行状态、项目归属、原文、版本和现有待审项。一次只保留一个草稿，提交成功通知侧栏并返回待审状态。空文本同样需要确认。用户在项目编辑页按版本和草稿 ID 确认或拒绝。仅确认才使建议生效，拒绝不影响原文。
 - 修改、采用和回滚在同一事务中保存旧版本、递增版本并清理过期待审项。回滚绑定当前版本和同项目历史版本。触发器拒绝缺少旧版记录或版本递增的直接更新。项目删除同时清理历史。已启动的回合沿用原快照。
-- `project-description` 模型验证参数、来源、归属、版本竞争、确认、历史保留及侧栏通知。模型抽象用户决定，不验证操作系统身份。实现和验证见 `internal/store/project_instructions.go`、`internal/engine/project_description_http_test.go`、`frontend/e2e/project-history.spec.ts` 和 `mobile/e2e/project-management.spec.ts`。
+- `project-description` 模型验证参数、来源、归属、版本竞争、确认、历史保留及侧栏通知。模型抽象用户决定，不验证操作系统身份。实现 `internal/store/project_instructions.go`、`internal/engine/project_description.go`。验证 `internal/engine/project_description_http_test.go`、`frontend/e2e/project-history.spec.ts` 和 `mobile/e2e/project-management.spec.ts`。
 
 ## C-037 Worker model binding survives recovery and never silently changes
 

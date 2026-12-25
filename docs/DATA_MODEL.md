@@ -252,8 +252,10 @@ A local rewind, thread deletion or backup restore does not change that grant.
 `exchanges` of `{question, answer}` pairs, and `updated_at`. Only a successful
 side-chat answer is appended. The table is independent of the main transcript.
 Closing the panel, switching conversations or reloading does not delete the
-row. Thread or project deletion removes it with the conversation. Backup
-archives written before this table omit it and still restore.
+row. Thread or project deletion removes it with the conversation. A late
+append after that deletion is refused, including a write that started while
+the conversation still existed. Backup archives written before this table
+omit it and still restore.
 
 ## Durable composer snapshots (`F-145` / `C-033`)
 
@@ -1455,8 +1457,8 @@ storage.
   directory, which may be the user's own repository, so the workspace is left
   alone; pasted images still go because they never lived there. A turn,
   worker or post-turn review still running when the deletion commits cannot
-  write rows back. `turns`, `events`, `messages`, `llm_calls`, `attachments`
-  and `followups` each carry a `<table>_require_thread` `BEFORE INSERT`
+  write rows back. `turns`, `events`, `messages`, `llm_calls`, `attachments`,
+  `followups` and `side_chats` each carry a `<table>_require_thread` `BEFORE INSERT`
   trigger that aborts a row whose nonempty `thread_id` names no conversation;
   the store reports it as `store.ErrNotFound`. An empty `thread_id` (a
   standalone schedule's namer call in `llm_calls`) is allowed.

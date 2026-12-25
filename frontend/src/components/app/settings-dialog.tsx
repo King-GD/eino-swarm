@@ -241,6 +241,7 @@ export function SettingsDialog({
   const localeRef = useRef(locale)
   localeRef.current = locale
   const persistRef = useRef<SettingsPersist | null>(null)
+  const seenProviderIds = useRef(new Set<string>())
   const openEpoch = useRef(0)
   const leavingRef = useRef(false)
   if (!persistRef.current) {
@@ -282,6 +283,7 @@ export function SettingsDialog({
         const [s, tools] = loaded
         const loadedSettings = resolveProviderToolsDrafts(s, {}).settings
         persistRef.current!.seed(loadedSettings)
+        seenProviderIds.current = new Set(loadedSettings.models.providers.map((provider) => provider.id))
         toolsDraftsRef.current = {}
         setToolsDrafts({})
         setSettings(loadedSettings)
@@ -312,6 +314,10 @@ export function SettingsDialog({
   const apply = (next: Settings, nextLocale = localeRef.current) => {
     if (accountUpdatingRef.current) return
     const providerIds = new Set(next.models.providers.map((provider) => provider.id))
+    for (const id of providerIds) seenProviderIds.current.add(id)
+    if (settingsRef.current) {
+      for (const provider of settingsRef.current.models.providers) seenProviderIds.current.add(provider.id)
+    }
     toolsDraftsRef.current = Object.fromEntries(
       Object.entries(toolsDraftsRef.current).filter(([id]) => providerIds.has(id)),
     )
@@ -657,6 +663,7 @@ export function SettingsDialog({
                         apply(settings)
                       }}
                       focusKey={focusKey}
+                      reservedProviderIds={[...seenProviderIds.current]}
                     />
                   ) : null}
                   {page === "swarm" ? (

@@ -100,6 +100,7 @@ export const useSideChat = create<SideChatStore>((set, get) => ({
   openIds: {},
   open: (threadId, { question, quote, quoteSource } = {}) => {
     const previous = get().sessions[threadId]
+    if (previous?.request && question) return false
     if (previous && question && previous.question.trim() && get().openIds[threadId]) return false
     const session = previous ?? blankSession(threadId)
     const next = {
@@ -183,7 +184,6 @@ export const useSideChat = create<SideChatStore>((set, get) => ({
         request: undefined,
         preview: undefined,
         question: "",
-        loaded: true,
         exchanges: [...row.exchanges, { question, answer }],
       }))
     } catch (error) {
