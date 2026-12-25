@@ -65,6 +65,23 @@ describe("Reasoning smooth collapse and reading protection", () => {
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
   })
 
+  it("auto-collapses once the reader scrolls back to the bottom after streaming has ended", () => {
+    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
+    const el = screen.getByTestId("thought-scroll")
+    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
+    el.scrollTop = 12
+    fireEvent.scroll(el)
+
+    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByTestId("thought-scroll")).toBeInTheDocument()
+
+    el.scrollTop = 160
+    fireEvent.scroll(el)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("thought-scroll")).toBeNull()
+  })
+
   it("holds open while the pointer hovers a live thought and collapses on leave", () => {
     const { rerender } = render(<Reasoning block={thoughtBlock("short live thought", true)} />)
     const bodyWrap = screen.getByTestId("thought-scroll").parentElement!.parentElement!
