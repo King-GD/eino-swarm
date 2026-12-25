@@ -1,12 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Sidebar } from "./sidebar"
 import { ScheduleDetail } from "./schedule-inbox"
-import { ScheduleInboxForm } from "./schedule-inbox-form"
-import type { Schedule, ScheduleRun, Thread } from "@/lib/types"
+import type { Project, Schedule, ScheduleRun, Thread } from "@/lib/types"
 import { setDeskDest } from "@/lib/desk-nav"
-import { runsInThreadValue } from "@/lib/schedule-dest"
 import { useApp } from "@/store/app"
 import { useProjects } from "@/store/projects"
 
@@ -259,13 +257,12 @@ describe("Scheduled inbox", () => {
     expect(screen.queryByTestId("schedule-prompt")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId("schedule-row-toggle"))
-    expect(screen.getByTestId("schedule-edit-drawer")).toBeInTheDocument()
+    expect(screen.getByTestId("schedule-edit-dialog")).toBeInTheDocument()
     expect(screen.getByTestId("schedule-row")).toHaveAttribute("data-selected", "true")
-    expect(screen.getByLabelText("Title")).toHaveValue("Periodic check")
+    expect(screen.getByRole("dialog", { name: "Edit scheduled task" })).toBeVisible()
     expect(screen.getByLabelText("Task")).toHaveValue("Continue the wait.")
-    expect(screen.getByLabelText("Every (seconds)")).toHaveValue(60)
-    expect(screen.getByLabelText("Runs in")).not.toBeDisabled()
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    expect(screen.getByLabelText("Interval")).toHaveValue(1)
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
     fireEvent.click(screen.getByRole("button", { name: "Pause" }))
     await waitFor(() =>
       expect(fake.patched).toEqual([{ id: "sch_1", patch: { status: "paused" } }]),
@@ -279,135 +276,69 @@ describe("Scheduled inbox", () => {
     await waitFor(() => expect(fake.ran).toEqual(["sch_1"]))
   })
 
-  it("opens a right drawer for Create so the list stays a list", async () => {
+  it("opens the create dialog with a focused prompt and daily default", async () => {
     renderInbox()
     await openPage()
-    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("schedule-create-drawer")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "New task" }))
-    const drawer = screen.getByTestId("schedule-create-drawer")
-    expect(drawer).toHaveTextContent("New")
-    expect(drawer).toHaveTextContent("Independent results conversation")
-    expect(drawer).toHaveTextContent("Details")
-    expect(drawer).toHaveTextContent("Frequency")
-    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument()
-    expect(drawer).toContainElement(screen.getByLabelText("Task"))
-    expect(screen.getByLabelText("Runs in")).toBeInTheDocument()
-    expect(screen.getByLabelText("Repeat")).toBeInTheDocument()
-    expect(screen.getByLabelText("Delay (seconds)")).toBeInTheDocument()
-    expect(screen.getByLabelText("Project")).toBeInTheDocument()
-    expect(screen.getByTestId("schedule-list")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Expand" })).toBeInTheDocument()
-    expect(screen.getByTestId("schedule-page").textContent).not.toMatch(/0 9 \*|GitHub|deploy/i)
-    fireEvent.click(screen.getByRole("button", { name: "Close" }))
-    expect(screen.queryByLabelText("Task")).not.toBeInTheDocument()
+    const dialog = screen.getByRole("dialog", { name: "New scheduled task" })
+    expect(within(dialog).getByLabelText("Task")).toHaveFocus()
+    expect(within(dialog).getByLabelText("Repeat")).toHaveTextContent("Daily")
+    expect(within(dialog).getByLabelText("Time")).toHaveValue("09:00")
+    expect(within(dialog).getByRole("button", { name: "Confirm" })).toBeDisabled()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+    expect(dialog).not.toBeInTheDocument()
     expect(screen.getByTestId("schedule-list")).toBeInTheDocument()
   })
 
-  it("saves title, prompt, and cadence from the editor", async () => {
+  it("saves prompt and cadence from the editor", async () => {
     renderInbox()
     await openPage()
     fireEvent.click(screen.getByTestId("schedule-row-toggle"))
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Mine" } })
     fireEvent.change(screen.getByLabelText("Task"), { target: { value: "Check again." } })
-    fireEvent.change(screen.getByLabelText("Every (seconds)"), { target: { value: "120" } })
-    expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled()
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    fireEvent.change(screen.getByLabelText("Interval"), { target: { value: "2" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     await waitFor(() =>
-      expect(fake.patched).toEqual([
-        {
-          id: "sch_1",
-          patch: { title: "Mine", prompt: "Check again.", every_s: 120 },
-        },
-      ]),
+      expect(fake.patched).toEqual([{ id: "sch_1", patch: { prompt: "Check again.", every_s: 120 } }]),
+    )
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  })
+
+  it("keeps cadence off the PATCH when only the prompt changed", async () => {
+    renderInbox()
+    await openPage()
+    fireEvent.click(screen.getByTestId("schedule-row-toggle"))
+    fireEvent.change(screen.getByLabelText("Task"), { target: { value: "Check again." } })
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    await waitFor(() =>
+      expect(fake.patched).toEqual([{ id: "sch_1", patch: { prompt: "Check again." } }]),
     )
   })
 
-  it("saves a different conversation without resending cadence", async () => {
-    useApp.setState({
-      threads: [
-        {
-          id: "th_kept",
-          title: "Kept chat",
-          project_id: "",
-          provider_id: "default",
-          reasoning_effort: "",
-          archived: false,
-          created_at: "2026-09-19T00:00:00.000Z",
-          last_active_at: "2026-09-19T00:00:00.000Z",
-          running: false,
-        },
-        {
-          id: "th_old",
-          title: "Old chat",
-          project_id: "",
-          provider_id: "default",
-          reasoning_effort: "",
-          archived: true,
-          created_at: "2026-09-19T00:00:00.000Z",
-          last_active_at: "2026-09-19T00:00:00.000Z",
-          running: false,
-        },
-      ],
-    })
+  it("closes the edit dialog on Escape before leaving the page", async () => {
     renderInbox()
     await openPage()
     fireEvent.click(screen.getByTestId("schedule-row-toggle"))
-    fireEvent.click(screen.getByLabelText("Runs in"))
-    expect(screen.getByLabelText("Search chats")).toBeInTheDocument()
-    expect(screen.queryByRole("option", { name: /Old chat/ })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText("Search chats"), { target: { value: "Kept" } })
-    fireEvent.click(screen.getByRole("option", { name: /Kept chat/ }))
-    expect(screen.queryByLabelText("Project")).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
-    await waitFor(() =>
-      expect(fake.patched).toEqual([
-        {
-          id: "sch_1",
-          patch: { kind: "thread", thread_id: "th_kept", project_id: "" },
-        },
-      ]),
-    )
-  })
-
-  it("keeps cadence off the PATCH when only the title changed", async () => {
-    renderInbox()
-    await openPage()
-    fireEvent.click(screen.getByTestId("schedule-row-toggle"))
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Mine" } })
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
-    await waitFor(() =>
-      expect(fake.patched).toEqual([{ id: "sch_1", patch: { title: "Mine" } }]),
-    )
-  })
-
-  it("closes the editor when the same row is clicked again", async () => {
-    renderInbox()
-    await openPage()
-    fireEvent.click(screen.getByTestId("schedule-row-toggle"))
-    expect(screen.getByTestId("schedule-edit-drawer")).toBeInTheDocument()
-    fireEvent.click(screen.getByTestId("schedule-row-toggle"))
-    expect(screen.queryByTestId("schedule-edit-drawer")).not.toBeInTheDocument()
-  })
-
-  it("closes the edit drawer on Escape before leaving the page", async () => {
-    renderInbox()
-    await openPage()
-    fireEvent.click(screen.getByTestId("schedule-row-toggle"))
-    expect(screen.getByTestId("schedule-edit-drawer")).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: "Escape" })
+    const dialog = screen.getByRole("dialog")
+    fireEvent.keyDown(dialog, { key: "Escape" })
     expect(screen.getByTestId("schedule-page")).toBeInTheDocument()
-    expect(screen.queryByTestId("schedule-edit-drawer")).not.toBeInTheDocument()
+    expect(dialog).not.toBeInTheDocument()
     fireEvent.keyDown(window, { key: "Escape" })
     expect(screen.queryByTestId("schedule-page")).not.toBeInTheDocument()
   })
 
-  it("shows a finished wait read-only", async () => {
+  it.each([
+    { status: "done", target: { kind: "thread", thread_id: "th_destination" }, label: "Target conversation" },
+    { status: "cancelled", target: { project_id: "pj_destination" }, label: "Target project" },
+    { status: "cancelled", target: { kind: "thread", thread_id: "th_unlisted" }, label: "th_unlisted" },
+  ])("shows the destination of a $status wait read-only ($label)", async ({ status, target, label }) => {
+    useApp.setState({ threads: [{ id: "th_destination", title: "Target conversation", archived: true } as Thread] })
+    useProjects.setState({ projects: [{ id: "pj_destination", name: "Target project" } as Project] })
     fake.rows = [
       wait({
         id: "sch_done",
         title: "old",
-        status: "done",
+        status,
+        ...target,
         next_run_at: "2026-09-19T01:00:00.000Z",
       }),
     ]
@@ -417,12 +348,13 @@ describe("Scheduled inbox", () => {
     await openPage()
     await chooseFilter("Completed")
     fireEvent.click(screen.getByTestId("schedule-row-toggle"))
-    const drawer = screen.getByTestId("schedule-edit-drawer")
-    expect(drawer).toHaveTextContent("old")
+    const dialog = within(screen.getByRole("dialog", { name: "old" }))
+    expect(dialog.getByText("Runs in", { exact: true })).toBeVisible()
+    expect(dialog.getByText(label, { exact: true })).toBeVisible()
+    expect(dialog.queryByRole("button", { name: "Runs in" })).not.toBeInTheDocument()
     expect(screen.getByLabelText("Task")).toHaveValue("Continue the wait.")
     expect(screen.getByLabelText("Task")).toHaveAttribute("readOnly")
-    expect(screen.getByLabelText("Runs in")).toBeDisabled()
-    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Run now" })).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Title")).not.toBeInTheDocument()
   })
@@ -434,45 +366,18 @@ describe("Scheduled inbox", () => {
     fireEvent.change(screen.getByLabelText("Task"), {
       target: { value: "Continue the wait." },
     })
-    fireEvent.change(screen.getByLabelText("Delay (seconds)"), { target: { value: "30" } })
-    fireEvent.click(screen.getByRole("button", { name: "Add wait" }))
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:15" } })
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
     await waitFor(() =>
       expect(fake.created).toEqual([
         {
           kind: "standalone",
           prompt: "Continue the wait.",
-          delay_s: 30,
+          cron: "15 8 * * *",
         },
       ]),
     )
     expect(screen.queryByLabelText("Task")).not.toBeInTheDocument()
-  })
-
-  it("wakes an existing conversation instead of minting one", () => {
-    const onSubmit = vi.fn()
-    render(
-      <ScheduleInboxForm
-        prompt="Continue the wait."
-        cadence="delay"
-        cadenceValue="45"
-        projectId="pj_ignored"
-        runsIn={runsInThreadValue("th_live")}
-        onPrompt={vi.fn()}
-        onCadence={vi.fn()}
-        onCadenceValue={vi.fn()}
-        onProjectId={vi.fn()}
-        onRunsIn={vi.fn()}
-        onSubmit={onSubmit}
-      />,
-    )
-    expect(screen.queryByLabelText("Project")).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Add wait" }))
-    expect(onSubmit).toHaveBeenCalledWith({
-      kind: "thread",
-      thread_id: "th_live",
-      prompt: "Continue the wait.",
-      delay_s: 45,
-    })
   })
 
   it("opens unread findings in that fire's conversation", async () => {
@@ -685,46 +590,16 @@ describe("Scheduled inbox", () => {
     expect(screen.queryByTestId("schedule-row")).not.toBeInTheDocument()
   })
 
-  it("closes the create drawer on Escape before leaving the page", async () => {
+  it("closes the create dialog on Escape before leaving the page", async () => {
     renderInbox()
     await openPage()
     fireEvent.click(screen.getByRole("button", { name: "New task" }))
-    expect(screen.getByTestId("schedule-create-drawer")).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: "Escape" })
+    const dialog = screen.getByRole("dialog")
+    fireEvent.keyDown(dialog, { key: "Escape" })
     expect(screen.getByTestId("schedule-page")).toBeInTheDocument()
-    expect(screen.queryByTestId("schedule-create-drawer")).not.toBeInTheDocument()
+    expect(dialog).not.toBeInTheDocument()
     fireEvent.keyDown(window, { key: "Escape" })
     expect(screen.queryByTestId("schedule-page")).not.toBeInTheDocument()
-  })
-
-  it("expands the create drawer over the list so a long task is readable", async () => {
-    renderInbox()
-    await openPage()
-    fireEvent.click(screen.getByRole("button", { name: "New task" }))
-    const drawer = screen.getByTestId("schedule-create-drawer")
-    expect(drawer).not.toHaveAttribute("data-expanded")
-    expect(screen.getByTestId("schedule-list-pane")).not.toHaveClass("hidden")
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }))
-    expect(drawer).toHaveAttribute("data-expanded", "true")
-    expect(screen.getByRole("button", { name: "Collapse" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    )
-    expect(screen.getByTestId("schedule-list-pane")).toHaveClass("hidden")
-    expect(screen.getByLabelText("Task")).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: "Escape" })
-    expect(drawer).toBeInTheDocument()
-    expect(drawer).not.toHaveAttribute("data-expanded")
-    expect(screen.getByTestId("schedule-list-pane")).not.toHaveClass("hidden")
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }))
-    fireEvent.click(screen.getByRole("button", { name: "Collapse" }))
-    expect(drawer).not.toHaveAttribute("data-expanded")
-    fireEvent.click(screen.getByRole("button", { name: "Expand" }))
-    fireEvent.click(screen.getByRole("button", { name: "Close" }))
-    fireEvent.click(screen.getByRole("button", { name: "New task" }))
-    expect(screen.getByTestId("schedule-create-drawer")).not.toHaveAttribute(
-      "data-expanded",
-    )
   })
 
   it("leaves the page on Escape", async () => {

@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { App } from "./App"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { api } from "@/lib/api"
+import { setDeskDest } from "@/lib/desk-nav"
 import * as filePreview from "@/lib/file-preview"
 import type { Meta } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { useProjects } from "@/store/projects"
+import { resetScheduleInboxUI } from "@/store/schedule-inbox-ui"
 import { resetToasts, useToasts } from "@/store/toasts"
 import { useTraceFocus } from "@/store/trace-focus"
 import { useWorkspaceWorkbench } from "@/store/workspace-workbench"
@@ -44,6 +46,9 @@ describe("App Escape handling", () => {
   afterEach(() => {
     cleanup()
     useApp.setState(initialState)
+    resetScheduleInboxUI()
+    setDeskDest("chats")
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
@@ -103,15 +108,51 @@ describe("App Escape handling", () => {
     expect(interrupt).toHaveBeenCalledOnce()
   })
 
-  it("keeps the new-conversation shortcut unchanged while a dialog is open", async () => {
+  it("leaves the new-conversation shortcut to the shell after the dialog closes", async () => {
     const { newThread, startDraft } = useApp.getState()
-    render(<><App /><Preview /></>)
+    await act(async () => { render(<><App /><Preview /></>) })
 
-    await act(async () => {
-      fireEvent.keyDown(screen.getByRole("dialog"), { key: "n", ctrlKey: true })
-    })
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "n", ctrlKey: true })
+    expect(startDraft).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    fireEvent.keyDown(document.body, { key: "n", ctrlKey: true })
     expect(startDraft).toHaveBeenCalledOnce()
     expect(newThread).not.toHaveBeenCalled()
+  })
+
+  it("keeps the scheduled task draft when shell shortcuts arrive before and during a refused save", async () => {
+    let refuse!: (saved: boolean) => void
+    const response = new Promise<boolean>((resolve) => { refuse = resolve })
+    const create = vi.fn().mockReturnValue(response)
+    const startDraft = vi.fn(initialState.startDraft)
+    vi.stubGlobal("innerWidth", 1440)
+    useApp.setState({ scheduleInboxOpen: true, createSchedule: create, startDraft, locale: "en" })
+    await act(async () => { render(<App />) })
+    fireEvent.click(screen.getByRole("button", { name: "New task" }))
+    const form = screen.getByRole("dialog", { name: "New scheduled task" })
+    const prompt = within(form).getByRole("textbox", { name: "Task" })
+    const time = within(form).getByLabelText("Time")
+    const confirm = within(form).getByRole("button", { name: "Confirm" })
+    fireEvent.change(prompt, { target: { value: "Verify stored state." } })
+    fireEvent.change(time, { target: { value: "08:40" } })
+
+    fireEvent.keyDown(prompt, { key: "n", ctrlKey: true })
+    fireEvent.keyDown(prompt, { key: "k", ctrlKey: true })
+    expect(startDraft).not.toHaveBeenCalled()
+    expect(screen.getAllByRole("dialog")).toEqual([form])
+    fireEvent.click(confirm)
+    expect(confirm).toBeDisabled()
+    fireEvent.keyDown(prompt, { key: "n", metaKey: true })
+    fireEvent.keyDown(prompt, { key: ",", metaKey: true })
+
+    await act(async () => { refuse(false); await response })
+    expect(startDraft).not.toHaveBeenCalled()
+    expect(screen.getAllByRole("dialog")).toEqual([form])
+    expect(prompt).toHaveValue("Verify stored state.")
+    expect(time).toHaveValue("08:40")
+    expect(confirm).toBeEnabled()
+    expect(create).toHaveBeenCalledExactlyOnceWith({ kind: "standalone", prompt: "Verify stored state.", cron: "40 8 * * *" })
   })
 
   it("discards an old side reply on navigation and closes the new panel without stopping the task", async () => {

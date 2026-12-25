@@ -55,7 +55,7 @@ export type ScheduleSlice = {
   scheduleInboxOpen: boolean
   refreshSchedules: (opts?: { silent?: boolean }) => Promise<void>
   createSchedule: (body: ScheduleCreate) => Promise<boolean>
-  patchSchedule: (id: string, patch: SchedulePatch) => Promise<void>
+  patchSchedule: (id: string, patch: SchedulePatch) => Promise<boolean>
   deleteSchedule: (id: string) => Promise<void>
   runScheduleNow: (id: string) => Promise<void>
   readScheduleRun: (rid: string) => Promise<void>
@@ -123,6 +123,7 @@ export function scheduleActions(
 
     createSchedule: async (body) => {
       if (get().meta?.startup === "restoring") return false
+      set({ error: undefined })
       try {
         await api.createSchedule(body)
         await get().refreshSchedules()
@@ -134,12 +135,15 @@ export function scheduleActions(
     },
 
     patchSchedule: async (id, patch) => {
-      if (get().meta?.startup === "restoring") return
+      if (get().meta?.startup === "restoring") return false
+      set({ error: undefined })
       try {
         await api.patchSchedule(id, patch)
         await get().refreshSchedules()
+        return true
       } catch (e) {
         set({ error: deps.fail(e) })
+        return false
       }
     },
 

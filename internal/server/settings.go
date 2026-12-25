@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
@@ -27,6 +28,7 @@ type metaView struct {
 	ModelPolicy     provider.ModelPolicy   `json:"model_policy"`
 	Startup         string                 `json:"startup"`
 	Restore         engine.RestoreProgress `json:"restore"`
+	Timezone        string                 `json:"timezone,omitempty"`
 	Version         string                 `json:"version"`
 	Mode            string                 `json:"mode"`
 	Mock            bool                   `json:"mock"`
@@ -70,6 +72,7 @@ func (s *Server) getMeta(c *gin.Context) {
 	c.JSON(http.StatusOK, metaView{
 		ModelPolicy: s.engine.ModelPolicyView(),
 		Startup:     startup, Restore: progress,
+		Timezone:        schedulerTimezone(time.Now(), systemLocaltime),
 		Version:         s.opts.Version,
 		Mode:            s.opts.Mode,
 		Mock:            pool.IsMock(),

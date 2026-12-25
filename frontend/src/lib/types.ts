@@ -485,6 +485,7 @@ export interface Meta {
   speech_by_source?: Record<string, SpeechSnapshot>
   startup?: "restoring" | "ready"
   restore?: { completed: number; total: number; failed?: number }
+  timezone?: string
   version: string
   mode: "web" | "desktop" | "engine"
   mock: boolean

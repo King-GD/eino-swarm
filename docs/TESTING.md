@@ -9060,36 +9060,28 @@ Several things are tested here, some as pure logic and some in jsdom:
   later `next_run_at`, a fire marks that conversation's live
   wake done, and a stale empty GET cannot wipe the
   open conversation's live wait.   `schedule-inbox.test.tsx` /
-  `schedule-dest.test.ts` cover Runs in (standalone vs a thread wake), a
-  Create drawer with a Task field and no Title, click-to-edit (`schedule-edit-drawer`)
-  that PATCHes title / prompt / cadence / destination without resending an unchanged interval,
-  pause/run-now in that drawer, a finished wait read-only, and
+  `schedule-form-dialog.test.tsx` and `schedule-plan.test.ts` cover the
+  create and edit dialogs, structured plan conversion, custom Cron,
+  engine-timezone labels, blank prompt refusal, dirty-only PATCH, and save
+  acknowledgement. A prompt-only edit omits the name and cadence.
+  `schedule-dest.test.ts` covers standalone and thread destinations.
   `schedule-banner.test.tsx` / `app-schedule.test.ts` cover the sidebar
-  page control (`aria-current="page"` while open, the name stays Scheduled),
-  pause/run-now/New task labels, no unread count on the rail icon, busy run-now `skipped_busy` as a
-  labelled alert on the scheduled page, the composer wake banner's labeled
-  Run now / Cancel wait (`schedule-wait-actions.test.tsx`), the banner hiding
-  while the conversation is working, a parked wait painting a breathing clock
-  on the sidebar row and Waiting on the title bar (`waitingThreadIds`,
-  `wait-mark.tsx`), run-now painting the open conversation Working,
-  a `schedule_skipped` stream event refreshing the list, and a silent
-  schedule GET that must not toast. The inbox list is the nav column
-  (`schedule-list-pane` inside `conversation-list`); the editor is the task
-  column (`schedule-page` wraps both and is not an `absolute inset-0` overlay).
-  It defaults to Upcoming (the Active filter). The status menu is
-  Active / Paused / Completed, not a tab grid; Completed
-  lists done and cancelled waits. The conversation side panel is hidden
-  (`side-panel`). New task opens `schedule-create-drawer` so the form does not
-  sit on the list; Expand hides the list (`data-expanded`, list pane `hidden`;
-  Escape collapses first). The form is a Task field plus Details (Runs in:
-  an independent results conversation, or wake a listed chat; Project only for
-  the independent option) and Frequency (Repeat + delay/every/cron). Click a row for
-  `schedule-edit-drawer` (title in the header, Task + searchable Runs in +
-  cadence; Save is dirty-only, including a destination-only change). A finished
-  wait locks Runs in. The open conversation's side panel lists waits aimed at
-  that chat and jobs that minted it (`conversation-schedules`,
-  `GET /api/threads/:id/schedules`); a row opens that task's editor. Pause keeps a selected wait under Upcoming
-  while the editor is open. Escape then closes the drawer, then the page. Several unread fires on one wait collapse
+  page control (`aria-current="page"` while open, name stays Scheduled),
+  no unread count on the rail icon, busy Run now feedback, the composer
+  wake banner's Run now / Cancel wait (`schedule-wait-actions.test.tsx`),
+  Waiting on the title bar and a breathing clock on the waiting row, Run
+  now painting the open conversation Working, refresh after
+  `schedule_skipped`, and silent schedule GET failures. The inbox list sits
+  in the nav column and defaults to Upcoming (Active). Completed lists done
+  and cancelled waits. The conversation side panel stays hidden while
+  Scheduled is open. New task opens `schedule-create-dialog` with a focused
+  prompt and daily 09:00 default. A row opens `schedule-edit-dialog`, where
+  live waits retain Pause, Run now, Cancel wait, and a separate Runs in
+  editor. Finished waits show their destination read-only. The open
+  conversation's side panel lists waits aimed at that chat and jobs that
+  minted it (`conversation-schedules`, `GET /api/threads/:id/schedules`).
+  Pause keeps the selected wait visible while the dialog is open. Escape
+  closes the dialog before leaving Scheduled. Several unread fires collapse
   to one Open findings control (a count when there is more than one) so
   finished reports stay off the row (`unreadFindings` newest-first; opening
   a conversation marks every unread fire on that thread; wait rows are
@@ -9980,7 +9972,7 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/projects.spec.ts` | a project created from the sidebar, a conversation started from the project row that says so with the project name following the conversation title on one line, the review named in the transcript without opening a tab, **View skills** on the project menu opening the Memory tab with that skill expanded and in view (body inside its card, not over Files), the notes in the panel without a reload, the review in the same Full log as the turn, a second conversation starting with the first one's memory, a hand-edited note surviving a reload (Save notes absent until the draft changes), a deleted project taking its conversations with it after a confirm, the Memory tab not leaving a blank Agents pane above the notes or clipping Skills off the window or painting inactive Files beside Memory, Review now saying when there is nothing to review, Tidy skills saying when the catalog is empty (counts, no fake model review) and asking the model when a skill is already there (scan/review, then a reviewed report with a non-zero scanned count), hovering a project row revealing a new-conversation control that starts one in that project rather than Conversations (the folder is not pressed; the open topic is `aria-current`; the folder glyph is open when expanded and closed when collapsed; a running conversation's progress sits in that same icon column; topic names sit under the project name; there is no drag-grip glyph), pinning a project topic to the top across reload, dragging a project pinning that order across reload, a sixth topic in the folder sitting behind **Show more** until it is opened, and a running conversation keeping its sidebar progress after switching to a new conversation (an explicit folder collapse keeps a clipped breathe-dot on the glyph, not a smear) |
 | `e2e/markdown.spec.ts` | the scripted answer paints a tagged `go` fence (Copy code + syntax colour), `$n$` as KaTeX, a GFM table that stays inside the conversation column (not under the side panel), and a heading rendered as a heading while the turn is still Working |
 | `e2e/goal-resume.spec.ts` | `/goal` on the mock provider completes, hides its composer strip and retains the history completion notice without clearing persisted goal/completion fields; reload and reopening keep that state, and setting a new goal displays the strip again |
-| `e2e/schedules.spec.ts` | a standalone wait created from the Scheduled page in the main column (New task opens the right drawer, Task only — the inbox name is generated — Repeat → On an interval, Every (seconds) 60, Add wait; Agents/Files/Trace rail hidden; Expand fills the page (`data-expanded`) then Collapse restores the list), click the row to open the editor, Run now, Escape back to the conversation, unread / Open findings landing on the minted conversation whose title matches that generated name, with a `Scheduled check.` chip and no user bubble of the protocol wrapper; REST create then click-to-edit title/prompt/cadence and Save; a REST `kind=thread` wake on the open conversation showing the composer banner with Run now and Cancel wait, a breathing wait clock on the sidebar row and **Waiting** on the title bar, Cancel wait removing the chip and returning Idle, Run now starting Working, hiding the wait banner, a `Scheduled check.` chip, then Waiting again with the clock once the check finishes. Mock provider, no `ZWAI_MOCK_SCHEDULE_WAKE` |
+| `e2e/schedules.spec.ts` | Scheduled opens centered create and edit dialogs. Creating a standalone task submits the clock plan, generates its name and leaves the conversation list unchanged until a run. The clock uses engine metadata even with a different browser timezone. The form supports keyboard navigation and narrow light/dark layouts. A prompt-only save preserves the name, custom Cron and next run. A cadence change recomputes the next run. The independent Runs in editor preserves cadence when rebinding a task. Finished waits show their destination. Active thread waits retain the banner, wait clock, Run now and Cancel wait. Open findings lands on the run's conversation. Uses the offline provider. |
 | `e2e/remote.spec.ts` | Settings → Phone hides the configured server, self-hosted editor, Hub URL, Host Token, connection sign-in, computer name, config-path footer, pairing QR, and keep-awake while phone connection is off. An empty bound-phone list stays hidden then too. A stubbed binding paints the reported model and last-connected, not a bare fingerprint, and can still be revoked. |
 | `mobile/e2e/goal-completion.spec.ts` | English/Chinese phone path hides the goal strip and shows one completion notice. Verified completion exposes the stored result reference live and after reopening. Ordinary completions retain the one-line notice |
 | `mobile/e2e/scan.spec.ts` | Capacitor shell Scan QR opens a live viewfinder (four corners, a beam whose `scan-beam` animation is running, a fake-camera preview); junk paste errors; a syntactically valid URI uses the same bind path; a saved ticket shows host chips and Connecting, then a muted offline path icon with a disconnected title and Retry when the host is unreachable; Add a PC is a sheet |
