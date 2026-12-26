@@ -2269,7 +2269,9 @@ replaced and mismatched media. `internal/server/generated_images_test.go` checks
 the saved digest and refuses a same-size PNG substitution over HTTP and paired RPC.
 
 `internal/engine/image_generation_http_test.go` exercises an actual Registry
-tool call and the direct command. The restart fixture routes the post-turn
+tool call and the direct command. `internal/engine/image_batch_test.go` checks
+multiple calls in one response and across responses, verifies the original
+bytes per call and covers interrupted batches with mixed outcomes. The restart fixture routes the post-turn
 session briefing separately and verifies that the resumed manager receives the
 original unknown image receipt without another generation request.
 `internal/server/generated_images_test.go`
@@ -11512,8 +11514,11 @@ visible lifecycle while the request is held and after the transcript reloads.
 It checks localized FOFA titles and query templates, preserved failure details,
 title-and-status-only account/audit cards without parameters, and expandable public input on an unmapped tool.
 Unit and component tests (`frontend/src/lib/cloud-tool-arguments.test.ts` and `frontend/src/components/app/cloud-tool-notice.test.tsx`) cover raw parameter fallback, missing parameters, and title-only aliases. The
-signed-in phone browser path is covered by the gateway tool cards case in
-`mobile/e2e/phone-account-mode.spec.ts`.
+paired and direct phone cases in `mobile/e2e/reasoning-fold.spec.ts` and
+`mobile/e2e/phone-account-mode.spec.ts` check
+inline progress, mapped public parameters, failure details and folded inputs.
+`mobile/src/lib/gateway-tool-events.test.ts` checks exact digits and boundaries
+of the opted-in input object in a direct stream.
 The desktop case toggles both live delegation trees with one click and reopens their
 records from elapsed time after completion and reload.
 The parallel delegation cases in these desktop and phone specs check separate

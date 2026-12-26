@@ -4800,7 +4800,11 @@ one entry in `images` with `id`, `name`, `mime`, `width` and `height`.
 New PC-generated references also include `sha256`, the lowercase hexadecimal
 SHA-256 of the encoded image bytes. Older references may omit it. A digest or
 metadata mismatch returns HTTP 404 or paired `not_found`, without image data.
-Failures carry a bounded machine reason in `err`.
+Failures carry a bounded machine reason in `err`. An interactive manager turn
+can carry multiple cards. Group stages by the full key, as calls can finish
+out of order. Duplicate calls or trimmed prompts return
+`image_generation_already_attempted` to the manager. Further distinct calls
+after eight admissions return `image_generation_limit`. Neither refusal starts a card.
 
 The phone sees the same event identity and a single `generated_image` reference.
 Encrypted `generated_image_chunk` takes `{thread_id,image_id,before?}` and

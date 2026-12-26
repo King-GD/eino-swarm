@@ -812,6 +812,10 @@ test("FOFA home composer keeps the shared content font size across typing, submi
   })
 
   // Empty welcome composer matches the medium content token (13px / 19.5px).
+  await expect(input).toHaveCSS("margin-bottom", "6px")
+  await input.evaluate(el => el.style.setProperty("--spacing-composer-gap", "12px"))
+  await expect(input).toHaveCSS("margin-bottom", "12px")
+  await input.evaluate(el => el.style.removeProperty("--spacing-composer-gap"))
   const emptyMetrics = await readMetrics()
   expect(emptyMetrics.fontSize).toBe(emptyMetrics.uiFontSize)
   expect(emptyMetrics.fontSize).toBe("13px")

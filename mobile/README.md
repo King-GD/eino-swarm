@@ -64,7 +64,10 @@ from that turn. Earlier turns stay visible. The paired PC must support failed-tu
 
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized
-gateway image source. The paired PC owns its generation. Direct Chat sends
+gateway image source. In a paired PC conversation, describe separate images
+in an ordinary message for up to eight distinct generation attempts. Each can
+be billed separately. The `/image` command and direct Chat each generate one
+image per message. The paired PC owns its generation. Direct Chat sends
 using this phone's account and saves the pixels on this device. Tap the finished
 image to enlarge it or use the save action to export the original file.
 
@@ -324,6 +327,11 @@ User center does not offer another server address.
 
 When the third-party Gateway publishes a child's activity, both direct and
 paired chats show its expandable thought, tools and answer under that child.
+Gateway tool rows use the same titles and public parameter templates as the PC.
+Each row shows the tool, available detail and status together, with failures
+below. For tools without a template mapping, a short progress message appears
+without its field name. Tap **Tool input / 工具输入** to see longer, multiline
+or multi-field public inputs.
 
 Open **User center → Web tools** from the menu or the settings icon in an open
 LOCAL conversation after the account is authorized. A signed-out User center

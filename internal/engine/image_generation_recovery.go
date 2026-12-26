@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 
 	swarm "github.com/LubyRuffy/eino-swarm"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
@@ -13,12 +14,20 @@ import (
 func (rt *runtime) settleLiveImage(turn *store.Turn, stopped bool) error {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if rt.imageCallID == "" || rt.turnID != turn.ID || rt.abandoned {
+	if rt.turnID != turn.ID || rt.abandoned {
 		return nil
 	}
-	err := rt.engine.recordImageEvent(context.Background(), interruptedImageStage(turn, rt.imageCallID, stopped))
-	rt.imageCallID = ""
-	return err
+	var failures []error
+	for id, attempt := range rt.imageAttempts {
+		if !attempt.pending {
+			continue
+		}
+		attempt.pending = false
+		if err := rt.engine.recordImageEvent(context.Background(), interruptedImageStage(turn, id, stopped)); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func interruptedImageStage(turn *store.Turn, callID string, stopped bool) store.Event {
@@ -28,10 +37,10 @@ func interruptedImageStage(turn *store.Turn, callID string, stopped bool) store.
 	return imageStage(turn, callID, "unknown", errImageUnknown.Error())
 }
 
-func latestImageStage(events []store.Event, turnID string) *store.Event {
+func latestImageStage(events []store.Event, turnID, callID string) *store.Event {
 	for i := len(events) - 1; i >= 0; i-- {
 		ev := &events[i]
-		if ev.TurnID == turnID && ev.Kind == KindImageGeneration {
+		if ev.TurnID == turnID && ev.Kind == KindImageGeneration && (callID == "" || ev.ToolCallID == callID) {
 			return ev
 		}
 	}
@@ -41,9 +50,32 @@ func latestImageStage(events []store.Event, turnID string) *store.Event {
 // Restore uses the shared checkpoint read. The running receipt was written
 // before the image POST, and is authority to recover the card, never to POST.
 func (e *Engine) restoreImageGeneration(ctx context.Context, turn *store.Turn, stopped bool, snapshot *restoreSnapshot) (bool, error) {
+	if !turn.ImageCommand {
+		if snapshot == nil {
+			var err error
+			snapshot, err = e.readRestoreSnapshot(ctx, turn.ThreadID)
+			if err != nil {
+				return false, err
+			}
+		}
+		seen := make(map[string]bool)
+		for i := len(snapshot.events) - 1; i >= 0; i-- {
+			ev := &snapshot.events[i]
+			if ev.TurnID != turn.ID || ev.Kind != KindImageGeneration || seen[ev.ToolCallID] {
+				continue
+			}
+			seen[ev.ToolCallID] = true
+			if ev.Text == "running" {
+				if err := e.recordImageEvent(ctx, interruptedImageStage(turn, ev.ToolCallID, stopped)); err != nil {
+					return false, err
+				}
+			}
+		}
+		return false, nil
+	}
 	var stage *store.Event
 	if snapshot != nil {
-		stage = latestImageStage(snapshot.events, turn.ID)
+		stage = latestImageStage(snapshot.events, turn.ID, "")
 	} else {
 		var err error
 		stage, err = e.store.LatestImageGeneration(ctx, turn.ThreadID, turn.ID)
@@ -57,9 +89,6 @@ func (e *Engine) restoreImageGeneration(ctx context.Context, turn *store.Turn, s
 			return turn.ImageCommand, err
 		}
 		stage = &settled
-	}
-	if !turn.ImageCommand {
-		return false, nil
 	}
 	status, code := store.TurnError, "image_generation_failed"
 	if e.confirmedImage(turn, turn.ID, stage) {
@@ -91,11 +120,18 @@ func (e *Engine) orphanedImageToolResult(turn *store.Turn, call orphanedToolCall
 	if toolCallName(call.Text) != generateImageToolName || !isManagerAgent(call.AgentID) {
 		return "", "", false
 	}
-	stage := latestImageStage(events, turn.ID)
+	stage := latestImageStage(events, turn.ID, call.ToolCallID)
 	if stage == nil || stage.ToolCallID != call.ToolCallID || stage.Text == "running" || stage.Text == "unknown" {
 		return swarm.HandoffUnknownToolResult, errImageUnknown.Error(), true
 	}
 	if stage.Text == "completed" {
+		// The same media ID attributed to different calls is contradictory.
+		for i := range events {
+			other := &events[i]
+			if other.TurnID == turn.ID && other.Kind == KindImageGeneration && other.ToolCallID != call.ToolCallID && other.MessageID == stage.MessageID && other.Text == "completed" {
+				return swarm.HandoffUnknownToolResult, errImageUnknown.Error(), true
+			}
+		}
 		if !e.confirmedImage(turn, call.ToolCallID, stage) {
 			return swarm.HandoffUnknownToolResult, errImageUnknown.Error(), true
 		}

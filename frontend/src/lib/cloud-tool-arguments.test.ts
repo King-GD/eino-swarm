@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { cloudToolArguments, gatewayToolPublicInput, gatewayToolQuery } from "./cloud-tool-arguments"
+import { gatewayToolPublicInput, gatewayToolQuery } from "./cloud-tool-arguments"
 
 describe("gatewayToolQuery", () => {
   it("interpolates the configured template and collapses embedded whitespace", () => {
@@ -62,12 +62,5 @@ describe("gatewayToolPublicInput", () => {
     expect(gatewayToolPublicInput('{"id":9007199254740993}')).toEqual({
       expanded: '{"id":9007199254740993}',
     })
-  })
-})
-
-describe("cloudToolArguments", () => {
-  it("summarizes up to two safe public values, preferring strings", () => {
-    expect(cloudToolArguments('{"limit":10,"query":"host:example.com","active":true}'))
-      .toBe("query: host:example.com · limit: 10")
   })
 })

@@ -493,9 +493,11 @@ separate 60-second total limit. Select **Translate** again to retry.
 Ask for an image in an interactive conversation to let the Agent call the
 image tool. To send the description directly, enter `/image` followed by your
 description. The command takes text only and requires an idle, writable
-conversation and an authorized gateway image model. Each turn generates at most
-one image. The card displays a waiting animation until the gateway returns a
-complete image. Open the image at full size or save its original pixels. Finished
+conversation and an authorized gateway image model. The command generates a
+single image. For separate images, use an ordinary message and describe each
+one. The Agent can make up to eight distinct attempts per turn. Each request
+can incur a separate charge. Each card displays a waiting animation until
+the gateway returns a complete image. Open the image at full size or save its original pixels. Finished
 images remain in the conversation when it is reopened. If an interruption leaves
 the result unconfirmed, send a new request when you want to generate again.
 

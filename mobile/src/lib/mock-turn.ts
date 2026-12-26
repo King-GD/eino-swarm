@@ -30,7 +30,23 @@ export function mockTurnEvent(threadID: string, seq: number, callID: string | un
 /** A turn the phone can replay: a thought, work, then an answer. Generic on
  *  purpose — this is a rendering fixture, not a task the product knows. */
 export function scriptedTurn(prompt: string): Step[] {
-  const updates = new URLSearchParams(location.search).get("history") === "process"
+  const history = new URLSearchParams(location.search).get("history")
+  if (history === "gateway-tools") {
+    const call = (id: string, tool_name: string, args: object, failure?: string): Step => ({
+      kind: "builtin_tool", agentID: "manager",
+      text: JSON.stringify({ type: "aigateway.tool", request_id: "fixture", id, tool_name, arguments: JSON.stringify(args),
+        status: failure ? "failed" : "completed", error_code: failure ? "mcp_tool_error" : undefined, error_message: failure }),
+    })
+    return [
+      { kind: "user_message", text: prompt },
+      call("one", "记录检索", { progress_message: "核对更新时间" }),
+      call("two", "记录检索", { progress_message: "核对历史记录" }, "Input rejected"),
+      call("three", "data_005", { value: "example.org", extra: "omit-this" }),
+      { kind: "agent_message", text: "核对结束" },
+      { kind: "done" },
+    ]
+  }
+  const updates = history === "process"
   return [
     { kind: "user_message", text: prompt },
     { kind: "reasoning_delta", text: "Reading the current shape before touching it." },
