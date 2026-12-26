@@ -43,7 +43,8 @@ import { LazyHistoryWork } from "@/components/lazy-history-work"
 import { gatewayImageCode } from "@/lib/paired-image-generation"
 import { MarqueeText } from "../../../frontend/src/components/app/marquee"
 import { bindGraphTextSource } from "../../../frontend/src/lib/graph/corrections"
-import { cloudToolArguments } from "../../../frontend/src/lib/cloud-tool-arguments"
+import { gatewayToolPublicInput, gatewayToolQuery } from "../../../frontend/src/lib/cloud-tool-arguments"
+import { getFofaToolDisplay } from "../../../frontend/src/lib/fofa-tool-display-config"
 import { isModelRequestBlocked, visibleModelRequestNotices } from "../../../frontend/src/lib/model-request-blocked"
 import { isOutputBudgetError } from "../../../frontend/src/lib/output-budget"
 import { CompletionLimitEditor } from "./completion-limit-editor"
@@ -187,21 +188,31 @@ function QuotedPhoneText({ parsed, graphSource }: { parsed: QuotedPayload; graph
 function ToolChip({ block }: { block: CompactBlock }) {
   const [open, setOpen] = useState(false)
   const name = block.toolName || t("thread.tool")
-  const summary = toolChipSummary(block)
-  const body = packedBody(block)
   if (block.gatewayActivity) {
     const status = block.cancelled ? t("thread.gatewayToolCancelled") : block.failed ? t("thread.gatewayToolFailed") :
       block.pending ? t("thread.gatewayToolRunning") : t("thread.gatewayToolCompleted")
-    const detail = block.text || cloudToolArguments(block.args)
+    const locale = getLocale()
+    const display = getFofaToolDisplay(name)
+    const raw = block.args ?? ""
+    const input = display ? undefined : gatewayToolPublicInput(raw)
+    const detail = display ? gatewayToolQuery(raw, display, locale) : block.text
+    const title = [display?.title[locale] ?? name, detail, input?.inline, status].filter(Boolean).join(" · ")
     const failure = block.failed && (block.errorMessage || block.errorCode)
     return (
       <div role="status" className="min-w-0 break-words text-xs text-muted-foreground">
-        <span>{name} · {status}</span>
-        {detail ? <span className="block break-words">{detail}</span> : null}
+        <span className="whitespace-pre-wrap wrap-anywhere">{title}</span>
         {failure ? <span className="block break-words text-destructive">{failure}</span> : null}
+        {input?.expanded && (
+          <details>
+            <summary className="cursor-pointer">{t("thread.gatewayToolInput")}</summary>
+            <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2">{input.expanded}</pre>
+          </details>
+        )}
       </div>
     )
   }
+  const summary = toolChipSummary(block)
+  const body = packedBody(block)
   return (
     <div className="min-w-0 max-w-full">
       <button

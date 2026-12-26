@@ -348,6 +348,7 @@ export const zh: Record<MessageKey, string> = {
   "thread.gatewayToolAnalyzing": "正在分析请求",
   "thread.gatewayToolUsingTools": "正在使用工具",
   "thread.gatewayToolReviewingResults": "正在整理结果",
+  "thread.gatewayToolInput": "工具输入",
   "thread.gatewayToolRunning": "进行中",
   "thread.gatewayToolCompleted": "已完成",
   "thread.gatewayToolFailed": "失败",

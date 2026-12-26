@@ -41,6 +41,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Paired and direct phone chats now show Gateway tool names, public values and
+  status together as on desktop. Short progress messages omit the field name.
+  Longer public inputs can be expanded without rounding large identifiers.
+
 - C-038 now quotes `F-120` and records implementation evidence, so documentation
   checks accept the project-description contract.
 
