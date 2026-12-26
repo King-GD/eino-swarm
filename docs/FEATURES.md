@@ -513,7 +513,7 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-182 Generate images in chat
 
 - PC recovery verifies the saved media before confirming an interrupted image operation. Missing or mismatched output is not generated again automatically. New PC images also carry a digest checked on download and paired reads.
-- PC desktop, Web, paired phone and phone-direct chat support a natural-language image request through `generate_image` or a text-only `/image` command. The selected account source needs an authorized image model and the `images` endpoint. A generation card shows pending, completed, stopped or failed state. A completed result supports preview, export and history. 入口：聊天输入框。关联契约：`C-051`。实现证据：`internal/engine/image_generation_http_test.go`、`frontend/e2e/generated-image.spec.ts`、`mobile/e2e/direct-image-generation.spec.ts`。
+- PC desktop, Web, paired phone and phone-direct chat support a natural-language image request through `generate_image` or a text-only `/image` command. Desktop, Web and paired phone users can request separate images together in ordinary chat. The selected account source needs an authorized image model and the `images` endpoint. A generation card shows pending, completed, stopped or failed state. A completed result supports preview, export and history. 入口：聊天输入框。关联契约：`C-051`。实现证据：`internal/engine/image_generation_http_test.go`、`frontend/e2e/generated-image.spec.ts`、`mobile/e2e/direct-image-generation.spec.ts`。
 
 ### F-190 Desktop updates
 

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -53,6 +54,37 @@ func imageFixturePNG(t *testing.T) []byte {
 func newImageFixture(t *testing.T, dataDir string, pixels []byte, delay time.Duration) (*engine.Engine, *server.Server) {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/client/desktop/v1/chat/completions" && os.Getenv("ZWAI_IMAGE_BROWSER_FIXTURE") != "" {
+			var req struct {
+				Stream   bool
+				Tools    []struct{ Function struct{ Name string } }
+				Messages []struct{ Role, Content string }
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) == 0 {
+				t.Errorf("invalid chat request: %v", err)
+				http.Error(w, "invalid chat request", http.StatusBadRequest)
+				return
+			}
+			if strings.HasPrefix(req.Messages[0].Content, "## Schedule answer claims") {
+				slashReply(w, req.Stream, map[string]any{"content": `{"claims":[]}`}, "stop")
+				return
+			}
+			manager := false
+			for _, tool := range req.Tools {
+				manager = manager || tool.Function.Name == "generate_image"
+			}
+			if !manager || req.Messages[len(req.Messages)-1].Role == "tool" {
+				slashReply(w, req.Stream, map[string]any{"content": "Finished."}, "stop")
+				return
+			}
+			var calls []any
+			for i := range 4 {
+				calls = append(calls, map[string]any{"index": i, "id": fmt.Sprintf("card-%d", i), "type": "function",
+					"function": map[string]any{"name": "generate_image", "arguments": fmt.Sprintf(`{"prompt":"pattern %d"}`, i)}})
+			}
+			slashReply(w, req.Stream, map[string]any{"role": "assistant", "tool_calls": calls}, "tool_calls")
+			return
+		}
 		if r.Method != http.MethodPost || r.URL.Path != "/client/desktop/v1/images/generations" ||
 			r.Header.Get("Authorization") != "Bearer fixture-image-token" {
 			t.Errorf("unexpected image gateway request %s %s", r.Method, r.URL.Path)
@@ -83,6 +115,9 @@ func newImageFixture(t *testing.T, dataDir string, pixels []byte, delay time.Dur
 	if err := cfg.Update(func(c *config.Config) error {
 		c.Product.Mode = config.ProductModeLocal
 		c.UI.WelcomeDismissed = true
+		c.Swarm.AutoTitle = false
+		c.Swarm.ComposerPredictions = false
+		c.Memory.AutoReview = false
 		c.Models.Bindings = map[string]map[string]config.ModelRef{
 			config.ProductModeLocal: {"conversation": {ProviderID: imageFixtureSource, Model: "dialog-fixture"}},
 		}

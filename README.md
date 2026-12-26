@@ -19,8 +19,9 @@ use it as the source for a relationship. A project task can merge its
 findings into the project graph. See
 [Work graph](docs/GRAPH.md).
 Paste or drop an image to send its original bytes with your message to the conversation model.
-With an authorized gateway image model, ask chat to draw or type `/image`
-followed by a description. Open or save the finished image from the conversation.
+With an authorized gateway image model, ask chat for separate images in one
+message or type `/image` followed by a description for a single image.
+Open or save each finished image from the conversation.
 In the desktop and Web transcript, scroll up for earlier messages and open
 older work folds to read their details. See [Using zwai](docs/USAGE.md).
 

@@ -80,7 +80,7 @@ type runtime struct {
 	mcpRegistry      *swarm.Registry
 	mcpExecution     *mcpclient.Execution
 	workerAccounting *workerAccounting
-	imageCallID      string // owned by the current turn; guarded by mu
+	imageAttempts    map[string]*imageAttempt // owned by the current turn; guarded by mu
 	imageOnly        bool
 }
 
@@ -103,7 +103,7 @@ func (rt *runtime) release(cancel context.CancelFunc, idle chan struct{}, turnID
 	rt.running = false
 	rt.cancel = nil
 	rt.reg = nil
-	rt.imageCallID = ""
+	rt.imageAttempts = nil
 	rt.imageOnly = false
 	if rt.parked == nil {
 		rt.workerAccounting = nil
@@ -220,7 +220,7 @@ func (rt *runtime) occupyRuntimeLocked(reg *swarm.Registry, cancel context.Cance
 	rt.ask, rt.askStash, rt.askStashCallID, rt.askCompletedCallID = nil, nil, "", ""
 	rt.acceptedAsk, rt.acceptedContinue = nil, nil
 	rt.userStopped = false
-	rt.imageCallID = ""
+	rt.imageAttempts = nil
 	rt.imageOnly = false
 	rt.planImplement = false
 	rt.engine.noteTurnOccupied(rt.threadID)

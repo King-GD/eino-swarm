@@ -6,13 +6,26 @@ const name = "generated-image.png"
 const id = "img_2040"
 const path = "outputs/landscape.png"
 
-function enabled() {
-  return new URLSearchParams(location.search).get("images") === "1"
+function imageMode() {
+  return new URLSearchParams(location.search).get("images")
 }
 
+const batch = Array.from({ length: 4 }, (_, i) => id + "_" + i)
+
 export function mockGeneratedImageTurn(text: string): Step[] | undefined {
-  if (!enabled() || parseSlashSubmit(text)?.id !== "image") return
   const turnID = crypto.randomUUID()
+  if (imageMode() === "batch") {
+    return [
+      { kind: "user_message", turnID, text },
+      ...batch.map(callID => ({ kind: "image_generation", turnID, callID, text: "running" })),
+      ...batch.slice().reverse().map(callID => ({
+        kind: "image_generation", turnID, callID, text: "completed",
+        generatedImage: { id: callID, name, mime: "image/png", width: 1200, height: 800 },
+      })),
+      { kind: "done", turnID },
+    ]
+  }
+  if (imageMode() !== "1" || parseSlashSubmit(text)?.id !== "image") return
   const callID = turnID
   return [
     { kind: "user_message", turnID, text },
@@ -23,7 +36,7 @@ export function mockGeneratedImageTurn(text: string): Step[] | undefined {
 }
 
 export async function mockGeneratedImageChunk(imageId: string | undefined, before: number) {
-  if (!enabled() || imageId !== id) return
+  if (!imageId || !(imageMode() === "batch" ? batch.includes(imageId) : imageMode() === "1" && imageId === id)) return
   const chunk = await mockFileChunk(mockOutputFiles(), path, before)
-  if (chunk) return { ...chunk, path: id, name }
+  if (chunk) return { ...chunk, path: imageId, name }
 }

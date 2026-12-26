@@ -64,7 +64,10 @@ from that turn. Earlier turns stay visible. The paired PC must support failed-tu
 
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized
-gateway image source. The paired PC owns its generation. Direct Chat sends
+gateway image source. In a paired PC conversation, describe separate images
+in an ordinary message for up to eight distinct generation attempts. Each can
+be billed separately. The `/image` command and direct Chat each generate one
+image per message. The paired PC owns its generation. Direct Chat sends
 using this phone's account and saves the pixels on this device. Tap the finished
 image to enlarge it or use the save action to export the original file.
 
