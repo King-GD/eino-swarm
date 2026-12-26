@@ -42,4 +42,11 @@ describe("workbench stylesheets", () => {
     expect(fofaLight).toMatch(/--sidebar:\s*[^;]+;/)
     expect(fofaLight).not.toMatch(/--sidebar:\s*0 0% 100%;/)
   })
+
+  // The welcome composer must inherit --ui-font-size from contentTypeClass so
+  // switching between welcome, thread, and Settings font sizes never jumps.
+  it("does not hardcode a welcome-only font-size override on composer-input", () => {
+    const css = sheets[0][1]
+    expect(css).not.toMatch(/\[data-slot=composer-input\][^{]*\{[^}]*font-size\s*:/)
+  })
 })
