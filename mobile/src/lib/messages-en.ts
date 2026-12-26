@@ -325,6 +325,7 @@ export const en = {
   "thread.gatewayToolAnalyzing": "Analyzing request",
   "thread.gatewayToolUsingTools": "Using tools",
   "thread.gatewayToolReviewingResults": "Reviewing results",
+  "thread.gatewayToolInput": "Tool input",
   "thread.gatewayToolRunning": "In progress",
   "thread.gatewayToolCompleted": "Completed",
   "thread.gatewayToolFailed": "Failed",

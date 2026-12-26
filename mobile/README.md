@@ -324,6 +324,11 @@ User center does not offer another server address.
 
 When the third-party Gateway publishes a child's activity, both direct and
 paired chats show its expandable thought, tools and answer under that child.
+Gateway tool rows use the same titles and public parameter templates as the PC.
+Each row shows the tool, available detail and status together, with failures
+below. For tools without a template mapping, a short progress message appears
+without its field name. Tap **Tool input / 工具输入** to see longer, multiline
+or multi-field public inputs.
 
 Open **User center → Web tools** from the menu or the settings icon in an open
 LOCAL conversation after the account is authorized. A signed-out User center

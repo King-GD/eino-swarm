@@ -11512,8 +11512,11 @@ visible lifecycle while the request is held and after the transcript reloads.
 It checks localized FOFA titles and query templates, preserved failure details,
 title-and-status-only account/audit cards without parameters, and expandable public input on an unmapped tool.
 Unit and component tests (`frontend/src/lib/cloud-tool-arguments.test.ts` and `frontend/src/components/app/cloud-tool-notice.test.tsx`) cover raw parameter fallback, missing parameters, and title-only aliases. The
-signed-in phone browser path is covered by the gateway tool cards case in
-`mobile/e2e/phone-account-mode.spec.ts`.
+paired and direct phone cases in `mobile/e2e/reasoning-fold.spec.ts` and
+`mobile/e2e/phone-account-mode.spec.ts` check
+inline progress, mapped public parameters, failure details and folded inputs.
+`mobile/src/lib/gateway-tool-events.test.ts` checks exact digits and boundaries
+of the opted-in input object in a direct stream.
 The desktop case toggles both live delegation trees with one click and reopens their
 records from elapsed time after completion and reload.
 The parallel delegation cases in these desktop and phone specs check separate
