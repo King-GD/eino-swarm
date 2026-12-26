@@ -39,7 +39,7 @@ export function appendGatewayAgentText(agent: GatewayAgentText | undefined, sche
 }
 
 export function gatewayToolObserver(emit: (tool: CloudToolEvent) => void): (data: string) => void {
-  const calls = new Map<string, { activity: CloudToolEvent; description: string } | null>()
+  const calls = new Map<string, { activity: CloudToolEvent; description: string; message?: string } | null>()
   let requestID = ""
   let order = 0
   return (data) => {
@@ -69,17 +69,18 @@ export function gatewayToolObserver(emit: (tool: CloudToolEvent) => void): (data
     const { activity: call, description } = previous
     if (event.kind === "lifecycle" && ["failed", "cancelled", "completed"].includes(event.status)) {
       calls.set(event.call_id, null)
-      emit({ ...call, status: event.status, text: call.args ? call.text : description,
+      emit({ ...call, status: event.status, text: previous.message || description,
         ...gatewayToolFailure(event.status, event.error_code, event.message) })
       return
     }
     if (event.kind !== "data" || event.status !== "running") return
     let update: CloudToolEvent
     if (event.schema === "tool_arguments.v2" && event.default_display === true && event.data && typeof event.data === "object" && !Array.isArray(event.data)) {
-      const args = JSON.stringify(event.data)
-      if (args.length > 8 << 10) return
+      const args = publicArgumentObject(data)
+      if (!args || args.length > 8 << 10) return
       const message = publicLabel(event.message)
-      update = { ...call, args, text: message }
+      previous.message = message
+      update = { ...call, args, text: message || description }
     } else if (event.schema === "agent_progress.v2") {
       const text = gatewayToolStage(event.data?.stage)
       if (!text) return
@@ -89,7 +90,7 @@ export function gatewayToolObserver(emit: (tool: CloudToolEvent) => void): (data
       if (!gatewayAgent) return
       update = { ...call, gatewayAgent }
     }
-    calls.set(event.call_id, { activity: update, description })
+    previous.activity = update
     emit(update)
   }
 }
@@ -100,4 +101,28 @@ function identity(value: unknown): value is string {
 
 function publicLabel(value: unknown): string {
   return typeof value === "string" && value.length <= 512 && !/[\u0000-\u001f\u007f]/u.test(value) ? value : ""
+}
+
+// The frame has already passed JSON.parse and the public tool_arguments.v2
+// checks. Slice only its top-level data object so large IDs keep their digits.
+// Skip quoted strings as a whole, including escaped quotes and braces.
+function publicArgumentObject(frame: string): string | undefined {
+  let depth = 0
+  let start: number | undefined
+  let raw: string | undefined
+  for (const match of frame.matchAll(/"(?:[^"\\]|\\.)*"|[[\]{}]/g)) {
+    const token = match[0]
+    if (token.startsWith('"')) {
+      if (depth === 1 && JSON.parse(token) === "data") {
+        const prefix = /^\s*:\s*(?=\{)/.exec(frame.slice(match.index! + token.length))
+        if (prefix) start = match.index! + token.length + prefix[0].length
+      }
+    } else if (token === "[" || token === "{") {
+      depth++
+    } else if (--depth === 1 && start !== undefined) {
+      raw = frame.slice(start, match.index! + 1)
+      start = undefined
+    }
+  }
+  return raw
 }

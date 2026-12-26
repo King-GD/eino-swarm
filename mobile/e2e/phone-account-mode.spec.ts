@@ -303,7 +303,7 @@ test("Account direct chat animates live reasoning in a single collapsed row", as
   }
 })
 
-test("Account gateway tool cards show concise approved parameters beside an alias-only call", async ({ page }, info) => {
+test("Account gateway tool cards fold multiple inputs and display public values beside their tool", async ({ page }, info) => {
   await hiddenGateway(page, false, "responses", true)
   await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [
     { id: "conversation", model_type: "chat" },
@@ -323,6 +323,18 @@ test("Account gateway tool cards show concise approved parameters beside an alia
       }),
       activity("lookup", "备案查询", lifecycle("completed")),
       activity("review", "记录核验", lifecycle("completed")),
+      activity("check", "结果检查", lifecycle("started")),
+      activity("check", "结果检查", {
+        kind: "data", status: "running", schema: "tool_arguments.v2", default_display: true,
+        data: { progress_message: "核对日期" },
+      }),
+      activity("check", "结果检查", lifecycle("completed")),
+      activity("company", "data_005", lifecycle("started")),
+      activity("company", "data_005", {
+        kind: "data", status: "running", schema: "tool_arguments.v2", default_display: true,
+        data: { value: "example.org", extra: "omit-this" },
+      }),
+      activity("company", "data_005", lifecycle("completed")),
       { type: "response.output_text.delta", delta: "查询完成" },
       { type: "response.completed", response: { id: "reply-tool-fixture", status: "completed", output: [] } },
     ]
@@ -342,11 +354,14 @@ test("Account gateway tool cards show concise approved parameters beside an alia
   await expect(transcript.getByText("备案查询 · 已完成")).toHaveCount(0)
   await process.click()
   const lookup = transcript.getByRole("status").filter({ hasText: "备案查询 · 已完成" })
-  const review = transcript.getByRole("status").filter({ hasText: "记录核验 · 已完成" })
-  await expect(lookup.getByText("company: 示例公司 · region: 示例地区", { exact: true })).toBeVisible()
-  await expect(lookup).not.toContainText(/limit|\{/)
-  await expect(review).toContainText("核验已授权资料")
-  await expect(review).not.toContainText(/company|\{/)
+  await expect(transcript.getByText("记录核验 · 核验已授权资料 · 已完成")).toBeVisible()
+  await expect(transcript.getByText("结果检查 · 核对日期 · 已完成")).toBeVisible()
+  await expect(transcript.getByText("核对备案信息 · 查询 example.org 的 ICP 备案 · 已完成")).toBeVisible()
+  await expect(transcript).not.toContainText(/progress_message|omit-this|data_005/)
+  await expect(lookup.locator("pre")).not.toBeVisible()
+  await lookup.getByText("工具输入").click()
+  await expect(lookup.locator("pre")).toBeVisible()
+  await expect(lookup.locator("pre")).toHaveText('{"company":"示例公司","limit":20,"region":"示例地区"}')
   await expect(transcript.getByText("查询完成", { exact: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath("cloud-tool-cards.png"), animations: "disabled" })
 })
@@ -418,9 +433,8 @@ test("Account gateway separates parallel delegated thoughts, tools and answers a
     const second = delegates.filter({ hasText: "比对摘要" })
     await expect(first.locator("em")).toHaveText("先调取原始记录")
     expect(await first.evaluate((group) => Array.from(group.querySelectorAll("em, [role=status] > span:first-child, strong"), node => node.textContent)))
-      .toEqual(["资料核验 · 已完成", "先调取原始记录", "查找原始记录 · 失败", "第一份回复"])
-    const failedLookup = first.getByRole("status").filter({ hasText: "查找原始记录 · 失败" })
-    await expect(failedLookup.getByText("核对已授权记录", { exact: true })).toBeVisible()
+      .toEqual(["资料核验 · 已完成", "先调取原始记录", "查找原始记录 · 核对已授权记录 · reference: 示例记录 · 失败", "第一份回复"])
+    const failedLookup = first.getByRole("status").filter({ hasText: "查找原始记录 · 核对已授权记录 · reference: 示例记录 · 失败" })
     await expect(failedLookup.getByText("The tool service did not respond within 30 seconds.", { exact: true })).toBeVisible()
     for (const [child, answer, thought] of [[first, "第一份回复", "核对第一份资料"], [second, "第二份回复", "核对第二份资料"]] as const) {
       await expect(child.getByRole("status").filter({ hasText: "资料核验 · 已完成" })).toBeVisible()

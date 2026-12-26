@@ -31,3 +31,29 @@ test("a paired image replaces its live card and reopens from PC history", async 
   await expect(picture).toBeInViewport({ ratio: 0.9 })
   await page.screenshot({ path: info.outputPath("paired-reopened.png") })
 })
+
+test("paired images finish out of order and all reopen in the same turn", async ({ page }) => {
+  await page.goto("/?mock=1&tick=100&images=batch")
+  const back = page.getByRole("button", { name: "返回", exact: true })
+  const open = page.getByTestId("project-stack").getByRole("button", { name: "打开 Sweep the unused exports", exact: true })
+  await back.click()
+  await open.click()
+  await page.getByLabel("消息", { exact: true }).fill("Generate separate patterns.")
+  await page.locator("form").getByRole("button", { name: "发送", exact: true }).click()
+  const cards = page.getByTestId("generated-image-result")
+  async function checkPictures() {
+    await expect(cards).toHaveCount(4)
+    for (let i = 3; i >= 0; i--) {
+      const card = cards.nth(i)
+      await expect(card).toHaveAttribute("data-status", "completed")
+      await card.scrollIntoViewIfNeeded()
+      const picture = card.getByAltText("生成的图片")
+      await expect(picture).toBeVisible()
+      await expect.poll(() => picture.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([1200, 800])
+    }
+  }
+  await checkPictures()
+  await back.click()
+  await open.click()
+  await checkPictures()
+})

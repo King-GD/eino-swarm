@@ -127,3 +127,21 @@ test("finishing a turn folds intermediate text and both tool groups together, in
     }
   }
 })
+
+test("Paired gateway tool cards combine the public value and status in live and completed history", async ({ page }, info) => {
+  await page.goto("/?mock=1&tick=0&history=gateway-tools")
+  const transcript = page.getByTestId("transcript")
+  for (const phase of ["live", "history"]) {
+    if (phase === "history") {
+      await page.getByRole("button", { name: "返回", exact: true }).click()
+      await page.getByRole("button", { name: "打开 Sweep the unused exports", exact: true }).click()
+      await transcript.getByRole("button", { name: "执行过程", expanded: false }).click()
+    }
+    await expect(transcript.getByText("记录检索 · 核对更新时间 · 已完成", { exact: true })).toBeVisible()
+    const failed = transcript.getByRole("status").filter({ hasText: "记录检索 · 核对历史记录 · 失败" })
+    await expect(failed.getByText("Input rejected")).toBeVisible()
+    await expect(transcript.getByText("核对备案信息 · 查询 example.org 的 ICP 备案 · 已完成")).toBeVisible()
+    await expect(transcript).not.toContainText(/progress_message|omit-this|data_005/)
+    await page.screenshot({ path: info.outputPath("paired-tools-" + phase + ".png"), animations: "disabled" })
+  }
+})

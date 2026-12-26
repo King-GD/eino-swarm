@@ -44,6 +44,14 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The composer tools menu list now uses the app's thin scrollbar styling instead
   of the unstyled native scrollbar.
 
+- Desktop, Web and paired phone conversations can generate several distinct
+  images in one request. Each card keeps its own result across reconnection
+  and engine recovery.
+
+- Paired and direct phone chats now show Gateway tool names, public values and
+  status together as on desktop. Short progress messages omit the field name.
+  Longer public inputs can be expanded without rounding large identifiers.
+
 - C-038 now quotes `F-120` and records implementation evidence, so documentation
   checks accept the project-description contract.
 
