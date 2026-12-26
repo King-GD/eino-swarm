@@ -1206,8 +1206,11 @@ manual selection, and `saveLink(..., false)` leaves the active PC and its last
 thread unchanged. PC lists retain offline entries after online entries.
 
 Chat image generation is a gateway role adapter. The processor resolves the
-authorized image model and sends one nonstreaming request. The `generate_image`
-manager tool and leading `/image` command share that engine path. Stages are
+authorized image model and sends one nonstreaming request per image. The
+`generate_image` manager tool and leading `/image` command share that engine
+path. The manager can make separate calls within the same interactive turn.
+The runtime retains admitted call IDs, trimmed prompts and pending state until
+release. A recovered turn with image receipts cannot dispatch again. Stages are
 stored by the original turn and call. A completed stage publishes the media
 reference after the validated original bytes are saved under the thread's input
 tree. New references include a SHA-256 digest of the encoded bytes. Recovery

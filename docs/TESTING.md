@@ -2269,7 +2269,9 @@ replaced and mismatched media. `internal/server/generated_images_test.go` checks
 the saved digest and refuses a same-size PNG substitution over HTTP and paired RPC.
 
 `internal/engine/image_generation_http_test.go` exercises an actual Registry
-tool call and the direct command. The restart fixture routes the post-turn
+tool call and the direct command. `internal/engine/image_batch_test.go` checks
+multiple calls in one response and across responses, verifies the original
+bytes per call and covers interrupted batches with mixed outcomes. The restart fixture routes the post-turn
 session briefing separately and verifies that the resumed manager receives the
 original unknown image receipt without another generation request.
 `internal/server/generated_images_test.go`
