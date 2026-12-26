@@ -6,6 +6,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Changed
+
+- Center the existing introduction in the side chat empty state while keeping the title in the panel header.
+
 ### Added
 
 - Project editors on desktop, Web and paired phones can review agent proposals
