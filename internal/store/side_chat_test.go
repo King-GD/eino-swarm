@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
+
+	"gorm.io/gorm"
 )
 
 func TestSideChatHistorySurvivesReloadAndThreadDeletion(t *testing.T) {
@@ -29,6 +32,93 @@ func TestSideChatHistorySurvivesReloadAndThreadDeletion(t *testing.T) {
 	}
 	if _, err := s.SideChatHistory(th.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted thread still exposed side chat: %v", err)
+	}
+	if err := s.AppendSideChatExchange(th.ID, SideChatExchange{Question: "late", Answer: "late"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("append after delete: %v", err)
+	}
+	var leftover int64
+	if err := s.db.Table("side_chats").Where("thread_id = ?", th.ID).Count(&leftover).Error; err != nil {
+		t.Fatal(err)
+	}
+	if leftover != 0 {
+		t.Fatalf("%d side chat rows outlived the deleted conversation", leftover)
+	}
+}
+
+func TestAppendSideChatDoesNotRecreateADeletedConversation(t *testing.T) {
+	s := open(t)
+	th := mustThread(t, s)
+	if err := s.AppendSideChatExchange(th.ID, SideChatExchange{Question: "What remains?", Answer: "The recorded finding."}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteThread(th.ID); err != nil {
+		t.Fatal(err)
+	}
+	err := s.db.Create(&SideChatRow{ThreadID: th.ID, Exchanges: `[{"question":"late","answer":"late"}]`}).Error
+	if !errors.Is(s.threadWriteErr(th.ID, err), ErrNotFound) {
+		t.Fatalf("insert after delete: %v", err)
+	}
+	var leftover int64
+	if err := s.db.Table("side_chats").Where("thread_id = ?", th.ID).Count(&leftover).Error; err != nil {
+		t.Fatal(err)
+	}
+	if leftover != 0 {
+		t.Fatalf("%d side chat rows were recreated after deletion", leftover)
+	}
+}
+
+func TestAppendSideChatChecksOwnershipInsideTheWrite(t *testing.T) {
+	s := open(t)
+	th := mustThread(t, s)
+	var deleting atomic.Bool
+	callback := "sidechat:delete-after-thread-read"
+	if err := s.db.Callback().Query().After("gorm:query").Register(callback, func(tx *gorm.DB) {
+		if tx.Statement.Schema == nil || tx.Statement.Schema.Table != "threads" {
+			return
+		}
+		if !deleting.CompareAndSwap(false, true) {
+			return
+		}
+		if err := s.DeleteThread(th.ID); err != nil {
+			t.Errorf("delete during append: %v", err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.db.Callback().Query().Remove(callback) })
+	if err := s.AppendSideChatExchange(th.ID, SideChatExchange{Question: "late", Answer: "late"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("append raced with delete: %v", err)
+	}
+	var leftover int64
+	if err := s.db.Table("side_chats").Where("thread_id = ?", th.ID).Count(&leftover).Error; err != nil {
+		t.Fatal(err)
+	}
+	if leftover != 0 {
+		t.Fatalf("%d side chat rows were written after the conversation was deleted", leftover)
+	}
+}
+
+func TestAppendSideChatReportsAThreadReadFailure(t *testing.T) {
+	s := open(t)
+	th := mustThread(t, s)
+	var broken atomic.Bool
+	callback := "sidechat:break-thread-read"
+	if err := s.db.Callback().Query().After("gorm:query").Register(callback, func(tx *gorm.DB) {
+		if tx.Statement.Schema == nil || tx.Statement.Schema.Table != "threads" {
+			return
+		}
+		if !broken.CompareAndSwap(false, true) {
+			return
+		}
+		if err := s.db.Exec("ALTER TABLE threads RENAME TO threads_gone").Error; err != nil {
+			t.Errorf("break threads table: %v", err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.db.Callback().Query().Remove(callback) })
+	if err := s.AppendSideChatExchange(th.ID, SideChatExchange{Question: "q", Answer: "a"}); err == nil {
+		t.Fatal("append treated a missing threads table as a saved side chat")
 	}
 }
 

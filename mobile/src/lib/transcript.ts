@@ -230,7 +230,7 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
         activityOrder: existing?.activityOrder ?? ev.seq,
         toolName: event.tool_name, text: gatewayToolStage(event.stage) ||
           (typeof event.message === "string" && event.message) ||
-          (typeof event.arguments !== "string" && typeof event.description === "string" ? event.description : ""),
+          (typeof event.description === "string" ? event.description : ""),
         args: typeof event.arguments === "string" ? event.arguments : undefined,
         pending: event.status === "started" || event.status === "running", failed: event.status === "failed", cancelled: event.status === "cancelled",
         ...gatewayToolFailure(event.status, event.error_code, event.error_message),

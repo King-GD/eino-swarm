@@ -346,7 +346,7 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-147 Task side chat
 
 - 入口：桌面／Web 会话标题栏的侧聊按钮、在主输入框提交 `/side [问题]`，或在对话记录中选中文字后点击「在侧聊中提问」。带问题的命令预填侧聊输入框，由用户单独发送。
-- 输入与输出：拖动面板左边界可调整宽度，聚焦边界后也可用左右键调整。侧聊读取当前任务的近期记录、项目笔记和技能索引，资料够用时直接流式回答。缺少必要资料时，模型可一次请求最多四项只读查找，包括搜索本任务记录与打开已记录的技能，再用查找结果回答原问题。查找前如果已有临时正文，最终回复会从第一段开始替换它。支持连续问答，模型默认跟随任务，也可单独切换。未指定推理强度时，侧聊优先使用模型声明支持的关闭思考模式。每个会话固定一份侧聊。关闭面板只隐藏它，再次打开或切回该会话会恢复已完成问答；重新加载后也会从保存记录恢复。发送失败可在面板内重试，取消等待不会停止主任务。切换会话不会中止仍在等待的侧聊回复。
+- 输入与输出：拖动面板左边界可调整宽度，聚焦边界后也可用左右键调整。侧聊读取当前任务的近期记录、项目笔记和技能索引，资料够用时直接流式回答。缺少必要资料时，模型可一次请求最多四项只读查找，包括搜索本任务记录与打开已记录的技能，再用查找结果回答原问题。查找前如果已有临时正文，最终回复会从第一段开始替换它。支持连续问答，模型默认跟随任务，也可单独切换。未指定推理强度时，侧聊优先使用模型声明支持的关闭思考模式。每个会话固定一份侧聊。关闭面板只隐藏它，再次打开或切回该会话会恢复已完成问答；重新加载后也会从保存记录恢复。本地答复先完成时仍合并随后返回的已保存历史。发送失败可在面板内重试，取消等待不会停止主任务。切换会话不会中止仍在等待的侧聊回复。等待中的问题不会被关闭面板后新提交的 `/side` 覆盖。
 - 前置条件：需要已有会话和可用的模型。关联契约 `C-042`。实现证据： `frontend/e2e/side-chat.spec.ts`，HTTP 流式交付与隔离见 `internal/server/side_chat_http_test.go`。
 - 配对手机可从任务标题栏打开「任务侧聊」，也可选中文字后点「引用到侧聊」。侧面板沿用任务模型，主输入框保留当时的草稿。点「取消侧聊回复」保留可编辑的问题。关闭后再打开同一任务会恢复已完成问答。断线后同一任务内已经完成的问答继续显示，未完成的回复由用户在重连后手动重发。验证见 `internal/remote/side_chat_test.go` 和 `mobile/e2e/side-chat.spec.ts`。
 
@@ -476,7 +476,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-175 Provider cloud built-in tools
 
-- 桌面和 Web 聊天按 Gateway 发布的 FOFA 工具别名显示中英文标题和查询说明，或直接显示配置对应的公开参数值。无参数时只保留标题、状态和可用的失败原因。所有未配置参数的映射别名（含账号/审计类及子 Agent 公开别名）仅保留标题与状态（及可用失败原因），不展示参数行或折叠工具输入。未配置的别名显示 Gateway 发布的公开文案和参数。手机继续使用 Gateway 的公开工具名、状态和说明。完成、失败或取消时更新原行，PC Trace 保留各次状态。关联 `C-030`。证据见 `frontend/src/lib/fofa-tool-display-config.ts`、`frontend/src/lib/cloud-tool-arguments.test.ts`、`frontend/e2e/gateway-tool-events.spec.ts`。
+- 桌面、Web、配对手机和手机直聊按 Gateway 发布的 FOFA 工具别名显示中英文标题和查询说明，或直接显示配置对应的公开参数值。无参数时只保留标题、状态和可用的失败原因。所有未配置参数的映射别名（含账号/审计类及子 Agent 公开别名）仅保留标题与状态（及可用失败原因），不展示参数行或折叠工具输入。未配置的别名显示 Gateway 发布的公开文案和参数。单个简短的 `progress_message` 直接显示内容，其他单个简短参数保留字段名。较长、多行或多字段输入可展开查看。完成、失败或取消时更新原行，PC Trace 保留各次状态。关联 `C-030`。证据见 `frontend/src/lib/fofa-tool-display-config.ts`、`frontend/src/lib/cloud-tool-arguments.test.ts`、`frontend/e2e/gateway-tool-events.spec.ts`、`mobile/e2e/phone-account-mode.spec.ts`、`mobile/e2e/reasoning-fold.spec.ts`。
 - 第三方接入的对话通过已协商的网关 v2 事件展示子智能体。桌面、Web、配对及独立手机按调用显示公开思考、实际工具活动和 Markdown 回答，支持同名并行调用和历史重开。关联 `C-030`。验证见 `frontend/e2e/gateway-tool-events.spec.ts`、`mobile/e2e/phone-account-mode.spec.ts` 和 `mobile/src/lib/transcript.test.ts`。
 
 - 目的：让支持 Responses 的 provider 在云端执行自带工具；使用者：PC 用户及 API 配置管理者；入口：Settings → Models 的 provider API 模式和工具 JSON、`PUT /api/settings`、`config.yaml`；输入：`api_mode` 和 `builtin_tools`，工具对象包含唯一非空 `type` 及服务商参数；输出：云端工具与本地函数工具共同供模型选择，流式回答含可点击来源，同 turn 的 `builtin_tool` Trace 回执；前置条件：端点、模型及所配置工具支持 Responses；失败表现：无效配置拒绝且保留草稿，服务端拒绝或流错误沿现有模型错误通道显示；关联契约：`C-030`、`C-009`、`C-012`；实现证据：`internal/config/provider_tools.go`、`internal/provider/responses.go`、`internal/engine/builtin_tools.go`、`frontend/src/components/app/model-settings.tsx`；验证：`internal/config/provider_tools_test.go`、`internal/server/settings_provider_tools_test.go`、`internal/engine/builtin_tools_test.go`、`frontend/e2e/builtin-tools.spec.ts`。
@@ -513,7 +513,7 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-182 Generate images in chat
 
 - PC recovery verifies the saved media before confirming an interrupted image operation. Missing or mismatched output is not generated again automatically. New PC images also carry a digest checked on download and paired reads.
-- PC desktop, Web, paired phone and phone-direct chat support a natural-language image request through `generate_image` or a text-only `/image` command. The selected account source needs an authorized image model and the `images` endpoint. A generation card shows pending, completed, stopped or failed state. A completed result supports preview, export and history. 入口：聊天输入框。关联契约：`C-051`。实现证据：`internal/engine/image_generation_http_test.go`、`frontend/e2e/generated-image.spec.ts`、`mobile/e2e/direct-image-generation.spec.ts`。
+- PC desktop, Web, paired phone and phone-direct chat support a natural-language image request through `generate_image` or a text-only `/image` command. Desktop, Web and paired phone users can request separate images together in ordinary chat. The selected account source needs an authorized image model and the `images` endpoint. A generation card shows pending, completed, stopped or failed state. A completed result supports preview, export and history. 入口：聊天输入框。关联契约：`C-051`。实现证据：`internal/engine/image_generation_http_test.go`、`frontend/e2e/generated-image.spec.ts`、`mobile/e2e/direct-image-generation.spec.ts`。
 
 ### F-190 Desktop updates
 

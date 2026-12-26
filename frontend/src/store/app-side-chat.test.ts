@@ -99,6 +99,64 @@ it("reloads a conversation's saved side chat after the in-memory session is gone
   })
 })
 
+it("still loads saved side chat when a local answer arrives before history", async () => {
+  let finishHistory!: (rows: { question: string; answer: string }[]) => void
+  const history = new Promise<{ question: string; answer: string }[]>((resolve) => { finishHistory = resolve })
+  const { api } = await import("@/lib/api")
+  vi.spyOn(api, "sideChat").mockReturnValue(history)
+  vi.spyOn(api, "askSideChat").mockResolvedValue({ answer: "Local answer" })
+
+  useSideChat.getState().open("th_hydrate", { question: "What remains?" })
+  await useSideChat.getState().ask()
+  expect(useSideChat.getState().session?.exchanges).toEqual([
+    { question: "What remains?", answer: "Local answer" },
+  ])
+  finishHistory([{ question: "Earlier?", answer: "Saved finding." }])
+  await vi.waitFor(() => {
+    expect(useSideChat.getState().session?.exchanges).toEqual([
+      { question: "Earlier?", answer: "Saved finding." },
+      { question: "What remains?", answer: "Local answer" },
+    ])
+  })
+})
+
+it("retries saved side chat after the first history request fails", async () => {
+  const { api } = await import("@/lib/api")
+  vi.spyOn(api, "sideChat")
+    .mockRejectedValueOnce(new Error("history unavailable"))
+    .mockResolvedValueOnce([{ question: "What remains?", answer: "The recorded finding." }])
+
+  useSideChat.getState().open("th_retry")
+  await vi.waitFor(() => expect(api.sideChat).toHaveBeenCalledTimes(1))
+  expect(useSideChat.getState().session?.exchanges).toEqual([])
+  useSideChat.getState().close()
+  useSideChat.getState().open("th_retry")
+  await vi.waitFor(() => {
+    expect(useSideChat.getState().session?.exchanges).toEqual([
+      { question: "What remains?", answer: "The recorded finding." },
+    ])
+  })
+})
+
+it("does not replace a hidden pending side question with a new supplied question", async () => {
+  let finish!: (value: { answer: string }) => void
+  const pending = new Promise<{ answer: string }>((resolve) => { finish = resolve })
+  const { api } = await import("@/lib/api")
+  vi.spyOn(api, "askSideChat").mockReturnValue(pending)
+  vi.spyOn(api, "sideChat").mockResolvedValue([])
+
+  useSideChat.getState().open("th_pending", { question: "Keep this question" })
+  const asking = useSideChat.getState().ask()
+  useSideChat.getState().hide()
+  expect(useSideChat.getState().open("th_pending", { question: "Replace me" })).toBe(false)
+  expect(useSideChat.getState().sessions.th_pending).toMatchObject({
+    question: "Keep this question",
+  })
+  expect(useSideChat.getState().sessions.th_pending?.request).toBeTruthy()
+  finish({ answer: "Held reply" })
+  await asking
+})
+
 it("does not show another task's late side reply on the newly opened panel", async () => {
   let body!: ReadableStreamDefaultController<Uint8Array>
   const stream = new ReadableStream<Uint8Array>({

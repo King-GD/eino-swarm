@@ -42,3 +42,24 @@ test("a command animates then displays the original image after reopening", asyn
   await expect.poll(() => thumbnail.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(168)
   await page.screenshot({ path: info.outputPath("generated-reloaded.png") })
 })
+
+test("separate manager images keep their own files after reopening", async ({ page }) => {
+  await freshConversation(page)
+  await composer(page).fill("Generate four separate abstract patterns.")
+  await composer(page).press("Enter")
+  const cards = page.getByTestId("image-generation")
+  const pictures = cards.getByAltText("generated-image.png")
+  async function sources() {
+    await expect(cards).toHaveCount(4)
+    await expect.poll(() => pictures.evaluateAll((nodes) => nodes.map(node => {
+      const image = node as HTMLImageElement
+      return [image.naturalWidth, image.naturalHeight]
+    }))).toEqual(Array(4).fill([168, 117]))
+    return pictures.evaluateAll(nodes => nodes.map(node => (node as HTMLImageElement).src).sort())
+  }
+  const original = await sources()
+  expect(new Set(original).size).toBe(4)
+  await expect(page.getByText("Finished.", { exact: true })).toBeVisible()
+  await reloadOpenConversation(page)
+  expect(await sources()).toEqual(original)
+})

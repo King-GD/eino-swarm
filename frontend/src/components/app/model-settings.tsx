@@ -1,5 +1,5 @@
 import { ChevronRight, Loader2, Plus, RefreshCw, Server, Trash2 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -57,6 +57,7 @@ export function ModelsTab({
   toolsErrors = {},
   onToolsDraftChange,
   focusKey = "",
+  reservedProviderIds = [],
 }: {
   settings: Settings
   onChange: (s: Settings) => void
@@ -66,6 +67,7 @@ export function ModelsTab({
   toolsErrors?: Record<string, MessageKey>
   onToolsDraftChange?: (id: string, text: string) => void
   focusKey?: string
+  reservedProviderIds?: readonly string[]
 }) {
   const t = useT()
   const account = useApp((s) => s.meta?.account_models)
@@ -97,6 +99,9 @@ export function ModelsTab({
       .map((p) => p.id),
   ]))
   const [doomed, setDoomed] = useState<ProviderConfig>()
+  const seenProviderIds = useRef(new Set<string>())
+  for (const provider of settings.models.providers) seenProviderIds.current.add(provider.id)
+  for (const id of reservedProviderIds) seenProviderIds.current.add(id)
 
   useEffect(() => {
     if (officialOnly) setDoomed(undefined)
@@ -275,7 +280,7 @@ export function ModelsTab({
           size="sm"
           className="gap-1.5 self-start"
           onClick={() => {
-            const id = nextProviderId(settings.models.providers)
+            const id = nextProviderId(settings.models.providers, seenProviderIds.current)
             setOpen(new Set([id]))
             onChange({
               ...settings,
@@ -294,6 +299,7 @@ export function ModelsTab({
                     timeout_seconds: 300,
                     context_window: 0,
                     model_context: {},
+                    api_key: "",
                     has_api_key: false,
                     ready: false,
                     enabled: true,
@@ -755,8 +761,9 @@ function noOwnProvider(settings: Settings): boolean {
   return settings.models.providers.every((p) => !p.ready)
 }
 
-function nextProviderId(providers: { id: string }[]): string {
+function nextProviderId(providers: { id: string }[], reserved: Iterable<string> = []): string {
   const used = new Set(providers.map((provider) => provider.id))
+  for (const id of reserved) used.add(id)
   let n = 1
   while (used.has(`provider-${n}`)) n++
   return `provider-${n}`

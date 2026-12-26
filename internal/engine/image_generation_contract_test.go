@@ -65,12 +65,12 @@ func TestImageAdmissionStopsBeforeWritingForCancelledOrUnownedTurn(t *testing.T)
 		t.Fatal(err)
 	}
 	rt := e.runtimeFor(thread.ID)
-	if err := rt.claimImageGeneration(t.Context(), turn, "unowned"); !errors.Is(err, context.Canceled) {
+	if err := rt.claimImageGeneration(t.Context(), turn, "unowned", "fixture"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("inactive image turn claimed a gateway request: %v", err)
 	}
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(context.DeadlineExceeded)
-	if err := rt.claimImageGeneration(ctx, turn, "cancelled"); !errors.Is(err, context.DeadlineExceeded) {
+	if err := rt.claimImageGeneration(ctx, turn, "cancelled", "fixture"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("cancelled image request lost its cause: %v", err)
 	}
 	if event, err := e.store.LatestImageGeneration(t.Context(), thread.ID, turn.ID); event != nil || err != nil {

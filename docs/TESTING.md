@@ -582,7 +582,11 @@ At 260px, a second Escape closes the panel. The test also opens a prefilled
 panel with `/side`, resizes it by pointer and keyboard, and dismisses the
 model menu with Escape before selecting a model. Closing and reopening the
 panel, or switching to another conversation and back, restores the same saved
-exchanges.
+exchanges. `frontend/src/store/app-side-chat.test.ts` holds the history read
+until after a local answer and checks that a closed pending question is not
+replaced. `mobile/src/lib/use-side-chat.test.tsx` delivers a late history
+reply after the owner or thread changes. `internal/store/side_chat_test.go`
+refuses an append that races conversation deletion.
 Run it with a private port, data directory and output directory.
 
 ```bash
@@ -2265,7 +2269,9 @@ replaced and mismatched media. `internal/server/generated_images_test.go` checks
 the saved digest and refuses a same-size PNG substitution over HTTP and paired RPC.
 
 `internal/engine/image_generation_http_test.go` exercises an actual Registry
-tool call and the direct command. The restart fixture routes the post-turn
+tool call and the direct command. `internal/engine/image_batch_test.go` checks
+multiple calls in one response and across responses, verifies the original
+bytes per call and covers interrupted batches with mixed outcomes. The restart fixture routes the post-turn
 session briefing separately and verifies that the resumed manager receives the
 original unknown image receipt without another generation request.
 `internal/server/generated_images_test.go`
@@ -9468,7 +9474,8 @@ Several things are tested here, some as pure logic and some in jsdom:
 - **`src/components/app/model-settings.tsx`**, rendered in jsdom: providers
   start as a collapsed list (name, model, default badge) so a second
   endpoint is not a wall of fields; opening a row reveals Provider / URL /
-  key / default; Add a provider appends a row with an unused id and opens it; a settings
+  key / default; Add a provider appends a row with an unused id and opens it; a deleted
+  id is not reused before that deletion is saved; a settings
   search that matches a field opens the matching rows. Discover fills the
   default-model dropdown from the catalog. A catalog of two names gets two
   window fields — typing one must not write the provider fallback.
@@ -11507,8 +11514,11 @@ visible lifecycle while the request is held and after the transcript reloads.
 It checks localized FOFA titles and query templates, preserved failure details,
 title-and-status-only account/audit cards without parameters, and expandable public input on an unmapped tool.
 Unit and component tests (`frontend/src/lib/cloud-tool-arguments.test.ts` and `frontend/src/components/app/cloud-tool-notice.test.tsx`) cover raw parameter fallback, missing parameters, and title-only aliases. The
-signed-in phone browser path is covered by the gateway tool cards case in
-`mobile/e2e/phone-account-mode.spec.ts`.
+paired and direct phone cases in `mobile/e2e/reasoning-fold.spec.ts` and
+`mobile/e2e/phone-account-mode.spec.ts` check
+inline progress, mapped public parameters, failure details and folded inputs.
+`mobile/src/lib/gateway-tool-events.test.ts` checks exact digits and boundaries
+of the opted-in input object in a direct stream.
 The desktop case toggles both live delegation trees with one click and reopens their
 records from elapsed time after completion and reload.
 The parallel delegation cases in these desktop and phone specs check separate
