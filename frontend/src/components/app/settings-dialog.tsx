@@ -26,7 +26,7 @@ import { RemoteTab } from "@/components/app/settings-remote"
 import { SwarmTab } from "@/components/app/settings-swarm"
 import { matchesBuiltinTool, ToolsSettings } from "@/components/app/settings-tools"
 import { mcpSettingsSearch } from "@/components/app/settings-mcp"
-import { SettingsPage, SettingsSection, settingsMatch } from "@/components/app/settings-field"
+import { navigateSettingsTabs, SettingsPage, SettingsSection, settingsMatch } from "@/components/app/settings-field"
 import { Button } from "@/components/ui/button"
 import { SurfaceProvider } from "@/components/ui/surface"
 import {
@@ -556,17 +556,7 @@ export function SettingsDialog({
                 role="tablist"
                 aria-orientation="vertical"
                 aria-label={t("settings.title")}
-                onKeyDown={event => {
-                  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
-                  const i = tabs.indexOf(event.target as HTMLButtonElement)
-                  if (i < 0) return
-                  const next = { ArrowDown: (i + 1) % tabs.length, ArrowUp: (i + tabs.length - 1) % tabs.length,
-                    Home: 0, End: tabs.length - 1 }[event.key]
-                  if (next === undefined) return
-                  event.preventDefault()
-                  tabs[next].focus()
-                  tabs[next].click()
-                }}
+                onKeyDown={navigateSettingsTabs}
                 className="flex h-auto w-full flex-col items-stretch gap-0.5 px-2"
               >
                 {visibleNav.map((s) => {

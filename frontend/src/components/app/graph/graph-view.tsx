@@ -79,7 +79,7 @@ export interface GraphStageElement extends HTMLDivElement {
   __graphAnchor?: () => (GraphSceneNode & { label: string; root: boolean; ties: string[] }) | null
 }
 
-const toolButton = "grid size-7 place-items-center rounded-md border bg-card/95 text-muted-foreground shadow-sm hover:border-primary hover:text-primary"
+const toolButton = "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-foreground grid size-7 place-items-center rounded-md border bg-card/95 text-muted-foreground shadow-sm hover:border-primary hover:text-primary"
 /** The link legend is words, not artwork, so it keeps a readable backing. */
 const legendText = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2 py-1 text-xs text-card-foreground"
 
@@ -673,8 +673,8 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
   return (
     <div className={cn("relative flex flex-col overflow-hidden rounded-xl border bg-card", fill ? "h-full min-h-0" : "shrink-0")}>
       {/* A wrapped legend must leave room for the graph, especially on a phone. */}
-      <div className="relative z-10 flex shrink-0 items-start justify-between gap-2 p-2">
-        <div className="flex shrink-0 gap-1.5">
+      <div className="relative z-10 flex shrink-0 flex-wrap items-start justify-between gap-x-[12px] gap-y-[8px] p-2">
+        <div className="flex max-w-full flex-wrap gap-x-[6px] gap-y-[8px]">
           <button type="button" className={toolButton} aria-label={text.zoomIn} title={text.zoomIn} onClick={() => zoomBy(0.3)}><Plus className="size-4" aria-hidden /></button>
           <button type="button" className={toolButton} aria-label={text.zoomOut} title={text.zoomOut} onClick={() => zoomBy(-0.3)}><Minus className="size-4" aria-hidden /></button>
           <button type="button" className={toolButton} aria-label={text.fit} title={text.fit} onClick={() => { userMoved.current = false; fit() }}><Maximize className="size-4" aria-hidden /></button>
@@ -682,7 +682,7 @@ export function GraphView({ nodes, links, highlighted, selected, active = true, 
           {onMergeAllKinds ? <MergeAllButton kinds={legendKinds} modes={activeModes} fixedKind={fixedKind} text={text} onClick={onMergeAllKinds} className={toolButton} /> : null}
           {onShowAllKinds ? <ResetKindsButton kinds={legendKinds} modes={activeModes} fixedKind={fixedKind} text={text} onClick={onShowAllKinds} className={toolButton} /> : null}
         </div>
-        <div className="flex min-w-0 flex-col items-end gap-1">
+        <div className="flex min-w-0 max-w-full flex-col items-end gap-[4px]">
           <KindLegend legend={legend} modes={activeModes} fixedKind={fixedKind} text={text}
             active={active} installOverlayBack={installOverlayBack} onToggleKind={onToggleKind} onMergeKind={onMergeKind} />
           {linkLegend && linkLegend.entries.length > 0 && (

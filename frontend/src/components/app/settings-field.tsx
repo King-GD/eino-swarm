@@ -1,4 +1,4 @@
-import { Children, cloneElement, useId, type ReactNode } from "react"
+import { Children, cloneElement, useId, type KeyboardEvent, type ReactNode } from "react"
 
 import {
   Select,
@@ -8,6 +8,30 @@ import {
 } from "@/components/ui/select"
 import { chromeTypeClass } from "@/lib/chrome-type"
 import { cn } from "@/lib/utils"
+
+export function navigateSettingsTabs(event: KeyboardEvent<HTMLDivElement>) {
+  const list = event.currentTarget
+  const tabs = Array.from(list.querySelectorAll<HTMLButtonElement>('button[role="tab"]:not(:disabled):not([aria-disabled=true])'))
+    .filter(tab => tab.closest('[role="tablist"]') === list)
+  let index = tabs.findIndex(tab => tab === event.target)
+  if (event.target === list) {
+    index = tabs.findIndex(tab => tab === list.ownerDocument.activeElement)
+    if (index < 0) index = tabs.findIndex(tab => tab.getAttribute("aria-selected") === "true")
+  }
+  if (index < 0) return
+  const vertical = list.getAttribute("aria-orientation") === "vertical"
+  let next: number
+  switch (event.key) {
+    case "Home": next = 0; break
+    case "End": next = tabs.length - 1; break
+    case vertical ? "ArrowUp" : "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break
+    case vertical ? "ArrowDown" : "ArrowRight": next = (index + 1) % tabs.length; break
+    default: return
+  }
+  event.preventDefault()
+  tabs[next].focus()
+  tabs[next].click()
+}
 
 export function settingsMatch(
   query: string,

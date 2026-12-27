@@ -1776,6 +1776,10 @@ last settings PUT after closing the dialog and verify its exact preference text.
 `settings-dialog.test.tsx` also checks the pending-write/login barrier,
 remote-only adoption, reopening across a late reply, and explicit recovery when
 both login acknowledgement and configuration read-back fail.
+`settings-tool-tabs.test.tsx` and `settings-navigation.test.tsx` exercise
+keyboard events on both tabs and tab lists, including focus before selection,
+disabled tabs, Home/End and timed deep-link highlights. Run both alongside
+`settings-dialog.test.tsx` for search recovery and highlight expiry.
 `desktop-account-menu.test.tsx` covers the anonymous entry, authorized initials,
 review and offline states, explicit sign-in, public details/new-device confirmation,
 signing-out admission, safe logout errors and keyboard focus. The Avatar/Phone

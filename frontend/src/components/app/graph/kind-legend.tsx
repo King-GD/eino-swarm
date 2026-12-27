@@ -26,7 +26,7 @@ export interface KindLegendText {
   mergedKinds?: (n: number) => string
 }
 
-const legendList = "m-0 flex min-w-0 list-none flex-wrap justify-end gap-1"
+const legendList = "m-0 flex min-w-0 max-w-full list-none flex-wrap justify-end gap-[4px]"
 const legendButton = "pointer-events-auto relative grid size-6 shrink-0 place-items-center rounded-full border bg-card/95 shadow-sm outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
 
 /** Toolbar toggle for merging every shown kind at once, and undoing it. */
@@ -115,7 +115,8 @@ export function KindLegend({ legend, modes = SHOW_ALL_KINDS, fixedKind, text, ac
         const name = [label, count === undefined ? undefined : String(count),
           mode === "hide" ? text.kindHidden : mode === "merge" ? text.kindMerged : undefined].filter(Boolean).join(" · ")
         return (
-          <li key={kind} className="flex min-w-0 items-center">
+          // Reserve the badge overhang even before merging so toggling a kind keeps its row.
+          <li key={kind} className="flex shrink-0 items-center pb-1 pr-1">
             <DropdownMenu open={menuOpen && openKind === kind} onOpenChange={(open) => setOpenKind(open ? kind : null)}>
               <DropdownMenuTrigger asChild>
                 <button type="button" aria-label={name} data-kind-mode={mode}

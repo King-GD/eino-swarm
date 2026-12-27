@@ -58,6 +58,17 @@ beforeEach(() => {
 afterEach(() => useApp.setState({ activeId: undefined, status: { running: false }, turns: [] }))
 
 describe("the work-record panel", () => {
+  it("keeps the running status with scope and all actions in a separate wrapping group", async () => {
+    render(<GraphPanel threadId="th" projectId="pj" running replayMode="semantic" />)
+    await screen.findByTestId("graph-stub")
+    const scope = screen.getByRole("button", { name: "Current task" }).parentElement!
+    const actions = screen.getByRole("button", { name: "Replay into the graph" }).parentElement!
+    expect(within(scope).getByRole("status")).toHaveTextContent("Reading completed answers")
+    expect(within(scope).getAllByRole("button")).toHaveLength(1)
+    expect(within(actions).getAllByRole("button")).toHaveLength(5)
+    expect(within(actions).getByRole("button", { name: "Merge into project" })).toBeVisible()
+  })
+
   it("blocks both actions from live status even before the new turn reaches the transcript", async () => {
     useApp.setState({ activeId: "th" })
     render(<GraphPanel threadId="th" />)

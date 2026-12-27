@@ -41,6 +41,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Settings tabs keep selection and keyboard focus together when navigating
+  from a tab or its list. Work graph controls wrap in groups with space
+  for merged kind badges.
+
 - Desktop, Web and paired phone conversations can generate several distinct
   images in one request. Each card keeps its own result across reconnection
   and engine recovery.

@@ -19,12 +19,37 @@
   color: hsl(var(--foreground)); font-size: 1.22rem; line-height: 1.3; font-weight: 620; padding: 6px 8px 0;
 }
 .settings-search input { background: var(--wb-paper); border: 1px solid var(--settings-rule); border-radius: var(--wb-control-radius); }
-[data-settings-rail] [role=tablist] { padding: 0; overflow-y: auto; min-height: 0; gap: 3px; }
+[data-settings-rail] [role=tablist] { padding: 4px; scroll-padding: 4px; overflow-y: auto; min-height: 0; gap: 3px; }
 [data-settings-rail] [role=tab] {
-  min-height: var(--wb-row); height: auto; padding: 6px 10px; gap: 10px; border-radius: var(--wb-control-radius);
+  flex: none; min-height: var(--wb-row); height: auto; padding: 6px 10px; gap: 10px; border-radius: var(--wb-control-radius);
 }
-[data-settings-rail] [role=tab][aria-selected=true] { color: var(--wb-ink); background: var(--wb-wash); font-weight: 600; }
-[data-settings-rail] [role=tab][aria-selected=true] svg { color: inherit; }
+/* Keep the shared workbench hover rules local to these two tab lists. */
+[data-settings-workbench] [role=tablist] [role=tab] {
+  position: relative;
+  --action-ink: hsl(var(--foreground));
+  --action-hover-bg: color-mix(in srgb, var(--action-ink) 5%, transparent);
+  color: var(--action-ink);
+}
+[data-settings-workbench] [role=tab] svg { color: inherit; }
+[data-settings-workbench] [role=tablist] [role=tab][aria-selected=true] {
+  --action-hover-bg: var(--wb-wash);
+  --action-pressed-bg: var(--wb-wash);
+  background: var(--wb-wash);
+  font-weight: 600;
+}
+[data-settings-workbench] [role=tab][aria-selected=true]::after {
+  content: "";
+  position: absolute;
+  inset: auto 8px 2px;
+  height: 3px;
+  border-radius: 3px;
+  background: currentColor;
+}
+[data-settings-rail] [role=tablist] [role=tab][aria-selected=true]::after {
+  inset: 6px auto 6px 2px;
+  width: 3px;
+  height: auto;
+}
 [data-settings-rail] svg { stroke-width: 1.6; }
 .settings-category-select { display: none; }
 .settings-main, [data-slot=settings-titlebar] > :last-child { background: var(--wb-paper); }
@@ -57,7 +82,10 @@
 }
 [data-settings-page] button:not([role=switch]):not([role=radio]) { border-radius: var(--wb-control-radius); }
 [data-settings-page] [role=tablist] { flex-wrap: wrap; gap: 3px; }
-[data-settings-page] [role=tab][aria-selected=true] { background: var(--wb-wash); color: var(--wb-ink); }
+[data-settings-workbench] [role=tablist] [role=tab]:focus-visible {
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: 1px;
+}
 [data-settings-page] [role=progressbar] { background-color: var(--settings-quiet); }
 [data-settings-page] [role=radiogroup] { gap: clamp(5px, 1.6cqw, 14px); }
 [data-settings-page] [role=radio]:has(.theme-swatch) {

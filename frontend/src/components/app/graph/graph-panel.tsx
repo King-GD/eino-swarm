@@ -94,41 +94,45 @@ export function GraphPanel({ threadId, projectId, running: runningOverride, repl
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
-        {threadId && projectId && <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="outline" className="gap-1 [&_svg]:size-3.5">
-              {t(taskScope ? "graph.taskScope" : "graph.projectScope")}
-              <ChevronDown aria-hidden className="text-muted-foreground" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuRadioGroup value={taskScope ? "task" : "project"} onValueChange={(scope) => setShowProject(scope === "project")}>
-              <DropdownMenuRadioItem value="task">{t("graph.taskScope")}</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="project">{t("graph.projectScope")}</DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>}
-        {taskScope && running && replayMode && <span className="text-xs text-muted-foreground" role="status">
-          {t(replayMode === "local" ? "graph.extracting" : "graph.enriching")}
-        </span>}
-        {extract}
-        {taskScope ? <Button type="button" variant="outline" size="sm" disabled={!canCorrect}
-          onClick={() => openCorrection({ action: "add" })}>{t("graph.correctionAdd")}</Button> : null}
-        {taskScope && projectId && <Button variant="outline" size="sm" title={t("graph.mergeHint")}
-          disabled={merging || !(view?.total || view?.todos.length)} onClick={() => void merge()}>
-          {t(merging ? "graph.merging" : "graph.merge")}
-        </Button>}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-[12px] gap-y-[8px] px-3 pt-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[8px] empty:hidden">
+          {threadId && projectId && <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline" className="gap-1 [&_svg]:size-3.5">
+                {t(taskScope ? "graph.taskScope" : "graph.projectScope")}
+                <ChevronDown aria-hidden className="text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuRadioGroup value={taskScope ? "task" : "project"} onValueChange={(scope) => setShowProject(scope === "project")}>
+                <DropdownMenuRadioItem value="task">{t("graph.taskScope")}</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="project">{t("graph.projectScope")}</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>}
+          {taskScope && running && replayMode && <span className="text-xs text-muted-foreground" role="status">
+            {t(replayMode === "local" ? "graph.extracting" : "graph.enriching")}
+          </span>}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-[6px] gap-y-[8px] empty:hidden">
+          {extract}
+          {taskScope ? <Button type="button" variant="outline" size="sm" disabled={!canCorrect}
+            onClick={() => openCorrection({ action: "add" })}>{t("graph.correctionAdd")}</Button> : null}
+          {taskScope && projectId && <Button variant="outline" size="sm" title={t("graph.mergeHint")}
+            disabled={merging || !(view?.total || view?.todos.length)} onClick={() => void merge()}>
+            {t(merging ? "graph.merging" : "graph.merge")}
+          </Button>}
+        </div>
       </div>
-      {mergeStatus && <p className="px-3 pt-2 text-xs text-muted-foreground"
+      {mergeStatus && <p className="shrink-0 wrap-anywhere px-3 pt-2 text-xs text-muted-foreground"
         role={mergeStatus === "graph.mergeFailed" ? "alert" : "status"}>{t(mergeStatus)}</p>}
-      {taskScope && receipt ? <div className="flex flex-wrap items-center gap-2 px-3 pt-2 text-sm">
+      {taskScope && receipt ? <div className="flex shrink-0 flex-wrap items-center gap-[8px] wrap-anywhere px-3 pt-2 text-sm">
         <span role="status">{t(receipt.undone ? "graph.correctionUndone" : "graph.correctionSaved")}</span>
         {!receipt.undone ? <Button type="button" variant="ghost" size="sm" disabled={!canCorrect || undoPending}
           onClick={() => void undo()}>{t("graph.correctionUndo")}</Button> : null}
         {undoError ? <span role="alert" className="text-destructive">{undoError}</span> : null}
       </div> : null}
-      {error && <div className="flex items-center gap-2 px-3 pt-2 text-xs text-muted-foreground" role="alert">
+      {error && <div className="flex shrink-0 flex-wrap items-center gap-[8px] wrap-anywhere px-3 pt-2 text-xs text-muted-foreground" role="alert">
         <span>{t("graph.loadFailed")}</span>
         <Button variant="outline" size="sm" onClick={() => void refresh()}>{t("graph.retry")}</Button>
       </div>}

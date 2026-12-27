@@ -16,6 +16,7 @@ import { MCPTab, mcpSettingsQueryMatches } from "./settings-mcp"
 
 import {
   Field,
+  navigateSettingsTabs,
   SettingsPage,
   SettingsChoice,
   SettingsSection,
@@ -285,14 +286,7 @@ export function ToolsSettings({
               role="tablist"
               aria-label={t("settings.tools.title")}
               className="flex flex-wrap items-center gap-1"
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return
-                if (kinds.length < 2) return
-                event.preventDefault()
-                const index = Math.max(0, kinds.findIndex((kind) => kind.id === tab))
-                const step = event.key === "ArrowRight" ? 1 : -1
-                setPicked(kinds[(index + step + kinds.length) % kinds.length].id)
-              }}
+              onKeyDown={navigateSettingsTabs}
             >
               {kinds.map((kind) => {
                 const selected = tab === kind.id
@@ -302,6 +296,7 @@ export function ToolsSettings({
                     type="button"
                     role="tab"
                     aria-selected={selected}
+                    tabIndex={selected ? 0 : -1}
                     className={cn(
                       chromeTypeClass,
                       "rounded-lg px-3 py-1.5",

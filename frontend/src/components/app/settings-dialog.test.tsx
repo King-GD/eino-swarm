@@ -456,6 +456,13 @@ describe("Settings dialog", () => {
     )
     expect(screen.getByLabelText("Manager tool rounds")).toBeInTheDocument()
     expect(screen.queryByLabelText("Stream coalesce (ms)")).not.toBeInTheDocument()
+    expect(screen.getAllByRole("tab")).toHaveLength(1)
+    const search = screen.getByLabelText("Search settings")
+    await user.type(search, "zzzz")
+    expect(screen.queryByRole("tab")).toBeNull()
+    await user.clear(search)
+    expect(screen.getByRole("tab", { selected: true })).toHaveTextContent("Swarm")
+    expect(screen.getByRole("tabpanel", { name: "Swarm" })).toBeVisible()
   })
 
   it("opens Tools when settings search matches a translated tool description", async () => {
