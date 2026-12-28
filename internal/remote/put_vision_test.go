@@ -28,7 +28,7 @@ func TestVisionPutsRejectOverLimitAndMismatchedFileClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, batch := range [][]string{ids, {"wrong"}} {
-		if _, err := preparePuts(stage, batch, func() error {
+		if _, err := preparePuts(stage, batch, func(preparedPuts) error {
 			t.Error("invalid media allowed destination mutation")
 			return nil
 		}); err == nil {

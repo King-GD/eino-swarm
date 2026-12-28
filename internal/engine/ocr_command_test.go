@@ -135,6 +135,11 @@ func TestOCRCommandRetriesOnlyFailedStage(t *testing.T) {
 		}
 	}
 	waitTurn(t, e, turn.ID)
+	rows, err := e.store.ListMessages(th.ID)
+	if err != nil || len(rows) != 3 || rows[1].Source != store.MessageSourceOCRText || rows[2].Source != store.MessageSourceOCRResult ||
+		strings.Count(rows[1].Content, "page1") != 1 || strings.Count(rows[1].Content, "page3") != 1 || strings.Contains(rows[2].Content, "page1") {
+		t.Fatalf("expected one transcript and a separate result, got %d messages: %v", len(rows), err)
+	}
 	if ocr.Load() != 3 || chat.Load() != 2 {
 		t.Fatalf("ocr=%d chat=%d", ocr.Load(), chat.Load())
 	}
@@ -278,7 +283,7 @@ func TestOCRCommandStaleAdmissionAndIncompleteHistory(t *testing.T) {
 	if _, err = rt.extractPages(ctx, turn); !errors.Is(err, ErrOCRImages) {
 		t.Fatal(err)
 	}
-	if err = rt.saveOCRText(ctx, turn, "stale"); !errors.Is(err, context.Canceled) {
+	if err = rt.saveOCRText(ctx, turn, store.MessageSourceOCRText, "stale"); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	e.record(store.Event{ThreadID: th.ID, TurnID: turn.ID, Kind: KindUser, Text: in.Text, Images: []store.ImageRef{{ID: "missing"}}})
@@ -310,6 +315,10 @@ func TestOCRCommandStaleAdmissionAndIncompleteHistory(t *testing.T) {
 }
 
 func TestOCRRecognitionErrorPreservesKnownCauses(t *testing.T) {
+	if !errors.Is(ocrRecognitionError(&provider.ResponsesIncompleteError{Reason: "max_output_tokens"}), errOCRIncomplete) ||
+		!isModelRequestBlocked(ocrRecognitionError(&provider.ResponsesIncompleteError{Reason: provider.ResponsesContentFilter})) {
+		t.Fatal("lost Responses terminal reason")
+	}
 	for status, code := range map[int]string{401: "ocr_access", 403: "ocr_access", 408: "ocr_timeout", 504: "ocr_timeout", 429: "ocr_busy", 503: "ocr_busy", 500: "ocr_failed"} {
 		cause := &einoopenai.APIError{HTTPStatusCode: status}
 		if got := ocrRecognitionError(fmt.Errorf("wrapped: %w", cause)).Error(); got != code {

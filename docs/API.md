@@ -4803,15 +4803,17 @@ one to eight entries in `images`. Workspace files, queue, live steering and
 edit-and-resend are unsupported. Admission failures include `ocr_images_required`,
 `ocr_unavailable` and `ocr_access`. A request with no images cannot reuse history.
 Each `ocr_page` event has a `message_id` of the form `index/count` (one-based),
-a per-thread `seq`, and either `text` or a status in `err`. An empty success
-means no text. Keep the newest event per page and turn. A successful optional
-processing step produces an `agent_message`. Normal Stop and failed-turn retry
-apply. Retry reuses the turn ID and completed pages.
+a per-thread `seq`, optional `text` and a status in `err`. Only an empty
+`err` means success. A successful page with no text is blank. A page with
+`ocr_incomplete` can carry partial text for display only. Keep the newest
+event per page and turn. Successful processing produces an `agent_message`.
+Normal Stop and failed-turn retry apply. Retry reuses the turn ID and completed pages.
 
 Paired clients check `ocr_check` before staging files. Use `start` or `send`
-with ordered image puts. If a log page has `ocr_clipped`, request `ocr_text`
-with `thread_id`, `expected_turn_id`, `from_event_seq` and a zero-based Unicode
-code point `offset`. Read `ocr_text.text` and pass `ocr_text.next` as the next
+with ordered image puts. Rejected OCR admission on `start` leaves the puts
+staged and creates no thread. If a successful log page has `ocr_clipped`,
+request `ocr_text` with `thread_id`, `expected_turn_id`, `from_event_seq` and a
+zero-based Unicode code point `offset`. Read `ocr_text.text` and pass `ocr_text.next` as the next
 offset while `ocr_text.more` is true. Only successful pages from that thread and
 turn can be expanded.
 
@@ -5002,8 +5004,9 @@ conversation that created the job. A missing conversation is `404`.
 
 This association response retains completed conversation wakes. The desktop/Web
 right rail shows only `active`/`paused` bound wakes plus `created_by` jobs, with
-terminal jobs labelled by status. Completed wakes remain available in Scheduled
-→ Completed; a past `next_run_at` on a terminal row is not a pending run.
+terminal jobs labelled by status. The Scheduled tasks table shows completed
+wakes alongside active and paused tasks. The task name opens its available
+conversation and marks unread findings or errors for that conversation as read.
 A one-shot that fires becomes `done` when its bound `schedule_run` and turn
 are saved. The run and turn can still be `running` until execution ends.
 

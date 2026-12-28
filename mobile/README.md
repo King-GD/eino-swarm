@@ -86,7 +86,10 @@ Only the OCR model receives image bytes. A paired phone checks PC support
 before upload. Direct Chat uses the authorized Gateway OCR role or your
 personal provider’s OCR model. After a reload, retry asks you to reselect
 only missing images in the displayed order. Retrying a failed processing
-step uses the saved text.
+step uses the saved text. You can also ask about it in your next message.
+Incomplete pages are flagged and excluded from processing. Direct Chat stops
+sending images if access is denied. A rejected first OCR request leaves no
+empty conversation on the paired computer.
 
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized
@@ -720,7 +723,12 @@ PNG, JPEG, GIF and WebP can be previewed up to the 32 MiB phone read limit.
 For a DuckDB database (`.duckdb`, `.ddb` or `.db`) up to 32 MiB, choose a
 stored table to see column types and browse 50 rows per page. The phone
 reads the saved file locally in read-only mode. Tap a long value to expand it.
-Save a complete, unencrypted database first.
+The footer shows the total row count. Tap **SQL** to run a read-only SELECT
+or a WHERE clause, and **Reset** to return to the table. **NULL rates** shows
+each displayed column's NULL count and percentage over the whole table or
+all query results. Empty strings count as values.
+The reader closes after each page. Reopen the file to download newer data
+from the computer. Save a complete, unencrypted database first.
 The [same display limits](../docs/USAGE.md#files-and-the-workspace)
 apply on desktop and phone. Download keeps the original bytes.
 

@@ -15,13 +15,10 @@ import {
 import { useT } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
 import { useApp } from "@/store/app"
-import { useScheduleInboxUI } from "@/store/schedule-inbox-ui"
 
-/** Rail clicks own the inbox flag. The task column only renders the
- *  editor; it must not also be the thing that opens the list. */
+/** Rail clicks select the destination and open its main page. */
 export function pickDest(next: DeskDest) {
   if (next === "scheduled") {
-    if (!useApp.getState().scheduleInboxOpen) useScheduleInboxUI.getState().reset()
     setDeskDest("scheduled")
     useApp.getState().openScheduleInbox()
     return
@@ -75,11 +72,7 @@ function RailButton({
   )
 }
 
-/** Leftmost destination rail for projects, conversations and waits. The rail stays
- *  when the list column is hidden; `edge` is the hairline against that
- *  column, and the aside draws the outer one when the column is gone.
- *  Unread waits stay on the list rows. A count on the icon covered the
- *  next destination. */
+/** The rail stays when the list column is hidden. The aside draws its outer border in that layout. */
 export function DestRail({
   edge = true,
   onSettings,

@@ -10,6 +10,7 @@ import type {
   SchedulePatch,
   Thread,
   ThreadStatus,
+  Turn,
 } from "@/lib/types"
 import {
   activeWake,
@@ -51,13 +52,17 @@ export function wakeTargetsOpenThread(
 
 export type ScheduleSlice = {
   schedules: Schedule[]
+  scheduleListStatus: "loading" | "ready" | "failed"
   scheduleUnread: number
   scheduleInboxOpen: boolean
+  pendingToggleIds: ReadonlySet<string>
+  runningNowIds: ReadonlySet<string>
   refreshSchedules: (opts?: { silent?: boolean }) => Promise<void>
   createSchedule: (body: ScheduleCreate) => Promise<boolean>
   patchSchedule: (id: string, patch: SchedulePatch) => Promise<boolean>
   deleteSchedule: (id: string) => Promise<void>
-  runScheduleNow: (id: string) => Promise<void>
+  runScheduleNow: (id: string) => Promise<Turn | undefined>
+  setScheduleEnabled: (id: string, checked: boolean) => Promise<void>
   readScheduleRun: (rid: string) => Promise<void>
   openScheduleInbox: () => void
   openScheduleDetails: (id: string) => Promise<void>
@@ -81,32 +86,44 @@ type SetSchedule = (
   partial: ScheduleStatePatch | ((s: ScheduleSlice & ScheduleHost) => ScheduleStatePatch),
 ) => void
 
-/** Inbox actions. Kept out of app.ts so that file stays under 1000 lines. */
-let scheduleFetch = 0
-
+/** Scheduled-page actions. Kept out of app.ts so that file stays under 1000 lines. */
 export function scheduleActions(
   set: SetSchedule,
   get: () => ScheduleSlice & ScheduleHost,
   deps: { fail: (e: unknown) => string },
 ): ScheduleSlice {
+  let scheduleFetch = 0
+  const unlockRunNow = (id: string) => {
+    set((s) => {
+      const ids = new Set(s.runningNowIds)
+      ids.delete(id)
+      return { runningNowIds: ids }
+    })
+  }
+
   return {
     schedules: [],
+    scheduleListStatus: "loading",
     scheduleUnread: 0,
     scheduleInboxOpen: false,
+    pendingToggleIds: new Set(),
+    runningNowIds: new Set(),
 
     refreshSchedules: async (opts) => {
       const n = ++scheduleFetch
+      if (!opts?.silent && get().scheduleListStatus === "failed") set({ scheduleListStatus: "loading" })
       try {
         const got = await api.schedules()
         if (n !== scheduleFetch) return
+        const incoming = got.schedules ?? []
         set((s) => {
-          const incoming = got.schedules ?? []
           const schedules = keepArmedWakes(s.schedules, incoming, {
             waiting: Boolean(s.status.waiting),
             threadId: s.activeId,
           })
           return {
             schedules,
+            scheduleListStatus: "ready",
             scheduleUnread: got.unread ?? 0,
             status: {
               ...s.status,
@@ -117,7 +134,10 @@ export function scheduleActions(
       } catch (e) {
         if (n !== scheduleFetch) return
         // The sidebar tick is not a user action; a dropped GET must not toast.
-        if (!opts?.silent) set({ error: deps.fail(e) })
+        set((s) => ({
+          scheduleListStatus: s.scheduleListStatus === "ready" ? "ready" : "failed",
+          ...(!opts?.silent && { error: deps.fail(e) }),
+        }))
       }
     },
 
@@ -147,18 +167,30 @@ export function scheduleActions(
       }
     },
 
+    setScheduleEnabled: async (id, checked) => {
+      const { meta, pendingToggleIds, runningNowIds, schedules, patchSchedule } = get()
+      const row = schedules.find((schedule) => schedule.id === id)
+      if (meta?.startup === "restoring" || pendingToggleIds.has(id) ||
+        !row || (row.status !== "active" && row.status !== "paused") ||
+        runningNowIds.has(id) || row.running === true) return
+      set({ pendingToggleIds: new Set(pendingToggleIds).add(id) })
+      try {
+        await patchSchedule(id, { status: checked ? "active" : "paused" })
+      } finally {
+        set((s) => ({ pendingToggleIds: new Set([...s.pendingToggleIds].filter((pending) => pending !== id)) }))
+      }
+    },
+
     deleteSchedule: async (id) => {
       if (get().meta?.startup === "restoring") return
+      set({ error: undefined })
       try {
         await api.deleteSchedule(id)
         set((s) => {
           const schedules = applyCancelledSchedule(s.schedules, id)
           return {
             schedules,
-            status: {
-              ...s.status,
-              waiting: Boolean(activeWake(schedules, s.activeId)),
-            },
+            status: { ...s.status, waiting: Boolean(activeWake(schedules, s.activeId)) },
           }
         })
         await get().refreshSchedules()
@@ -168,22 +200,32 @@ export function scheduleActions(
     },
 
     runScheduleNow: async (id) => {
-      if (get().meta?.startup === "restoring") return
-      const row = get().schedules.find((s) => s.id === id)
-      const activeId = get().activeId
-      const already = get().status.running
-      const painted = wakeTargetsOpenThread(row, activeId) && !already
+      const { meta, runningNowIds } = get()
+      if (meta?.startup === "restoring" || runningNowIds.has(id)) return
+      set({ runningNowIds: new Set(runningNowIds).add(id), error: undefined })
+      let activeId: string | undefined
+      let painted = false
       try {
+        let row = get().schedules.find((schedule) => schedule.id === id)
+        if (!row) {
+          const detail = await api.schedule(id)
+          row = detail.schedule
+        }
+        if (!row || row.status !== "active" || row.running === true) return
+        activeId = get().activeId
+        const already = get().status.running
+        painted = wakeTargetsOpenThread(row, activeId) && !already
         if (painted && activeId) {
           set((s) => ({
             status: withRunningClock(s.status),
-            threads: setThreadRunning(s.threads, activeId, true),
+            threads: setThreadRunning(s.threads, activeId!, true),
             error: undefined,
           }))
         }
-        await api.runSchedule(id)
-        await get().refreshSchedules()
+        const turn = await api.runSchedule(id)
+        void get().refreshSchedules()
         void get().refreshThreads()
+        return turn
       } catch (e) {
         const busy = e instanceof ApiError && e.code === "skipped_busy"
         if (painted && !busy && activeId) {
@@ -191,7 +233,7 @@ export function scheduleActions(
             status: s.activeId === activeId
               ? { running: false, goal_verification: s.status.goal_verification }
               : s.status,
-            threads: setThreadRunning(s.threads, activeId, false),
+            threads: setThreadRunning(s.threads, activeId!, false),
           }))
         }
         if (busy) {
@@ -201,7 +243,7 @@ export function scheduleActions(
           return
         }
         set({ error: deps.fail(e) })
-      }
+      } finally { unlockRunNow(id) }
     },
 
     readScheduleRun: async (rid) => {
@@ -223,13 +265,16 @@ export function scheduleActions(
         const row = get().schedules.find((schedule) => schedule.id === id) ?? (await api.schedule(id)).schedule
         setDeskDest("scheduled")
         closeClient()
-        useScheduleInboxUI.getState().showEdit(row)
+        useScheduleInboxUI.getState().openEdit(row)
         get().openScheduleInbox()
       } catch (e) {
         set({ error: deps.fail(e) })
       }
     },
 
-    closeScheduleInbox: () => set({ scheduleInboxOpen: false, error: undefined }),
+    closeScheduleInbox: () => {
+      useScheduleInboxUI.getState().closeDrawer()
+      set({ scheduleInboxOpen: false, error: undefined })
+    },
   }
 }

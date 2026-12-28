@@ -100,6 +100,7 @@ describe("Composer tool switches", () => {
     expect(lookup).toHaveAttribute("data-state", "checked")
     expect(read.querySelector("svg")).toBeNull()
     expect(screen.queryByText(/next model request/)).toBeNull()
+    expect(screen.getByTestId("composer-tools-list")).toHaveClass("thin-scrollbar")
 
     await user.click(read)
     await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith({

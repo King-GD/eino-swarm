@@ -32,7 +32,8 @@ export async function readComposerFiles(files: File[]): Promise<{
 export function turnsFromMessages(messages: DirectMessage[]): WireTurn[] {
   const turns: WireTurn[] = []
   for (const message of messages) {
-    if (message.error && !message.text) continue
+    // A failed transformation can still have a complete, reusable transcript.
+    if (message.error && !message.text && !message.ocr) continue
     const parts = partsFromMessage(message)
     if (parts.length === 0) continue
     turns.push({ role: message.role, parts })
@@ -46,7 +47,7 @@ export function missingAttachmentData(message: DirectMessage): boolean {
 
 export function partsFromMessage(message: DirectMessage): WirePart[] {
   const parts: WirePart[] = []
-  if (message.ocr) {
+  if (message.ocr?.length && message.ocr.length === message.ocr[0].total && message.ocr.every(page => !page.error)) {
     const raw = mergeOCR(message.ocr)
     if (raw) parts.push({ kind: "text", text: raw })
   }
