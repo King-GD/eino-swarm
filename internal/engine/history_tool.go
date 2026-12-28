@@ -28,7 +28,7 @@ type historyQueryTool struct {
 	reader   historyQueryReader
 	maxChars int
 	context  historyContext
-	guard    func(context.Context, string, string) error
+	guard    func(context.Context, string, string) (context.Context, context.CancelFunc, error)
 }
 
 type historyContext struct {
@@ -158,13 +158,18 @@ func (t *historyQueryTool) InvokableRun(ctx context.Context, args string, _ ...t
 			return t.failure("invalid_arguments", fmt.Errorf("params[%d] must be a scalar", i))
 		}
 	}
-	queryCtx, cancel := context.WithTimeout(ctx, historyQueryTimeout)
-	defer cancel()
+	var queryCtx context.Context
+	var cancel context.CancelFunc
 	if t.guard != nil {
-		if err := t.guard(queryCtx, t.context.ThreadID, args); err != nil {
+		var err error
+		queryCtx, cancel, err = t.guard(ctx, t.context.ThreadID, args)
+		if err != nil {
 			return "", err
 		}
+	} else {
+		queryCtx, cancel = context.WithTimeout(ctx, historyQueryTimeout)
 	}
+	defer cancel()
 	// The SQL reader bounds its own complete result. Reserve the envelope too,
 	// so large rows cannot consume space needed to report scope/truncation.
 	envelope, _ := json.Marshal(map[string]any{"ok": true, "context": t.context})

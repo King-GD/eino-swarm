@@ -1880,7 +1880,12 @@ for ordinary answers, explicit reports and delegated reads. Verify the final
 ordinary answer and continued rejection of unstructured reports.
 Read-guard tests require the original trusted turn owner,
 persist the start before reading, and verify storage/cancellation refusal
-before any source bytes or follow-on model request. Planning, Memory-off,
+before any source bytes or follow-on model request.
+`TestHistoryReadPublicationQueueDoesNotSpendQueryBudget` holds the engine's
+publication lock longer than the query limit and checks one durable start,
+one read and no answer failure. Cancellation while queued still prevents
+the read. Owner lookup, receipt and reader use the same deadline after
+acquisition, including a shorter caller deadline. Planning, Memory-off,
 integer precision, repairable errors and microcompaction have targeted cases.
 
 Source-report tests cover strict JSON/duplicate keys, message/event identity,

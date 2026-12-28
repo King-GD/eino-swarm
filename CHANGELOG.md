@@ -45,6 +45,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Waiting for other conversations to publish events no longer consumes the
+  five seconds available to verify and run a history query. This prevents
+  a queued lookup from ending the turn and interrupting its workers.
+
 - Desktop, Web and phone account screens show **Sign out** only after
   sign-in succeeds. Phones can cancel a pending sign-in without signing out.
   Cancelling a desktop device replacement restores the original account and

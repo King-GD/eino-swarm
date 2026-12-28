@@ -2053,8 +2053,14 @@ the request cannot become an answer to a pending question, a queued follow-up
 or steering. Existing drafts and global model/settings values are not changed.
 
 `history_read_guard.go` persists `history_read_started` before executing the
-reader, with a host-supplied original turn owner inherited by workers. A failed
-guard returns no history bytes and records an answer-admission failure. This
+reader, with a host-supplied original turn owner inherited by workers.
+The guard checks caller cancellation before and after waiting for the
+shared event publication lock.
+Once the lock is acquired, the owner lookup, receipt and read share a single
+five-second budget capped by the caller's deadline. The lock is released
+before running the read-only SQL. Admission failures log the stage and
+timing without copying query arguments or returned text. A failed guard
+returns no history bytes and records an answer-admission failure. This
 event proves admission to a read attempt, not a successful query or independent
 verification. Only an explicit request, on this turn or along its inherited
 Registry lineage, requires the manager to use the versioned JSON protocol in

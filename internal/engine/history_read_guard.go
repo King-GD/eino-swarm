@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/LubyRuffy/eino-swarm/internal/history"
 	"github.com/LubyRuffy/eino-swarm/internal/mcpclient"
@@ -45,18 +46,30 @@ func historyWorkerContextValues(parent, detached context.Context) context.Contex
 	return context.WithValue(detached, historyReadOwnerKey{}, owner)
 }
 
-func (e *Engine) admitHistoryRead(ctx context.Context, boundThreadID, args string) (err error) {
+func (e *Engine) admitHistoryRead(ctx context.Context, boundThreadID, args string) (queryCtx context.Context, cancel context.CancelFunc, err error) {
+	start := time.Now()
+	owner, ok := ctx.Value(historyReadOwnerKey{}).(historyReadOwner)
+	stage := "owner"
+	var queued time.Duration
+	var stop context.CancelFunc
 	defer func() {
 		if err == nil {
 			return
 		}
-		if cause := context.Cause(ctx); cause != nil {
+		if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
 			err = errors.Join(err, cause)
+		}
+		// Neither query arguments nor arbitrary driver/cancellation text
+		// belong in diagnostics. Preserve the cause for the caller.
+		e.log.Warn("history read admission failed", "thread", boundThreadID, "turn", owner.TurnID,
+			"stage", stage, "queue_ms", queued.Milliseconds(), "elapsed_ms", time.Since(start).Milliseconds(),
+			"deadline", errors.Is(err, context.DeadlineExceeded), "cancelled", ctx.Err() == context.Canceled)
+		if stop != nil {
+			stop()
 		}
 		failure := &scheduleAnswerError{Code: "history_read_unavailable", Cause: err}
 		buffer, _ := ctx.Value(scheduleAnswerBufferContextKey{}).(*managerAnswerBuffer)
 		if buffer == nil {
-			owner, _ := ctx.Value(historyReadOwnerKey{}).(historyReadOwner)
 			buffer = owner.failureSink
 		}
 		if buffer != nil {
@@ -65,42 +78,50 @@ func (e *Engine) admitHistoryRead(ctx context.Context, boundThreadID, args strin
 		err = failure
 	}()
 	if cause := context.Cause(ctx); cause != nil {
-		return cause
+		return nil, nil, cause
 	}
-	owner, ok := ctx.Value(historyReadOwnerKey{}).(historyReadOwner)
 	if !ok || owner.ThreadID == "" || owner.TurnID == "" || owner.ThreadID != boundThreadID {
-		return fmt.Errorf("original history read has no matching trusted turn owner")
+		return nil, nil, fmt.Errorf("original history read has no matching trusted turn owner")
 	}
+	stage = "publication_queue"
+	wait := time.Now()
 	e.recordMu.Lock()
 	defer e.recordMu.Unlock()
+	queued = time.Since(wait)
 	if cause := context.Cause(ctx); cause != nil {
-		return cause
+		return nil, nil, cause
 	}
+	// Other conversations can occupy recordMu for longer than a query.
+	// Charge the owner check, receipt and SQL to one budget after that wait.
+	ctx, stop = context.WithTimeout(ctx, historyQueryTimeout)
+	stage = "owner_lookup"
 	if _, deleted := e.droppedTurns[owner.TurnID]; deleted {
-		return store.ErrNotFound
+		return nil, nil, store.ErrNotFound
 	}
 	// A retained worker may legitimately outlive its manager check. Require
 	// its original stored owner, without stealing a newer runtime turn ID.
 	var turn store.Turn
 	if err := e.store.DB().WithContext(ctx).Select("id", "thread_id").Where("id=?", owner.TurnID).First(&turn).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return store.ErrNotFound
+			return nil, nil, store.ErrNotFound
 		}
-		return err
+		return nil, nil, err
 	}
 	if turn.ThreadID != owner.ThreadID {
-		return fmt.Errorf("original history read owner belongs to another conversation")
+		return nil, nil, fmt.Errorf("original history read owner belongs to another conversation")
 	}
 	if cause := context.Cause(ctx); cause != nil {
-		return cause
+		return nil, nil, cause
 	}
+	stage = "receipt"
 	event := store.Event{ThreadID: owner.ThreadID, TurnID: owner.TurnID, Kind: KindHistoryReadStarted, ToolCallID: compose.GetToolCallID(ctx), Text: args}
 	if err := e.store.AppendHistoryReceipt(ctx, &event); err != nil {
-		return fmt.Errorf("persist original history read start: %w", err)
+		return nil, nil, fmt.Errorf("persist original history read start: %w", err)
 	}
+	stage = "publication"
 	e.broadcast(event)
 	if cause := context.Cause(ctx); cause != nil {
-		return cause
+		return nil, nil, cause
 	}
-	return nil
+	return ctx, stop, nil
 }
