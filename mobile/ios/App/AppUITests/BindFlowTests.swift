@@ -10,6 +10,11 @@ final class BindFlowTests: XCTestCase {
 
     let menu = app.buttons["Menu"]
     if !menu.waitForExistence(timeout: 3) {
+      if app.buttons["Sign in"].waitForExistence(timeout: 10) && !app.buttons["Other ways"].exists {
+        app.buttons["User center"].firstMatch.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Close"].firstMatch.tap()
+      }
       let otherWays = app.buttons["Other ways"]
       if otherWays.exists { otherWays.tap() }
       let connect = app.buttons["Connect a model"]
@@ -29,10 +34,27 @@ final class BindFlowTests: XCTestCase {
       // The provider visibility fields can put Save below a small phone viewport.
       app.webViews.firstMatch.swipeUp()
       app.webViews.buttons["Save"].tap()
+      let settings = app.buttons["Device settings"]
+      XCTAssertTrue(settings.waitForExistence(timeout: 5))
+      XCTAssertFalse(app.buttons["Chat"].exists)
+      settings.tap()
+      let toggle = app.descendants(matching: .any)["Show Chat tab"].firstMatch
+      XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+      XCTAssertTrue(app.buttons["Models"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.descendants(matching: .any)["Personal speech"].firstMatch.exists)
+      let shot = XCTAttachment(screenshot: app.screenshot())
+      shot.name = "Device settings with Chat off"
+      shot.lifetime = .keepAlways
+      add(shot)
+      toggle.tap()
+      app.buttons["Close"].firstMatch.tap()
+      XCTAssertTrue(app.buttons["Chat"].firstMatch.waitForExistence(timeout: 5))
     }
     XCTAssertTrue(menu.waitForExistence(timeout: 8), "local chat did not open")
     menu.tap()
     XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Version '")).firstMatch.waitForExistence(timeout: 5), "menu did not open")
+    XCTAssertTrue(app.menuItems["Device settings"].exists)
+    XCTAssertFalse(app.menuItems["Models"].exists)
     XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Check for updates'")).firstMatch.exists, "iOS menu offered the Android installer")
     let menuScreenshot = XCTAttachment(screenshot: app.screenshot())
     menuScreenshot.name = "iOS menu without Android update check"

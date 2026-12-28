@@ -26,6 +26,11 @@ describe("Gateway account authority", () => {
     }
   })
 
+  it.each(["   ", 42])("ignores a malformed saved username (%j) on startup", username => {
+    localStorage.setItem("zwai.phone.gateway.session", JSON.stringify({ ...session, user: { ...session.user, username } }))
+    expect(loadGatewaySession()).toBeNull()
+  })
+
   it("stages S256 proof without credentials in the browser URL and polls without a candidate token", async () => {
     const code = "abcd-1234-abcd-1234"
     let submitted: Record<string, string> = {}

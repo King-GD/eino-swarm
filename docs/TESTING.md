@@ -1658,7 +1658,11 @@ must release checking, late results cannot fetch for an old flow or overwrite
 a retry, and **Cancel sign-in** remains usable. The account browser tests
 hold a saved session's verification and check that **Sign out** appears only
 after authorization. Cancelling a pending login sends no logout request.
-`desktop-account.spec.ts` also covers retrying failed device revocation.
+`desktop-account.spec.ts` exercises replacement cancellation and sign-out
+through the engine and a loopback Gateway. The Go relay test checks that the
+original device reconnects once and retains the pending proof. Phone tests
+reject incomplete profiles during login and refresh, preserve a valid saved
+session, and verify that a second sign-in succeeds without restarting.
 `gateway-login-launcher.test.ts` verifies
 the Android-only default external opener, completed-false/rejected failures,
 pre-cancellation and strict URL validation; iOS/web retain Browser. These are
@@ -1876,7 +1880,12 @@ for ordinary answers, explicit reports and delegated reads. Verify the final
 ordinary answer and continued rejection of unstructured reports.
 Read-guard tests require the original trusted turn owner,
 persist the start before reading, and verify storage/cancellation refusal
-before any source bytes or follow-on model request. Planning, Memory-off,
+before any source bytes or follow-on model request.
+`TestHistoryReadPublicationQueueDoesNotSpendQueryBudget` holds the engine's
+publication lock longer than the query limit and checks one durable start,
+one read and no answer failure. Cancellation while queued still prevents
+the read. Owner lookup, receipt and reader use the same deadline after
+acquisition, including a shorter caller deadline. Planning, Memory-off,
 integer precision, repairable errors and microcompaction have targeted cases.
 
 Source-report tests cover strict JSON/duplicate keys, message/event identity,
@@ -6783,8 +6792,9 @@ explicitly selecting a saved PC stays on its inbox rather than applying this
 startup resume rule to that PC's live or last conversation.
 `mobile/src/lib/phone-shell.test.ts` and `mobile/src/app.test.tsx` are why a
 saved ticket paints host chips and a connecting skeleton on the first frame
-instead of the scan form, and why Add a PC is a sheet. A saved model does the
-same: the scan form stays hidden and a Chat tab is the first screen
+instead of the scan form, and why Add a PC is a sheet. A saved model alone
+keeps pairing available until the user enables the Chat tab on this phone.
+Then LOCAL opens Chat first when no PC is paired
 (`direct-chat-screen.test.tsx`, `provider-sheet.test.tsx`,
 `openai-wire.test.ts`, `openai-client.test.ts`). `mobile/e2e/direct-chat.spec.ts`
 drives discover and a reply against a routed endpoint, and opens the thought
@@ -11919,7 +11929,7 @@ continuations, credential/cookie isolation, a visible 403 followed by ordinary
 chat with Web off, Stop cancellation, and the PC's persisted inherited route.
 The browser and packaged-app Web cases verify that the chat surface has no
 persistent Web settings strip and that users can change the preferences in
-User center and return to the same conversation.
+Device settings and return to the same conversation.
 Counted loopback HTTP and encrypted RPC prove the execution paths in addition
 to native screenshots. Gateway-stage receipts require zero personal-provider
 calls and exactly one Search/Fetch. Direct-chat screenshots retain their initial
@@ -11987,6 +11997,19 @@ persistence and unreadable/unknown storage. Legacy anonymous unit fixtures set
 Local explicitly. Playwright's default storage fixture likewise selects Local
 for existing pairing scenarios; `phone-account-mode.spec.ts` clears that fixture
 and checks the real default gate and signed-in mode switch on both phone layouts.
+The LOCAL settings case in `cloud-web-tools.spec.ts` opens Device settings
+from a conversation, returns from Models, switches language with an unsent
+draft and verifies personal voice and Web preferences after reload.
+`src/unread-completion.test.tsx` checks the watch and read RPCs while these
+overlays cover the transcript.
+The Chat tab test opens Device settings and checks reloads in two independent
+browser contexts with the same Gateway login. Direct-model tests opt in
+explicitly. The packaged iOS menu test saves a model, verifies Chat is hidden,
+then enables it through Device settings before checking the menu.
+On a fresh, isolated English Android install, run
+`AccountLoginTest#deviceSettingsBackKeepsTheLocalChoice` to check the
+language selector, default switch, Back from Models to Device settings and
+Back to the start page, then reopen the sheet without a Gateway login.
 Screenshots remain in each run's private `--output` directory. Browser checks do
 not establish installed iOS/Android acceptance.
 

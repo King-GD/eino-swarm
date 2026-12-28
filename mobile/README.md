@@ -23,8 +23,26 @@ returning launch. **User center** and the PC rail show online PCs first and
 offline PCs afterwards. An existing online selection stays selected; otherwise
 the first available PC opens without a QR or a manual Connect action. PC
 conversations require a same-account PC and a ready engine. The waiting page
-explains how to connect the desktop app and keeps **Chat** in the top bar.
-Chat talks directly to the Gateway using the mobile login and its authorized
+explains how to connect the desktop app.
+
+Open **Menu → Device settings** or tap the avatar in a conversation and
+choose **Device settings** in User center. Change **Interface language**
+between Chinese and English without leaving the conversation or losing a draft.
+The same sheet holds authorized Gateway voices and, in LOCAL, **Models**,
+**Personal speech** and authorized Web tools. Close Models to return to the sheet.
+On Android, Back closes one layer at a time. New completions stay unread
+while User center or Device settings covers the conversation.
+Sign-in and computers stay in User center. **PC timeouts** changes the
+selected computer and remains separate.
+
+The **Chat** tab is hidden by default, including after an upgrade. To chat
+directly from this phone, turn on **Menu → Device settings → Show Chat tab**
+(菜单 → 本机设置 → 显示「对话」标签). This works while waiting for a computer too.
+The choice applies to this installation across accounts and computers.
+Other phones and desktop settings are independent. Turning it off returns
+you to the computer view and keeps saved models and chat history.
+
+In Account mode, Chat talks directly to the Gateway using the mobile login and its authorized
 conversation models, including when no PC is online. Background PC connections
 leave Chat in place. A disconnect on the PC page preserves its mounted draft
 and history for reconnection.
@@ -86,14 +104,14 @@ draft is visible and editable again, with recognition status in the composer.
 
 An enabled personal PC voice configuration overrides its direction while that
 PC is live and ready. LOCAL phone personal voice settings can also override each
-direction. In LOCAL mode, open **Models → Speech** to set the default, Chinese
-and English voice IDs for a personal phone model. In the account's **Speech**
+direction. In LOCAL mode, open **Device settings → Personal speech** to set the default, Chinese
+and English voice IDs for a personal phone model. In **Device settings → Speech**
 settings, a Gateway model with editable voices shows the same three choices
 from its authorized voice list. Private PC credentials never enter the phone.
 
 Each editable Gateway voice shows its name and voice type when provided.
-In Account or LOCAL mode, open **User center → Speech → Read aloud** to
-preview the default, Chinese or English choice. The Account dialog only
+In Account or LOCAL mode, open **Device settings → Speech → Read aloud** to
+preview the default, Chinese or English choice. Account mode only
 shows authorized Gateway read-aloud preferences. The sign-in and PC waiting
 screens stay free of voice controls. The default uses the interface language for its sample
 and bypasses language-specific preferences. Preview uses the phone's own
@@ -124,7 +142,7 @@ ordinary configurable Gateway output uses the phone's matching Mobile login
 directly, while personal PC outputs use encrypted PC RPC. Older PC snapshots
 without the output route retain their global execution setting. Gateway PCM
 requests select SSE; standalone personal services retain their own audio protocol.
-User center shows the execution source beside each direction so mixed PC/Gateway
+In LOCAL, Device settings shows the execution source beside each direction so mixed PC/Gateway
 settings remain visible.
 
 After connecting to a PC, open **Menu → Manage projects**, or **Manage projects**
@@ -315,6 +333,10 @@ verification. **Cancel sign-in** stops a pending device authorization without
 sending a sign-out request. If a saved account needs review, you can refresh
 its status or start a new sign-in.
 
+If the server returns an incomplete profile, the phone shows an error and
+leaves **Sign in** available. A missing or blank username cannot replace a
+saved session. Use **Refresh account** to retry verification of that session.
+
 The selected PC publishes `model_policy`. An editable gateway permits the PC's
 model picker. A managed third-party preset offers read-only model details in
 the composer and hides the project planner/executor selectors. After a
@@ -340,11 +362,9 @@ below. For tools without a template mapping, a short progress message appears
 without its field name. Tap **Tool input / 工具输入** to see longer, multiline
 or multi-field public inputs.
 
-Open **User center → Web tools** from the menu or the settings icon in an open
-LOCAL conversation after the account is authorized. A signed-out User center
-does not show these controls, and Account mode does not show them either. The
-preferences and their status summaries live there. Each
-Gateway/account has two independent preferences:
+In LOCAL, sign in and open **Device settings** to see Web tools and their
+status summaries. They appear only for an authorized account in LOCAL.
+Each Gateway/account has two independent preferences on this phone.
 
 - **Phone model calls**: Automatic, Cloud server, or Off. Automatic attaches cloud
   Search/Fetch when the signed-in account is approved, enabled and unexpired;
@@ -471,7 +491,7 @@ When a generation stops because the model used its whole output budget and
 automatic recovery is not scheduled, the thread shows an inline editor for that
 PC's Max completion tokens (`get_completion_limit` / `set_completion_limit`).
 Save raises the host cap for later requests; use Retry or continue the task
-afterward. An older PC asks for an update. **Menu → Models** configures
+afterward. An older PC asks for an update. **Menu → Device settings → Models** configures
 phone-direct providers separately.
 
 While the assistant works, you can read each update as it arrives. When the
@@ -533,7 +553,7 @@ show **No prompt preview**. Tap a turn to jump to its prompt. When the reply
 and prompt are on separate history pages, the phone keeps loading until it
 reaches the prompt or the start of the turn. Direct chat uses the same
 navigation.
-On the inbox, **Chat** and all PC tabs scroll in the same strip. User and
+On the inbox, the optional **Chat** tab and all PC tabs scroll in the same strip. User and
 assistant rows render markdown; a path link does not navigate the
 webview. Recognised language fences use the existing source syntax colours in
 both themes, including C++ tags `cpp`, `c++`, and `cxx`. The same rendering
@@ -854,9 +874,10 @@ disabled and are omitted even when an older PC advertises them.
 
 ## A model on the phone
 
-Menu → Models saves an OpenAI-compatible endpoint: base URL, optional key,
-chat completions or responses, discover, timeout. After one is saved, a
-Chat tab sits on the top row, including when no PC is bound. That chat uses
+Menu → Device settings → Models saves an OpenAI-compatible endpoint with its base URL, optional key,
+chat completions or responses, discover, timeout. In LOCAL without a paired
+computer, use **Other ways → Device settings** to enable **Show Chat tab**.
+With the tab enabled, a saved model opens Chat even without a PC. That chat uses
 the same composer as a PC thread. Tap the message field, then the model
 icon to choose from an in-app, provider-grouped list. Long names wrap.
 Back closes the list.

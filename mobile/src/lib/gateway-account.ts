@@ -95,11 +95,15 @@ export function setGatewayOrigin(origin: string) {
 
 function announce() { window.dispatchEvent(new Event(GATEWAY_ACCOUNT_EVENT)) }
 
+function validUsername(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0
+}
+
 export function loadGatewaySession(): GatewaySession | null {
   try {
     const raw = localStorage.getItem(SESSION_KEY)
     const session = JSON.parse(raw || "null") as GatewaySession | null
-    if (!session || normalizeGatewayOrigin(session.origin) !== session.origin || !/^agm_[a-f0-9]{64}$/.test(session.token) || !session.user?.id || !session.user.username || !session.device?.id || !Number.isFinite(Date.parse(session.device.expires_at))) return null
+    if (!session || normalizeGatewayOrigin(session.origin) !== session.origin || !/^agm_[a-f0-9]{64}$/.test(session.token) || !session.user?.id || !validUsername(session.user.username) || !session.device?.id || !Number.isFinite(Date.parse(session.device.expires_at))) return null
     const clean: GatewaySession = { origin: session.origin, token: session.token, user: gatewayUser(session.user), device: { id: session.device.id, expires_at: session.device.expires_at, name: session.device.name, platform: session.device.platform } }
     if (!clean.device.name) delete clean.device.name
     if (!clean.device.platform) delete clean.device.platform
@@ -262,6 +266,7 @@ export async function pollGatewayLogin(pending: GatewayPending, fetcher: typeof 
   if (data.status !== "authorized") return { status: data.status }
   const { data: principal } = await request<{ user: GatewayUser; device: GatewayDevice }>(pending.origin, "/auth/me", fetcher, pending.candidateToken, undefined, signal)
   if (!principal.user?.id || principal.user.id !== data.user?.id || !principal.device?.id || principal.device.id !== data.mobile_id || !Number.isFinite(Date.parse(principal.device.expires_at))) throw new GatewayError(0, "invalid_gateway_response")
+  if (!validUsername(principal.user.username)) throw new GatewayError(0, "invalid_account_profile")
   return { status: "authorized", session: { origin: pending.origin, token: pending.candidateToken, user: gatewayUser(principal.user, data.user), device: principal.device } }
 }
 
@@ -269,6 +274,7 @@ export async function readGatewaySession(session: GatewaySession, fetcher: typeo
   if (Date.parse(session.device.expires_at) <= Date.now()) throw new GatewayError(401, "session_expired")
   const { data: principal } = await request<{ user: GatewayUser; device: GatewayDevice }>(session.origin, "/auth/me", fetcher, session.token, undefined, signal)
   if (principal.user?.id !== session.user.id || principal.device?.id !== session.device.id || principal.user.enabled === false || !Number.isFinite(Date.parse(principal.device.expires_at)) || Date.parse(principal.device.expires_at) <= Date.now()) throw new GatewayError(401, "session_expired")
+  if (!validUsername(principal.user.username)) throw new GatewayError(0, "invalid_account_profile")
   return { origin: session.origin, token: session.token, user: gatewayUser(principal.user, session.user), device: principal.device }
 }
 

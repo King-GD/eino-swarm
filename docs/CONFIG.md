@@ -15,6 +15,20 @@ phone-direct model settings. A `PUT /api/settings` rewrites the file atomically
 candidate under the shared configuration lock and publish runtime settings only
 after persistence succeeds; a failed save leaves the current configuration intact.
 
+**Menu → Device settings → Show Chat tab** lives in the phone's local storage
+under `zwai.phone.showChatTab`. Only `true` enables direct Chat. Missing,
+unreadable or unknown values leave it hidden. The preference belongs to this
+app installation across sign-ins and paired computers. It is outside the
+desktop YAML and account sync.
+
+The same sheet stores **Interface language** in `zwai.phone.locale` (`zh` or
+`en`, initially chosen from the system language). LOCAL uses the existing
+`zwai.phone.providers` and `zwai.phone.localSpeech` entries for personal
+services. Web preferences stay separate for each Gateway origin and user on
+this installation. Gateway audio overrides additionally distinguish source,
+model and role. Changing a PC conversation's Web preference affects subsequent
+requests from the phone and leaves the computer's global settings intact.
+
 Desktop autosave sends changed sections and omits unchanged timeout fields.
 Changing a font, another swarm limit or a provider label therefore preserves a
 timeout saved by the phone while Settings was open. Explicit timeout edits

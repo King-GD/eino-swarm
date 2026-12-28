@@ -103,3 +103,37 @@ func TestAccountLoginLocalLoginUsesStrictIntentAndSafeStatus(t *testing.T) {
 		t.Fatal("cancel did not return safe current status")
 	}
 }
+
+func TestAccountLoginCancelReturnsOriginalAccountThenAllowsLogout(t *testing.T) {
+	h := newHarness(t)
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/start"):
+			_, _ = io.Copy(io.Discard, r.Body)
+			<-r.Context().Done()
+		case strings.HasSuffix(r.URL.Path, "/logout"):
+			_, _ = io.WriteString(w, `{"data":{"logged_out":true}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gateway.Close()
+	defer h.app.Remote.Stop()
+	installHTTPLogoutAccount(t, h.app.Config, gateway.URL)
+	h.json(http.MethodPost, "/api/remote/login", map[string]any{}, http.StatusAccepted)
+	for _, method := range []string{http.MethodDelete, http.MethodGet} {
+		path := "/api/remote/login"
+		if method == http.MethodGet {
+			path = "/api/remote/status"
+		}
+		status := h.json(method, path, nil, http.StatusOK)
+		login := status["login"].(map[string]any)
+		if status["has_token"] != true || login["state"] != "authorized" || login["username"] != "account" || login["user_code"] != nil {
+			t.Fatalf("%s did not restore the account: %v", method, status)
+		}
+	}
+	out := h.json(http.MethodPost, "/api/remote/logout", map[string]any{}, http.StatusOK)
+	if out["has_token"] != false || out["login"].(map[string]any)["state"] != "signed_out" {
+		t.Fatal("could not sign out after cancelling a replacement")
+	}
+}

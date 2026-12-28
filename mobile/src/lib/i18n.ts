@@ -30,11 +30,12 @@ function storageGet(key: string): string | null {
 function storageSet(key: string, value: string) {
   try {
     if (typeof localStorage === "undefined" || typeof localStorage.setItem !== "function") {
-      return
+      return false
     }
     localStorage.setItem(key, value)
+    return true
   } catch {
-    // jsdom / Node stubs
+    return false
   }
 }
 
@@ -48,9 +49,10 @@ let current: Locale = readStored() ?? resolveLocale()
 const localeListeners = new Set<() => void>()
 
 export function setLocale(next: Locale) {
+  if (!storageSet(LOCALE_KEY, next)) return false
   current = next
-  storageSet(LOCALE_KEY, next)
   for (const listener of localeListeners) listener()
+  return true
 }
 
 export function getLocale(): Locale {
@@ -89,7 +91,7 @@ export function localizeModelFailure(text: string): string {
 export function toggleLocale(): Locale {
   const next: Locale = current === "zh" ? "en" : "zh"
   setLocale(next)
-  return next
+  return current
 }
 
 export function localeSwitchLabel(): string {

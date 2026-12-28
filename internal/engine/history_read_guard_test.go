@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -356,19 +359,28 @@ func TestHistoryReadCancellationAtStoreBoundariesNeverReadsOriginals(t *testing.
 }
 
 func TestHistoryReadGuardAndOriginalSQLShareOneDeadline(t *testing.T) {
-	_, _, query, spy, ctx := guardedHistoryFixture(t)
+	e, _, query, spy, ctx := guardedHistoryFixture(t)
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	original := query.guard
-	var guardContext context.Context
-	query.guard = func(ctx context.Context, threadID, args string) error {
-		guardContext = ctx
-		return original(ctx, threadID, args)
+	var ownerContext, guardContext context.Context
+	if err := e.store.DB().Callback().Query().Before("gorm:query").Register("capture_history_owner_context", func(tx *gorm.DB) {
+		if tx.Statement.Table == "turns" {
+			ownerContext = tx.Statement.Context
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.DB().Callback().Create().Before("gorm:create").Register("capture_history_start_context", func(tx *gorm.DB) {
+		if event, ok := tx.Statement.Dest.(*store.Event); ok && event.Kind == KindHistoryReadStarted {
+			guardContext = tx.Statement.Context
+		}
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := query.InvokableRun(ctx, `{}`); err != nil {
 		t.Fatal(err)
 	}
-	if guardContext != spy.ctx {
+	if ownerContext != guardContext || guardContext != spy.ctx {
 		t.Fatal("durable guard and SQL reader were given different deadline contexts")
 	}
 	want, _ := ctx.Deadline()
@@ -444,5 +456,57 @@ func TestHistoryWorkerContextCopiesOnlyItsOwnerAndPrivateFailureSink(t *testing.
 	}
 	if _, err := query.InvokableRun(child, `{}`); !errors.Is(err, cause) || spy.calls.Load() != 0 || !errors.Is(buffer.reportError(), cause) {
 		t.Fatalf("selected worker failure sink lost actual storage refusal: err=%v calls=%d failure=%+v", err, spy.calls.Load(), buffer.reportError())
+	}
+}
+
+func TestHistoryReadPublicationQueueDoesNotSpendQueryBudget(t *testing.T) {
+	e, turn, query, spy, parent := guardedHistoryFixture(t)
+	buffer := newManagerAnswerBuffer(newAccumulator(e, turn.ThreadID, turn.ID, 0))
+	parent = context.WithValue(parent, scheduleAnswerBufferContextKey{}, buffer)
+	observed := make(chan struct{})
+	ctx := observedHistoryOwnerContext{Context: parent, observed: observed, once: &sync.Once{}}
+	e.recordMu.Lock()
+	done := make(chan error, 1)
+	go func() { _, err := query.InvokableRun(ctx, `{}`); done <- err }()
+	select {
+	case <-observed:
+	case <-time.After(10 * time.Second):
+		e.recordMu.Unlock()
+		<-done
+		t.Fatal("history guard never selected its owner")
+	}
+	// The engine serializes publication across conversations. Hold that
+	// queue longer than the actual query limit, without delaying SQLite.
+	time.Sleep(historyQueryTimeout + 100*time.Millisecond)
+	released := time.Now()
+	e.recordMu.Unlock()
+	if err := <-done; err != nil || buffer.reportError() != nil || spy.calls.Load() != 1 {
+		t.Fatalf("publication queue rejected a valid read: err=%v cause=%v failure=%v calls=%d", err, errors.Unwrap(err), buffer.reportError(), spy.calls.Load())
+	}
+	if deadline, ok := spy.ctx.Deadline(); !ok || deadline.Before(released.Add(historyQueryTimeout)) {
+		t.Fatalf("reader deadline %v, released %v", deadline, released)
+	}
+	rows, err := e.store.ListTurnEvents(turn.ID)
+	if err != nil || len(rows) != 1 || rows[0].Kind != KindHistoryReadStarted {
+		t.Fatalf("read start receipts=%+v err=%v", rows, err)
+	}
+}
+
+func TestHistoryReadFailureLogsStageWithoutQueryOrDriverText(t *testing.T) {
+	e, turn, query, spy, ctx := guardedHistoryFixture(t)
+	var logs bytes.Buffer
+	e.log = slog.New(slog.NewJSONHandler(&logs, nil))
+	if err := e.store.DB().Exec("CREATE TRIGGER refuse_history BEFORE INSERT ON events WHEN NEW.kind='history_read_started' BEGIN SELECT RAISE(ABORT, 'private driver text'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err := query.InvokableRun(ctx, `{"sql":"SELECT 'private query'"}`)
+	if err == nil || !strings.Contains(errors.Unwrap(err).Error(), "private driver text") || errors.Is(err, context.Canceled) || spy.calls.Load() != 0 {
+		t.Fatalf("receipt failure changed: %v calls=%d", err, spy.calls.Load())
+	}
+	var row map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &row); err != nil || row["turn"] != turn.ID || row["thread"] != turn.ThreadID ||
+		row["stage"] != "receipt" || row["queue_ms"] == nil || row["elapsed_ms"] == nil ||
+		row["deadline"] != false || row["cancelled"] != false || strings.Contains(logs.String(), "private") {
+		t.Fatalf("unsafe or incomplete history diagnostic: %s err=%v", logs.String(), err)
 	}
 }

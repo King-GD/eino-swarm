@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { saveGatewaySession, type GatewaySession } from "./gateway-account"
+import { loadGatewayPending, loadGatewaySession, saveGatewaySession, type GatewaySession } from "./gateway-account"
 import { useGatewayAccount } from "./use-gateway-account"
 
 vi.mock("@capacitor/browser", () => ({ Browser: { open: vi.fn(async () => undefined) } }))
@@ -20,13 +20,13 @@ const bootstrap = {
 
 // A sign-in whose first poll already authorizes, so the only variable is what
 // the hook says about it afterwards.
-function stubGateway(bootstrapReady?: Promise<void>) {
+function stubGateway(bootstrapReady?: Promise<void>, principal: () => unknown = () => session.user) {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.endsWith("/auth/mobile/start")) {
       return response({ device_code: "D".repeat(43), user_code: "abcd-1234-abcd-1234", verification_uri: origin + "/client/api/v1/auth/sso/corporate/start?mobile_code=abcd-1234-abcd-1234", interval: 5, expires_at: new Date(Date.now() + 600_000).toISOString() })
     }
     if (url.endsWith("/auth/mobile/poll")) return response({ status: "authorized", mobile_id: "m1", user: session.user })
-    if (url.endsWith("/auth/me")) return response({ user: session.user, device: session.device })
+    if (url.endsWith("/auth/me")) return response({ user: principal(), device: session.device })
     if (url.endsWith("/bootstrap")) { await bootstrapReady; return response(bootstrap) }
     if (url.includes("/link-hosts")) return response([{ id: "pc-1", name: "Desktop", hostname: "pc", enabled: true, online: true, owner_user_id: "u1" }])
     return response({ ok: true })
@@ -35,6 +35,45 @@ function stubGateway(bootstrapReady?: Promise<void>) {
 
 beforeEach(() => { localStorage.clear(); vi.useFakeTimers(); vi.clearAllMocks(); native.resumed = undefined })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+it.each([undefined, "", "  ", 42])("rejects an unusable username (%j) before saving and allows another login", async username => {
+  let valid = false
+  stubGateway(undefined, () => valid ? session.user : { ...session.user, username })
+  const { result, unmount } = renderHook(useGatewayAccount)
+  try {
+    await act(async () => { await result.current.login(); await vi.advanceTimersByTimeAsync(5_000) })
+    expect(result.current.status).toBe("error")
+    expect(result.current.error).toBe("invalid_account_profile")
+    expect(result.current.busy).toBe(false)
+    expect(result.current.session).toBeNull()
+    expect(loadGatewayPending()).toBeNull()
+    expect(localStorage.getItem("zwai.phone.gateway.session")).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(3)
+    valid = true
+    await act(async () => { await result.current.login(); await vi.advanceTimersByTimeAsync(5_000) })
+    expect(result.current.status).toBe("authorized")
+    expect(loadGatewaySession()?.user.username).toBe(session.user.username)
+    expect(result.current.error).toBeUndefined()
+  } finally { unmount() }
+})
+
+it("does not replace a saved account with an incomplete profile on refresh", async () => {
+  saveGatewaySession(session)
+  let valid = false
+  stubGateway(undefined, () => valid ? session.user : { id: session.user.id, approval_status: "approved" })
+  const { result, unmount } = renderHook(useGatewayAccount)
+  try {
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(result.current.status).toBe("error")
+    expect(result.current.error).toBe("invalid_account_profile")
+    expect(loadGatewaySession()).toEqual(session)
+    expect(fetch).toHaveBeenCalledOnce()
+    valid = true
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.status).toBe("authorized")
+    expect(result.current.error).toBeUndefined()
+  } finally { unmount() }
+})
 
 it("keeps a new login checking through bootstrap and ignores a late cancellation", async () => {
   let resume!: () => void

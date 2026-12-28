@@ -142,6 +142,27 @@ test("account overlays keep the title and close control inside the safe area", a
   await expect(page.getByRole("tab", { name: "Walkthrough PC", exact: true })).toHaveAttribute("aria-selected", "true")
 })
 
+test("an incomplete account profile shows a retryable login error without saving a broken session", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.mode", "account"))
+  const calls = await fixture(page, { review: "authorized" })
+  await page.route(origin + "/client/api/v1/auth/me", route => route.fulfill({
+    json: { data: { user: { id: user.id, approval_status: "approved" }, device } },
+  }), { times: 1 })
+  await page.goto("/")
+  const login = page.getByRole("button", { name: "登录", exact: true })
+  const signOut = page.getByRole("button", { name: "退出登录", exact: true })
+  await login.click()
+  await expect(page.getByRole("alert")).toHaveText("服务器返回的账号资料不完整，请重试。", { timeout: 12_000 })
+  await expect(signOut).toHaveCount(0)
+  await expect(login).toBeEnabled()
+  expect(await page.evaluate(() => localStorage.getItem("zwai.phone.gateway.session"))).toBeNull()
+  expect(calls.some(call => call.path.endsWith("/bootstrap"))).toBe(false)
+  await login.click()
+  await expect(signOut).toBeVisible({ timeout: 12_000 })
+  await expect(page.getByRole("alert")).toHaveCount(0)
+  expect(calls.filter(call => call.path.endsWith("/auth/mobile/start"))).toHaveLength(2)
+})
+
 test("a saved account only offers sign-out after the server confirms it", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.mode", "account"))
   await approved(page)
@@ -200,6 +221,7 @@ test("LOCAL welcome signs in with one tap and keeps review on the same page", as
 })
 
 test("LOCAL groups the signed-in gateway catalog and logout preserves private settings", async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await approved(page, true)
   const calls = await fixture(page)
   let privateCalls = 0
@@ -300,7 +322,8 @@ test("sign-in prepares all online PCs and displays the offline PC last", async (
   await page.goto("/")
   await expect.poll(() => connectCalls(calls).length).toBe(2)
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("zwai.remote.links") || "[]").length)).toBe(2)
-  const tabs = page.getByRole("tablist", { name: "导航" }).getByRole("tab").filter({ hasText: /办公电脑|实验室电脑|离线电脑/ })
+  await expect(page.getByRole("tab", { name: "对话", exact: true })).toHaveCount(0)
+  const tabs = page.getByRole("tablist", { name: "电脑" }).getByRole("tab").filter({ hasText: /办公电脑|实验室电脑|离线电脑/ })
   await expect(tabs).toHaveCount(3)
   await expect(tabs.last()).toHaveAccessibleName("离线电脑")
   await expect(tabs.last()).toBeDisabled()

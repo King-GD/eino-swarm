@@ -29,6 +29,7 @@ async function signedImageFixture(page: Page, { api = "chat", held, invalidRespo
   const imageModel = fixedAccount ? "image" : "image-a"
   await page.addInitScript(({ origin, token, user, device, fixedAccount }) => {
     if (fixedAccount) localStorage.removeItem("zwai.phone.mode")
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.gateway.origin", origin)
     localStorage.setItem("zwai.phone.gateway.session", JSON.stringify({ origin, token, user, device }))
     localStorage.setItem("zwai.phone.locale", "zh")
