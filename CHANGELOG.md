@@ -12,6 +12,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- DuckDB previews show table and result totals on desktop, Web and paired
+  phones. Run a read-only SQL query or WHERE clause and turn on **NULL rates**
+  to see each displayed column's NULL count and share of the full result.
+
 - **Device settings → Voice input** controls dictation on this phone. New
   and upgraded phones prefer their authorized Gateway even when a paired
   computer turns off dictation. Choose a computer to use its service instead.

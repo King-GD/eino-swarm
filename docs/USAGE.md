@@ -1300,15 +1300,33 @@ selector to switch between schemas and tables. Column types appear under
 the names, including for empty tables. Use the arrows below the grid to
 move through 50 rows at a time. The preview lists up to 1,000 stored tables,
 shows their first 64 columns and marks values longer than 512 characters
-with an ellipsis. Click a long value to expand its preview. The preview is
-read-only and excludes views.
+with an ellipsis. Click a long value to expand its preview. The picker omits
+views. The footer shows the visible row range and total row count.
+
+Select **SQL** to edit the generated query, enter a single read-only SELECT
+(including WITH), or replace it with a WHERE clause for the selected table.
+Choose **Run query** or press Cmd/Ctrl+Enter. The footer reports the number
+of result rows after your filters, grouping and limits, along with the selected
+table's total. Paging uses the last query you ran. **Reset** or switching
+tables clears the query. Each page runs the aggregate and row query separately.
+Use a stable ORDER BY for paging and avoid random predicates when comparing
+counts with rows. Writes, multiple statements and external file reads are
+unavailable.
+
+Turn on **NULL rates** to see the NULL count and percentage under each
+displayed column. The denominator is the whole table or the complete query
+result, including rows on other pages. Empty strings and whitespace count as
+non-NULL values. A dash means there are no rows. Computing rates may scan
+large columns. Leave the option off for faster browsing, or select fewer
+columns in SQL.
 
 Desktop and Web read byte ranges on demand, so the usual 8 MiB preview
 limit does not apply. Use a complete, unencrypted database with changes
 checkpointed into the file. The preview does not load a separate write-ahead
 log. The reader closes after each page. Switching tables, paging or choosing
 **Retry** opens the saved file again. The preview finds the same schema and
-table by name. If the table has gone, it opens the first available table.
+table by name. If the table has gone, ordinary browsing opens the first
+available table. Active SQL requires a reset or another selection.
 If the page has gone, it returns to the first page. Use **Refresh** to see
 changes while staying in the preview. The displayed rows do not update in
 the background. If the file keeps changing during a read, let the writer

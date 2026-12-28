@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react"
+import { defaultSQL } from "./duckdb-sql"
 import type { Database, DatabasePage } from "./duckdb"
 
 type Catalog = Pick<Database, "tables" | "limited">
-type Selection = { target?: Catalog["tables"][number]; offset: number }
+type Selection = { target?: Catalog["tables"][number]; offset: number; sql: string; stats: boolean }
 type View = {
   catalog?: Catalog
   table: number
   offset: number
   page?: DatabasePage
-  error?: "files.dbTimeout" | "files.dbError" | "files.dbPageError" | "files.dbChanging"
+  detail?: string
+  error?: "files.dbMissingTable" | "files.dbQueryError" | "files.dbTimeout" | "files.dbError" | "files.dbPageError" | "files.dbChanging"
 }
 
 const readTimeout = 30000
@@ -53,17 +55,25 @@ async function readPage(source: string | Uint8Array, selection: Selection, signa
       const table = Math.max(0, index)
       const offset = index < 0 ? 0 : selection.offset
       view = { catalog: { tables, limited }, table, offset }
-      if (tables.length) {
+      if (tables.length && selection.sql && index < 0) {
+        // A WHERE shorthand belongs to its original table, never the fallback.
+        view = { ...view, error: "files.dbMissingTable" }
+      } else if (tables.length) {
         show(view)
-        const data = await page(table, offset)
+        const data = await page(table, offset, selection.sql, selection.stats)
         signal.throwIfAborted()
         // A shorter replacement can leave the requested page beyond the end.
         view = offset && !data.rows.length
-          ? { ...view, offset: 0, page: await page(table, 0) }
+          ? { ...view, offset: 0, page: await page(table, 0, selection.sql, selection.stats) }
           : { ...view, page: data }
       }
-    } catch {
-      view = { ...view, error: view.catalog ? "files.dbPageError" : "files.dbError" }
+    } catch (cause) {
+      if (selection.sql && view.catalog) {
+        const detail = cause instanceof Error ? cause.message.slice(0, 500) : undefined
+        view = { ...view, error: "files.dbQueryError", detail }
+      } else {
+        view = { ...view, error: view.catalog ? "files.dbPageError" : "files.dbError" }
+      }
     } finally {
       signal.removeEventListener("abort", stop)
       stop()
@@ -79,7 +89,9 @@ async function readPage(source: string | Uint8Array, selection: Selection, signa
 }
 
 export function useDuckDBPage(source: string | Uint8Array) {
-  const [selection, select] = useState<Selection>({ offset: 0 })
+  const [selection, select] = useState<Selection>({ offset: 0, sql: "", stats: false })
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [draft, setDraft] = useState<string>()
   const [view, setView] = useState<View>(initial)
 
   useEffect(() => {
@@ -88,7 +100,7 @@ export function useDuckDBPage(source: string | Uint8Array) {
     const show = (next: View) => { if (!signal.aborted) setView(next) }
     const timer = setTimeout(() => {
       controller.abort()
-      setView({ ...initial, error: "files.dbTimeout" })
+      setView(current => ({ ...current, page: undefined, error: "files.dbTimeout" }))
     }, readTimeout)
     void readPage(source, selection, signal, show)
       .then(show, () => show({ ...initial, error: "files.dbError" }))
@@ -99,15 +111,28 @@ export function useDuckDBPage(source: string | Uint8Array) {
     }
   }, [source, selection])
 
-  function goTo(index: number, offset: number) {
+  const selected = view.catalog?.tables[view.table] ?? selection.target
+  const editor = draft ?? (selected ? defaultSQL(selected) : "")
+
+  function goTo(index: number, offset: number, sql = selection.sql, stats = selection.stats) {
     setView({ catalog: view.catalog, table: index, offset })
-    select({ target: view.catalog?.tables[index], offset })
+    select({ target: view.catalog?.tables[index] ?? selection.target, offset, sql, stats })
+  }
+
+  function reset(index = view.table) {
+    setDraft(undefined)
+    goTo(index, 0, "")
   }
 
   function retry() {
-    setView(initial)
+    setView({ ...view, error: undefined, detail: undefined })
     select({ ...selection })
   }
 
-  return { ...view, goTo, retry }
+  return {
+    ...view, goTo, retry, reset, editorOpen, setEditorOpen, editor, setDraft,
+    sql: selection.sql, stats: selection.stats,
+    run: () => goTo(view.table, 0, editor.trim()),
+    toggleStats: () => goTo(view.table, view.offset, selection.sql, !selection.stats),
+  }
 }
