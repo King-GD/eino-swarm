@@ -229,6 +229,9 @@ func (p *Pool) RoleSelection(role, fallbackProvider, fallbackModel string) (conf
 		return config.ModelRef{}, true
 	}
 	if ref, ok := p.cfg.ModelsSnapshot().Bindings[policy.Scope][role]; ok {
+		if ref.FollowConversation {
+			return config.ModelRef{ProviderID: fallbackProvider, Model: fallbackModel}, false
+		}
 		return ref, true
 	}
 	if policy.Mode == "local" && src == nil {
@@ -280,6 +283,11 @@ func (p *Pool) ConversationRoleSelection(role, sourceID, fallbackProvider, fallb
 			scope = config.ProductModeLocal
 		}
 		if ref, ok := p.cfg.ModelsSnapshot().Bindings[scope][role]; ok {
+			if ref.FollowConversation && fallbackProvider == src.id && fallbackModel != "" {
+				if enabled, declared := src.Role(role); !declared || enabled {
+					return config.ModelRef{ProviderID: src.id, Model: fallbackModel}, true
+				}
+			}
 			if ref.ProviderID == src.id {
 				return ref, true
 			}

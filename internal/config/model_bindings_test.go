@@ -43,3 +43,20 @@ func TestFunctionalBindingsAreValidatedAndDetached(t *testing.T) {
 		t.Fatal("role validation")
 	}
 }
+
+func TestFollowConversationModelBinding(t *testing.T) {
+	for _, tc := range []struct {
+		scope, role, id, model string
+		valid                  bool
+	}{
+		{"local", "translation", "", "", true}, {"gateway:scope", "compact", "", "", true},
+		{"local", "title", "", "", true}, {"gateway:scope", "title", "", "", false},
+		{"local", "image", "", "", false}, {"local", "translation", "own", "", false}, {"local", "compact", "", "pin", false},
+	} {
+		cfg := Default()
+		cfg.Models.Bindings = map[string]map[string]ModelRef{tc.scope: {tc.role: {FollowConversation: true, ProviderID: tc.id, Model: tc.model}}}
+		if err := cfg.validateModelBindings(); (err == nil) != tc.valid {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}

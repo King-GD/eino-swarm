@@ -8,8 +8,9 @@ import (
 
 // ModelRef is a credential-free functional model selection.
 type ModelRef struct {
-	ProviderID string `yaml:"provider_id" json:"provider_id"`
-	Model      string `yaml:"model" json:"model"`
+	FollowConversation bool   `yaml:"follow_conversation,omitempty" json:"follow_conversation,omitempty"`
+	ProviderID         string `yaml:"provider_id" json:"provider_id"`
+	Model              string `yaml:"model" json:"model"`
 }
 
 // ComposerPredictionRole is a client binding that uses the conversation capability.
@@ -47,6 +48,12 @@ func (c *Config) validateModelBindings() error {
 			return errors.New("config: invalid model binding scope")
 		}
 		for role, ref := range refs {
+			if ref.FollowConversation {
+				if (role != "compact" && role != "translation" && !(role == "title" && scope == ProductModeLocal)) || ref.ProviderID != "" || ref.Model != "" {
+					return errors.New("config: invalid conversation-following binding")
+				}
+				continue
+			}
 			// An empty embedding reference explicitly disables semantic search,
 			// including a gateway default and any legacy search pin.
 			if role == "embedding" && ref == (ModelRef{}) {

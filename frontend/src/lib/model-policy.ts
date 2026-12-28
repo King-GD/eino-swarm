@@ -1,6 +1,6 @@
 import { capabilityAllows, capabilityConfigurable, type SourceCapabilities } from "./capabilities"
 /** The gateway supplies permission and presets; clients never infer a login channel. */
-export type ModelRef = { provider_id: string; model: string }
+export type ModelRef = { follow_conversation?: boolean; provider_id: string; model: string }
 export type ModelRole = "conversation" | "title" | "compact" | "translation" | "image" | "embedding" | "transcription" | "speech" | "ocr" | "decisions"
 export type ModelPolicy = {
   account_sources?: Record<string, SourceCapabilities | undefined>

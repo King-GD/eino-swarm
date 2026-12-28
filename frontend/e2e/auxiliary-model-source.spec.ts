@@ -80,7 +80,7 @@ test("a personal conversation follows the signed-in translator until explicitly 
   try {
     await openSettings()
     const picker = page.getByLabel("Translation Provider", { exact: true })
-    await expect(picker).toContainText("Follow Gateway default · direct-translate")
+    await expect(picker).toContainText("Use default · direct-translate")
     expect(await translate()).toBe("Native translation")
     await picker.click()
     await page.getByRole("option", { name: /own-chat/ }).click()
@@ -91,7 +91,7 @@ test("a personal conversation follows the signed-in translator until explicitly 
     await page.locator('[data-settings-key="model-translation"]').getByRole("button", { name: "Use default" }).click()
     await expect.poll(async () => (await (await request.get("/api/settings")).json()).settings.models.bindings.translation).toBeUndefined()
     await openSettings()
-    await expect(picker).toContainText("Follow Gateway default · direct-translate")
+    await expect(picker).toContainText("Use default · direct-translate")
     expect(await translate()).toBe("Native translation")
     expect((await (await request.get("/api/threads/" + thread.id)).json()).thread.provider_id).toBe(personal.id)
   } finally {
@@ -123,7 +123,7 @@ test("functional models expose independent Gateway defaults even with the featur
     await open()
     for (const [role, label, name] of roles) {
       const picker = field(role).getByLabel(label + " Provider", { exact: true })
-      await expect(picker).toContainText("Follow Gateway default · " + name)
+      await expect(picker).toContainText((role === "composer_prediction" ? "Follow Gateway default · " : "Use default · ") + name)
       await picker.click()
       await page.getByRole("option", { name: /own-chat/ }).click()
       await expect.poll(async () => (await read()).models.bindings[role]?.model).toBe("own-chat")
@@ -136,7 +136,22 @@ test("functional models expose independent Gateway defaults even with the featur
     }
     await open()
     for (const [role, label, name] of roles) {
-      await expect(field(role).getByLabel(label + " Provider", { exact: true })).toContainText("Follow Gateway default · " + name)
+      await expect(field(role).getByLabel(label + " Provider", { exact: true })).toContainText((role === "composer_prediction" ? "Follow Gateway default · " : "Use default · ") + name)
+    }
+    for (const [role, label] of roles) {
+      if (role === "composer_prediction") continue
+      await field(role).getByLabel(label + " Provider", { exact: true }).click()
+      await page.getByRole("option", { name: "Follow the conversation model", exact: true }).click()
+      await expect.poll(async () => (await read()).models.bindings[role]?.follow_conversation).toBe(true)
+    }
+    await open()
+    for (const [role, label] of roles) {
+      if (role === "composer_prediction") continue
+      const picker = field(role).getByLabel(label + " Provider", { exact: true })
+      await expect(picker).toContainText("Follow the conversation model")
+      await picker.click()
+      await page.getByRole("option", { name: /^Use default/ }).click()
+      await expect.poll(async () => (await read()).models.bindings[role]).toBeUndefined()
     }
     const saved = await read()
     expect(saved.models.bindings.conversation).toEqual(original.models.bindings.conversation)

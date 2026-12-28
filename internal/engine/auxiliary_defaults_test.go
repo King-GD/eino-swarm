@@ -70,7 +70,7 @@ func TestPersonalAuxiliaryRequestsUseGatewayUntilPinned(t *testing.T) {
 				t.Fatalf("denied=%v err=%v", denied, err)
 			}
 		}
-		_, err = e.generateAutomaticTitle(th.ID, turn.ID, source, "system", "input")
+		_, err = e.generateAutomaticTitle(th.ID, turn.ID, source, th.Model, "system", "input")
 		check(err)
 		gen, ok := e.predictions.begin(th.ID)
 		if !ok {
@@ -106,11 +106,21 @@ func TestPersonalAuxiliaryRequestsUseGatewayUntilPinned(t *testing.T) {
 	// A conversation already on the Gateway must not cross billing sources.
 	publish(true)
 	run(accountCatalogID, "gateway-chat", false)
+	if err := e.cfg.Update(func(c *config.Config) error {
+		for _, role := range []string{"title", "compact"} {
+			c.Models.Bindings["local"][role] = config.ModelRef{FollowConversation: true}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run(id, "personal-chat", false)
+	run(accountCatalogID, "gateway-chat", false)
 	cycle := []string{"gateway-title", "gateway-chat", "gateway-compact", "gateway-compact", "gateway-compact"}
-	if got := snapshotModels(&mu, &gateway); !slices.Equal(got, slices.Concat(cycle, cycle)) {
+	if got := snapshotModels(&mu, &gateway); !slices.Equal(got, slices.Concat(cycle, cycle, []string{"gateway-chat", "gateway-chat", "gateway-chat", "gateway-chat", "gateway-chat"})) {
 		t.Errorf("gateway requests=%v", got)
 	}
-	if got := snapshotModels(&mu, &personal); !slices.Equal(got, []string{"own-title", "own-composer_prediction", "own-compact", "own-compact", "own-compact"}) {
+	if got := snapshotModels(&mu, &personal); !slices.Equal(got, []string{"own-title", "own-composer_prediction", "own-compact", "own-compact", "own-compact", "personal-chat", "own-composer_prediction", "personal-chat", "personal-chat", "personal-chat"}) {
 		t.Errorf("personal requests=%v", got)
 	}
 }

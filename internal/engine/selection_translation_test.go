@@ -349,6 +349,10 @@ func TestSelectionTranslationRunningPersonalTurnUsesGatewayResponses(t *testing.
 	var calls atomic.Int32
 	e := newSideChatHTTPEngine(t, config.APIModeChatCompletions, func(w http.ResponseWriter, r *http.Request, req sideChatWireRequest) {
 		count := calls.Add(1)
+		if count == 3 && r.URL.Path == "/chat/completions" && req.Model == "running-chat" {
+			writeContextFlowReply(w, false, map[string]any{"content": "personal"}, "stop")
+			return
+		}
 		if r.URL.Path != "/gateway/responses" || req.Model != "translator" || r.Header.Get("Authorization") != "Bearer token" ||
 			len(req.Tools) != 0 || !strings.Contains(string(req.Input), "bilingual") {
 			t.Errorf("unexpected translation route %s model=%q tools=%d", r.URL.Path, req.Model, len(req.Tools))
@@ -368,7 +372,7 @@ func TestSelectionTranslationRunningPersonalTurnUsesGatewayResponses(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.store.CreateTurn(&store.Turn{ThreadID: thread.ID, Status: store.TurnRunning, ProviderID: personal.ID, Model: personal.Model}); err != nil {
+	if err := e.store.CreateTurn(&store.Turn{ThreadID: thread.ID, Status: store.TurnRunning, ProviderID: personal.ID, Model: "running-chat"}); err != nil {
 		t.Fatal(err)
 	}
 	publish := func(allowed bool) {
@@ -393,5 +397,15 @@ func TestSelectionTranslationRunningPersonalTurnUsesGatewayResponses(t *testing.
 	publish(false)
 	if _, err := request(); !errors.Is(err, provider.ErrModelPolicy) || calls.Load() != 2 {
 		t.Fatalf("denied = %v calls=%d", err, calls.Load())
+	}
+	publish(true)
+	if err := e.cfg.Update(func(c *config.Config) error {
+		c.Models.Bindings = map[string]map[string]config.ModelRef{"local": {"translation": {FollowConversation: true}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := request(); err != nil || text != "personal" || calls.Load() != 3 {
+		t.Fatalf("follow = %q, %v calls=%d", text, err, calls.Load())
 	}
 }
