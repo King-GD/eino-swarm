@@ -6,6 +6,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Changed
+
+- Center the existing introduction in the side chat empty state while keeping the title in the panel header.
+
 ### Added
 
 - **Device settings → Voice input** controls dictation on this phone. New
@@ -52,10 +56,30 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - A macOS native smoke queue runs serial isolated cases on one verified
   guest candidate and retains per-round readiness, timing and cleanup evidence.
 
+### Changed
+
+- Scheduled now shows a task table alongside the usual Conversations list,
+  and scheduled result rows in the desktop/web sidebar stay on a single line
+  with a clock icon instead of exposing raw schedule IDs. Create a task from
+  the header, pause or resume it in the table, and use its menu to run, edit
+  or delete it. Run now opens the admitted conversation immediately. Deleting
+  a task stops future checks and preserves its conversation, history and
+  files. (#4181, #4197)
+
 ### Fixed
 
 - The composer tools menu list now uses the app's thin scrollbar styling instead
   of the unstyled native scrollbar.
+
+- `/ocr` flags incomplete pages and keeps the full transcript for follow-up
+  questions when processing fails. Direct phone chat preserves repeated text
+  and stops sending images after an access denial. Rejected first OCR requests
+  from a paired phone no longer leave empty conversations.
+
+- DuckDB previews close the reader after each page. Desktop and Web reopen
+  the saved file on navigation, so replacing a database no longer leaves
+  stale rows or out-of-range reads from the previous file. A detected
+  change during a read triggers one automatic retry.
 
 - Waiting for other conversations to publish events no longer consumes the
   five seconds available to verify and run a history query. This prevents
@@ -7017,3 +7041,6 @@ First GitHub Release. Tag `v0.1.0` is `1faf1a8`.
 - Added a FOFA batch-collection/local HTTP-check example with country shading, incremental geographic markers and separate collection/check progress. No real query or public probe runs automatically.
 - Fixed task-panel ordering faults found by model checks and real-boundary regressions: hidden iframe retries, snapshot/live-update merging and deleted-instance recovery, running source write ownership, per-conversation recovery isolation and cancelled delivery of already observed HTTP results. Equivalent default-port origins now share one asset/check; known collection failures retain their recorded reason.
 - Added paired-phone task panels using the same bundled HTML/JS, full-screen touch presentation and immutable chunked Pairlink snapshots/patches. PC/conversation/database-generation changes fence old reads; hidden panes retain their iframe/zoom without restarting sources. Corrected two postal-code fallbacks that incorrectly colored unrelated map regions.
+# 2026-12-25
+
+- Answer start control now matches the compact copy action and shows its label on hover.

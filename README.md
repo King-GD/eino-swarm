@@ -23,7 +23,8 @@ With an authorized gateway image model, ask chat for separate images in one
 message or type `/image` followed by a description for a single image.
 Attach up to eight images and enter `/ocr` to copy their text in order.
 Add an instruction after the command to have the conversation model work
-with the extracted text. Only the OCR model receives the images.
+with the extracted text. You can ask follow-up questions about the saved
+text. Only the OCR model receives the images.
 Open or save each finished image from the conversation.
 In the desktop and Web transcript, scroll up for earlier messages and open
 older work folds to read their details. See [Using zwai](docs/USAGE.md).

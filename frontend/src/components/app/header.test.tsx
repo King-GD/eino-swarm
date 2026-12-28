@@ -10,6 +10,7 @@ import {
 import type { Thread, ThreadStatus } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { closeConversationExport, useConversationExport } from "@/store/conversation-export"
+import { useScheduleInboxUI } from "@/store/schedule-inbox-ui"
 
 const idle: ThreadStatus = { running: false }
 
@@ -170,8 +171,14 @@ describe("Header project chip", () => {
       last_active_at: "",
       running: false,
     }
-    renderHeader({ project, thread })
-    expect(screen.getByTestId("thread-title")).toHaveTextContent("Scheduled")
+    renderHeader({ project, thread, sideChat: {
+      open: false, buttonRef: { current: null }, toggle: vi.fn(),
+    } })
+    expect(screen.getByRole("heading", { name: "Scheduled" })).toHaveAttribute("id", "schedule-page-title")
+    expect(screen.queryByRole("button", { name: "Open terminal" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Open side chat" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("schedule-create"))
+    expect(useScheduleInboxUI.getState().drawer).toEqual({ mode: "create" })
     expect(screen.queryByRole("button", { name: "Export & share" })).not.toBeInTheDocument()
     expect(screen.queryByTestId("thread-project")).not.toBeInTheDocument()
     expect(screen.queryByTestId("status-badge")).not.toBeInTheDocument()

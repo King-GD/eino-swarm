@@ -17,3 +17,11 @@ it("orders by attachment and ignores stale progress when history crosses live ev
   expect(ocrLabel("zh", "ocr_unavailable")).toContain("设置")
   expect(ocrLabel("en", "ocr_access")).toContain("permissions")
 })
+
+it("shows partial text without copying it and replaces it after retry", () => {
+  const pages = updateOCR([], { message_id: "1/1", seq: 2, text: "partial", err: "ocr_incomplete" })
+  expect(ocrLabel("en", pages[0].error)).toContain("Incomplete")
+  expect(pages[0].text).toBe("partial")
+  expect(mergeOCR(pages)).toBe("")
+  expect(mergeOCR(updateOCR(pages, { message_id: "1/1", seq: 4, text: "whole" }))).toBe("whole")
+})

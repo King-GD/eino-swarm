@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Locator } from "@playwright/test"
 
 import { composer, freshConversation, openSavedConversation, selectConversation, send, statusBadge, waitForIdle } from "./session"
 import { pinTheme } from "./theme"
@@ -82,11 +82,36 @@ test("asks follow-up questions about selected task text without feeding the task
   await expect(transcript.getByText(first, { exact: true })).toHaveCount(0)
 })
 
-test("opens, resizes and selects a model in a task side chat", async ({ page }) => {
+async function expectCenteredIntro(side: Locator) {
+  const log = side.getByRole("log")
+  const intro = log.getByText(
+    "Ask about this task while it continues. This conversation keeps its own side chat.",
+    { exact: true },
+  )
+  await expect(intro).toBeVisible()
+  await expect(intro).toHaveCSS("text-align", "center")
+  const introBox = (await intro.boundingBox())!
+  const center = await log.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    const style = getComputedStyle(el)
+    return {
+      x: box.left + box.width / 2,
+      y: (box.top + parseFloat(style.paddingTop) + box.bottom - parseFloat(style.paddingBottom)) / 2,
+    }
+  })
+  const dock = (await side.locator('[data-slot="side-chat-dock"]').boundingBox())!
+  expect(Math.abs(introBox.x + introBox.width / 2 - center.x)).toBeLessThan(1)
+  expect(Math.abs(introBox.y + introBox.height / 2 - center.y)).toBeLessThan(1)
+  expect(introBox.y + introBox.height).toBeLessThan(dock.y)
+}
+
+test("opens, resizes and selects a model in a task side chat", async ({ page }, info) => {
   await freshConversation(page)
   await composer(page).fill("/side What is known so far?")
   await composer(page).press("Enter")
   const side = page.getByRole("complementary", { name: "Side chat" })
+  await expectCenteredIntro(side)
+  await page.screenshot({ path: info.outputPath("side-chat-empty-centered.png") })
   await expect(side.getByRole("textbox", { name: "Side chat question" })).toHaveValue("What is known so far?")
   await expect(statusBadge(page)).toContainText("Idle")
   await expect(page.getByTestId("user-message")).toHaveCount(0)
@@ -195,6 +220,7 @@ test("aligns the side chat composer with the main composer in zwai and FOFA pale
   }
   await dragBy(200)
   await expect.poll(async () => Math.round((await side.boundingBox())!.width)).toBe(260)
+  await expectCenteredIntro(side)
   await assertAligned()
 
   // A wrapping draft re-measures its textarea height when the side chat width changes.

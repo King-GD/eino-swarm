@@ -1,10 +1,8 @@
-import { useEffect, useState } from "react"
 import { ChevronLeft, ChevronRight, Database as DatabaseIcon, Loader2 } from "lucide-react"
-import type { Database, DatabasePage } from "../../lib/documents/duckdb"
+import { useDuckDBPage } from "../../lib/documents/use-duckdb-page"
 import type { duckdbEn } from "../../lib/messages-duckdb"
 
 type Label = "files.loading" | keyof typeof duckdbEn
-const readTimeout = 30000
 
 type Props = {
   source: string | Uint8Array
@@ -12,58 +10,7 @@ type Props = {
 }
 
 export function DuckDBPreview({ source, t }: Props) {
-  const [attempt, retry] = useState(0)
-  const [session, setSession] = useState<{ db: Database; controller: AbortController }>()
-  const db = session?.db
-  const [table, setTable] = useState(0)
-  const [page, setPage] = useState<DatabasePage>()
-  const [error, setError] = useState<Label>()
-  const [offset, setOffset] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    const fail = (message: Label) => {
-      if (signal.aborted) return
-      controller.abort()
-      setError(message)
-    }
-    const timer = setTimeout(() => fail("files.dbTimeout"), readTimeout)
-    import("../../lib/documents/duckdb").then(({ openDatabase }) => openDatabase(source, signal))
-      .then((result) => { if (!signal.aborted) setSession({ db: result, controller }) })
-      .catch(() => fail("files.dbError")).finally(() => clearTimeout(timer))
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-    }
-  }, [source, attempt])
-
-  useEffect(() => {
-    if (!session?.db.tables.length) return
-    let active = true
-    const timer = setTimeout(() => {
-      active = false
-      session.controller.abort()
-      setSession(undefined)
-      setError("files.dbTimeout")
-    }, readTimeout)
-    session.db.page(table, offset).then((data) => {
-      if (active) setPage(data)
-    }).catch(() => {
-      if (active) setError("files.dbPageError")
-    }).finally(() => clearTimeout(timer))
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [session, table, offset])
-
-  function goTo(index: number, start: number) {
-    setError(undefined)
-    setPage(undefined)
-    setTable(index)
-    setOffset(start)
-  }
+  const { catalog: db, table, page, error, offset, goTo, retry } = useDuckDBPage(source)
 
   const button = "inline-flex size-8 items-center justify-center rounded-md border bg-background hover:bg-muted disabled:opacity-40"
   return (
@@ -82,11 +29,7 @@ export function DuckDBPreview({ source, t }: Props) {
       {error ? (
         <div className="space-y-2 p-3">
           <p role="alert" className="text-destructive">{t(error)}</p>
-          <button type="button" className="rounded-md border px-3 py-1" onClick={() => {
-            setError(undefined)
-            setSession(undefined)
-            retry(attempt + 1)
-          }}>{t("files.dbRetry")}</button>
+          <button type="button" className="rounded-md border px-3 py-1" onClick={retry}>{t("files.dbRetry")}</button>
         </div>
       ) : db && !db.tables.length ? <p className="p-3 text-muted-foreground">{t("files.dbEmpty")}</p>
         : !page ? <p role="status" className="flex items-center gap-2 p-3 text-muted-foreground"><Loader2 aria-hidden className="size-4 animate-spin" />{t("files.loading")}</p>

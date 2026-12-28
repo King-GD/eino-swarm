@@ -358,3 +358,39 @@ test("direct OCR retry after reload asks for only the failed page", async ({ pag
   expect(calls.scans.length).toBe(3)
   expect(calls.chats()).toBe(0)
 })
+
+test("direct OCR retries truncation and reuses exact text after processing fails", async ({ page }) => {
+  await signedImageFixture(page)
+  let scans = 0, chats = 0
+  await page.route(origin + "/v1/chat/completions", async route => {
+    if (route.request().method() !== "POST") return route.fallback()
+    const body = route.request().postDataJSON()
+    const chunk = (content: string, finish_reason: string | null) =>
+      "data: " + JSON.stringify({ choices: [{ delta: { content }, finish_reason }] }) + "\n\n"
+    let frames: string
+    if (body.model === "scan-model") {
+      scans++
+      frames = scans === 1 ? chunk("truncated", "length") : chunk("123", null) + chunk("1234", "stop")
+    } else {
+      chats++
+      expect(JSON.stringify(body)).not.toContain(png)
+      expect(JSON.stringify(body)).not.toContain("truncated")
+      expect(JSON.stringify(body).match(/1231234/g)).toHaveLength(1)
+      if (chats === 1) return route.fulfill({ headers: cors, status: 400, json: { error: { message: "failed" } } })
+      frames = chunk("replayed", "stop")
+    }
+    await route.fulfill({ headers: cors, contentType: "text/event-stream", body: frames + "data: [DONE]\n\n" })
+  })
+  await page.getByTestId("file-input").setInputFiles({ name: "one.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") })
+  await sendText(page, "/ocr process")
+  await expect(page.getByText(/识别结果不完整/)).toBeVisible()
+  expect(chats).toBe(0)
+  await page.getByRole("button", { name: "重试", exact: true }).click()
+  await expect(page.getByText(/后续处理失败/)).toBeVisible()
+  await page.reload()
+  await page.getByRole("button", { name: "打开 /ocr process" }).click()
+  await expect(page.getByText("1231234", { exact: true })).toBeVisible()
+  await sendText(page, "follow-up")
+  await expect(page.getByText("replayed", { exact: true })).toBeVisible()
+  expect([scans, chats]).toEqual([2, 2])
+})

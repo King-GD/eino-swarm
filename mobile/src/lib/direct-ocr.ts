@@ -1,10 +1,11 @@
+import { isModelRequestBlocked, MODEL_REQUEST_BLOCKED } from "../../../frontend/src/lib/model-request-blocked"
 import { mergeOCR, settleOCR, type OCRPage } from "../../../frontend/src/lib/ocr"
 import type { DirectProvider } from "./direct-provider"
 import type { DirectMessage, StoredAttachment } from "./direct-threads"
 import { loadGatewaySession } from "./gateway-account"
 import { currentGatewayOCR, GATEWAY_CAPABILITIES_EVENT } from "./gateway-capabilities"
 import { gatewayAuthorityCurrent } from "./gateway-authority"
-import { ModelCallError } from "./openai-wire"
+import { ResponsesTerminalError, ModelCallError } from "./openai-wire"
 import { ModelHttpError, type streamCompletion } from "./openai-client"
 import { phoneOCRLabel } from "./ocr"
 
@@ -65,11 +66,20 @@ export async function directOCR(input: {
           onDelta: piece => { text = piece.text } })
       } catch (err) {
         if (controller.signal.aborted) throw err
+        if (err instanceof Error && isModelRequestBlocked(err.message)) {
+          publish({ ...page, error: MODEL_REQUEST_BLOCKED })
+          throw err
+        }
         const status = err instanceof ModelHttpError ? err.status : 0
         const error = [408, 504].includes(status) || err instanceof ModelCallError && err.kind === "timeout" ? "ocr_timeout"
           : [401, 403].includes(status) || err instanceof ModelCallError && ["gateway_login_required", "gateway_access_denied"].includes(err.message) ? "ocr_access"
-          : [429, 503].includes(status) ? "ocr_busy" : "ocr_failed"
-        publish({ ...page, error })
+          : [429, 503].includes(status) ? "ocr_busy"
+          : err instanceof ResponsesTerminalError || err instanceof ModelCallError && err.kind === "parse" ? "ocr_incomplete" : "ocr_failed"
+        publish({ ...page, error, text: error === "ocr_incomplete" ? text : "" })
+        if (error === "ocr_access") {
+          failure = error
+          throw err
+        }
         continue
       }
       if (controller.signal.aborted) throw new Error("cancelled")
@@ -88,9 +98,10 @@ export async function directOCR(input: {
     }
     if (controller.signal.aborted) throw new Error("cancelled")
     save({ ...assistant, ocr: pages, ocrPending: false, text: answer })
-  } catch {
+  } catch (err) {
     const code = signal.aborted ? "ocr_stopped" : controller.signal.aborted ? "ocr_access" : failure
-    save({ ...assistant, ocr: settleOCR(pages, signal.aborted), ocrPending: false, error: phoneOCRLabel(code) })
+    const error = err instanceof Error && isModelRequestBlocked(err.message) ? MODEL_REQUEST_BLOCKED : phoneOCRLabel(code)
+    save({ ...assistant, ocr: settleOCR(pages, signal.aborted), ocrPending: false, error })
   } finally {
     signal.removeEventListener("abort", stop)
     window.removeEventListener(GATEWAY_CAPABILITIES_EVENT, check)

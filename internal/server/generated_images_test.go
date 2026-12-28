@@ -68,6 +68,10 @@ func newImageFixture(t *testing.T, dataDir string, pixels []byte, delay time.Dur
 				if !bytes.Contains(raw, []byte("data:image/")) {
 					t.Error("missing original image")
 				}
+				if bytes.Contains(raw, []byte("iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEklEQVR4nGP4bySgcOYDAwoFAF/KCVhRsx0PAAAAAElFTkSuQmCC")) {
+					slashReply(w, selection.Stream, map[string]any{"content": "partial fragment"}, "length")
+					return
+				}
 				slashReply(w, selection.Stream, map[string]any{"content": "fixture transcription"}, "stop")
 				return
 			}

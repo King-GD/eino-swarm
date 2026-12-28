@@ -71,6 +71,7 @@ type TurnAdmission struct {
 	Plan          *PlanTurnAdmission
 	Goal          *GoalTurnAdmission
 	OneShotFire   *OneShotFireAdmission
+	NewOCRThread  *Thread
 	InitialEvent  *Event
 }
 
@@ -125,6 +126,9 @@ func (s *Store) CreateAdmittedTurn(ctx context.Context, admission TurnAdmission)
 	if admission.Followup != nil && admission.Followup.ThreadID != turn.ThreadID {
 		return nil, ErrNotFound
 	}
+	if th := admission.NewOCRThread; th != nil && (th.ID == "" || th.ID != turn.ThreadID || th.ProjectID != turn.ProjectID || !turn.OCRCommand || admission.OneShotFire != nil || admission.InitialEvent == nil) {
+		return nil, ErrNotFound
+	}
 	s.initTurn(turn)
 	threadID := turn.ThreadID
 	input.ThreadID, input.TurnID, input.CreatedAt = threadID, turn.ID, turn.StartedAt
@@ -157,6 +161,11 @@ func (s *Store) CreateAdmittedTurn(ctx context.Context, admission TurnAdmission)
 	}
 	var events []Event
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if th := admission.NewOCRThread; th != nil {
+			if err := insertThreadRow(tx, th); err != nil {
+				return err
+			}
+		}
 		if fire := admission.OneShotFire; fire != nil && fire.NewThread != nil {
 			if err := insertOneShotThread(tx, turn, fire); err != nil {
 				return err
@@ -230,7 +239,7 @@ func (s *Store) CreateAdmittedTurn(ctx context.Context, admission TurnAdmission)
 		return nil
 	})
 	if err := s.threadWriteErr(threadID, err); err != nil {
-		if fire := admission.OneShotFire; fire != nil && fire.NewThread != nil {
+		if fire := admission.OneShotFire; admission.NewOCRThread != nil || fire != nil && fire.NewThread != nil {
 			s.forgetThreadSeqs(threadID)
 		}
 		return nil, fmt.Errorf("store: admit turn: %w", err)

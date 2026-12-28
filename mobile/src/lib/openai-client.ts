@@ -12,6 +12,7 @@ import {
   modelsURL,
   normalizeNewlines,
   normalizeReasoning,
+  ocrChatFinished,
   reasoningAllowed,
   peelThought,
   redact,
@@ -242,7 +243,7 @@ export async function streamCompletion(input: {
       const piece = await readCompletion(iterator, (delta) => {
         onToken()
         input.onDelta({ text: previousText + delta.text, reasoning: previousReasoning + delta.reasoning })
-      }, ctrl, idleMs, normalizeReasoning(input.reasoning) === "none", gatewayCanFinish, collector, observe)
+      }, ctrl, idleMs, normalizeReasoning(input.reasoning) === "none", gatewayCanFinish, collector, observe, input.isolatedOCR ? style : undefined)
       return { piece, round: collector?.finish(), offerImage }
     } finally { seenToolFrames ||= collector?.seen ?? false }
   }
@@ -409,8 +410,10 @@ async function readCompletion(
   gatewayCanFinish?: () => boolean,
   collector?: ToolRoundCollector,
   observeGatewayTool?: (data: string) => void,
+  ocrStyle?: ApiStyle,
 ) {
-  const requireResponsesTerminal = Boolean(gatewayCanFinish)
+  const requireResponsesTerminal = Boolean(gatewayCanFinish) || ocrStyle === "responses"
+  let chatFinished = false
   let pending = ""
   let text = ""
   let reasoning = ""
@@ -421,8 +424,9 @@ async function readCompletion(
   let sawSSE = false
   let trailingCR = false
   const completionStopped = () => ctrl.signal.aborted && (!responsesCompleted || !gatewayCanFinish?.())
-  const apply = async (piece: StreamPiece): Promise<boolean> => {
-    const nextText = absorbChunk(text, piece.text)
+  const apply = async (piece: StreamPiece, snapshot = false): Promise<boolean> => {
+    // OCR delta frames are literal increments, even if they repeat the entire prefix.
+    const nextText = ocrStyle ? (snapshot ? piece.text : text + piece.text) : absorbChunk(text, piece.text)
     const nextReason = absorbChunk(reasoning, piece.reasoning)
     if (nextText === text && nextReason === reasoning) return false
     text = nextText
@@ -457,10 +461,16 @@ async function readCompletion(
     responsesCompleted ||= requireResponsesTerminal && responseCompleted === true
     ended = piece === "done" || (requireResponsesTerminal ? responsesCompleted : Boolean(collector?.ended))
     if (piece === "done") return false
+    if (ocrStyle && json === undefined) throw new ModelCallError("ocr_incomplete", "parse")
+    if (ocrStyle === "chat") {
+      if (chatFinished && piece) throw new ModelCallError("ocr_incomplete", "parse")
+      chatFinished = ocrChatFinished(json) || chatFinished
+    }
     if (piece) return apply(piece)
     const terminalSnapshot = requireResponsesTerminal && responseCompleted
     if (json === undefined || (emitted && !terminalSnapshot)) return false
     const full = replyFromJSON(json, thinkingOff)
+    if (ocrStyle && terminalSnapshot && full.text) return apply(full, true)
     if (!emitted) return apply(full)
     // A completed snapshot can fill a missing channel or suffix. Keep the
     // displayed prefix if the same channel has already been streamed.
@@ -509,6 +519,7 @@ async function readCompletion(
         throw new ModelCallError("parse", "parse")
       }
       const full = replyFromJSON(json, thinkingOff)
+      if (ocrStyle === "chat") chatFinished = ocrChatFinished(json)
       responsesCompleted ||= requireResponsesTerminal && isCompletedResponsesJSON(json)
       if (full.text || full.reasoning) await apply(full)
     }
@@ -520,6 +531,7 @@ async function readCompletion(
     await nextFrame()
   }
   if (completionStopped()) throw stopError(ctrl)
+  if (ocrStyle === "chat" && !chatFinished) throw new ModelCallError("ocr_incomplete", "parse")
   if (requireResponsesTerminal && !responsesCompleted) throw new ResponsesTerminalError("incomplete", "")
   return shown
 }

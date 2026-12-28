@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
 import { chromeTypeClass } from "@/lib/chrome-type"
+import { scheduleMetaLine } from "@/lib/schedule-plan"
 import {
   conversationSchedules,
   scheduleHeadline,
@@ -11,7 +12,6 @@ import type { Schedule } from "@/lib/types"
 import { useT } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
 import { useApp } from "@/store/app"
-import { scheduleMetaLine } from "./schedule-inbox-row"
 
 function scheduleLinkKey(rows: Schedule[]): string {
   return rows
