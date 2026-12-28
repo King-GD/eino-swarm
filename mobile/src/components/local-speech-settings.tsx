@@ -7,9 +7,16 @@ import { Input } from "./ui/input"
 
 export function LocalSpeechSettings({ providers }: { providers: DirectProvider[] }) {
   const [settings, setSettings] = useState(loadLocalSpeech)
-  const update = (next: SpeechSettings) => { saveLocalSpeech(next); setSettings(next) }
-  return <section aria-label={t("speech.title")} className="flex flex-col gap-3 border-t border-border p-4">
-    <h3 className="text-sm font-semibold">{t("speech.title")}</h3>
+  const [failed, setFailed] = useState(false)
+  const update = (next: SpeechSettings) => {
+    try {
+      saveLocalSpeech(next)
+      setSettings(next)
+      setFailed(false)
+    } catch { setFailed(true) }
+  }
+  return <section aria-label={t("device.personalSpeech")} className="flex flex-col gap-3 pb-4">
+    {failed ? <p role="alert" className="text-sm text-destructive">{t("device.failed")}</p> : null}
     {(["input", "output"] as const).map(kind => <fieldset key={kind} className="flex flex-col gap-2">
       <legend className="text-sm">{t(kind === "input" ? "speech.input" : "speech.output")}</legend>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings[kind].enabled} onChange={e => update({ ...settings, [kind]: { ...settings[kind], enabled: e.target.checked } })} />{t("speech.enabled")}</label>

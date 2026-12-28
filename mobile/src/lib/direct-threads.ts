@@ -1,3 +1,5 @@
+import { phoneOCRLabel } from "./ocr"
+import { settleOCR, type OCRPage } from "../../../frontend/src/lib/ocr"
 import { mintID } from "./direct-provider"
 import type { CloudToolEvent } from "./cloud-web-tools"
 import { gatewayToolFailure, maxGatewayAgentText, maxGatewayToolCalls, maxGatewayToolKeyLength, type GatewayAgentPart, type GatewayAgentText } from "./gateway-tool-events"
@@ -35,6 +37,9 @@ export type DirectMessage = {
   attachments?: StoredAttachment[]
   error?: string
   tools?: CloudToolEvent[]
+  ocrInput?: boolean
+  ocr?: OCRPage[]
+  ocrPending?: boolean
   image?: DirectImageState
 }
 
@@ -139,11 +144,14 @@ function asMessage(value: unknown): DirectMessage | null {
     role: row.role,
     text: typeof row.text === "string" ? row.text : "",
     reasoning: typeof row.reasoning === "string" ? row.reasoning : undefined,
-    error: typeof row.error === "string" ? row.error : undefined,
+    error: typeof row.error === "string" ? row.error : row.ocrPending === true ? phoneOCRLabel("ocr_unknown") : undefined,
     tools: Array.isArray(row.tools) ? row.tools.slice(0, maxGatewayToolCalls).flatMap((tool) => {
       const parsed = asToolEvent(tool)
       return parsed ? [parsed] : []
     }) : undefined,
+    ocrInput: row.role === "user" && row.ocrInput === true || undefined,
+    ocr: row.role === "assistant" && Array.isArray(row.ocr) ? settleOCR(row.ocr.slice(0, 8).filter(page =>
+      page && typeof page.text === "string" && Number.isInteger(page.index) && page.index > 0 && page.index <= 8), false) : undefined,
     image: asImageState(row.image),
     attachments: Array.isArray(row.attachments)
       ? row.attachments.flatMap((item) => {

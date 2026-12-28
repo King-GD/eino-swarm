@@ -59,7 +59,7 @@ func TestCanceledProjectReadsLeaveTheStoreAvailableToOtherRequests(t *testing.T)
 func TestProjectDescriptionRejectsNonChatOrigins(t *testing.T) {
 	for name, turn := range map[string]*Turn{
 		"goal": {GoalContinue: true}, "scheduled": {ScheduleRunID: "run"},
-		"continuation": {ScheduleContinue: true}, "replay": {GraphReplay: true}, "image": {ImageCommand: true},
+		"continuation": {ScheduleContinue: true}, "replay": {GraphReplay: true}, "image": {ImageCommand: true}, "ocr": {OCRCommand: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			database := openTestStore(t)

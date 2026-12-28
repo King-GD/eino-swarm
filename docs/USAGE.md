@@ -413,6 +413,23 @@ Choose **Extract text** in that preview to run the configured OCR model on
 the selected image. The recognized text can be selected and copied from the
 preview. Closing it cancels the extraction and keeps any running task going.
 
+To extract text into the conversation, attach one to eight images and enter
+`/ocr`. You can paste, drop or use the paperclip. Remove other files and quotes.
+Only images attached to this message participate. The result shows each page
+in selection order. **Copy text** joins the nonempty pages with a blank line.
+A page with no detected text has its own label.
+
+Add an instruction after `/ocr` to run it once on the combined text. The
+conversation model receives the instruction and the recognition result.
+It receives no original image from this command, including in later turns.
+If a page fails, retry the failed turn to finish the missing pages first.
+If processing fails, the text remains available and retry skips recognition.
+Stop cancels outstanding work. An interrupted request never restarts on its own.
+
+The command remains visible without a model. Check **Settings → Functional
+models → Image text recognition** or your account permissions. Attach an image
+without the command to ask a visual question as usual.
+
 Hover a user bubble or a finished answer to see the event time. Copy takes
 the text. Edit opens the bubble in place. Sending keeps that bubble, clears
 everything below it, and starts again at that position.

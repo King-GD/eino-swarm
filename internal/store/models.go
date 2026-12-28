@@ -238,7 +238,8 @@ type Turn struct {
 	// GraphClear drops the working graph before the walk. Local replay records
 	// the clear once so recovery retains the batches already applied.
 	GraphClear bool `gorm:"not null;default:false" json:"graph_clear,omitempty"`
-	// ImageCommand belongs to an explicit /image turn and never resumes as a chat-model turn.
+	// OCRCommand and ImageCommand resume only through their dedicated media paths.
+	OCRCommand   bool `gorm:"not null;default:false" json:"ocr_command,omitempty"`
 	ImageCommand bool `gorm:"not null;default:false" json:"image_command,omitempty"`
 	// GoalContinue is true when the engine started this turn to keep pursuing
 	// an open standing objective. The transcript records goal_continued, not

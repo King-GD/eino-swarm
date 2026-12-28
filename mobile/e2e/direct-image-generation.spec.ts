@@ -19,9 +19,10 @@ function defer() {
   return { wait, release }
 }
 
-async function signedImageFixture(page: Page, { api = "chat", held, invalidResponse = false, imageAllowed = true, explicitDefault = true, fixedAccount = false }: {
-  api?: "responses" | "chat"; held?: ReturnType<typeof defer>; invalidResponse?: boolean; imageAllowed?: boolean; explicitDefault?: boolean; fixedAccount?: boolean
+async function signedImageFixture(page: Page, { api = "chat", held, failSecondScan = false, invalidResponse = false, imageAllowed = true, explicitDefault = true, fixedAccount = false }: {
+  api?: "responses" | "chat"; held?: ReturnType<typeof defer>; failSecondScan?: boolean; invalidResponse?: boolean; imageAllowed?: boolean; explicitDefault?: boolean; fixedAccount?: boolean
 } = {}) {
+  const scans: unknown[] = []
   let chats = 0
   let catalogs = 0
   const images: unknown[] = []
@@ -48,7 +49,7 @@ async function signedImageFixture(page: Page, { api = "chat", held, invalidRespo
         models: {
           source_id: "gateway:image", source_kind: "gateway", label: "测试网关", execution: "phone",
           api_base_url: origin + "/v1", catalog_url: origin + "/v1/models", api_access_enabled: true, configurable: !fixedAccount,
-          defaults: { conversation: conversationModel, ...(explicitDefault ? { image: imageModel } : {}) },
+          defaults: { ocr: "scan-model", conversation: conversationModel, ...(explicitDefault ? { image: imageModel } : {}) },
           ...(fixedAccount ? { roles: [
             { id: "conversation", enabled: true, label: "企业对话" },
             { id: "image", enabled: true, label: "企业生图" },
@@ -64,6 +65,7 @@ async function signedImageFixture(page: Page, { api = "chat", held, invalidRespo
         version: 1, model_roles_version: 3, sources: {
           preset: { authorized: true, available: true, configurable: !fixedAccount, capabilities: {
             conversation: cap([api === "chat" ? "chat_completions" : "responses"]),
+            ocr: cap(["chat_completions"]),
             image: cap(imageAllowed ? ["images"] : [], imageAllowed),
           } },
           gateway: { authorized: false, available: false, configurable: false, capabilities: {} },
@@ -81,8 +83,28 @@ async function signedImageFixture(page: Page, { api = "chat", held, invalidRespo
       await held?.wait
       await respond([{ b64_json: invalidResponse ? "Tm90IGFuIGltYWdl" : png }]).catch(() => undefined)
     } else if (path === "/v1/chat/completions" || path === "/v1/responses") {
-      chats++
       const body = request.postDataJSON()
+      if (body.model === "scan-model" || scans.length) {
+        const scan = body.model === "scan-model"
+        if (scan) {
+          expect(body.tools).toBeUndefined()
+          expect(body.messages[1].content).toEqual([{ type: "image_url", image_url: { url: "data:image/png;base64," + png } }])
+          scans.push(body)
+          if (failSecondScan && scans.length === 2) {
+            await route.fulfill({ headers: cors, status: 400, json: { error: { message: "failed page" } } })
+            return
+          }
+        } else {
+          chats++
+          expect(JSON.stringify(body)).not.toContain(png)
+          expect(JSON.stringify(body)).toContain("scanned-1")
+          expect(JSON.stringify(body)).toContain("scanned-2")
+        }
+        const result = { choices: [{ delta: { content: scan ? "scanned-" + scans.length : "processed-" + chats }, finish_reason: "stop" }] }
+        await route.fulfill({ headers: cors, contentType: "text/event-stream", body: "data: " + JSON.stringify(result) + "\n\ndata: [DONE]\n\n" })
+        return
+      }
+      chats++
       const args = '{"prompt":"两色图案"}'
       const repeated = chats === 2
       const call = { type: "function_call", call_id: "call-image-" + chats, name: "generate_image", arguments: args }
@@ -118,11 +140,11 @@ async function signedImageFixture(page: Page, { api = "chat", held, invalidRespo
   await expect(chat).toHaveAttribute("aria-selected", "true")
   await expect(page.getByLabel("消息")).toBeEnabled()
   if (!explicitDefault) await expect.poll(() => catalogs).toBeGreaterThanOrEqual(2)
-  return { images, chats: () => chats }
+  return { images, scans, chats: () => chats }
 }
 
 async function sendText(page: Page, message: string) {
-  await page.getByLabel("消息").fill(message)
+  await page.getByLabel("消息", { exact: true }).fill(message)
   await page.getByRole("button", { name: "发送", exact: true }).click()
 }
 
@@ -290,5 +312,49 @@ test("Account Chat uses its fixed image role when no PC is connected", async ({ 
   await sendText(page, "/image 两色图案")
   await expect(page.getByTestId("generated-image-result").getByRole("img")).toBeVisible()
   expect(calls.images).toEqual([{ model: "image", prompt: "两色图案", n: 1 }])
+  expect(calls.chats()).toBe(0)
+})
+
+test("direct OCR keeps pixels out of processing and later questions", async ({ page }, info) => {
+  const calls = await signedImageFixture(page)
+  const input = page.getByLabel("消息")
+  await input.fill("/oc")
+  await page.getByTestId("slash-command-ocr").click()
+  await page.getByTestId("file-input").setInputFiles(["one.png", "two.png"].map(name => ({
+    name, mimeType: "image/png", buffer: Buffer.from(png, "base64"),
+  })))
+  await sendText(page, "/ocr process")
+  await expect(page.getByText("processed-1", { exact: true })).toBeVisible()
+  await expect(page.getByText("scanned-2", { exact: true })).toBeVisible()
+  await sendText(page, "next")
+  await expect(page.getByText("processed-2", { exact: true })).toBeVisible()
+  await page.reload()
+  await page.getByRole("button", { name: "打开 /ocr process" }).click()
+  await expect(page.getByText("scanned-1", { exact: true })).toBeVisible()
+  await sendText(page, "reopened")
+  await expect(page.getByText("processed-3", { exact: true })).toBeVisible()
+  expect(calls.scans.length).toBe(2)
+  expect(calls.chats()).toBe(3)
+  expect(await page.evaluate(() => localStorage.getItem("zwai.phone.directThreads"))).not.toContain(png)
+  await page.screenshot({ path: info.outputPath("direct-ocr.png") })
+})
+
+test("direct OCR retry after reload asks for only the failed page", async ({ page }) => {
+  const calls = await signedImageFixture(page, { failSecondScan: true })
+  const file = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.from(png, "base64") })
+  await page.getByTestId("file-input").setInputFiles([file("one.png"), file("two.png")])
+  await sendText(page, "/ocr")
+  const retry = page.getByRole("button", { name: "重试", exact: true })
+  await expect(retry).toBeVisible()
+  await page.reload()
+  await page.getByRole("button", { name: "打开 /ocr" }).click()
+  await expect(page.getByText(/请重新添加缺失的图片.*\(2\)/)).toBeVisible()
+  const chooser = page.waitForEvent("filechooser")
+  await retry.click()
+  await (await chooser).setFiles(file("two.png"))
+  await expect(page.getByText("scanned-3", { exact: true })).toBeVisible()
+  await expect(page.getByText("scanned-1", { exact: true })).toBeVisible()
+  await expect(retry).toHaveCount(0)
+  expect(calls.scans.length).toBe(3)
   expect(calls.chats()).toBe(0)
 })

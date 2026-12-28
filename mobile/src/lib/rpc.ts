@@ -61,6 +61,8 @@ export const OpPreempt = "preempt"
 export const OpClients = "clients"
 export const OpClientRead = "client_read"
 export const OpFiles = "files"
+export const OpOCRText = "ocr_text"
+export const OpOCRCheck = "ocr_check"
 export const OpFileChunk = "file_chunk"
 export const OpGeneratedImageChunk = "generated_image_chunk"
 export const OpInputImageChunk = "input_image_chunk"
@@ -326,6 +328,7 @@ export type WakeView = {
 }
 
 export type RemoteEvent = {
+  ocr_clipped?: boolean
   message_id?: string
   reasoning_segment?: number
   source_thread_id?: string
@@ -471,6 +474,7 @@ export type RemoteResponse = EngineStartup & {
   host_update_challenge?: string
   files?: WorkspaceFile[]
   file_view?: import("../../../frontend/src/lib/types").FileView
+  ocr_text?: { text: string; next: number; more: boolean }
   file_chunk?: FileChunk
   task_panels?: TaskPanelManifest[]
   graph?: GraphReply

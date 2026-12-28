@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Flag, Image, ListTodo, Paperclip } from "lucide-react"
+import { ScanText, Flag, Image, ListTodo, Paperclip } from "lucide-react"
 
 import { installAndroidBack } from "@/lib/android-back"
 import { cn } from "@/lib/cn"
@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n"
 import type { SlashCommand } from "../../../frontend/src/lib/slash-core"
 
 function CommandIcon({ id }: { id: string }) {
-  const Icon = id === "image" ? Image : id === "plan" ? ListTodo : Flag
+  const Icon = id === "ocr" ? ScanText : id === "image" ? Image : id === "plan" ? ListTodo : Flag
   return <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
 }
 

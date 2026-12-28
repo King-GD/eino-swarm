@@ -447,6 +447,7 @@ final class BindFlowTests: XCTestCase {
     try openUserCenter(app)
     XCTAssertTrue(app.staticTexts["native-fixture-model"].waitForExistence(timeout: 15))
 
+    app.buttons["Device settings"].firstMatch.tap()
     try choosePreference(app, label: "Phone chat Web tools", option: "Cloud server")
     try assertPreference(app, label: "PC conversation Web tools", option: "Follow this PC's settings")
     try choosePreference(app, label: "PC conversation Web tools", option: "Run on this PC")
@@ -466,7 +467,8 @@ final class BindFlowTests: XCTestCase {
 
     app.buttons["Back"].firstMatch.tap()
     app.buttons["Menu"].tap()
-    app.menuItems["Models"].tap()
+    app.menuItems["Device settings"].tap()
+    app.buttons["Models"].tap()
     if app.buttons["Add a model"].exists && !app.textFields["Name"].exists { app.buttons["Add a model"].tap() }
     try enterField(app, label: "Name", value: "Native personal")
     try enterField(app, label: "Base URL", value: fixtureOrigin + "/personal/v1")
@@ -475,6 +477,7 @@ final class BindFlowTests: XCTestCase {
     let save = app.buttons["Save"].firstMatch
     try reveal(app, save)
     save.tap()
+    app.buttons["Close"].firstMatch.tap()
     try chooseModel(app, name: "native-personal-model", source: "Native personal")
     try send(app, "Native personal Web proof")
     XCTAssertTrue(app.staticTexts["Native cloud evidence answer"].waitForExistence(timeout: 20))
@@ -493,6 +496,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertEqual(try count("web_denied"), 1)
     let deniedModelCalls = try count("personal_model_calls")
     app.buttons["User center"].tap()
+    app.buttons["Device settings"].firstMatch.tap()
     try choosePreference(app, label: "Phone chat Web tools", option: "Off: ordinary model chat")
     try assertPreference(app, label: "PC conversation Web tools", option: "Follow this PC's settings")
     app.buttons["Close"].firstMatch.tap()
@@ -504,6 +508,7 @@ final class BindFlowTests: XCTestCase {
     record(app, "web-denied-visible-off-recovers-same-conversation")
 
     app.buttons["User center"].tap()
+    app.buttons["Device settings"].firstMatch.tap()
     try choosePreference(app, label: "Phone chat Web tools", option: "Cloud server")
     try assertPreference(app, label: "PC conversation Web tools", option: "Follow this PC's settings")
     app.buttons["Close"].firstMatch.tap()
@@ -522,8 +527,11 @@ final class BindFlowTests: XCTestCase {
 
     try control("web=normal")
     app.buttons["User center"].tap()
+    app.buttons["Device settings"].firstMatch.tap()
     try assertPreference(app, label: "Phone chat Web tools", option: "Cloud server")
     try assertPreference(app, label: "PC conversation Web tools", option: "Follow this PC's settings")
+    app.buttons["Close"].firstMatch.tap()
+    app.buttons["User center"].tap()
     let connect = app.buttons["Connect Native PC"]
     try reveal(app, connect)
     connect.tap()
@@ -533,7 +541,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertFalse(app.buttons["Web settings"].exists)
     XCTAssertFalse(pcRoute.exists)
     app.buttons["Menu"].tap()
-    app.buttons["User center"].tap()
+    app.menuItems["Device settings"].tap()
     XCTAssertTrue(pcRoute.waitForExistence(timeout: 12))
     let pcExecution = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Run on this PC")).firstMatch
     XCTAssertTrue(pcExecution.exists, "Settings must show the anonymous PC's local execution snapshot")
@@ -543,6 +551,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertFalse(app.buttons["Web settings"].exists)
     XCTAssertFalse(pcRoute.exists)
     app.buttons["User center"].tap()
+    app.buttons["Device settings"].firstMatch.tap()
     XCTAssertTrue(pcRoute.waitForExistence(timeout: 5))
     app.buttons["Close"].tap()
     try send(app, "Native inherited PC proof")

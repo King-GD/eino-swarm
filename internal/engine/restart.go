@@ -620,7 +620,7 @@ func (e *Engine) convergeTerminalTurn(turn *store.Turn, snapshots ...*restoreSna
 			return true, err
 		}
 		e.settleScheduledRun(turn, status, ev.Text, ev.Err, ev.ScheduleQuiet)
-		if turn.ImageCommand {
+		if turn.ImageCommand || turn.OCRCommand {
 			return true, nil
 		}
 		if status == store.TurnCancelled {

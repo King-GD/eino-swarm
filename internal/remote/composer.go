@@ -129,7 +129,7 @@ func composeStart(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, r
 	if err := validateSelection(eng, req); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	if req.Reasoning != nil && config.NormalizeReasoning(*req.Reasoning) != "" && !engine.IsImageCommand(req.Text) {
+	if req.Reasoning != nil && config.NormalizeReasoning(*req.Reasoning) != "" && !engine.IsImageCommand(req.Text) && !engine.IsOCRCommand(req.Text) {
 		prov, err := eng.Providers().StoredConversationModel(req.ProviderID, req.Model)
 		if err == nil {
 			err = provider.ValidateReasoningEffort(prov, config.NormalizeReasoning(*req.Reasoning))
@@ -180,7 +180,7 @@ func composeSend(eng *engine.Engine, stage *Staging, req Request, path, sessionI
 }
 
 func composeSteer(eng *engine.Engine, stage *Staging, req Request, path, sessionID string) Response {
-	if engine.IsImageCommand(req.Text) {
+	if engine.IsImageCommand(req.Text) || engine.IsOCRCommand(req.Text) {
 		return composeSend(eng, stage, req, path, sessionID)
 	}
 	if strings.TrimSpace(req.ThreadID) == "" {
@@ -407,7 +407,7 @@ func (prepared preparedPuts) materialize(eng *engine.Engine, threadID string) (e
 }
 
 func deliverUser(eng *engine.Engine, threadID string, in engine.UserInput, running bool) error {
-	if engine.IsImageCommand(in.Text) {
+	if engine.IsImageCommand(in.Text) || engine.IsOCRCommand(in.Text) {
 		_, err := eng.StartTurnInput(threadID, in)
 		return err
 	}

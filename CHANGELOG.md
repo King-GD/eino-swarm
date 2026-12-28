@@ -12,6 +12,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   settings → Show Chat tab** enables direct chat independently on each phone.
   Hiding the tab keeps saved models and history.
 
+- Desktop, Web, paired phones and direct phone chat support `/ocr` with
+  one to eight attached images. Copy the original text or add an instruction
+  to process it with the conversation model. Retry keeps completed pages.
+
 - Project editors on desktop, Web and paired phones can review agent proposals
   and restore previous instructions. Agent proposals require explicit approval.
   Unversioned direct SQL overwrites are rejected.
@@ -44,6 +48,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   guest candidate and retains per-round readiness, timing and cleanup evidence.
 
 ### Fixed
+
+- Waiting for other conversations to publish events no longer consumes the
+  five seconds available to verify and run a history query. This prevents
+  a queued lookup from ending the turn and interrupting its workers.
 
 - Desktop, Web and phone account screens show **Sign out** only after
   sign-in succeeds. Phones can cancel a pending sign-in without signing out.
@@ -322,6 +330,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   so operators can correlate the two observations without task content.
 
 ### Changed
+
+- **Device settings** on phones now groups interface language, Chat visibility
+  and available voice preferences. LOCAL also includes Models, personal speech
+  and authorized Web tools. Open it from the menu or User center. Changing
+  language keeps the current draft. Completions arriving under either sheet
+  stay unread.
 
 - Desktop and Web open scheduled-task creation and editing in a dialog with
   daily, weekday, weekly, monthly, interval and one-time plans. Editing a

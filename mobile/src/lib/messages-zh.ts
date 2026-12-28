@@ -207,6 +207,8 @@ export const zh: Record<MessageKey, string> = {
   "slash.commands": "命令",
   "slash.goal": "设置一个持续追求直到完成的目标",
   "slash.plan": "先探索并写出计划，再动手改",
+  "chat.ocrModel": "图片文字识别（选填 OCR 模型）",
+  "slash.ocr": "提取图片中的文字，可附加处理要求",
   "slash.image": "根据文字描述生成图片",
   "home.newChat": "新建对话",
   "home.newChatIn": "在{name}新建对话",
@@ -553,6 +555,8 @@ export const zh: Record<MessageKey, string> = {
   "home.nav": "导航",
 
   "device.title": "本机设置",
+  "device.language": "界面语言",
+  "device.personalSpeech": "个人语音服务",
   "device.scope": "仅在本机生效，不会同步到电脑或其他移动设备。",
   "device.chatTab": "显示「对话」标签",
   "device.chatHint": "开启后，可在顶部选择「对话」，用手机直连模型。关闭后只通过电脑对话。",

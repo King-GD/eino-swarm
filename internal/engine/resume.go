@@ -77,6 +77,12 @@ func (e *Engine) resumeOrphanedTurn(ctx context.Context, t store.Turn, snapshot 
 	}
 	checkpoint := e.checkpointForTurn(t.ID, snapshot)
 	stopped := e.turnHasKind(t.ID, KindUserStopRequested, snapshot) || checkpoint != nil && checkpoint.HumanStopped
+	if t.OCRCommand {
+		if stopped {
+			return 0, e.finishImageCommand(&t, store.TurnCancelled, "interrupted")
+		}
+		return 0, e.finishImageCommand(&t, store.TurnError, "ocr_unknown")
+	}
 	if settled, err := e.restoreImageGeneration(ctx, &t, stopped, snapshot); err != nil || settled {
 		return 0, err
 	}

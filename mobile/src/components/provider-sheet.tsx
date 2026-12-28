@@ -15,7 +15,6 @@ import { cn } from "@/lib/cn"
 import { t } from "@/lib/i18n"
 import { discoverModels } from "@/lib/openai-client"
 import { httpBaseURL, ModelCallError, normalizeApiStyle, redact } from "@/lib/openai-wire"
-import { LocalSpeechSettings } from "./local-speech-settings"
 
 const levels = ["chat", "responses"] as const
 
@@ -253,6 +252,10 @@ export function ProviderSheet({
                 )}
               </div>
             </Field>
+            <Field label={t("chat.ocrModel")}>
+              <Input aria-label={t("chat.ocrModel")} className="text-base" value={editing.ocrModel ?? ""}
+                onChange={event => setEditing({ ...editing, ocrModel: event.target.value })} />
+            </Field>
             <Field label={t("chat.listed")} hint={t("chat.listedHint")}>
               <input
                 type="checkbox"
@@ -326,7 +329,6 @@ export function ProviderSheet({
                 </div>
               </div>
             ) : null}
-            {!hasProfile ? <LocalSpeechSettings providers={providers} /> : null}
             <ul className="flex flex-col gap-2">
               {listed.map((row) => {
                 const personal = isPersonalProvider(row)

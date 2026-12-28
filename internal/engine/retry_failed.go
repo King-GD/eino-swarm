@@ -50,6 +50,9 @@ func (e *Engine) RetryFailedTurn(threadID, turnID string) (*store.Turn, error) {
 	if err := e.checkTurnPlanMode(turn, th.PlanMode); err != nil {
 		return nil, err
 	}
+	if turn.OCRCommand {
+		return rt.retryOCR(turn)
+	}
 	messages, err := e.failureRetryMessages(turn)
 	if err != nil {
 		return nil, err

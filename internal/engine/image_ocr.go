@@ -24,13 +24,17 @@ func (e *Engine) ExtractImageText(ctx context.Context, threadID, imageID string)
 	if err != nil {
 		return "", err
 	}
+	return e.recognizeImage(ctx, threadID, imageID, thread.ProviderID)
+}
+
+func (e *Engine) recognizeImage(ctx context.Context, threadID, imageID, source string) (string, error) {
 	data, mime, err := e.ReadInputImage(threadID, imageID)
 	if err != nil {
 		return "", err
 	}
 	ctx, cancel := context.WithTimeout(provider.WithIsolatedRecovery(ctx), time.Minute)
 	defer cancel()
-	ocr, err := e.pool.ImageOCRModel(ctx, thread.ProviderID)
+	ocr, err := e.pool.ImageOCRModel(ctx, source)
 	if err != nil {
 		return "", err
 	}

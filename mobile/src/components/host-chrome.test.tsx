@@ -184,7 +184,6 @@ describe("HostChrome", () => {
   it("adds a chat tab only after a model exists, and does not mark a PC selected under it", () => {
     setLocale("en")
     const onSelectChat = vi.fn()
-    const onModels = vi.fn()
     const { rerender } = render(
       <HostChrome
         hosts={[host("a", "desk-one")]}
@@ -207,7 +206,6 @@ describe("HostChrome", () => {
         onSelectChat={onSelectChat}
         onAdd={vi.fn()}
         onUnlink={vi.fn()}
-        onModels={onModels}
       />,
     )
     expect(screen.getByRole("tablist", { name: t("home.nav") })).toBeInTheDocument()
@@ -216,7 +214,6 @@ describe("HostChrome", () => {
     fireEvent.click(screen.getByRole("tab", { name: t("chat.tab") }))
     expect(onSelectChat).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole("button", { name: t("home.menu") }))
-    fireEvent.click(screen.getByRole("menuitem", { name: t("chat.models") }))
-    expect(onModels).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("menuitem", { name: t("chat.models") })).not.toBeInTheDocument()
   })
 })

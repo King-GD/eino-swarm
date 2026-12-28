@@ -21,6 +21,14 @@ unreadable or unknown values leave it hidden. The preference belongs to this
 app installation across sign-ins and paired computers. It is outside the
 desktop YAML and account sync.
 
+The same sheet stores **Interface language** in `zwai.phone.locale` (`zh` or
+`en`, initially chosen from the system language). LOCAL uses the existing
+`zwai.phone.providers` and `zwai.phone.localSpeech` entries for personal
+services. Web preferences stay separate for each Gateway origin and user on
+this installation. Gateway audio overrides additionally distinguish source,
+model and role. Changing a PC conversation's Web preference affects subsequent
+requests from the phone and leaves the computer's global settings intact.
+
 Desktop autosave sends changed sections and omits unchanged timeout fields.
 Changing a font, another swarm limit or a provider label therefore preserves a
 timeout saved by the phone while Settings was open. Explicit timeout edits
@@ -488,6 +496,14 @@ title or compression model also clears its older settings.
 
 The Settings API projects only the current scope as `models.bindings`; its PUT
 replaces that scope's map and accepts a bindings-only body. Other scopes survive.
+The `ocr` function serves both preview extraction and `/ocr`. The conversation
+source must authorize OCR. An editable Gateway source can use its scoped
+selection, a published default or a typed OCR catalog entry. Managed sources
+keep their role policy. Personal settings can bind an OCR provider and model.
+A missing OCR selection never automatically routes images to the chat model.
+Direct phone chat uses the authorized role for the selected Gateway source or
+the OCR model configured on the personal provider.
+
 The `image` function uses the `images` capability of an authorized gateway
 source. A configurable source uses the explicit scoped image binding when saved.
 Otherwise the conversation's gateway source supplies the role default, then

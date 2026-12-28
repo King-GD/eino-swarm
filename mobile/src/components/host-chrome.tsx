@@ -12,7 +12,7 @@ import { VersionCheck } from "@/components/version-check"
 import { cn } from "@/lib/cn"
 import { webShellVersion } from "@/lib/app-update"
 import { scrollBehavior } from "@/lib/motion"
-import { localeSwitchLabel, t } from "@/lib/i18n"
+import { t } from "@/lib/i18n"
 import {
   pathIndicatorIcon,
   pathIndicatorKind,
@@ -30,11 +30,9 @@ export function HostChrome({
   onSelect,
   onAdd,
   onUnlink,
-  onToggleLocale,
   showChat = false,
   chatSelected = false,
   onSelectChat,
-  onModels,
   onOpenAccount,
   onCheckHostUpdate,
   pcLink,
@@ -48,12 +46,10 @@ export function HostChrome({
   onSelect: (fingerprint: string) => void
   onAdd?: () => void
   onUnlink?: () => void
-  onToggleLocale?: () => void
   /** Direct chat is enabled on this device and available in this mode. */
   showChat?: boolean
   chatSelected?: boolean
   onSelectChat?: () => void
-  onModels?: () => void
   onOpenAccount?: () => void
   onCheckHostUpdate?: () => void
   onProjects?: () => void
@@ -116,16 +112,6 @@ export function HostChrome({
             {pcLink && activeHost && !chatSelected ? <MenuRow onClick={() => { setMenu(false); setTimeoutsOpen(true) }}>{t("pcTimeouts.title")}</MenuRow> : null}
             {onProjects && !chatSelected ? <MenuRow onClick={() => { setMenu(false); onProjects() }}>{t("projects.manage")}</MenuRow> : null}
             {onCheckHostUpdate && activeHost && !chatSelected ? <MenuRow onClick={() => { setMenu(false); onCheckHostUpdate() }}>{t("hostUpdate.check")}</MenuRow> : null}
-            {onModels && account.mode !== "account" ? (
-              <MenuRow
-                onClick={() => {
-                  setMenu(false)
-                  onModels()
-                }}
-              >
-                {t("chat.models")}
-              </MenuRow>
-            ) : null}
             {account.mode !== "account" && onUnlink ? <MenuRow
               onClick={() => {
                 setMenu(false)
@@ -142,16 +128,6 @@ export function HostChrome({
                 }}
               >
                 {t("update.check")}
-              </MenuRow>
-            ) : null}
-            {onToggleLocale ? (
-              <MenuRow
-                onClick={() => {
-                  setMenu(false)
-                  onToggleLocale()
-                }}
-              >
-                {localeSwitchLabel()}
               </MenuRow>
             ) : null}
             <p

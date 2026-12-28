@@ -720,7 +720,7 @@ export function ThreadScreen({
         slashCommands={asking ? undefined : pairedSlashCommands}
         onTune={onTune}
         onSubmit={asking ? (text, extra) => {
-          if (parseSlashSubmit(text)?.id !== "image") return onAnswer(text, ask?.turnId ?? turnId, ask?.callId)
+          if (!["image", "ocr"].includes(parseSlashSubmit(text)?.id ?? "")) return onAnswer(text, ask?.turnId ?? turnId, ask?.callId)
           return extra ? onSend(text, extra) : onSend(text)
         } : onSend}
       /> : null}

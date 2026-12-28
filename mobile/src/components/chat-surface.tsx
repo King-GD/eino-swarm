@@ -7,7 +7,6 @@ import type { SavedLink } from "@/lib/store"
 
 /** The no-PC chat shell. Split out so the inbox file stays under the line cap. */
 export function ChatSurface({
-  locale,
   hosts,
   activeFingerprint,
   path,
@@ -20,12 +19,9 @@ export function ChatSurface({
   onSelectHost,
   onAddHost,
   onUnlink,
-  onToggleLocale,
-  onModels,
   onOpenChange,
   onBindClose,
 }: {
-  locale: string
   hosts: SavedLink[]
   activeFingerprint: string
   path: string
@@ -38,8 +34,6 @@ export function ChatSurface({
   onSelectHost: (fingerprint: string) => void
   onAddHost: () => void
   onUnlink: () => void
-  onToggleLocale: () => void
-  onModels: () => void
   onOpenChange: (open: boolean) => void
   onBindClose: (close: () => void) => void
 }) {
@@ -49,7 +43,6 @@ export function ChatSurface({
       {banner}
       <div className="min-h-0 flex-1">
         <DirectChatScreen
-          key={locale}
           hosts={hosts}
           activeFingerprint={activeFingerprint}
           path={path}
@@ -61,8 +54,6 @@ export function ChatSurface({
           onSelectHost={onSelectHost}
           onAddHost={onAddHost}
           onUnlink={onUnlink}
-          onToggleLocale={onToggleLocale}
-          onModels={onModels}
           onOpenAccount={account.openAccount}
           onOpenChange={onOpenChange}
           onBindClose={onBindClose}

@@ -50,6 +50,7 @@ export type GatewayBootstrap = {
   voice_parameters?: GatewayAudioParameters
   voice_models?: GatewayVoiceModels
   image_models?: GatewayImageModels
+  ocr_models?: GatewayImageModels
   capabilities_url?: string
   capabilities?: ClientCapabilities
   capability_status?: "ready" | "unavailable"
@@ -286,6 +287,7 @@ export async function refreshGatewaySession(session: GatewaySession, fetcher: ty
   bootstrap.capability_status = "unavailable"
   delete bootstrap.capabilities
   delete bootstrap.image_models
+  delete bootstrap.ocr_models
   try {
     const url = bootstrap.capabilities_url && new URL(bootstrap.capabilities_url)
     if (url && url.origin === session.origin && !url.username && !url.password && !url.search && !url.hash) {
@@ -322,12 +324,13 @@ export async function refreshGatewayFunctionalModels(session: GatewaySession, bo
     if (target.origin !== session.origin || target.username || target.password || target.search || target.hash) throw new GatewayError(0, "invalid_gateway_response")
     return (await request<unknown>(session.origin, "", fetcher, session.token, undefined, signal, target.href)).data
   }
-  const [voice_models, image_models] = await Promise.all([
+  const [voice_models, image_models, ocr_models] = await Promise.all([
     discoverGatewayVoiceModels(bootstrap, readCatalog, voice_parameters),
     discoverGatewayImageModels(bootstrap, readCatalog),
+    discoverGatewayImageModels(bootstrap, readCatalog, "ocr"),
   ])
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
-  return { ...bootstrap, voice_models, voice_parameters, image_models }
+  return { ...bootstrap, voice_models, voice_parameters, image_models, ocr_models }
 }
 
 function validateBootstrap(origin: string, bootstrap: GatewayBootstrap, session: GatewaySession) {

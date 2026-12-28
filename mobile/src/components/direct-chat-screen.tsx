@@ -17,7 +17,10 @@ import {
   readComposerFiles,
   turnsFromMessages,
 } from "@/lib/attachments"
-import { directImageSlashCommands } from "@/lib/composer-commands"
+import { OCRResult } from "./ocr-result"
+import { directOCR, missingOCRPages, needsOCR, ocrTarget } from "@/lib/direct-ocr"
+import { phoneOCRLabel } from "@/lib/ocr"
+import { directSlashCommands } from "@/lib/composer-commands"
 import { defaultTimeoutSeconds, findProvider, mintID, providerChoices, type DirectProvider } from "@/lib/direct-provider"
 import {
   loadThreads,
@@ -42,7 +45,7 @@ import { timeAgo } from "@/lib/when"
 
 const thinking = ["none", "low", "medium", "high"]
 
-type RepeatInput = { kind: "retry" | "edit"; id: string }
+type RepeatInput = { kind: "retry" | "edit"; id: string; replacements?: File[] }
 
 function retryInput(messages: DirectMessage[]): DirectMessage | undefined {
   const reply = messages.at(-1)
@@ -65,8 +68,6 @@ export function DirectChatScreen({
   onSelectHost,
   onAddHost,
   onUnlink,
-  onToggleLocale,
-  onModels,
   onOpenAccount,
   onOpenChange,
   onBindClose,
@@ -83,8 +84,6 @@ export function DirectChatScreen({
   onSelectHost: (fingerprint: string) => void
   onAddHost: () => void
   onUnlink: () => void
-  onToggleLocale?: () => void
-  onModels: () => void
   onOpenAccount?: () => void
   onOpenChange?: (open: boolean) => void
   onBindClose?: (close: () => void) => void
@@ -178,7 +177,7 @@ export function DirectChatScreen({
     const inputIndex = repeat ? messages.findIndex((item) => item.role === "user" && item.id === repeatID) : -1
     const original = messages[inputIndex]
     if (repeat && !original) throw new Error(t("editInput.missing"))
-    if (original && missingAttachmentData(original)) throw new Error(t("chat.repeatAttachmentsMissing"))
+    if (original && !original.ocrInput && missingAttachmentData(original)) throw new Error(t("chat.repeatAttachmentsMissing"))
     const text = repeat?.kind === "retry" && original ? original.text : draft
     const providerId = repeat && prev ? prev.providerId : extra?.providerId || pick.providerId
     const requestedModel = repeat && prev ? prev.model : extra?.model || pick.model
@@ -186,6 +185,21 @@ export function DirectChatScreen({
     const provider = findProvider(providers, providerId)
     const model = account.officialOnly && provider && !provider.catalog.includes(requestedModel) ? provider.model : requestedModel
     const command = parseSlashSubmit(text)
+    const ocr = command?.id === "ocr"
+    const priorPages = repeat?.kind === "retry" && original?.ocrInput ? messages.at(-1)?.ocr ?? [] : []
+    const missing = original?.ocrInput ? missingOCRPages(original.attachments ?? [], priorPages) : []
+    if (ocr) {
+      const count = original?.attachments?.length ?? extra?.images.length ?? 0
+      const needsModel = !original || needsOCR(original.attachments ?? [], priorPages)
+      const problem = !count || count > 8 || extra?.files.length || original?.attachments?.some(item => item.kind !== "image")
+        ? "ocr_images_required" : needsModel && (!provider || !ocrTarget(provider))
+        ? provider?.sourceKind === "gateway" ? "ocr_access" : "ocr_unavailable"
+        : missing.length !== (repeat?.replacements?.length ?? 0) ? "ocr_missing" : undefined
+      if (problem) {
+        setNotice(phoneOCRLabel(problem)!)
+        throw new Error(phoneOCRLabel(problem))
+      }
+    }
     let imageCommand: { prompt: string; target: NonNullable<ReturnType<typeof gatewayImageTarget>> } | undefined
     if (command?.id === "image") {
       try {
@@ -200,7 +214,7 @@ export function DirectChatScreen({
       }
     }
     if (!provider || !model) throw new Error(t("account.sourceUnavailable"))
-    if (!imageCommand && !reasoningAllowed(provider.modelReasoningEfforts?.get(model), reasoning)) {
+    if (!imageCommand && !(ocr && !command.arg) && !reasoningAllowed(provider.modelReasoningEfforts?.get(model), reasoning)) {
       throw new Error(t("reason.unsupported"))
     }
     busyRef.current = true
@@ -214,6 +228,11 @@ export function DirectChatScreen({
       let chips: DirectMessage["attachments"]
       try {
         chips = original ? original.attachments : (await readComposerFiles(files)).chips
+        if (ocr && missing.length && chips) {
+          const replacements = (await readComposerFiles(repeat?.replacements ?? [])).chips
+          chips = chips.map((chip, i) => replacements[missing.indexOf(i)] ?? chip)
+        }
+        if (ocr && chips?.some(chip => chip.kind !== "image")) throw new Error(phoneOCRLabel("ocr_images_required"))
         setNotice("")
       } catch (err) {
         if (err instanceof AttachmentTooBig) setNotice(t("chat.tooBig"))
@@ -225,8 +244,10 @@ export function DirectChatScreen({
         role: "user",
         text,
         attachments: chips,
+        ocrInput: ocr || undefined,
       }
       const assistant: DirectMessage = { id: mintID("m"), role: "assistant", text: "" }
+      if (ocr) { assistant.ocr = priorPages; assistant.ocrPending = true }
       const base: DirectThread = prev
         ? { ...prev }
         : newThread({ providerId, model, reasoning })
@@ -239,7 +260,7 @@ export function DirectChatScreen({
       base.messages = [...prefix, user, assistant]
       const next = [base, ...threadsRef.current.filter((row) => row.id !== base.id)]
       remember(next, imageCommand ? new ImageGenerationError("image_storage_failed")
-        : repeat ? new Error(t("chat.historySaveFailed")) : undefined)
+        : repeat || ocr ? new Error(t("chat.historySaveFailed")) : undefined)
       setOpenID(base.id)
       setPick({ providerId, model, reasoning })
       setEditingID(undefined)
@@ -278,6 +299,14 @@ export function DirectChatScreen({
         }
       }
       try {
+        if (ocr) {
+          await directOCR({ provider, model, reasoning, instruction: command.arg, images: chips ?? [], assistant,
+            signal: ctrl.signal, complete, save: message => {
+              Object.assign(latest, message)
+              patch(message, true)
+            } })
+          return
+        }
         if (imageCommand) {
           const timeout = provider.timeoutSeconds > 0 ? provider.timeoutSeconds : defaultTimeoutSeconds
           await runImage(imageCommand.target, imageCommand.prompt, ctrl.signal, timeout * 1000)
@@ -310,6 +339,10 @@ export function DirectChatScreen({
         if (provider.sourceKind === "gateway" && err instanceof ModelCallError && err.message === "thinking_off_ignored") {
           window.dispatchEvent(new Event(GATEWAY_MODEL_REFRESH_EVENT))
         }
+        if (ocr) {
+          patch({ ...latest, error: t("chat.historySaveFailed") })
+          return
+        }
         if (err instanceof ImageGenerationError) {
           if (!latest.image) patch({ ...latest, image: { status: "failed", code: err.code } })
           return
@@ -318,6 +351,7 @@ export function DirectChatScreen({
       }
     } catch (err) {
       if (!committed) {
+        if (ocr && err instanceof Error && !(err instanceof AttachmentTooBig)) setNotice(err.message)
         if (err instanceof ImageGenerationError) setNotice(imageGenerationLabel(err.code))
         throw err
       }
@@ -356,8 +390,6 @@ export function DirectChatScreen({
           onSelectChat={() => setOpenID(null)}
           onAdd={onAddHost}
           onUnlink={onUnlink}
-          onModels={onModels}
-          onToggleLocale={onToggleLocale}
         />
       )}
       {open ? (
@@ -391,14 +423,15 @@ export function DirectChatScreen({
                     providerId={open.providerId}
                     message={message}
                     live={pending && message.id === open.messages.at(-1)?.id}
-                    onEdit={message.role === "user" && !editingID ? () => setEditingID(message.id) : undefined}
+                    onEdit={message.role === "user" && !message.ocrInput && !editingID ? () => setEditingID(message.id) : undefined}
                     editDisabled={pending || repeatEffortUnavailable}
-                    onRetry={message.id === retryID && !editingID ? () => {
+                    missingPages={message.id === retryID && retry?.ocrInput ? missingOCRPages(retry.attachments ?? [], message.ocr ?? []) : []}
+                    onRetry={message.id === retryID && !editingID ? replacements => {
                       if (busyRef.current) return
-                      void send("", undefined, { kind: "retry", id: message.id }).catch((error: Error) => setNotice(error.message))
+                      void send("", undefined, { kind: "retry", id: message.id, replacements }).catch((error: Error) => setNotice(error.message))
                     } : undefined}
                     retryDisabled={!canRepeat}
-                    retryAttachmentsMissing={Boolean(message.id === retryID && retry && missingAttachmentData(retry))}
+                    retryAttachmentsMissing={Boolean(message.id === retryID && retry && !retry.ocrInput && missingAttachmentData(retry))}
                   />
                 )}
               </div>
@@ -472,7 +505,7 @@ export function DirectChatScreen({
         providerId={open?.providerId || pick.providerId}
         model={open?.model || pick.model}
         reasoning={open?.reasoning ?? pick.reasoning}
-        slashCommands={imageAvailable ? directImageSlashCommands : undefined}
+        slashCommands={directSlashCommands(Boolean(imageAvailable))}
         onTune={(next) => {
           setPick(next)
           if (!open) return
@@ -489,16 +522,18 @@ export function DirectChatScreen({
   )
 }
 
-function MessageRow({ message, live, providerId, onEdit, editDisabled, onRetry, retryDisabled, retryAttachmentsMissing }: {
+function MessageRow({ message, live, providerId, onEdit, editDisabled, onRetry, retryDisabled, retryAttachmentsMissing, missingPages }: {
   message: DirectMessage
   live: boolean
   providerId: string
   onEdit?: () => void
   editDisabled: boolean
-  onRetry?: () => void
+  onRetry?: (replacements?: File[]) => void
+  missingPages: number[]
   retryDisabled: boolean
   retryAttachmentsMissing: boolean
 }) {
+  const picker = useRef<HTMLInputElement>(null)
   const image = message.image?.image
   const load = useCallback((signal: AbortSignal) => {
     if (!image) return Promise.reject(new ImageGenerationError("image_storage_failed"))
@@ -518,6 +553,7 @@ function MessageRow({ message, live, providerId, onEdit, editDisabled, onRetry, 
   return (
     <div className="min-w-0 max-w-full">
       <AttachmentChips items={message.attachments} />
+      {message.ocr ? <OCRResult pages={message.ocr} /> : null}
       {message.image ? <GeneratedImageResult status={message.image.status} code={message.image.code} media={image} load={load} /> : null}
       <ThreadLog blocks={assistantBlocks(message, live)} running={live && !message.error}
         completedDirectId={!live && !message.error ? message.id : undefined} providerId={providerId} reasoningMarquee />
@@ -529,10 +565,19 @@ function MessageRow({ message, live, providerId, onEdit, editDisabled, onRetry, 
       {onRetry ? (
         <div className="mt-1">
           <Button type="button" variant="outline" className="min-h-11 gap-2 px-3"
-            disabled={retryDisabled || retryAttachmentsMissing} onClick={onRetry}>
+            disabled={retryDisabled || retryAttachmentsMissing} onClick={() => missingPages.length ? picker.current?.click() : onRetry()}>
             <RotateCcw className="size-4" aria-hidden />
             {t("chat.retry")}
           </Button>
+          {missingPages.length > 0 && <>
+            <p className="mt-1 text-xs text-muted-foreground">{phoneOCRLabel("ocr_missing")} ({missingPages.map(i => i + 1).join(", ")})</p>
+            <input ref={picker} hidden type="file" accept="image/*" multiple={missingPages.length > 1}
+              onChange={event => {
+                const files = Array.from(event.target.files ?? [])
+                event.target.value = ""
+                if (files.length) onRetry(files)
+              }} />
+          </>}
           {retryAttachmentsMissing ? <p className="mt-1 text-xs text-muted-foreground">{t("chat.repeatAttachmentsMissing")}</p> : null}
         </div>
       ) : null}

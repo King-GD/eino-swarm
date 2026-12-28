@@ -40,6 +40,8 @@ import { readGeneratedImage } from "@/lib/remote-files"
 import type { RemoteLink } from "@/lib/link"
 import type { HistoryWork } from "@/lib/rpc"
 import { LazyHistoryWork } from "@/components/lazy-history-work"
+import { OCRResult } from "./ocr-result"
+import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
 import { gatewayImageCode } from "@/lib/paired-image-generation"
 import { MarqueeText } from "../../../frontend/src/components/app/marquee"
 import { bindGraphTextSource } from "../../../frontend/src/lib/graph/corrections"
@@ -516,9 +518,10 @@ export function ThreadLog({
           (!activePauseId || target?.continue_pause_id === activePauseId) &&
           (!pause.pauseId || Boolean(target))
         const seq = item.block.sourceSeq ?? 0
-        const canEdit = allowInputEdit && imageOwner && item.block.kind === "user" && seq > 0
+        const canEdit = allowInputEdit && imageOwner && item.block.kind === "user" && parseSlashSubmit(item.block.text)?.id !== "ocr" && seq > 0
         const node = canEdit && editing && seq === editSeq
           ? <HistoryInputEditor owner={imageOwner} seq={seq} planning={edit?.planning || planning} disabled={continueDisabled} onClose={closeEditor} />
+          : item.block.ocr ? <OCRResult pages={item.block.ocr} link={imageOwner?.link} threadId={imageOwner?.threadId} turnId={item.block.turnId} />
           : item.block.imageGeneration
           ? <PairedImageResult data={item.block.imageGeneration} link={imageOwner?.link} threadId={imageOwner?.threadId} />
           : pause ? <IterationLimitCard pause={pause} target={target}

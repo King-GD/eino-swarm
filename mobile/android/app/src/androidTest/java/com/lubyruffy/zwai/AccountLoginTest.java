@@ -82,6 +82,13 @@ public class AccountLoginTest {
         click("Other ways");
         click("Device settings");
         captureChatTab(false);
+        assertSelect("Interface language", "en");
+        click("Models");
+        waitFor("Base URL");
+        assertTrue(ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
+        waitFor("Show Chat tab");
+        assertFalse(activity.isFinishing());
+        assertFalse(present("Base URL"));
         click("Show Chat tab");
         assertTrue(ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
         waitFor("Other ways");
@@ -197,10 +204,10 @@ public class AccountLoginTest {
             if (upgraded) {
                 waitContaining("Native PC conversation");
                 assertEquals("Upgrade reconnects the saved ticket without redeeming another QR", 1, state().getJSONObject("counts").optInt("anonymous_origin_redeem"));
-                click("Menu"); click("Models");
+                click("Menu"); click("Device settings"); click("Models");
                 waitContaining("Native personal");
                 save("01-upgrade-preserved-personal-provider");
-                click("Close"); click("Menu"); click("User center");
+                click("Close"); click("Close"); click("Menu"); click("User center");
             } else {
                 waitFor("Sign in");
                 assertFalse("Fresh launch must not require a server URL", present("Server address"));
@@ -378,6 +385,8 @@ public class AccountLoginTest {
         waitBrowser("Sign in to test gateway"); click("Sign in to test gateway");
         waitBrowser("Authorize test device"); click("Authorize test device");
         waitFor("Device authorized. Return to zwai."); foreground();
+        waitFor("Sign out");
+        click("Device settings");
         waitFor("Phone chat Web tools");
         assertSelect("Phone chat Web tools", "auto");
         assertSelect("PC conversation Web tools", "inherit");
@@ -428,7 +437,7 @@ public class AccountLoginTest {
         waitContaining("Cloud Web tool access is unavailable");
         save("04-cloud-permission-denied");
         int beforeOff = count("web_search");
-        click("User center");
+        click("User center"); click("Device settings");
         choose("Phone chat Web tools", "Off: ordinary model chat", "off");
         assertSelect("PC conversation Web tools", "inherit");
         click("Close");
@@ -439,7 +448,7 @@ public class AccountLoginTest {
         witnessTranscriptTail("Native ordinary answer", "off-answer-visibility");
         save("05-off-recovers-same-personal-chat");
 
-        click("User center");
+        click("User center"); click("Device settings");
         choose("Phone chat Web tools", "Cloud server", "cloud");
         click("Close");
         control("web=stall");
@@ -456,22 +465,23 @@ public class AccountLoginTest {
             .put("web_cancelled", count("web_cancelled")).put("web_completed", count("web_completed")).toString(2));
         save("07-cloud-tool-stopped");
         control("web=normal&pc=show");
-        click("User center");
+        click("User center"); click("Device settings");
         assertSelect("Phone chat Web tools", "cloud");
         assertSelect("PC conversation Web tools", "inherit");
-        click("Refresh account");
+        click("Close"); click("User center"); click("Refresh account");
         click("Connect Native PC");
         waitFor("Open Native PC conversation");
         assertNoInlineWebRouting();
-        click("Menu");
-        click("User center");
+        click("Menu"); click("Device settings");
+        waitFor("PC conversation Web tools");
         waitContaining("Next turn Web tools: Follow PC (last refreshed) · Run on this PC");
         save("08-PC-route-in-user-center");
         click("Close");
         click("Open Native PC conversation");
         waitFor("User center");
         assertNoInlineWebRouting();
-        click("User center");
+        click("User center"); click("Device settings");
+        waitFor("PC conversation Web tools");
         waitContaining("Next turn Web tools: Follow PC (last refreshed) · Run on this PC");
         click("Close");
         send("Native PC follows its own Web tools");

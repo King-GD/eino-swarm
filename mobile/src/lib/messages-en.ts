@@ -173,6 +173,8 @@ export const en = {
   "slash.commands": "Commands",
   "slash.goal": "Set a standing objective to pursue until done",
   "slash.plan": "Explore and write a plan before changing anything",
+  "chat.ocrModel": "Image text recognition (optional OCR model)",
+  "slash.ocr": "Extract image text, optionally with instructions",
   "slash.image": "Generate an image from a description",
   "home.newChat": "New chat",
   "home.newChatIn": "New chat in {name}",
@@ -560,6 +562,8 @@ export const en = {
   "home.nav": "Navigation",
 
   "device.title": "Device settings",
+  "device.language": "Interface language",
+  "device.personalSpeech": "Personal speech",
   "device.scope": "These settings apply only to this phone. They won’t sync to computers or other phones.",
   "device.chatTab": "Show Chat tab",
   "device.chatHint": "Chat connects directly to a model from this phone. Turn it off to use your computer only.",

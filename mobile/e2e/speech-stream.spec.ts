@@ -84,6 +84,7 @@ for (const { mime, ordinary } of [{ mime: "audio/pcm", ordinary: false }, { mime
         await expect(center.getByRole("button", { name: "登录", exact: true })).toHaveCount(0)
         await expect(center.getByText("接口拒绝了这次请求。", { exact: true })).toHaveCount(0)
         await expect(center.getByRole("alert")).toHaveCount(0)
+        await center.getByRole("button", { name: "本机设置" }).click()
         const status = page.getByTestId("speech-status")
         await expect(status.getByText(/^语音输入:/)).toContainText("由此电脑调用本地语音模型")
         await expect(status.getByText(/^语音朗读:/)).toContainText("手机直接调用网关")

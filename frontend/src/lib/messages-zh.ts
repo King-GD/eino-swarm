@@ -288,6 +288,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "slash.commands": "命令",
   "slash.goal": "设置一个持续追求直到完成的目标",
   "slash.plan": "先探索并写出计划，再动手改",
+  "slash.ocr": "提取图片中的文字，可附加处理要求",
   "slash.image": "根据描述生成图片",
   "slash.compact": "压缩这次会话的上下文",
   "slash.full": "已用 {pct}%",

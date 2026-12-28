@@ -4,7 +4,7 @@
  *  same prefix. Paths (`foo/bar`) and URLs (`https://`) are not a menu.
  *  The catalog is data, not a switch on ad-hoc strings in the textarea. */
 
-export type SlashCommandId = "goal" | "plan" | "compact" | "side" | "image"
+export type SlashCommandId = "goal" | "plan" | "compact" | "side" | "image" | "ocr"
 
 export interface SlashCommand {
   id: SlashCommandId
@@ -32,6 +32,12 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     id: "image",
     name: "image",
     description: "Generate an image from a description",
+    leadingOnly: true,
+  },
+  {
+    id: "ocr",
+    name: "ocr",
+    description: "Extract text from images",
     leadingOnly: true,
   },
   {
@@ -241,7 +247,7 @@ export function slashAwaitingArg(text: string): SlashCommandId | null {
 export function slashSubmitReady(text: string): boolean {
   const slash = parseSlashSubmit(text)
   if (!slash) return false
-  return slash.id === "compact" || Boolean(slash.arg)
+  return slash.id === "compact" || slash.id === "ocr" || Boolean(slash.arg)
 }
 
 export function nextSlashIndex(

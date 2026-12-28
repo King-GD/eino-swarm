@@ -398,6 +398,8 @@ func (s *Server) fail(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "code": "backup_invalid"})
 	case errors.Is(err, engine.ErrRestarting):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "restarting"})
+	case errors.Is(err, engine.ErrOCRImages), errors.Is(err, engine.ErrOCRUnavailable), errors.Is(err, engine.ErrOCRAccess):
+		c.JSON(http.StatusBadRequest, gin.H{"code": err.Error(), "error": err.Error()})
 	case errors.Is(err, engine.ErrImageUnavailable):
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "image_generation_unavailable"})
 	case errors.Is(err, engine.ErrImagePrompt):

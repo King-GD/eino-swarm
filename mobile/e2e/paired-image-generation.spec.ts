@@ -57,3 +57,25 @@ test("paired images finish out of order and all reopen in the same turn", async 
   await open.click()
   await checkPictures()
 })
+
+test("paired OCR validates attachments and reopens text", async ({ page }, info) => {
+  await page.goto("/?mock=1&tick=100")
+  const back = page.getByRole("button", { name: "返回", exact: true })
+  const open = page.getByTestId("project-stack").getByRole("button", { name: "打开 Sweep the unused exports", exact: true })
+  await back.click()
+  await open.click()
+  const input = page.getByLabel("消息", { exact: true })
+  await input.fill("/ocr")
+  const send = page.locator("form").getByRole("button", { name: "发送", exact: true })
+  await send.click()
+  await expect(page.getByText(/请为 \/ocr 添加/)).toBeVisible()
+  await page.getByTestId("file-input").setInputFiles({
+    name: "page.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEklEQVR4nGP4bySgcOYDAwoFAF/KCVhRsx0PAAAAAElFTkSuQmCC", "base64"),
+  })
+  await send.click()
+  await expect(page.getByText("Paired transcription")).toBeVisible()
+  await back.click()
+  await open.click()
+  await expect(page.getByText("Paired transcription")).toBeVisible()
+  await page.screenshot({ path: info.outputPath("paired-ocr.png") })
+})

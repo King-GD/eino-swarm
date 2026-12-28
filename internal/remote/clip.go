@@ -86,6 +86,7 @@ func eventView(ev store.Event, cfg config.RemoteConfig) EventView {
 		}
 	}
 	return EventView{
+		OCRClipped:           ev.Kind == engine.KindOCRPage && text != ev.Text,
 		SourceThreadID:       ev.SourceThreadID,
 		SourceTurnID:         ev.SourceTurnID,
 		ThreadID:             ev.ThreadID,

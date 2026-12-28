@@ -443,7 +443,7 @@ func (s *Server) steer(c *gin.Context) {
 	if s.rejectSignedOut(c) {
 		return
 	}
-	if engine.IsImageCommand(in.Text) {
+	if engine.IsImageCommand(in.Text) || engine.IsOCRCommand(in.Text) {
 		turn, err := s.engine.StartTurnInput(th.ID, in)
 		if err != nil {
 			s.fail(c, err)
