@@ -132,10 +132,12 @@ func TestHistoryReadMarkerFailureIsAFatalStorageErrorBeforeSQL(t *testing.T) {
 			cause := errors.New("fixture history " + stage + " failed")
 			buffer := newManagerAnswerBuffer(newAccumulator(e, turn.ThreadID, turn.ID, 0))
 			ctx = context.WithValue(ctx, scheduleAnswerBufferContextKey{}, buffer)
+			var failedCtx context.Context
 			switch stage {
 			case "owner-read":
 				if err := e.store.DB().Callback().Query().Before("gorm:query").Register("history_read_owner_failure", func(tx *gorm.DB) {
 					if tx.Statement.Table == "turns" {
+						failedCtx = tx.Statement.Context
 						_ = tx.AddError(cause)
 					}
 				}); err != nil {
@@ -144,6 +146,7 @@ func TestHistoryReadMarkerFailureIsAFatalStorageErrorBeforeSQL(t *testing.T) {
 			case "start-write":
 				if err := e.store.DB().Callback().Create().Before("gorm:create").Register("history_read_start_failure", func(tx *gorm.DB) {
 					if event, ok := tx.Statement.Dest.(*store.Event); ok && event.Kind == "history_read_started" {
+						failedCtx = tx.Statement.Context
 						_ = tx.AddError(cause)
 					}
 				}); err != nil {
@@ -158,6 +161,9 @@ func TestHistoryReadMarkerFailureIsAFatalStorageErrorBeforeSQL(t *testing.T) {
 			failure := buffer.reportError()
 			if err == nil || out != "" || spy.calls.Load() != 0 || failure == nil || isHistoryAnswerCorrection(failure) {
 				t.Fatalf("storage refusal allowed reading or a model correction: out=%q calls=%d err=%v failure=%+v", out, spy.calls.Load(), err, failure)
+			}
+			if stage != "closed-store" && (failedCtx == nil || failedCtx.Err() != context.Canceled || ctx.Err() != nil || errors.Is(err, context.Canceled)) {
+				t.Fatalf("expected only the failed admission context to be cancelled: %v", err)
 			}
 			if stage != "closed-store" && (!errors.Is(err, cause) || !errors.Is(failure, cause)) {
 				t.Fatalf("actual storage cause was lost: %v %+v", err, failure)
@@ -379,6 +385,9 @@ func TestHistoryReadGuardAndOriginalSQLShareOneDeadline(t *testing.T) {
 	}
 	if _, err := query.InvokableRun(ctx, `{}`); err != nil {
 		t.Fatal(err)
+	}
+	if spy.ctx == nil || spy.ctx.Err() != context.Canceled || ctx.Err() != nil {
+		t.Fatal("reader must release only its query context after SQL")
 	}
 	if ownerContext != guardContext || guardContext != spy.ctx {
 		t.Fatal("durable guard and SQL reader were given different deadline contexts")

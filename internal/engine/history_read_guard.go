@@ -51,7 +51,7 @@ func (e *Engine) admitHistoryRead(ctx context.Context, boundThreadID, args strin
 	owner, ok := ctx.Value(historyReadOwnerKey{}).(historyReadOwner)
 	stage := "owner"
 	var queued time.Duration
-	var stop context.CancelFunc
+	var stopOnFailure context.CancelFunc
 	defer func() {
 		if err == nil {
 			return
@@ -64,8 +64,8 @@ func (e *Engine) admitHistoryRead(ctx context.Context, boundThreadID, args strin
 		e.log.Warn("history read admission failed", "thread", boundThreadID, "turn", owner.TurnID,
 			"stage", stage, "queue_ms", queued.Milliseconds(), "elapsed_ms", time.Since(start).Milliseconds(),
 			"deadline", errors.Is(err, context.DeadlineExceeded), "cancelled", ctx.Err() == context.Canceled)
-		if stop != nil {
-			stop()
+		if stopOnFailure != nil {
+			stopOnFailure()
 		}
 		failure := &scheduleAnswerError{Code: "history_read_unavailable", Cause: err}
 		buffer, _ := ctx.Value(scheduleAnswerBufferContextKey{}).(*managerAnswerBuffer)
@@ -93,7 +93,9 @@ func (e *Engine) admitHistoryRead(ctx context.Context, boundThreadID, args strin
 	}
 	// Other conversations can occupy recordMu for longer than a query.
 	// Charge the owner check, receipt and SQL to one budget after that wait.
-	ctx, stop = context.WithTimeout(ctx, historyQueryTimeout)
+	ctx, stop := context.WithTimeout(ctx, historyQueryTimeout)
+	// On failure, capture the original cause before cancelling. On success the reader owns stop.
+	stopOnFailure = stop
 	stage = "owner_lookup"
 	if _, deleted := e.droppedTurns[owner.TurnID]; deleted {
 		return nil, nil, store.ErrNotFound
