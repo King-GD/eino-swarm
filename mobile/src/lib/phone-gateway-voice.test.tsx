@@ -5,7 +5,7 @@ import { defaultSpeechSettings, type SpeechSnapshot } from "../../../frontend/sr
 import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import { clearGatewaySession, loadGatewaySession, saveGatewaySession, type GatewayBootstrap } from "./gateway-account"
 import { publishGatewayCapabilities } from "./gateway-capabilities"
-import { acceptPhoneSpeechConfig, setPhoneSpeechSource, synthesizePhoneSpeech, transcribePhoneSpeech, usePhoneSpeech, usePhoneSpeechSync } from "./phone-speech"
+import { acceptPhoneSpeechConfig, inputSelection, setPhoneSpeechSource, synthesizePhoneSpeech, transcribePhoneSpeech, usePhoneSpeech, usePhoneSpeechSync } from "./phone-speech"
 import type { RemoteLink } from "./link"
 import type { SavedLink } from "./store"
 
@@ -111,8 +111,10 @@ it.each([
     config = { ...config, input: { ...config.input, user_disabled: true } }
     acceptPhoneSpeechConfig(paired, config)
   })
-  expect(view.result.current).toMatchObject({ inputReady: false, outputReady: true })
-  await expect(transcribePhoneSpeech(recording, signal, desktopID)).rejects.toMatchObject({ code: "unavailable" })
+  expect(view.result.current).toMatchObject({ inputReady: true, outputReady: true })
+  const before = rpc.mock.calls.length
+  await expect(transcribePhoneSpeech(recording, signal, desktopID)).resolves.toBe("recognized")
+  expect(rpc.mock.calls).toHaveLength(before)
   act(() => {
     config = { ...config, input: { ...config.input, user_disabled: false } }
     acceptPhoneSpeechConfig(paired, config)
@@ -135,7 +137,7 @@ it.each([
     }))
     expect(view.result.current).toMatchObject({ inputReady: false, outputReady: false })
   }
-  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(fetcher).toHaveBeenCalledTimes(3)
 })
 
 it("uses the paired conversation's exact source for speech and never fills a missing role from the other source", async () => {
@@ -207,4 +209,76 @@ it("does not interrupt independent Gateway dictation when optional PC metadata r
   complete(new Response(JSON.stringify({text:"complete"}),{headers:{"Content-Type":"application/json"}}))
   expect(await work).toBe("complete")
   view.unmount()
+})
+
+it.each(["disabled", "personal", "blocked"])("dictates via the phone without consulting a %s PC input", async mode => {
+  signIn()
+  const config = unconfigured()
+  config.input = { ...config.input, enabled: mode !== "disabled", user_disabled: mode === "disabled",
+    ready: mode !== "disabled", model: "pc-asr", execution: mode === "personal" ? "pc_local" : "gateway",
+    gateway_origin: mode === "personal" ? undefined : "https://gateway.test", source_id: "gateway:preset" }
+  const rpc = vi.fn<RemoteLink["rpc"]>(async () => { throw new Error("PC unavailable") })
+  setPhoneSpeechSource(pc, { alive: () => true, rpc } as unknown as RemoteLink)
+  expect(acceptPhoneSpeechConfig(pc, config)).toBe(true)
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ text: "recognized" }))
+  vi.stubGlobal("fetch", fetcher)
+  const recording = new Blob(["recording"], { type: "audio/wav" })
+  await expect(transcribePhoneSpeech(recording, new AbortController().signal)).resolves.toBe("recognized")
+  expect(rpc).not.toHaveBeenCalled()
+  expect(fetcher).toHaveBeenCalledOnce()
+  expect((fetcher.mock.calls[0][1]?.body as FormData).get("model")).toBe("recognition-model")
+})
+
+it("does not forward failed or refused Gateway dictation to an available computer", async () => {
+  signIn()
+  const config = unconfigured()
+  config.input = { ...config.input, enabled: true, ready: true, model: "computer" }
+  const rpc = vi.fn<RemoteLink["rpc"]>()
+  setPhoneSpeechSource(pc, { alive: () => true, rpc } as unknown as RemoteLink)
+  acceptPhoneSpeechConfig(pc, config)
+  const fetcher = vi.fn<typeof fetch>(async () => new Response("payment required", { status: 402 }))
+  vi.stubGlobal("fetch", fetcher)
+  const signal = new AbortController().signal
+  const blob = new Blob(["recording"], { type: "audio/wav" })
+  await expect(transcribePhoneSpeech(blob, signal)).rejects.toMatchObject({ httpStatus: 402 })
+  expect(fetcher).toHaveBeenCalledOnce()
+  expect(rpc).not.toHaveBeenCalled()
+})
+
+it("keeps authorized phone input independent of read-aloud and personal PC changes during upload", async () => {
+  signIn()
+  const rpc = vi.fn<RemoteLink["rpc"]>()
+  setPhoneSpeechSource(pc, { alive: () => true, rpc } as unknown as RemoteLink)
+  const config = unconfigured()
+  config.output = { ...config.output, enabled: true, ready: true, model: "read" }
+  acceptPhoneSpeechConfig(pc, config)
+  let release!: (value: Response) => void
+  let signal!: AbortSignal
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (_url, init) => {
+    signal = init!.signal!
+    return new Promise<Response>(resolve => { release = resolve })
+  }))
+  const result = transcribePhoneSpeech(new Blob(["recording"], { type: "audio/wav" }), new AbortController().signal)
+  acceptPhoneSpeechConfig(pc, { ...config, input: { ...config.input, enabled: true, ready: true, model: "local" },
+    output: { ...config.output, user_disabled: true, enabled: false } })
+  setPhoneSpeechSource(pc, null)
+  expect(signal.aborted).toBe(false)
+  release(Response.json({ text: "dictated" }))
+  await expect(result).resolves.toBe("dictated")
+  expect(rpc).not.toHaveBeenCalled()
+})
+
+it("rejects a recording outside the newly confirmed Gateway limits before upload", async () => {
+  signIn()
+  const fetcher = vi.fn<typeof fetch>()
+  vi.stubGlobal("fetch", fetcher)
+  const { target, speech } = inputSelection(undefined, "gateway")
+  expect(target?.owner).toBe("gateway")
+  const signal = new AbortController().signal
+  const blob = new Blob(["audio"], { type: "audio/wav" })
+  await expect(transcribePhoneSpeech(blob, signal, undefined, target, speech!.input.max_duration_seconds + 1))
+    .rejects.toMatchObject({ code: "too_large" })
+  const large = Object.defineProperty(blob, "size", { value: speech!.limits.input_bytes + 1 })
+  await expect(transcribePhoneSpeech(large, signal, undefined, target)).rejects.toMatchObject({ code: "too_large" })
+  expect(fetcher).not.toHaveBeenCalled()
 })

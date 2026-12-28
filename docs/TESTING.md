@@ -353,8 +353,13 @@ of already queued sources after actual speech configuration loss/disconnect.
 Phone cache/transport tests cover complete pairing authority, no stored credentials,
 Gateway direct calls with the phone's own session and local PC chunk/cancel RPC.
 `mobile/src/lib/phone-gateway-voice.test.tsx` covers the distinct Desktop and
-Mobile IDs of both account catalogs, the paired PC's voice opt-out and Mobile
-role revocation. `mobile/e2e/speech.spec.ts` opens a paired conversation with
+Mobile IDs of both account catalogs, independence from PC input opt-out and
+Mobile role revocation. Phone input regressions in `speech-flow.test.tsx`
+exercise a completed recording across PC loss, confirmation, cancellation
+and late replies. In `mobile/e2e/speech.spec.ts`, count Gateway uploads
+separately from PC audio chunks and transcription jobs. Verify device switch
+persistence, computer choice after reload, and one-time confirmation
+without changing the saved destination. `mobile/e2e/speech.spec.ts` opens a paired conversation with
 a Desktop source ID, records decodable audio and verifies draft insertion and
 playback through the corresponding Mobile Gateway endpoints.
 Run the corresponding browser E2E with isolated ports/data/output and do not

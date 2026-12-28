@@ -27,13 +27,16 @@ it("discovers typed voice models without requiring PC switches or guessing from 
   expect(read).toHaveBeenCalledWith(session.origin+"/client/models/v1/preset/models")
   expect(speech.input).toMatchObject({enabled:true,ready:true,model:"recognized",source_id:"gateway:preset"})
   expect(speech.output).toMatchObject({enabled:true,ready:true,model:"spoken",source_id:"gateway:preset",format:"pcm"})
-  const configured={...speech,input:{...speech.input,execution:"pc_local" as const,gateway_origin:undefined,enabled:true,model:"personal-asr",ready:true}}
+  const configured={...speech,execution:"pc_local" as const,gateway_origin:undefined,input:{...speech.input,execution:"pc_local" as const,gateway_origin:undefined,enabled:true,model:"personal-asr",ready:true}}
   const selected=selectPhoneSpeech(speech,configured,false,true,()=>true)
-  expect(selected.owners).toEqual({input:"pc",output:"gateway"})
-  expect(selected.snapshot!.input.gateway_origin).toBeUndefined()
+  expect(selected.owners).toEqual({input:"gateway",output:"gateway"})
+  expect(selected.snapshot!.input.gateway_origin).toBe(session.origin)
+  const manual=selectPhoneSpeech(speech,configured,false,true,()=>true,"pc")
+  expect(manual.owners).toEqual({input:"pc",output:"gateway"})
+  expect(manual.snapshot!.input.gateway_origin).toBeUndefined()
   expect(selected.snapshot!.output.model).toBe("spoken")
   const offline=selectPhoneSpeech(speech,configured,false,false,()=>true)
-  expect(offline.snapshot!.input.ready).toBe(false)
+  expect(offline.snapshot!.input.ready).toBe(true)
   expect(offline.snapshot!.output.ready).toBe(true)
 })
 

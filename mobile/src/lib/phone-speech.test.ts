@@ -357,7 +357,8 @@ describe("phone speech capability follows the selected PC", () => {
       expect(offline.epoch).toBeGreaterThan(epoch)
       expect(reconnectedEpoch).toBeGreaterThan(epoch)
       expect(abortedOnReconnect).toBe(true)
-      expect(cancelCount).toBeGreaterThan(0)
+      // Losing a PC-only grant aborts its request without discarding a completed recording.
+      expect(cancelCount).toBe(0)
       expect(outcome.error).toMatchObject({name:"AbortError"})
       expect(outcome.value).toBeUndefined()
       expect(fetcher).toHaveBeenCalledOnce()
@@ -522,28 +523,28 @@ describe("phone speech capability follows the selected PC", () => {
   })
 })
 
-it("rechecks a paired PC voice opt-out before using the direct Gateway", async () => {
+it("rechecks a paired PC read-aloud opt-out before using the direct Gateway", async () => {
   signIn()
-  const enabled = { ...speech, input: { ...speech.input, user_disabled: false } }
-  const disabled = { ...enabled, input: { ...enabled.input, user_disabled: true, enabled: false, ready: false } }
+  const enabled = { ...speech, output: { ...speech.output, enabled: true, user_disabled: false } }
+  const disabled = { ...enabled, output: { ...enabled.output, user_disabled: true, enabled: false, ready: false } }
   const rpc = vi.fn<RemoteLink["rpc"]>().mockResolvedValue({ ok: true, speech: disabled } as RemoteResponse)
   setPhoneSpeechSource(pc, { alive: () => true, rpc } as unknown as RemoteLink)
   expect(acceptPhoneSpeechConfig(pc, enabled)).toBe(true)
   const view = renderHook(() => usePhoneSpeech())
-  expect(view.result.current.inputReady).toBe(true)
+  expect(view.result.current.outputReady).toBe(true)
   const fetcher = vi.fn<typeof fetch>()
   vi.stubGlobal("fetch", fetcher)
   await act(async () => {
-    await expect(transcribePhoneSpeech(new Blob(["recording"]), new AbortController().signal)).rejects.toMatchObject({ name: "AbortError" })
+    await expect(synthesizePhoneSpeech("spoken", new AbortController().signal)).rejects.toMatchObject({ name: "AbortError" })
   })
   expect(rpc).toHaveBeenCalledWith({ op: "speech_config" }, expect.anything())
   expect(fetcher).not.toHaveBeenCalled()
-  expect(view.result.current.inputReady).toBe(false)
+  expect(view.result.current.outputReady).toBe(false)
 })
 
-it("cancels the paired preference read when voice is canceled before Gateway admission", async () => {
+it("cancels the paired preference read when read-aloud is canceled before Gateway admission", async () => {
   signIn()
-  const enabled = { ...speech, input: { ...speech.input, user_disabled: false } }
+  const enabled = { ...speech, output: { ...speech.output, enabled: true, user_disabled: false } }
   const waitForAbort = vi.fn()
   const rpc = vi.fn<RemoteLink["rpc"]>((_request, options) => {
     const signal = options?.signal
@@ -560,7 +561,7 @@ it("cancels the paired preference read when voice is canceled before Gateway adm
   const fetcher = vi.fn<typeof fetch>()
   vi.stubGlobal("fetch", fetcher)
   const controller = new AbortController()
-  const outcome = transcribePhoneSpeech(new Blob(["recording"]), controller.signal).catch(error => error)
+  const outcome = synthesizePhoneSpeech("spoken", controller.signal).catch(error => error)
   expect(rpc).toHaveBeenCalledOnce()
   controller.abort()
   expect(await outcome).toMatchObject({ name: "AbortError" })

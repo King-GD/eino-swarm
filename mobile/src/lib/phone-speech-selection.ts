@@ -20,28 +20,42 @@ export function scopedSpeechPreferences(configured: SpeechSnapshot, sourceID: st
 }
 
 /** One direction may use a PC override while the other inherits the Gateway. */
-export function selectPhoneSpeech(gateway: SpeechSnapshot | undefined, preferred: SpeechSnapshot | undefined, personal: boolean, connected: boolean, gatewayAllowed: (kind: "input" | "output") => boolean) {
+export function selectPhoneSpeech(gateway: SpeechSnapshot | undefined, preferred: SpeechSnapshot | undefined, personal: boolean, connected: boolean, gatewayAllowed: (kind: "input" | "output") => boolean,
+  inputMode: "auto" | "off" | VoiceOwner = "auto") {
   const base = gateway ?? preferred
   if (!base) return { snapshot: undefined, owners: {} as Partial<Record<"input" | "output", VoiceOwner>> }
   const snapshot: SpeechSnapshot = { ...base, input: { ...base.input }, output: { ...base.output }, limits: { ...base.limits } }
   const owners: Partial<Record<"input" | "output", VoiceOwner>> = {}
   for (const kind of ["input", "output"] as const) {
     const slot = preferred?.[kind]
-    if (!personal && slot?.user_disabled) {
+    if (kind === "output" && !personal && slot?.user_disabled) {
       Object.assign(snapshot[kind], { enabled: false, ready: false })
       continue
     }
     const route = preferred && speechRoute(preferred, kind)
-    const custom = slot?.enabled && slot.model && (personal || route?.execution === "pc_local")
+    const custom = slot?.enabled && slot.model && (personal || (route?.execution === "pc_local" &&
+      (kind === "output" || preferred?.execution === "pc_local")))
     const pcGateway = slot?.enabled && (slot.ready || slot.audio !== undefined) && slot.model && connected && route?.execution === "gateway" && gatewayAllowed(kind)
-    const usePreferred = Boolean(custom || pcGateway)
+    const mobile = gateway?.input
+    const automatic = mobile?.enabled && mobile.ready && mobile.model
+    // A matching PC hint may supply parameters. A different PC model or an
+    // explicit desktop opt-out cannot displace an authorized phone default.
+    const inherit = pcGateway && (kind === "output" || !automatic ||
+      (slot.model === mobile.model && slot.source_id === mobile.source_id && !slot.user_disabled))
+    const useCustom = custom && (kind === "output" || personal || inputMode === "pc" ||
+      (!automatic && inputMode === "auto"))
+    const usePreferred = Boolean(useCustom || inherit)
     const selected = usePreferred ? slot : gateway?.[kind]
     const selectedRoute = usePreferred ? route : gateway && speechRoute(gateway, kind)
     if (!selected) {
       Object.assign(snapshot[kind], { enabled: false, ready: false })
       continue
     }
-    const owner: VoiceOwner = custom ? personal ? "phone" : "pc" : "gateway"
+    const owner: VoiceOwner = useCustom ? personal ? "phone" : "pc" : "gateway"
+    if (kind === "input" && inputMode !== "auto" && inputMode !== owner) {
+      Object.assign(snapshot.input, { enabled: false, ready: false })
+      continue
+    }
     owners[kind] = owner
     const ready = selected.ready && (owner !== "pc" || connected)
     if (kind === "input") snapshot.input = { ...selected as SpeechSnapshot["input"], ...selectedRoute, ready }
@@ -54,14 +68,11 @@ export function selectPhoneSpeech(gateway: SpeechSnapshot | undefined, preferred
   return { snapshot, owners }
 }
 
-/** Ignore timestamps, labels and object insertion order when deciding whether
- * a live utterance has lost its parameters or authority. */
-export function speechExecutionKey(snapshot: SpeechSnapshot | undefined, owners: Partial<Record<"input" | "output", VoiceOwner>>): string {
+/** Input changes must not stop an unrelated read-aloud request. */
+export function playbackKey(snapshot: SpeechSnapshot | undefined, owner?: VoiceOwner): string {
   if (!snapshot) return ""
-  const slot = (kind: "input" | "output") => {
-    const value = snapshot[kind], route = speechRoute(snapshot, kind)
-    return [owners[kind], route?.execution, route?.gateway_origin, route?.source_id, value.enabled, value.ready, value.model, value.timeout_seconds,value.audio]
-  }
-  return JSON.stringify([slot("input"), slot("output"), snapshot.input.language, snapshot.input.prompt, snapshot.input.recording_format, snapshot.input.max_duration_seconds,
-    snapshot.output.voice, snapshot.output.voice_zh, snapshot.output.voice_en, snapshot.output.speed, snapshot.output.format, snapshot.output.instructions, snapshot.limits])
+  const output = snapshot.output
+  return JSON.stringify([owner, speechRoute(snapshot, "output"), output.enabled, output.ready,
+    output.model, output.timeout_seconds, output.audio, output.voice, output.voice_zh, output.voice_en,
+    output.speed, output.format, output.instructions, snapshot.limits.output_bytes, snapshot.limits.chunk_chars])
 }

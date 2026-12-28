@@ -214,9 +214,11 @@ export async function localSpeechCall(snapshot: SpeechSnapshot, link: RemoteLink
       if (typeof input === "string" || !input.size || input.size > snapshot.limits.input_bytes) throw new SpeechCallError("too_large")
       const bytes = new Uint8Array(await input.arrayBuffer())
       for (const frame of putFrames(id, speechFileName(input.type), input.type, bytes)) {
+        if (signal.aborted || !link.alive()) throw new DOMException("Aborted", "AbortError")
         const result = await link.rpc({ ...frame, purpose: "audio" }, opts)
         if (!result.ok) throw new SpeechCallError()
       }
+      if (signal.aborted || !link.alive()) throw new DOMException("Aborted", "AbortError")
       const response = audioResponse(await link.rpc({ op: OpAudioTranscribe, audio_id: id, put_id: id }, opts), id)
       if (typeof response.text !== "string" || !response.text.trim()) throw new SpeechCallError("empty")
       return response.text

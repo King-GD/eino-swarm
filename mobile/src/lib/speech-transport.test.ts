@@ -251,3 +251,18 @@ describe("phone speech calls follow the PC's execution mode", () => {
     await run(true)
   })
 })
+
+it.each(["read", "put"])("stops cancelled PC audio before the next operation after %s", async point => {
+  const controller = new AbortController()
+  const recording = blob()
+  const local = { ...config, execution: "pc_local" as const, gateway_origin: undefined }
+  const rpc = vi.fn<RemoteLink["rpc"]>(async request => {
+    if (request.op === "put") controller.abort()
+    return { ok: true } as RemoteResponse
+  })
+  const link = { alive: () => true, rpc } as unknown as RemoteLink
+  const work = localSpeechCall(local, link, "transcribe", recording, controller.signal)
+  if (point === "read") controller.abort()
+  await expect(work).rejects.toMatchObject({ name: "AbortError" })
+  expect(rpc.mock.calls.map(([request]) => request.op)).toEqual(point === "read" ? ["audio_cancel"] : ["put", "audio_cancel"])
+})

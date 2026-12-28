@@ -117,7 +117,7 @@ export function Composer({
   const speechAnchor = useRef({ text: "", caret: 0 })
   const [speechPhase, setSpeechPhase] = useState<SpeechCapturePhase>("idle")
   const capturingSpeech = speechPhase === "preparing" || speechPhase === "recording"
-  const speechBusy = capturingSpeech || speechPhase === "transcribing"
+  const speechBusy = speechPhase !== "idle"
   const [commandRejected, setCommandRejected] = useState<"text" | "prompt" | "ocr">()
   const [addOpen, setAddOpen] = useState(false)
   const [slashIndex, setSlashIndex] = useState(0)

@@ -8,6 +8,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- **Device settings → Voice input** controls dictation on this phone. New
+  and upgraded phones prefer their authorized Gateway even when a paired
+  computer turns off dictation. Choose a computer to use its service instead.
+  Sending a failed computer recording to the Gateway requires confirmation.
+
 - Phones now open the computer connection flow by default. **Menu → Device
   settings → Show Chat tab** enables direct chat independently on each phone.
   Hiding the tab keeps saved models and history.

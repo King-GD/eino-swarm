@@ -9,6 +9,7 @@ import { gatewaySignInWaiting, type GatewaySignInState } from "./gateway-sign-in
 import { LocalSpeechSettings } from "./local-speech-settings"
 import type { PcWebSnapshot } from "./pc-web-execution-status"
 import { SpeechStatus } from "./speech-status"
+import { PhoneInputSettings } from "./phone-input-settings"
 import { Button } from "./ui/button"
 import { WebExecutionSettings } from "./web-execution-settings"
 
@@ -100,6 +101,7 @@ export function PhoneSettingsSheet({ local, signIn, providers, onModels, pcWeb }
               <Switch.Thumb className="block size-5 rounded-full bg-background shadow transition-transform data-[state=checked]:translate-x-5" />
             </Switch.Root>
           </div>
+          <PhoneInputSettings onFailure={setFailed} />
           {local ? <>
             <button type="button" className="flex w-full items-center justify-between border-t border-border py-4 text-sm font-medium" onClick={onModels}>
               {t("chat.models")}<ChevronRight className="size-4 text-muted-foreground" aria-hidden />
