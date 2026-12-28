@@ -381,6 +381,7 @@ test("Send now on a waiting row starts it after Stop while leaving the other row
 test("direct model chat keeps submission inside the phone", async ({ page }) => {
   await page.addInitScript(() => {
     const model = "long-model-name-".repeat(12)
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.providers", JSON.stringify([{
       id: "layout", label: "Demo", baseURL: "https://endpoint.invalid/v1", apiKey: "", api: "chat", model,
       catalog: [model], timeoutSeconds: 300,
@@ -402,6 +403,7 @@ test("direct model chat keeps submission inside the phone", async ({ page }) => 
 })
 
 test("direct chat cancels a pending model request from the primary Stop button", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await page.addInitScript(() => localStorage.setItem("zwai.phone.providers", JSON.stringify([{
     id: "offline", label: "Demo", baseURL: "https://endpoint.invalid/v1", apiKey: "", api: "chat",
     model: "scripted", catalog: ["scripted"], timeoutSeconds: 300,

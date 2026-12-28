@@ -1,3 +1,4 @@
+import { usePhoneSettings } from "./phone-settings"
 import { AccountButton } from "@/components/account-button"
 import { usePhoneAccount } from "@/components/gateway-account-shell"
 import { Capacitor } from "@capacitor/core"
@@ -48,7 +49,7 @@ export function HostChrome({
   onAdd?: () => void
   onUnlink?: () => void
   onToggleLocale?: () => void
-  /** A saved endpoint. The tab stays off until one exists. */
+  /** Direct chat is enabled on this device and available in this mode. */
   showChat?: boolean
   chatSelected?: boolean
   onSelectChat?: () => void
@@ -59,6 +60,7 @@ export function HostChrome({
   pcLink?: RemoteLink | null
 }) {
   const account = usePhoneAccount()
+  const { openSettings } = usePhoneSettings()
   const openAccount = onOpenAccount ?? account.openAccount
   const [menu, setMenu] = useState(false)
   const [versionCheck, setVersionCheck] = useState(false)
@@ -99,9 +101,10 @@ export function HostChrome({
           />
           <div
             role="menu"
-            className="absolute left-2 top-12 z-30 w-56 rounded-xl border border-border bg-card p-1 shadow-lg"
+            className="absolute left-2 top-12 z-30 max-h-[calc(100dvh-4rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-56 overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg"
           >
             {openAccount ? <MenuRow onClick={() => { setMenu(false); openAccount() }}>{t("account.title")}</MenuRow> : null}
+            {openSettings ? <MenuRow onClick={() => { setMenu(false); openSettings() }}>{t("device.title")}</MenuRow> : null}
             {account.mode !== "account" && onAdd ? <MenuRow
               onClick={() => {
                 setMenu(false)

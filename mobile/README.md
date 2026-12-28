@@ -23,8 +23,16 @@ returning launch. **User center** and the PC rail show online PCs first and
 offline PCs afterwards. An existing online selection stays selected; otherwise
 the first available PC opens without a QR or a manual Connect action. PC
 conversations require a same-account PC and a ready engine. The waiting page
-explains how to connect the desktop app and keeps **Chat** in the top bar.
-Chat talks directly to the Gateway using the mobile login and its authorized
+explains how to connect the desktop app.
+
+The **Chat** tab is hidden by default, including after an upgrade. To chat
+directly from this phone, turn on **Menu → Device settings → Show Chat tab**
+(菜单 → 本机设置 → 显示「对话」标签). This works while waiting for a computer too.
+The choice applies to this installation across accounts and computers.
+Other phones and desktop settings are independent. Turning it off returns
+you to the computer view and keeps saved models and chat history.
+
+In Account mode, Chat talks directly to the Gateway using the mobile login and its authorized
 conversation models, including when no PC is online. Background PC connections
 leave Chat in place. A disconnect on the PC page preserves its mounted draft
 and history for reconnection.
@@ -315,6 +323,10 @@ verification. **Cancel sign-in** stops a pending device authorization without
 sending a sign-out request. If a saved account needs review, you can refresh
 its status or start a new sign-in.
 
+If the server returns an incomplete profile, the phone shows an error and
+leaves **Sign in** available. A missing or blank username cannot replace a
+saved session. Use **Refresh account** to retry verification of that session.
+
 The selected PC publishes `model_policy`. An editable gateway permits the PC's
 model picker. A managed third-party preset offers read-only model details in
 the composer and hides the project planner/executor selectors. After a
@@ -533,7 +545,7 @@ show **No prompt preview**. Tap a turn to jump to its prompt. When the reply
 and prompt are on separate history pages, the phone keeps loading until it
 reaches the prompt or the start of the turn. Direct chat uses the same
 navigation.
-On the inbox, **Chat** and all PC tabs scroll in the same strip. User and
+On the inbox, the optional **Chat** tab and all PC tabs scroll in the same strip. User and
 assistant rows render markdown; a path link does not navigate the
 webview. Recognised language fences use the existing source syntax colours in
 both themes, including C++ tags `cpp`, `c++`, and `cxx`. The same rendering
@@ -855,8 +867,9 @@ disabled and are omitted even when an older PC advertises them.
 ## A model on the phone
 
 Menu → Models saves an OpenAI-compatible endpoint: base URL, optional key,
-chat completions or responses, discover, timeout. After one is saved, a
-Chat tab sits on the top row, including when no PC is bound. That chat uses
+chat completions or responses, discover, timeout. In LOCAL without a paired
+computer, use **Other ways → Device settings** to enable **Show Chat tab**.
+With the tab enabled, a saved model opens Chat even without a PC. That chat uses
 the same composer as a PC thread. Tap the message field, then the model
 icon to choose from an in-app, provider-grouped list. Long names wrap.
 Back closes the list.

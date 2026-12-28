@@ -17,7 +17,7 @@ export function PcConnectionGate({ hosts, activeFingerprint, connecting, connect
   error?: string
   onRetry: () => void
   onSelectHost: (fingerprint: string) => void
-  onOpenChat: () => void
+  onOpenChat?: () => void
   children: ReactNode
 }) {
   const account = usePhoneAccount()
@@ -47,7 +47,7 @@ export function PcConnectionGate({ hosts, activeFingerprint, connecting, connect
   return <PcReadyGate waiting={!connected || !ready} notice={
     <div className="mx-auto flex h-full max-w-lg flex-col">
       <HostChrome hosts={hosts} activeFingerprint={activeFingerprint} path=""
-        connected={connected} reconnecting={connecting && !connected} showChat
+        connected={connected} reconnecting={connecting && !connected} showChat={Boolean(onOpenChat)}
         onSelect={onSelectHost} onSelectChat={onOpenChat} />
       <div className="min-h-0 flex-1">{notice}</div>
     </div>

@@ -98,7 +98,7 @@ func TestAccountLoginLoginDoesNotSendOtherOriginCredentialAndRecoversExplicitly(
 }
 
 func TestAccountLoginCancelAndConfigurationChangeJoinBlockedLogin(t *testing.T) {
-	for _, action := range []string{"cancel", "stop", "reload"} {
+	for _, action := range []string{"cancel", "cancel-foreign", "cancel-removed", "stop", "reload"} {
 		t.Run(action, func(t *testing.T) {
 			entered := make(chan struct{})
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -112,6 +112,12 @@ func TestAccountLoginCancelAndConfigurationChangeJoinBlockedLogin(t *testing.T) 
 			cfg.Remote.Enabled = true
 			cfg.Remote.AuthMode = "account"
 			cfg.Remote.HubURL = gateway.URL
+			switch action {
+			case "cancel-foreign":
+				signInAccount(t, cfg, "https://previous.example.invalid")
+			case "cancel-removed":
+				signInAccount(t, cfg, gateway.URL)
+			}
 			host := New(e, cfg, nil)
 			defer host.Stop()
 			if err := host.StartLogin(func(string) error { return nil }, false); err != nil {
@@ -122,10 +128,13 @@ func TestAccountLoginCancelAndConfigurationChangeJoinBlockedLogin(t *testing.T) 
 			case <-time.After(time.Second):
 				t.Fatal("start not sent")
 			}
+			if action == "cancel-removed" {
+				signOutAccount(t, cfg)
+			}
 			finished := make(chan struct{})
 			go func() {
 				switch action {
-				case "cancel":
+				case "cancel", "cancel-foreign", "cancel-removed":
 					host.CancelLogin()
 				case "stop":
 					host.Stop()
@@ -139,6 +148,9 @@ func TestAccountLoginCancelAndConfigurationChangeJoinBlockedLogin(t *testing.T) 
 			case <-finished:
 			case <-time.After(time.Second):
 				t.Fatal("lifecycle operation waited on network or itself")
+			}
+			if strings.HasPrefix(action, "cancel") && host.Status().Login.State != "cancelled" {
+				t.Fatal("cancel restored an absent or foreign credential")
 			}
 			if cfg.HasHostToken() || host.Status().Online {
 				t.Fatal("cancelled login activated credential")

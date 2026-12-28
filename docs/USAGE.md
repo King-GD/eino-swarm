@@ -1922,8 +1922,10 @@ confirmation retains private credentials for **Retry sign-out**. An older
 Gateway without device logout must be upgraded first. Successful sign-out preserves local
 conversations, model configuration, device identity, and unrelated Hub
 credentials. It does not sign out every device or the browser account.
-**Cancel sign-in** only stops the current flow. To sign in again, explicitly
-choose **Sign in**.
+**Cancel sign-in** stops the current attempt. If you cancel **Reconnect as a
+new device**, the previous account stays signed in when its credential is
+still available for this server. The PC reconnects automatically if enabled.
+You can use **Sign out** immediately, even while it reconnects.
 
 **Keep this computer awake** stays on by default so a plugged-in host does not
 idle-sleep while a phone still expects it. Settings → Phone shows that switch

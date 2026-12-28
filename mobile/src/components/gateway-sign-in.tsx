@@ -39,6 +39,7 @@ export function GatewaySignIn({ account, welcome = false }: { account: GatewaySi
     : status === "access_denied" ? t(hasSession ? "account.accessDenied" : "account.denied")
     : status === "expired" ? t("account.expired") : ""
   const errorText = error ? t(error === "browser_unavailable" ? "account.browserFailed"
+    : error === "invalid_account_profile" ? "account.invalidProfile"
     : error === "gateway_timeout" ? "account.timeout"
     : error === "pc_upgrade_failed" ? "account.upgradeFailed" : "chat.failed") : ""
   return <>

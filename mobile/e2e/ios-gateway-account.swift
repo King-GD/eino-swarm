@@ -39,9 +39,10 @@ final class BindFlowTests: XCTestCase {
     let waiting = app.staticTexts["Waiting for a computer"]
     XCTAssertTrue(waiting.waitForExistence(timeout: 15))
     XCTAssertFalse(app.textViews["Message"].exists, "The waiting PC surface has no composer")
-    XCTAssertTrue(app.buttons["Chat"].firstMatch.exists)
+    XCTAssertFalse(app.buttons["Chat"].firstMatch.exists)
     XCTAssertEqual(try count("model_calls"), 0)
     record(app, "signed-in-account-waits-for-computer")
+    enableChatTab(app)
 
     let portrait = app.buttons["Native test account"]
     XCTAssertTrue(portrait.exists)
@@ -128,6 +129,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertTrue(login.waitForExistence(timeout: 15))
     login.tap()
     try browserLogin(app, authorize: true)
+    enableChatTab(app)
     let chat = app.buttons["Chat"].firstMatch
     XCTAssertTrue(chat.waitForExistence(timeout: 15))
     chat.tap()
@@ -200,6 +202,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertTrue(login.waitForExistence(timeout: 15))
     login.tap()
     try browserLogin(app, authorize: true)
+    enableChatTab(app)
     let chat = app.buttons["Chat"].firstMatch
     XCTAssertTrue(chat.waitForExistence(timeout: 15))
     chat.tap()
@@ -245,6 +248,7 @@ final class BindFlowTests: XCTestCase {
     // These requests go through the shipping WKWebView fetch bridge. Neither
     // an error message alone nor a source mock proves redirect/abort behavior.
     try control("start=redirect")
+    enableChatTab(app, localWelcome: true)
     login.tap()
     try waitForCount("redirect_sent", atLeast: 1, timeout: 8)
     XCTAssertTrue(app.staticTexts["The endpoint rejected the request."].waitForExistence(timeout: 8))
@@ -371,6 +375,7 @@ final class BindFlowTests: XCTestCase {
     app.launch()
     let login = app.buttons["Sign in"].firstMatch
     XCTAssertTrue(login.waitForExistence(timeout: 15), "This case requires a fresh private app container")
+    enableChatTab(app, localWelcome: true)
     login.tap()
     try browserLogin(app, authorize: true)
     XCTAssertTrue(app.textViews["Message"].waitForExistence(timeout: 15))
@@ -406,6 +411,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertTrue(login.waitForExistence(timeout: 15))
     login.tap()
     try browserLogin(app, authorize: true)
+    enableChatTab(app)
     let chat = app.buttons["Chat"].firstMatch
     XCTAssertTrue(chat.waitForExistence(timeout: 15))
     chat.tap()
@@ -435,6 +441,7 @@ final class BindFlowTests: XCTestCase {
     app.launch()
     let login = app.buttons["Sign in"].firstMatch
     XCTAssertTrue(login.waitForExistence(timeout: 15), "This case requires a fresh private app container")
+    enableChatTab(app, localWelcome: true)
     login.tap()
     try browserLogin(app, authorize: true)
     try openUserCenter(app)
@@ -796,6 +803,21 @@ final class BindFlowTests: XCTestCase {
       app.swipeUp()
     }
     XCTAssertTrue(element.isHittable)
+  }
+
+  private func enableChatTab(_ app: XCUIApplication, localWelcome: Bool = false) {
+    let entry = app.buttons[localWelcome ? "Other ways" : "Menu"].firstMatch
+    XCTAssertTrue(entry.waitForExistence(timeout: 15))
+    entry.tap()
+    let settings = app.descendants(matching: .any)["Device settings"].firstMatch
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    settings.tap()
+    let toggle = app.descendants(matching: .any)["Show Chat tab"].firstMatch
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    toggle.tap()
+    app.buttons["Close"].firstMatch.tap()
+    if localWelcome { entry.tap() }
+    else { XCTAssertTrue(app.buttons["Chat"].firstMatch.waitForExistence(timeout: 5)) }
   }
 
   private func openUserCenter(_ app: XCUIApplication) throws {

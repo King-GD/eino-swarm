@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test"
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
+})
+
 test("Thinking off sends an explicit request and reports a model that still reasons", async ({ page }) => {
   let calls = 0
   await page.addInitScript(() => {

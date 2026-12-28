@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Phones now open the computer connection flow by default. **Menu → Device
+  settings → Show Chat tab** enables direct chat independently on each phone.
+  Hiding the tab keeps saved models and history.
+
 - Project editors on desktop, Web and paired phones can review agent proposals
   and restore previous instructions. Agent proposals require explicit approval.
   Unversioned direct SQL overwrites are rejected.
@@ -43,6 +47,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Desktop, Web and phone account screens show **Sign out** only after
   sign-in succeeds. Phones can cancel a pending sign-in without signing out.
+  Cancelling a desktop device replacement restores the original account and
+  its sign-out action. An incomplete phone account profile now shows an error
+  and allows another sign-in.
 
 - Desktop, Web and paired phone conversations can generate several distinct
   images in one request. Each card keeps its own result across reconnection
