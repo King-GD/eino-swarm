@@ -151,12 +151,25 @@ func finishLogin(attempt *loginAttempt) {
 
 func (h *Host) CancelLogin() {
 	h.mu.Lock()
-	if h.logoutActive != nil {
+	// A delayed cancel must not overwrite a completed login or a restored receipt.
+	if h.logoutActive != nil || h.login.State == "authorized" || h.login.State == "" {
 		h.mu.Unlock()
 		return
 	}
 	previous := h.cancelLoginLocked()
 	h.login = LoginStatus{State: "cancelled"}
+	if previous != nil {
+		// Starting a replacement stopped the relay. Only the active receipt for
+		// this Gateway can resume it, never the staged replacement candidate.
+		cfg := h.cfg.Snapshot()
+		origin, err := config.RemoteOrigin(cfg.Remote.HubURL)
+		if err == nil && origin == previous.origin && cfg.Remote.AuthMode == config.RemoteAuthAccount && cfg.HasHostToken() {
+			h.login = LoginStatus{} // Derive public identity from the receipt as on reload.
+			if attempt, launch := h.prepareStartLocked(context.Background()); launch {
+				go h.connect(attempt)
+			}
+		}
+	}
 	h.mu.Unlock()
 	finishLogin(previous)
 }

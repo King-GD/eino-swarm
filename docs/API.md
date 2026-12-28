@@ -1463,10 +1463,14 @@ Candidate markers are private files and add no fields to the renderer API.
 
 ### `DELETE /api/remote/login`
 
-No body. Cancels and joins the current local flow and returns safe status with
-`login.state=cancelled`. Candidate proof is retained privately for explicit
-retry after an uncertain server result. This does not revoke a Gateway device.
-While logout owns the host, cancel leaves its `signing_out` status intact.
+No body. Cancels and joins the current local flow. Cancelling a replacement
+returns `login.state=authorized` when the configured Gateway still has the
+original authorized device credential. An enabled PC reconnects in the
+background, so `online` can still be false. Without a matching active
+credential the cancelled attempt returns `login.state=cancelled`.
+A repeated cancel preserves a completed sign-in. Candidate proof remains
+private for explicit retry after an uncertain server result. Cancellation
+does not revoke a device or interrupt an in-progress sign-out.
 
 ### `POST /api/remote/logout`
 

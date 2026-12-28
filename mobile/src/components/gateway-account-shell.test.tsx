@@ -268,6 +268,8 @@ describe("gateway account shell", () => {
   })
 
   it.each([
+    ["zh", "invalid_account_profile", "服务器返回的账号资料不完整，请重试。"],
+    ["en", "invalid_account_profile", "The server returned an incomplete account profile. Try again."],
     ["en", "browser_unavailable", "Could not open the sign-in browser. Try again."],
     ["en", "gateway_timeout", "The account operation timed out. Try again."],
     ["zh", "browser_unavailable", "无法打开登录浏览器，请重试。"],

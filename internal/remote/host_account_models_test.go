@@ -60,7 +60,13 @@ func TestLoginAndLogoutDriveTheAccountModels(t *testing.T) {
 	cfg.Remote.AuthMode = "account"
 	cfg.Remote.HubURL = origin
 	host := New(e, cfg, nil)
-	host.loginWait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
+	var replacing atomic.Bool
+	host.loginWait = func(ctx context.Context, _ time.Duration) error {
+		if replacing.Load() {
+			<-ctx.Done()
+		}
+		return ctx.Err()
+	}
 	defer host.Stop()
 	host.Start()
 	if st := host.AccountModels(); st.State != AccountSignedOut {
@@ -76,6 +82,16 @@ func TestLoginAndLogoutDriveTheAccountModels(t *testing.T) {
 		t.Fatalf("after login: %+v", st)
 	}
 
+	replacing.Store(true)
+	if err := host.StartAccountLogin(nil, true); err != nil {
+		t.Fatal(err)
+	}
+	waitAccountLogin(t, func() bool { return host.Status().Login.State == "authorization_pending" })
+	host.CancelLogin()
+	if current := host.Status(); current.Login.State != "authorized" || current.Login.Username != "account" ||
+		host.AccountModels().State != AccountReady || e.Providers().AccountSourceID() == "" {
+		t.Fatal("cancelled replacement must leave the original account and models available for sign-out")
+	}
 	if err := host.Logout(); err != nil {
 		t.Fatal(err)
 	}

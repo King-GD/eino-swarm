@@ -323,6 +323,10 @@ verification. **Cancel sign-in** stops a pending device authorization without
 sending a sign-out request. If a saved account needs review, you can refresh
 its status or start a new sign-in.
 
+If the server returns an incomplete profile, the phone shows an error and
+leaves **Sign in** available. A missing or blank username cannot replace a
+saved session. Use **Refresh account** to retry verification of that session.
+
 The selected PC publishes `model_policy`. An editable gateway permits the PC's
 model picker. A managed third-party preset offers read-only model details in
 the composer and hides the project planner/executor selectors. After a

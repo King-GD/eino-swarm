@@ -1658,7 +1658,11 @@ must release checking, late results cannot fetch for an old flow or overwrite
 a retry, and **Cancel sign-in** remains usable. The account browser tests
 hold a saved session's verification and check that **Sign out** appears only
 after authorization. Cancelling a pending login sends no logout request.
-`desktop-account.spec.ts` also covers retrying failed device revocation.
+`desktop-account.spec.ts` exercises replacement cancellation and sign-out
+through the engine and a loopback Gateway. The Go relay test checks that the
+original device reconnects once and retains the pending proof. Phone tests
+reject incomplete profiles during login and refresh, preserve a valid saved
+session, and verify that a second sign-in succeeds without restarting.
 `gateway-login-launcher.test.ts` verifies
 the Android-only default external opener, completed-false/rejected failures,
 pre-cancellation and strict URL validation; iOS/web retain Browser. These are
