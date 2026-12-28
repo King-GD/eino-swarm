@@ -1170,6 +1170,12 @@ capability under its own client binding. An unavailable grant cannot
 redirect content to another provider.
 When signed out with no override, naming uses the local default model and
 the other three features follow the conversation.
+Use default removes the functional binding and restores that policy.
+Translation, compression and LOCAL titles also offer Follow the conversation
+model. This stores `follow_conversation: true` without a provider or model
+pin, so signing in does not move those personal requests to a Gateway default.
+Account conversations still respect source grants and managed roles.
+A title without a conversation uses the default conversation model when following.
 
 Explicit functional bindings live under `models.bindings[scope]`. Gateway scopes
 hash origin, source and owner, independently of credential renewal. Missing entries

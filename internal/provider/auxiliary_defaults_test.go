@@ -24,7 +24,7 @@ func TestLocalAuxiliaryDefaultsAndOverrides(t *testing.T) {
 			t.Errorf("%s default=%+v want %+v", role, got, want)
 		}
 		if role == "title" {
-			ref, kind, fixed, err := p.ConversationTitleModel(local)
+			ref, kind, fixed, err := p.ConversationTitleModel(local, "chat")
 			if err != nil || ref != want || kind != "title" || fixed {
 				t.Errorf("title=%+v role=%q fixed=%v err=%v", ref, kind, fixed, err)
 			}
@@ -41,6 +41,14 @@ func TestLocalAuxiliaryDefaultsAndOverrides(t *testing.T) {
 		}
 		delete(bindings, role)
 	}
+	bindings["title"] = config.ModelRef{FollowConversation: true}
+	for _, id := range []string{local, src.id} {
+		ref, kind, fixed, err := p.ConversationTitleModel(id, "chat")
+		if err != nil || ref.ProviderID != id || ref.Model != "chat" || fixed || kind != "title" {
+			t.Fatalf("following title: %+v %v %v %v", ref, kind, fixed, err)
+		}
+	}
+	delete(bindings, "title")
 	cfg.Swarm.TitleModel = "legacy"
 	if ref, _, _, err := p.AutomaticTitleModel(); err != nil || ref.Model != "legacy" || ref.ProviderID != local {
 		t.Errorf("legacy title=%+v err=%v", ref, err)

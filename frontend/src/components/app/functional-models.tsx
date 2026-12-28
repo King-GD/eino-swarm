@@ -84,7 +84,8 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
   const fallback = policy?.defaults?.[prediction && policy.mode === "local" ? binding : role]
   const signedIn = policy?.mode === "gateway" || Object.keys(policy?.account_sources ?? {}).length > 0
   const auxiliary = prediction || role === "translation" || role === "compact" || role === "title"
-  const defaultLabel = auxiliary
+  const canFollow = role === "translation" || role === "compact" || legacyRole === "title"
+  const defaultLabel = canFollow ? "modelPolicy.default" : auxiliary
     ? fallback ? "aiFeatures.gatewayModel"
       : prediction && policy?.mode === "gateway" ? "aiFeatures.gatewayModel"
       : signedIn ? "modelPolicy.unavailable"
@@ -96,7 +97,7 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
     ? { provider_id: provider || settings.models.default, model: model || settings.models.providers.find(row => row.id === provider)?.model || "" }
     : role === "embedding" && !fallback && settings.search?.embedding_model?.trim()
       ? { provider_id: settings.search.embedding_provider || settings.models.default, model: settings.search.embedding_model } : undefined
-  const ref = (settings.models.bindings ?? settings.model_policy?.bindings)?.[binding] ?? legacy
+  const ref: ModelRef | undefined = (settings.models.bindings ?? settings.model_policy?.bindings)?.[binding] ?? legacy
   const off = role === "embedding" && ref?.provider_id === "" && ref.model === ""
   const choices = functionalModelChoices({
     role, policy: settings.model_policy, models, providers: settings.models.providers, account,
@@ -105,7 +106,7 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
   const groups = groupFunctionalChoices(choices)
   const sections = groups.flatMap(group => functionalGroupHeadings(group.group, group.choices, t(groupLabels[group.group])))
   const names = choices.filter(choice => choice.providerId === ref?.provider_id).map(choice => choice.model)
-  const value = off ? "__disabled" : ref?.provider_id && ref.model ? modelChoiceId(ref.provider_id, ref.model) : "__default"
+  const value = canFollow && ref?.follow_conversation ? "__follow" : off ? "__disabled" : ref?.provider_id && ref.model ? modelChoiceId(ref.provider_id, ref.model) : "__default"
   return <div key={role} data-settings-key={`model-${binding}`}>
     <SettingsChoice label={label}
       hint={role === "image" ? t("modelPolicy.imageHint") : role === "embedding" ? t("modelPolicy.embeddingHint") : undefined}
@@ -115,7 +116,8 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
         // Radix reports an empty value when the current id is not mounted yet.
         // That is not a request to clear the saved model.
         if (!next) return
-        if (next === "__disabled") update({ provider_id: "", model: "" })
+        if (next === "__follow") update({ provider_id: "", model: "", follow_conversation: true })
+        else if (next === "__disabled") update({ provider_id: "", model: "" })
         else if (next === "__default") update()
         else {
           const choice = parseModelChoiceId(next)
@@ -124,7 +126,8 @@ export function FunctionalModelField({ role, prediction, settings, onChange, que
         }
       }}>
       {role === "embedding" ? <SelectItem value="__disabled">{t("modelPolicy.off")}</SelectItem> : null}
-      <SelectItem value="__default">{t(defaultLabel)}{fallback ? ` · ${fallback.model}` : ""}</SelectItem>
+      <SelectItem value="__default">{t(defaultLabel)}{fallback ? ` · ${fallback.model}` : canFollow && signedIn ? ` · ${t("modelPolicy.unavailable")}` : ""}</SelectItem>
+      {canFollow ? <SelectItem value="__follow">{t("aiFeatures.conversationModel")}</SelectItem> : null}
       {sections.map(section => <SelectGroup key={section.key}>
         {sections.length > 1 ? <SelectLabel>{section.title}</SelectLabel> : null}
         {section.choices.map(choice => {

@@ -34,14 +34,21 @@ func (p *Pool) AutomaticTitleModel() (ref config.ModelRef, role string, fixed bo
 }
 
 // ConversationTitleModel uses the title role on the conversation's account source.
-func (p *Pool) ConversationTitleModel(sourceID string) (config.ModelRef, string, bool, error) {
+func (p *Pool) ConversationTitleModel(sourceID, model string) (config.ModelRef, string, bool, error) {
+	follow := p.localExecution() && model != "" && p.cfg.ModelsSnapshot().Bindings[config.ProductModeLocal]["title"].FollowConversation
 	if !strings.HasPrefix(sourceID, config.AccountSourcePrefix) {
+		if follow && sourceID != "" {
+			return config.ModelRef{ProviderID: sourceID, Model: model}, "title", false, nil
+		}
 		return p.AutomaticTitleModel()
 	}
 	src := p.accountForExecution(sourceID)
-	ref, _ := p.ConversationRoleSelection("title", sourceID, "", "")
+	ref, _ := p.ConversationRoleSelection("title", sourceID, sourceID, model)
 	if src == nil || ref.Model == "" {
 		return config.ModelRef{}, "", false, ErrModelPolicy
+	}
+	if follow && !src.managed && (!src.negotiated || src.capabilities.Capabilities["title"].Configurable) && ref.Model == model {
+		return ref, "title", false, nil
 	}
 	if src.negotiated || ref.Model == "title" {
 		return ref, "title", true, nil
