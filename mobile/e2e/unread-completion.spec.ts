@@ -176,11 +176,14 @@ test("other PCs finish during search, keep stable priority, and return to their 
   expect(await page.evaluate(() => localStorage.getItem("zwai.remote.active"))).toBe("walkthrough")
   await page.locator("header").filter({ has: tabs }).screenshot({ path: info.outputPath("pc-unread.png"), animations: "disabled" })
 
-  await search.fill("")
   const open = page.getByTestId("completion-attention").getByRole("button", { name: /^Open / })
   for (const name of ["desk", "lab", selected]) {
-    await tab(name).click()
+    if (name !== "desk") await search.fill("exports")
+    await expect(search).toBeFocused()
+    await tab(name).tap()
     await expect(tab(name)).toHaveAttribute("aria-selected", "true")
+    await expect(search).not.toBeFocused()
+    await expect(search).toHaveValue("exports")
     await expect(tab(name).getByLabel(name === "lab" ? "path=relay" : "path=direct")).toBeVisible()
     await open.click()
     await expect(page.getByTestId("transcript")).toBeVisible()

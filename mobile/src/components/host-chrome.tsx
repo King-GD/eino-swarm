@@ -22,6 +22,11 @@ import { linkLabel, type SavedLink } from "@/lib/store"
 import { PCUnreadContext } from "@/lib/pc-unread"
 import { phonePCChoices } from "@/lib/phone-pcs"
 
+function focusedSearch() {
+  const field = document.activeElement
+  return field instanceof HTMLInputElement && field.type === "search" ? field : undefined
+}
+
 export function HostChrome({
   hosts,
   activeFingerprint,
@@ -206,7 +211,13 @@ export function HostChrome({
                     : "bg-muted text-muted-foreground",
                 )}
                 disabled={!host.enabled || host.online === false}
+                // WebKit can lose the click if hiding the keyboard moves the
+                // inbox on mousedown. A swipe must never select a PC.
+                onMouseDown={event => {
+                  if (event.button === 0 && focusedSearch()) event.preventDefault()
+                }}
                 onClick={() => {
+                  focusedSearch()?.blur()
                   if (host.fingerprint) onSelect(host.fingerprint)
                   else if (host.hostID) void account.pcs?.connect(host.hostID).catch(() => undefined)
                 }}

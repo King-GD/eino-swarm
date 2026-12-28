@@ -895,7 +895,9 @@ header is one row: which PC this is, not the app's own name. Pulling the
 list down past the top reloads the roster. Expanded pages also update when
 the PC deletes, archives or moves a conversation. An empty inbox says so. Search
 immediately filters the loaded rows and also searches conversation history on
-the selected PC. A search result can open an older conversation before it
+the selected PC. With the keyboard open, tap another PC tab once to switch
+computers and dismiss the keyboard. The same query applies to the new PC.
+A search result can open an older conversation before it
 appears in the inbox. If the PC is offline, needs an update, or cannot
 complete the search, the inbox identifies the matches as limited to loaded
 conversations.
