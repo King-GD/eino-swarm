@@ -96,6 +96,28 @@ describe("Reasoning smooth collapse and reading protection", () => {
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
   })
 
+  it("tracks upward scrolling after a hovered thought finishes so pointer leave does not collapse it", () => {
+    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
+    const el = screen.getByTestId("thought-scroll")
+    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
+    const bodyWrap = el.parentElement!.parentElement!
+
+    fireEvent.pointerEnter(bodyWrap)
+    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
+
+    el.scrollTop = 24
+    fireEvent.scroll(el)
+    fireEvent.pointerLeave(bodyWrap)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByTestId("thought-scroll")).toBeInTheDocument()
+
+    el.scrollTop = 160
+    fireEvent.scroll(el)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("thought-scroll")).toBeNull()
+  })
+
   it("animates collapse via Web Animations and unmounts once the transition finishes", () => {
     let finishAnim: (() => void) | null = null
     const animateMock = vi.fn(() => {

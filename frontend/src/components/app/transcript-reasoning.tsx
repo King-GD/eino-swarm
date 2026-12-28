@@ -68,6 +68,7 @@ export function Reasoning({ block, reveal, elapsed }: {
           <ThoughtBody
             text={block.text}
             streaming={streaming}
+            open={expanded}
             onReadingScrollChange={setReadingScrolled}
           />
         </div>
@@ -133,19 +134,20 @@ function ThoughtCollapse({ open, children }: { open: boolean; children: ReactNod
 /** Live thoughts follow the newest tokens inside a 10-line window. A finished
  *  thought that the user opens starts at the top, because they came back to
  *  read it, not to watch it grow. */
-function ThoughtBody({ text, streaming, onReadingScrollChange }: {
+function ThoughtBody({ text, streaming, open, onReadingScrollChange }: {
   text: string
   streaming?: boolean
+  open: boolean
   onReadingScrollChange: (reading: boolean) => void
 }) {
   const t = useT()
   const scrollerRef = useRef<HTMLDivElement>(null)
   const pinnedRef = useRef(Boolean(streaming))
-  const streamingRef = useRef(Boolean(streaming))
+  const openRef = useRef(open)
   const followRaf = useRef(0)
   const [fadeTop, setFadeTop] = useState(false)
 
-  streamingRef.current = Boolean(streaming)
+  openRef.current = open
 
   const sync = useCallback(() => {
     const el = scrollerRef.current
@@ -153,10 +155,8 @@ function ThoughtBody({ text, streaming, onReadingScrollChange }: {
     setFadeTop(thoughtHasHiddenPrefix(el.scrollTop))
     const follows = thoughtFollowsStream(el.scrollHeight, el.scrollTop, el.clientHeight)
     pinnedRef.current = follows
-    if (streamingRef.current) {
+    if (openRef.current) {
       onReadingScrollChange(!follows)
-    } else if (follows) {
-      onReadingScrollChange(false)
     }
   }, [onReadingScrollChange])
 
