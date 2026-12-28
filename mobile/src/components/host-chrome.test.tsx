@@ -1,3 +1,4 @@
+import { PCUnreadContext } from "@/lib/pc-unread"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { Capacitor } from "@capacitor/core"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -216,4 +217,32 @@ describe("HostChrome", () => {
     fireEvent.click(screen.getByRole("button", { name: t("home.menu") }))
     expect(screen.queryByRole("menuitem", { name: t("chat.models") })).not.toBeInTheDocument()
   })
+})
+
+it("partitions only PC tabs stably and restores their order without changing selection", () => {
+  setLocale("en")
+  const hosts = ["a", "b", "c", "d"].map(id => host(id, id))
+  const select = vi.fn()
+  const renderTabs = (counts: [string, number][]) => (
+    <PCUnreadContext.Provider value={new Map(counts)}>
+      <HostChrome hosts={hosts} activeFingerprint="c" showChat path="direct" onSelect={select} />
+    </PCUnreadContext.Provider>
+  )
+  const order = () => screen.getAllByRole("tab").map(tab => tab.getAttribute("aria-label"))
+  const view = render(renderTabs([["d", 12], ["b", 1]]))
+  expect(order()).toEqual([t("chat.tab"), "b", "d", "a", "c"])
+  const selected = screen.getByRole("tab", { selected: true })
+  expect(selected).toHaveAccessibleName("c")
+  expect(screen.getByLabelText("path=direct")).toBeVisible()
+  expect(screen.getByRole("tab", { name: "d" })).toHaveAccessibleDescription("Completed unread 12")
+  view.rerender(renderTabs([["c", 3], ["d", 1]]))
+  expect(order()).toEqual([t("chat.tab"), "c", "d", "a", "b"])
+  expect(selected).toHaveTextContent("3")
+  view.rerender(renderTabs([]))
+  expect(order()).toEqual([t("chat.tab"), "a", "b", "c", "d"])
+  expect(selected).toBe(screen.getByRole("tab", { selected: true }))
+  expect(selected).toHaveTextContent(/^c$/)
+  expect(select).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole("tab", { name: "d" }))
+  expect(select).toHaveBeenCalledWith("d")
 })

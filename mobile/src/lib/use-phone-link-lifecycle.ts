@@ -148,5 +148,13 @@ export function usePhoneLinkLifecycle(options: Options) {
     if (sameLinkAuthority(saved, o.authority.current) && o.link.current?.alive()) return o.link.current
     return retained.current.connect(saved, openLink, () => permitted(saved))
   }, [permitted])
-  return { boot, recover, close, detach, borrow }
+  // Badge refreshes only observe connected PCs. In particular, they cannot
+  // redial an offline machine faster than the normal warm/reconnect policy.
+  const connected = useCallback((saved: SavedLink) => {
+    const o = latest.current
+    if (!mounted.current || !permitted(saved) || o.onlineLink?.(saved) === false) return
+    if (sameLinkAuthority(saved, o.authority.current)) return o.link.current?.alive() ? o.link.current : undefined
+    return retained.current.peek(saved)
+  }, [permitted])
+  return { boot, recover, close, detach, borrow, connected }
 }

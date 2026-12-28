@@ -121,9 +121,27 @@ func (s *Store) MarkThreadRead(threadID string, seq int64) error {
 	return nil
 }
 
+const unreadThreads = "archived = ? AND completed_seq > read_completed_seq"
+
+// CountIdleUnreadThreads mirrors the phone's completed section across all pages.
+// An earlier result stays unread while its conversation is busy or parked.
+func (s *Store) CountIdleUnreadThreads(running []string) (int64, error) {
+	waiting, err := s.PendingWakeThreadIDs()
+	if err != nil {
+		return 0, err
+	}
+	q := s.db.Model(&Thread{}).Where(unreadThreads, false)
+	if live := append(waiting, running...); len(live) > 0 {
+		q = q.Where("id NOT IN ?", live)
+	}
+	var count int64
+	err = q.Count(&count).Error
+	return count, err
+}
+
 func (s *Store) ListUnreadThreads() ([]Thread, error) {
 	var rows []Thread
-	if err := s.db.Where("archived = ? AND completed_seq > read_completed_seq", false).
+	if err := s.db.Where(unreadThreads, false).
 		Order("last_active_at desc, id desc").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("store: list unread completions: %w", err)
 	}

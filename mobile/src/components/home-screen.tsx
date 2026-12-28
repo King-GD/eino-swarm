@@ -15,6 +15,7 @@ import { groupInbox, type InboxGroup } from "@/lib/inbox-groups"
 import { GROUP_RECENT, INBOX_PREVIEW, type InboxGroupState } from "@/lib/inbox-window"
 import { inboxPreview } from "@/lib/inbox-preview"
 import { searchRunning, searchThreads } from "@/lib/inbox-search"
+import { idleCompletions } from "@/lib/pc-unread"
 import { collectLive } from "@/lib/resume"
 import { useInboxHistorySearch } from "@/lib/use-inbox-history-search"
 import { GROUP_ATTENTION, type ProjectView, type RunningView, type ThreadView } from "@/lib/rpc"
@@ -164,7 +165,7 @@ export function HomeScreen({
   const liveById = new Map(roster.map((r) => [r.thread_id, r]))
   const live = searchRunning(roster, query).filter((row) => !historyIds.has(row.thread_id))
   // Current activity owns this ID's display without acknowledging its old result.
-  const idleUnread = attention.filter((th) => th.unread && !th.running && !th.waiting && !liveById.has(th.id))
+  const idleUnread = idleCompletions(attention, liveById)
   const unread = searchThreads(idleUnread, query).filter((th) => !historyIds.has(th.id))
   const listedById = new Map([...threads, ...idleUnread].map((th) => [th.id, th]))
   const matched = searchThreads(threads, query).filter((th) => !historyIds.has(th.id))

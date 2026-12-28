@@ -12,8 +12,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
-- `make lint` warns at 900 lines and fails above 1000 for Go and TypeScript
-  files, including tests, before type-checking both apps.
+- The phone's PC tabs show each computer's completed unread task count.
+  PCs with unread results move to the front without switching the current
+  computer. Reading the results restores the usual tab order.
 
 - DuckDB previews show table and result totals on desktop, Web and paired
   phones. Run a read-only SQL query or WHERE clause and turn on **NULL rates**
@@ -62,6 +63,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - A macOS native smoke queue runs serial isolated cases on one verified
   guest candidate and retains per-round readiness, timing and cleanup evidence.
+
+- `make lint` warns at 900 lines and fails above 1000 for Go and TypeScript
+  files, including tests, before type-checking both apps.
 
 ### Changed
 
