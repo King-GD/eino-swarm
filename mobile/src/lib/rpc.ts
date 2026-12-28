@@ -76,6 +76,7 @@ export const OpGraphCorrect = "graph_correct"
 export const OpTaskPanelRead = "task_panel_read"
 export const OpTaskPanelCancel = "task_panel_cancel"
 export const OpTaskPanelClose = "task_panel_close"
+export const OpTranslationDelta = "translation_delta"
 export const OpTranslateSelection = "translate_selection"
 export const OpCancelTranslation = "cancel_translation"
 export const OpSideChat = "side_chat"
@@ -102,6 +103,7 @@ export type RemoteRequest = {
   project_id?: string
   text?: string
   context?: SelectionContext
+  translation_stream?: boolean
   translation_mode?: SelectionTranslationMode
   from_event_seq?: number
   replacement?: string
@@ -482,6 +484,7 @@ export type RemoteResponse = EngineStartup & {
   graph?: GraphReply
   graph_correction?: GraphCorrectionResult
   panel_transfer?: TaskPanelTransfer
+  translation_delta?: { text: string; replace?: boolean }
   translation_failure?: unknown
   translation?: string
   translation_mode?: SelectionTranslationMode

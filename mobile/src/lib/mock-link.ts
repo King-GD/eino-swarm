@@ -751,7 +751,7 @@ export class MockLink {
 
   async rpc(
     request: Omit<RemoteRequest, "v" | "id"> & { id?: string },
-    _opts?: { dropOnTimeout?: boolean; timeoutMs?: number },
+    options?: import("./client").RPCOptions,
   ): Promise<RemoteResponse> {
     if (this.closed) throw new Error("offline")
     const id = request.id ?? ""
@@ -772,7 +772,7 @@ export class MockLink {
           this.translationTimeout = false
           return this.ok({ id, ok: false, code: "selection_translation_timeout", translation_failure: { reason: "first_byte", seconds: 17 } })
         }
-        return this.ok({ id, translation_mode: req.translation_mode, translation: mockSelectionTranslation(req.translation_mode) })
+        return this.ok({ id, translation_mode: req.translation_mode, translation: await mockSelectionTranslation({ ...req, id, v: PROTOCOL_V }, options) })
       case "cancel_translation":
         return this.ok({ id })
       case "continue":

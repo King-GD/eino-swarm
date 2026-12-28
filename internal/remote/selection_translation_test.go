@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -88,7 +89,7 @@ func TestPhoneSelectionUsesPCModelAndBoundsPrivateFailures(t *testing.T) {
 	}{
 		{name: "success", output: "保留两台主机。", status: 200},
 		{name: "to English", mode: "en", text: "请保存。", prompt: "natural English", output: "Please save.", status: 200},
-		{name: "bilingual", mode: "bilingual", text: "check in", before: "Please ", after: " here.", prompt: "Other meanings", output: "A reading\n释义", status: 200},
+		{name: "bilingual", mode: "bilingual", text: "check in", before: "Please ", after: " here.", prompt: "English:", output: "A reading\n释义", status: 200},
 		{name: "with context", output: "译文\n要点", status: 200, before: "They said, “", after: "” Then they left."},
 		{name: "escaped frame", output: strings.Repeat("<", 12000), status: 200, code: "selection_translation_too_long"},
 		{name: "empty", status: 200, code: "selection_translation_unavailable"},
@@ -340,5 +341,108 @@ func TestPairedPhoneCannotTranslateAfterTheHostSwitchesItOff(t *testing.T) {
 	req := Request{Op: OpTranslateSelection, ThreadID: thread.ID, Text: "Selected text."}
 	if resp := Handle(e, config.RemoteConfig{}, req, "relay", "session"); resp.OK || resp.Code != "selection_translation_disabled" {
 		t.Fatalf("disabled RPC: %+v", resp)
+	}
+}
+
+func TestPhoneSelectionTranslationSealedStream(t *testing.T) {
+	const first, last = "已经保存。", "\n\nEnglish: Saved."
+	release := make(chan struct{})
+	e := sideChatTestModel(t, func(w http.ResponseWriter, r *http.Request, req sideChatModelRequest) {
+		if !req.Stream || len(req.Tools) > 0 || len(req.Messages) != 2 {
+			t.Error("wrong model input")
+		}
+		writePhoneSideChatDelta(w, first)
+		select {
+		case <-release:
+			writePhoneSideChatDelta(w, last)
+			_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		case <-r.Context().Done():
+		}
+	})
+	e.Config().Swarm.SelectionTranslation = true
+	thread, err := e.CreateThread("translation", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := newHostLinkRelay(t, e).phone(t)
+	request := Request{ID: "read", Op: OpTranslateSelection, ThreadID: thread.ID, TranslationStream: true, TranslationMode: "bilingual", Text: "Saved."}
+	phone.send(t, request)
+	take := func() Response { return phone.receive(t, func(r Response) bool { return r.ID == request.ID }) }
+	for i, want := range []string{first, last} {
+		got := take()
+		if !got.OK || got.Op != OpTranslationDelta || got.TranslationDelta == nil || got.TranslationDelta.Text != want || got.TranslationMode != request.TranslationMode || got.ThreadID != thread.ID || got.Translation != "" || got.Seq != 0 || got.Event != nil {
+			t.Fatalf("bad preview: %+v", got)
+		}
+		if i == 0 {
+			close(release)
+		}
+	}
+	if got := take(); !got.OK || got.Translation != first+last || got.TranslationDelta != nil {
+		t.Fatalf("bad terminal: %+v", got)
+	}
+}
+
+func TestPhoneSelectionTranslationStopsAfterPreview(t *testing.T) {
+	for _, mode := range []string{"cancel", "revoke", "disconnect", "send failure"} {
+		t.Run(mode, func(t *testing.T) {
+			release, left := make(chan struct{}), make(chan struct{})
+			e := sideChatTestModel(t, func(w http.ResponseWriter, r *http.Request, req sideChatModelRequest) {
+				defer close(left)
+				writePhoneSideChatDelta(w, "第一段")
+				select {
+				case <-release:
+					writePhoneSideChatDelta(w, "不应显示")
+				case <-r.Context().Done():
+				}
+				<-r.Context().Done()
+			})
+			e.Config().Swarm.SelectionTranslation = true
+			thread, err := e.CreateThread("translation", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, replies := catalogPump(t, e)
+			var revoked atomic.Bool
+			p.allow = func() (bool, bool) { return !revoked.Load(), false }
+			if mode == "send failure" {
+				send := p.send
+				p.send = func(b []byte) error {
+					if strings.Contains(string(b), "translation_delta") {
+						return io.ErrClosedPipe
+					}
+					return send(b)
+				}
+			}
+			dispatchCatalog(p, Request{ID: "job", Op: OpTranslateSelection, ThreadID: thread.ID, Text: "First", TranslationStream: true, TranslationMode: "zh"})
+			if mode != "send failure" {
+				if r := takeCatalogReply(t, replies); r.TranslationDelta == nil || r.TranslationDelta.Text != "第一段" {
+					t.Fatalf("no preview: %+v", r)
+				}
+			}
+			want := "selection_translation_cancelled"
+			switch mode {
+			case "cancel":
+				dispatchCatalog(p, Request{ID: "stop", Op: OpCancelTranslation, CallID: "job"})
+				if r := takeCatalogReply(t, replies); r.ID != "stop" || !r.OK {
+					t.Fatal(r)
+				}
+			case "revoke":
+				want = "login_required"
+				revoked.Store(true)
+				close(release)
+			case "disconnect":
+				p.Close()
+			}
+			if mode != "disconnect" {
+				if r := takeCatalogReply(t, replies); r.Code != want || r.Translation != "" || r.TranslationDelta != nil {
+					t.Fatalf("late result: %+v", r)
+				}
+			}
+			waitPhoneSideChat(t, left, "translation upstream cancellation")
+			p.Close()
+			if len(replies) > 0 {
+				t.Fatal("late frame")
+			}
+		})
 	}
 }

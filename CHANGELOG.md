@@ -8,6 +8,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop, Web and paired phones show selection translations as they arrive.
+  English selections start with the full Chinese translation, followed by
+  an English explanation and a bilingual example when useful. Chinese in
+  an example alone can no longer pass as the translation.
+
 - Center the existing introduction in the side chat empty state while keeping the title in the panel header.
 
 ### Added

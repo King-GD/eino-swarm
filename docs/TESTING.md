@@ -1954,7 +1954,10 @@ The opt-in Web cases own a loopback provider and exercise schema → actual SQL 
 raw peer records → host evidence/proposals → tool rows/SSE/Trace/reload. The real
 project-menu entry must create the correct titled conversation, send the flag,
 preserve another composer draft and leave global settings unchanged. SQL write
-refusal and correction remain covered. Only the menu case is an explicit report;
+refusal and correction remain covered. In `history_read_guard_test.go`, failed
+owner lookups and receipt writes must cancel the query context without
+masking storage errors. Successful reads release it after SQL. Both paths
+leave the parent context live. Only the menu case is an explicit report;
 the ordinary composer cases also read history and must publish the model's own
 answer unchanged, with no report protocol, retry or chat card for the
 `history_read_started` receipt. `TestEveryStoredEventKindHasAnExplicitDesktopTranscriptDecision`
@@ -10957,6 +10960,9 @@ HTTP and paired RPC tests check exact ACK validation and an attention roster
 independent of live work/ordinary pagination. Large attention collections are
 serialized within the existing encrypted-message byte budget; keyset continuation
 survives a read/deletion of its boundary, and phone polling keeps expanded pages.
+`mobile/src/unread-completion.test.tsx` checks the PC badge count separately
+from pagination. With an empty first page, More must send exactly one page
+request with the original opaque cursor.
 An offline engine run checks real primary
 success/error and cancellation/quiet paths.
 
@@ -12366,7 +12372,13 @@ English UI with Chinese, English word, phrase and sentence selections.
 The English test turns Translation on in Settings and double-clicks an
 answer heading with Read aloud enabled, without reloading the page. It
 also checks that a multiline bilingual note uses the full toolbar width and
-shows both examples at the desktop test size.
+shows the example at the desktop test size. Both PC cases verify SSE
+deltas and a terminal result. `TestSelectionTranslationStreamsChineseBeforeExplanation`
+blocks the model after its first preview. The paired phone test
+`TestPhoneSelectionTranslationSealedStream` does the same over the sealed link.
+The narrow phone browser case holds the English section until the Chinese
+preview is visible. Engine regressions cover malformed order, a single
+correction and early termination across the supported provider routes.
 The paired phone tests in
 `mobile/src/components/thread-screen-translation.test.tsx` and
 `mobile/e2e/selection-actions.spec.ts` change occurrences of the same word

@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -64,6 +65,18 @@ func (p *Pool) CompleteFixedChat(ctx context.Context, providerID, role, system, 
 		}
 		return strings.TrimSpace(out.Content), nil
 	}
+	return p.fixedChat(ctx, providerID, role, system, user, maxTokens, nil)
+}
+
+// StreamFixedTranslation keeps preset-only accounts on the exclusive route.
+func (p *Pool) StreamFixedTranslation(ctx context.Context, providerID, system, user string, maxTokens int, emit func(string) error) (string, error) {
+	if !p.UsesFixedChatRole(providerID, "translation", "translation") {
+		return "", ErrModelPolicy
+	}
+	return p.fixedChat(ctx, providerID, "translation", system, user, maxTokens, emit)
+}
+
+func (p *Pool) fixedChat(ctx context.Context, providerID, role, system, user string, maxTokens int, emit func(string) error) (string, error) {
 	path, ok := fixedChatPath(role)
 	if !ok {
 		return "", fmt.Errorf("provider: unsupported fixed chat role")
@@ -82,7 +95,7 @@ func (p *Pool) CompleteFixedChat(ctx context.Context, providerID, role, system, 
 		return "", err
 	}
 	body, err := json.Marshal(fixedChatRequest{
-		Model: modelName,
+		Model: modelName, Stream: emit != nil,
 		Messages: []fixedChatMessage{
 			{Role: "system", Content: system},
 			{Role: "user", Content: user},
@@ -104,18 +117,25 @@ func (p *Pool) CompleteFixedChat(ctx context.Context, providerID, role, system, 
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
+	if emit != nil {
+		req.Header.Set("Accept", "text/event-stream")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
 	resp, err := (&http.Client{Timeout: prov.Timeout()}).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("provider: fixed chat role: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", &openai.RequestError{HTTPStatusCode: resp.StatusCode, HTTPStatus: http.StatusText(resp.StatusCode), Err: fmt.Errorf("provider: fixed chat role failed")}
+	}
+	if emit != nil && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return readFixedTranslation(resp.Body, emit)
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFixedChatBytes))
 	if err != nil {
 		return "", fmt.Errorf("provider: fixed chat role: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &openai.RequestError{HTTPStatusCode: resp.StatusCode, HTTPStatus: http.StatusText(resp.StatusCode), Err: fmt.Errorf("provider: fixed chat role failed")}
 	}
 	return fixedChatContent(raw)
 }
@@ -156,4 +176,52 @@ func fixedChatContent(raw []byte) (string, error) {
 		return "", fmt.Errorf("provider: fixed chat role returned no text")
 	}
 	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
+}
+
+// Legacy servers may still send one JSON result. For an actual SSE body
+// require the completion marker, even when a partial sentence looks valid.
+func readFixedTranslation(body io.Reader, emit func(string) error) (string, error) {
+	scanner := bufio.NewScanner(body)
+	scanner.Buffer(nil, maxFixedChatBytes)
+	var out strings.Builder
+	for scanner.Scan() {
+		data, ok := strings.CutPrefix(scanner.Text(), "data:")
+		if !ok {
+			continue
+		}
+		data = strings.TrimSpace(data)
+		if data == "[DONE]" {
+			return strings.TrimSpace(out.String()), nil
+		}
+		var chunk struct {
+			Error   json.RawMessage
+			Choices []struct {
+				Delta struct {
+					Content string
+					Tools   []json.RawMessage `json:"tool_calls"`
+				}
+				Finish string `json:"finish_reason"`
+			}
+		}
+		if json.Unmarshal([]byte(data), &chunk) != nil || len(chunk.Error) > 0 {
+			return "", fmt.Errorf("provider: invalid translation frame")
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		c := chunk.Choices[0]
+		if len(c.Delta.Tools) > 0 || c.Finish != "" && c.Finish != "stop" {
+			return "", fmt.Errorf("provider: unfinished translation")
+		}
+		if c.Delta.Content != "" {
+			if err := emit(c.Delta.Content); err != nil {
+				return "", err
+			}
+			out.WriteString(c.Delta.Content)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+	return "", io.ErrUnexpectedEOF
 }

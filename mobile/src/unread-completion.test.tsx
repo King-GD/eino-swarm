@@ -29,6 +29,7 @@ function fixture(opts: { last?: boolean; openFails?: boolean; watchFails?: boole
         ? response({ threads: [{ ...row(), id: "ordinary", title: "Ordinary conversation", unread: false }], running: [],
           attention: [], attention_more: unread, attention_cursor: unread ? "opaque:first" : "" })
         : response({ threads: [row()], running: [], attention: unread ? [row()] : [] })
+      if (request.op === "more" && request.count_only) return response({ attention_count: unread ? 1 : 0 })
       if (request.op === "more") return opts.moreFails ? response({ ok: false, error: "attention unavailable" })
         : response({ attention: unread ? [row()] : [], attention_more: false, attention_cursor: "" })
       if (request.op === "open") return opts.openFails ? response({ ok: false, error: "could not open" }) : response({ detail: { ...row(), running: undefined } })
@@ -201,7 +202,8 @@ describe("completed task attention", () => {
     expect(within(section).queryByRole("button", { name: "Open Completed task" })).not.toBeInTheDocument()
     fireEvent.click(within(section).getByRole("button", { name: "More" }))
     await within(section).findByRole("button", { name: "Open Completed task" })
-    expect(host.calls.filter((r) => r.op === "more")).toEqual([{ op: "more", group: "attention", cursor: "opaque:first" }])
+    expect(host.calls).toContainEqual({ op: "more", group: "attention", count_only: true })
+    expect(host.calls.filter((r) => r.op === "more" && !r.count_only)).toEqual([{ op: "more", group: "attention", cursor: "opaque:first" }])
     expect(screen.getByRole("button", { name: "Open Ordinary conversation" })).toBeInTheDocument()
     expect(within(section).queryByRole("button", { name: "More" })).not.toBeInTheDocument()
   })

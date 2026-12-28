@@ -48,7 +48,34 @@ func (s *Server) translateSelection(c *gin.Context) {
 		})
 		return
 	}
-	text, err := s.engine.TranslateSelectionRequest(c.Request.Context(), c.Param("id"), input)
+	var preview func(engine.TranslationDelta)
+	write := func(kind string, payload any) {
+		if !c.Writer.Written() {
+			c.Header("Content-Type", "text/event-stream")
+			c.Header("X-Accel-Buffering", "no")
+		}
+		writeSSE(c, kind, payload, 0)
+		c.Writer.Flush()
+	}
+	if wantsEventStream(c) {
+		preview = func(delta engine.TranslationDelta) { write("delta", delta) }
+	}
+	text, err := s.engine.StreamSelectionTranslation(c.Request.Context(), c.Param("id"), input, preview)
+	if preview != nil {
+		if c.Request.Context().Err() != nil {
+			return
+		}
+		if err == nil {
+			write("done", gin.H{"text": text})
+			return
+		}
+		if c.Writer.Written() {
+			status, payload := selectionTranslationFailure(err)
+			payload["status"] = status
+			write("error", payload)
+			return
+		}
+	}
 	if err == nil {
 		c.JSON(http.StatusOK, gin.H{"text": text})
 		return

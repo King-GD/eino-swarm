@@ -268,7 +268,7 @@ test("changing the highlighted occurrence clears the previous translation withou
 test("English phone UI offers Translate for Chinese and English on a narrow screen", async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
   await page.setViewportSize({ width: 320, height: 640 })
-  await page.goto("/?mock=1&tick=0&speech=local&translation=timeout")
+  await page.goto("/?mock=1&tick=0&speech=local&translation=timeout&holdTranslation=1")
   const input = page.getByLabel("Message", { exact: true })
   const chinese = "到站后请下车。"
   const phrase = "get off"
@@ -284,7 +284,7 @@ test("English phone UI offers Translate for Chinese and English on a narrow scre
   const menu = page.locator("[data-phone-quote-action]")
   const actions = menu.getByRole("toolbar", { name: "Selected text actions" })
   const result = menu.getByRole("region", { name: "Translation" })
-  for (const [text, reply] of [[chinese, "Offline translation."], [phrase, "Offline explanation.\n离线双语释义。"]]) {
+  for (const [text, reply] of [[chinese, "Offline translation."], [phrase, "离线双语释义。\n\nEnglish: Offline explanation."]]) {
     // Keep the selected line visible near the composer, with room for one row.
     await body.evaluate((el, text) => {
       const viewport = el.closest('[data-testid="transcript"]')!
@@ -324,7 +324,14 @@ test("English phone UI offers Translate for Chinese and English on a narrow scre
       await page.screenshot({ path: info.outputPath("phone-translation-timeout.png") })
     }
     await translate.tap()
+    if (text === phrase) {
+      await expect(result).toHaveText("离线双语释义。")
+      await expect(result).toHaveAttribute("aria-busy", "true")
+      await expect(translate).toBeDisabled()
+      await page.evaluate(() => window.dispatchEvent(new Event("resume-translation")))
+    }
     await expect(result).toHaveText(reply)
+    await expect(result).toHaveAttribute("aria-busy", "false")
     await expect.poll(selectedLineFits).toBe(true)
     await expect(menu).toBeInViewport({ ratio: 0.999 })
     expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)

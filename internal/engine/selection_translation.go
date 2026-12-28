@@ -69,6 +69,12 @@ type SelectionTranslationInput struct {
 
 // TranslateSelectionRequest uses nearby prose for disambiguation only.
 func (e *Engine) TranslateSelectionRequest(ctx context.Context, threadID string, input SelectionTranslationInput) (string, error) {
+	return e.StreamSelectionTranslation(ctx, threadID, input, nil)
+}
+
+// StreamSelectionTranslation publishes tentative text only. A nil callback
+// preserves the one-response contract for older clients.
+func (e *Engine) StreamSelectionTranslation(ctx context.Context, threadID string, input SelectionTranslationInput, preview func(TranslationDelta)) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -84,7 +90,12 @@ func (e *Engine) TranslateSelectionRequest(ctx context.Context, threadID string,
 	if !e.cfg.SwarmSnapshot().SelectionTranslation {
 		return "", ErrSelectionTranslationDisabled
 	}
-	prompt, err := selectionTranslationPrompt(text, input.Mode)
+	mode := input.Mode
+	// Legacy non-streaming clients can still request Chinese-only notes.
+	if preview != nil && (mode == "" || mode == "zh") {
+		mode = "bilingual"
+	}
+	prompt, err := selectionTranslationPrompt(text, mode)
 	if err != nil {
 		return "", err
 	}
@@ -116,13 +127,29 @@ func (e *Engine) TranslateSelectionRequest(ctx context.Context, threadID string,
 	ctx, cancel := context.WithTimeoutCause(ctx, selectionTranslationTimeout, errTranslationDeadline)
 	defer cancel()
 	// Keep even a JSON-looking selection inside a string, separate from policy.
-	payload, _ := json.Marshal(struct {
-		Text string `json:"text"`
-		SelectionContext
-	}{text, surrounding})
+	payload := selectionPayload(text, surrounding, mode)
 	limit := min(selectionTranslationMaxTokens, e.cfg.SwarmSnapshot().CompletionTokenLimit())
-	if e.pool.UsesFixedChatRole(providerID, "translation", modelName) {
-		translated, err := e.pool.CompleteFixedChat(ctx, providerID, "translation", prompt, string(payload), limit)
+	fixed := e.pool.UsesFixedChatRole(providerID, "translation", modelName)
+	if preview != nil {
+		result, err := streamTranslation(ctx, mode == "bilingual" && !e.pool.IsMock(), prompt, preview, func(attempt context.Context, policy string, emit func(string) error) (string, error) {
+			if fixed {
+				return e.pool.StreamFixedTranslation(attempt, providerID, policy, payload, limit, emit)
+			}
+			attempt = provider.WithIsolatedRecovery(attempt)
+			build, err := e.pool.RoleModelBuilder(attempt, providerID, modelName, effort, nil, "translation")
+			if err != nil {
+				return "", err
+			}
+			chat := provider.WithoutBuiltinTools(build(selectionTranslatorAgentID, selectionTranslatorAgentID))
+			return receiveTranslation(attempt, chat, policy, payload, limit, emit)
+		})
+		if ctx.Err() != nil {
+			return "", context.Cause(ctx)
+		}
+		return result, err
+	}
+	if fixed {
+		translated, err := e.pool.CompleteFixedChat(ctx, providerID, "translation", prompt, payload, limit)
 		if ctx.Err() != nil {
 			return "", context.Cause(ctx)
 		}
@@ -146,7 +173,7 @@ func (e *Engine) TranslateSelectionRequest(ctx context.Context, threadID string,
 	chatModel := provider.WithoutBuiltinTools(build(selectionTranslatorAgentID, selectionTranslatorAgentID))
 	out, err := selectionTranslateGenerate(ctx, chatModel, []*schema.Message{
 		schema.SystemMessage(prompt),
-		schema.UserMessage(string(payload)),
+		schema.UserMessage(payload),
 	}, model.WithTools(nil), model.WithToolChoice(schema.ToolChoiceForbidden), model.WithMaxTokens(limit))
 	if ctx.Err() != nil {
 		return "", context.Cause(ctx)
@@ -178,17 +205,7 @@ Use concise plain text with line breaks, no Markdown or preamble. Preserve ident
 	case "en":
 		return base + `Translate the selected Chinese or mixed Chinese-English text into natural English. Return only the complete translation of "text". Use the context to choose the right sense, register and idiomatic phrasing. Keep a selected fragment a fragment. Do not import negation or punctuation from its neighbours. Preserve negation, quantities, conditions, names, order and paragraph breaks within the selection.`, nil
 	case "bilingual":
-		return base + `Write a brief bilingual reading note. Use these plain headings, separated by blank lines.
-
-In context
-Give the best meaning here in plain English, then in Simplified Chinese. Give the base form and part of speech of a single word. Explain a multiword expression as a unit, including any idiom spanning the selection. For a sentence or passage, start with a complete English paraphrase and a complete Chinese translation. Preserve negation, quantities, conditions, tone and paragraph breaks. Never assume unstated facts.
-Add a short “Why” line naming the decisive contextual clue in both languages. When evidence is insufficient, say so and qualify the reading.
-
-Other meanings
-Give one or two contrasting uses in English and Chinese. For each, choose a common phrase that brings out another meaning of the same word or expression, and explain that meaning briefly in both languages. Think of a word's base form even when it appears inflected. Require a real difference in meaning. Exclude changes in inflection alone, synonyms and placeholders. Omit this whole section if uncertain.
-
-Usage examples
-Start with a short natural English sentence using the expression in its primary sense from “In context”. Match the grammatical pattern and word order of the source, especially for idioms. Follow with its Chinese translation. Add a contrasting example with translation only if useful. Use fresh examples with no private details.`, nil
+		return bilingualSelectionPrompt(text), nil
 	case "", "zh":
 		return base + chineseSelectionPrompt(text), nil
 	default:
@@ -196,9 +213,13 @@ Start with a short natural English sentence using the expression in its primary 
 	}
 }
 
+func singleSelectionWord(text string) bool {
+	return selectionWord.MatchString(strings.Trim(text, "\"'“”‘’()[]{}.,!?:;…。，！？【】（）"))
+}
+
 func chineseSelectionPrompt(text string) string {
 	const base = "Help a reader understand an English selection in Simplified Chinese.\n"
-	if selectionWord.MatchString(strings.Trim(text, "\"'“”‘’()[]{}.,!?:;…。，！？【】（）")) {
+	if singleSelectionWord(text) {
 		return base + `The selection is a single word. Use the surrounding grammar, collocations, topic and any idiom spanning the selection to determine its part of speech and meaning here.
 Give the contextual meaning and part of speech on the first line. Briefly explain the decisive clue in everyday Chinese. If context is missing or insufficient, say so and give the most likely reading without inventing a context.
 Leave a blank line between sections. Put the following headings on their own lines.
@@ -215,4 +236,22 @@ func clipSelectionTranslation(text string) string {
 		return text
 	}
 	return strings.TrimSpace(string(runes[:selectionTranslationMaxOutputRunes])) + "…"
+}
+
+// Put the lookup target last for phrase definitions. For word senses,
+// preserve reading order so the model can see the grammatical position.
+func selectionPayload(text string, surrounding SelectionContext, mode string) string {
+	if mode == "bilingual" && selectionPhrase(text) {
+		data, _ := json.Marshal(struct {
+			SelectionContext
+			Text string `json:"text"`
+		}{surrounding, text})
+		return string(data)
+	}
+	data, _ := json.Marshal(struct {
+		Before string `json:"before"`
+		Text   string `json:"text"`
+		After  string `json:"after"`
+	}{surrounding.Before, text, surrounding.After})
+	return string(data)
 }

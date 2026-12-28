@@ -1,5 +1,17 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Route } from "@playwright/test"
 import { freshConversation, readEarlierTranscript, reloadOpenConversation, send, waitForIdle } from "./session"
+
+async function replayTranslation(route: Route, text: string) {
+  expect(route.request().headers().accept).toBe("text/event-stream")
+  const response = await route.fetch()
+  const frames = (await response.text()).trim().split("\n\n")
+  expect(frames[0]).toContain("event: delta")
+  expect(frames.at(-1)).toContain("event: done")
+  const echo = JSON.parse(frames.at(-1)!.split("data: ")[1])
+  const data = JSON.stringify({ text })
+  await route.fulfill({ contentType: "text/event-stream", body: `event: delta\ndata: ${data}\n\nevent: done\ndata: ${data}\n\n` })
+  return echo
+}
 
 test("translation uses the highlighted occurrence and keeps explanations in view", async ({ page, request }, info) => {
   const before = "Keep a record of what you "
@@ -20,29 +32,15 @@ test("translation uses the highlighted occurrence and keeps explanations in view
     const body = page.getByTestId("user-message").getByText(sentence, { exact: true })
     await readEarlierTranscript(page, body)
     await body.scrollIntoViewIfNeeded()
-    const wordResult = [
-      "这里作动词，意思是“录下”。",
-      "它跟在主语 you 后面，表示采访中做的动作。",
-      "",
-      "其他常见义",
-      "名词，纪录。",
-      "",
-      "例句",
-      "Can we record your answer?",
-      "我们可以录下你的回答吗？",
-      "She set a new record.",
-      "她创造了新纪录。",
-    ].join("\n")
-    const sentenceResult = "请把采访期间录下的内容留档。\n\n要点\n前一个 record 是名词，后一个是动词。"
+    const wordResult = "录下。\n\nEnglish: Here record is a verb meaning to capture sound.\n\nExample: Can we record your answer?\n我们可以录下你的回答吗？"
+    const sentenceResult = "请把采访期间录下的内容留档。\n\nEnglish: Keep a copy of the interview recording."
     const requests: unknown[] = []
     const echoes: unknown[] = []
     await page.route("**/api/threads/*/translation", async route => {
       const input = route.request().postDataJSON()
       requests.push(input)
       // Exercise the real route and offline source echo before simulating a longer model reply.
-      const response = await route.fetch()
-      echoes.push(await response.json())
-      await route.fulfill({ response, json: { text: input.text === word ? wordResult : sentenceResult } })
+      echoes.push(await replayTranslation(route, input.text === word ? wordResult : sentenceResult))
     })
     // The second occurrence has a different grammatical role from the first.
     await body.evaluate((el, { before, word }) => {
@@ -126,27 +124,21 @@ test("English UI translates Chinese and explains English selections in context",
     await body.scrollIntoViewIfNeeded()
     const phrase = "turn down"
     const explanation = [
-      "In context", "Make a sound quieter.", "调低音量。",
-      "The object is the volume, so this is about changing the level of a sound.",
-      "后面的宾语是音量，所以这里指调低声音。", "",
-      "Other meanings", "Decline an invitation or offer.", "拒绝邀请或提议。", "",
-      "Usage examples", "Please turn down the radio while I am on the phone.", "我在打电话，请把收音机音量调低。",
-      "She turned down the job.", "她拒绝了那份工作。",
+      "调低音量。", "", "English: Make a sound quieter.", "",
+      "Example: Please turn down the radio while I am on the phone.", "我在打电话，请把收音机音量调低。",
     ].join("\n")
     const cases = [
       { text: chinese, mode: "en", reply: "Please turn down the volume." },
-      { text: "volume", mode: "bilingual", reply: "How loud a sound is. 此处指音量。" },
-      { text: english, mode: "bilingual", reply: "Could you make it quieter? 能把音量调低吗？" },
+      { text: "volume", mode: "bilingual", reply: "音量。\n\nEnglish: How loud a sound is." },
+      { text: english, mode: "bilingual", reply: "能把音量调低吗？\n\nEnglish: Could you make it quieter?" },
       { text: phrase, mode: "bilingual", reply: explanation },
     ]
     const requests: unknown[] = []
     const echoes: unknown[] = []
     await page.route("**/api/threads/*/translation", async route => {
       const input = route.request().postDataJSON()
-      const response = await route.fetch()
       requests.push(input)
-      echoes.push(await response.json())
-      await route.fulfill({ response, json: { text: cases.find(c => c.text === input.text)?.reply } })
+      echoes.push(await replayTranslation(route, cases.find(c => c.text === input.text)!.reply))
     })
     for (const [i, item] of cases.entries()) {
       const start = passage.indexOf(item.text)

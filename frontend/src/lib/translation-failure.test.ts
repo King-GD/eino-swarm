@@ -23,6 +23,7 @@ describe("selection translation diagnostics", () => {
     }
     expect(render(undefined, "selection_translation_timeout")).toContain("timed out")
     expect(render({ reason: "blocked" })).toContain("content filter")
+    expect(render({ reason: "format" })).toContain("Chinese translation")
     expect(render({ reason: "model" })).toContain("model settings")
     expect(render(undefined, "login_required")).toContain("Sign in")
   })

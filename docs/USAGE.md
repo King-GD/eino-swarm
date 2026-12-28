@@ -485,20 +485,14 @@ keep that catalog's translation policy.
 
 - In the English interface, select Chinese to get a natural English translation.
   A Chinese sentence can include English names and commands.
-- Select English in the English interface for a plain English explanation
-  and a Chinese reading of the highlighted word, expression or sentence.
-  For a word, the note includes its base form and part of speech. It explains
-  which clues support the reading, shows how other common uses differ where
-  applicable, and gives a fresh example with a Chinese translation.
-  A longer passage gets a complete paraphrase and translation first.
-- In the Chinese interface, **翻译** translates English into Chinese. A word
-  gets its meaning and part of speech in context, other common senses and
-  bilingual examples. A phrase or sentence gets a full translation and brief
-  notes where useful.
+- In either interface, select English and choose **Translate** or **翻译**.
+  The menu shows the Chinese translation as it arrives. The full translation
+  comes first, followed by a short English explanation. Words include the
+  base form and part of speech. A word or expression may get a bilingual
+  example when it helps explain the usage.
 
 Choosing **Translate** also sends the translation model up to 240 characters on
-each side of the highlight from the same paragraph. If the context is
-insufficient, the model is asked to say so. Terminal selections and
+each side of the highlight from the same paragraph. Terminal selections and
 preformatted commands or logs send only the selected text. Read aloud and
 Add to chat do not receive the extra text. Results use the full width of the
 selection menu and scroll when needed. Translation starts no conversation

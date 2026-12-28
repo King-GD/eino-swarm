@@ -43,7 +43,7 @@ func TestSelectionTranslationKeepsTheSelectedOccurrenceAtTheModel(t *testing.T) 
 	}{
 		{"legacy", "", "book", "Use the book to ", " a room.", []string{"Simplified Chinese", "其他常见义"}},
 		{"English", "en", "保存 PDF 后再关闭。", "提示：", "请勿断电。", []string{"natural English", "complete translation"}},
-		{"bilingual", "bilingual", "turn down", "Can we ", " the volume?", []string{"English", "Simplified Chinese", "Other meanings", "Usage examples"}},
+		{"bilingual", "bilingual", "turn down", "Can we ", " the volume?", []string{"English", "Simplified Chinese", "English:", "Example:"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := map[string]string{"text": tc.text, "before": tc.before, "after": tc.after}

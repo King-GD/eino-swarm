@@ -51,6 +51,7 @@ import {
   OpSearchThreads,
   OpSend,
   OpSideChatDelta,
+  OpTranslationDelta,
   OpStart,
   OpSteer,
   OpStop,
@@ -173,6 +174,7 @@ export type PendingWait = {
   resolve: (r: RemoteResponse) => void
   reject: (e: Error) => void
   timer: number
+  onTranslationDelta?: (resp: RemoteResponse) => void
   onSideChatDelta?: (resp: RemoteResponse) => void
 }
 
@@ -187,6 +189,7 @@ export type RPCOptions = {
   dropOnTimeout?: boolean
   timeoutMs?: number
   signal?: AbortSignal
+  onTranslationDelta?: PendingWait["onTranslationDelta"]
   onSideChatDelta?: PendingWait["onSideChatDelta"]
   /** Treat timeout as inactivity and keep listening for the original reply. */
   onSlow?: () => void
@@ -522,7 +525,8 @@ export class DeviceLink {
         if (opts?.dropOnTimeout !== false) this.drop(err)
       }, timeout)
       this.pending.set(req.id, {
-        request: req, raw, via: stream ? "direct" : "relay", resolve, reject, timer, deadline, onSideChatDelta: opts?.onSideChatDelta,
+        request: req, raw, via: stream ? "direct" : "relay", resolve, reject, timer, deadline,
+        onTranslationDelta: opts?.onTranslationDelta, onSideChatDelta: opts?.onSideChatDelta,
       })
     })
     signal?.addEventListener("abort", abort, { once: true })
@@ -725,6 +729,10 @@ export function deliverResponse(
   onPush?: (r: RemoteResponse) => void,
 ) {
   const wait = resp.id ? pending.get(resp.id) : undefined
+  if (resp.op === OpTranslationDelta) {
+    wait?.onTranslationDelta?.(resp)
+    return
+  }
   if (resp.op === OpSideChatDelta) {
     wait?.onSideChatDelta?.(resp)
     return
