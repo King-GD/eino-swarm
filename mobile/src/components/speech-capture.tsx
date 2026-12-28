@@ -1,10 +1,12 @@
 import { GATEWAY_CAPABILITY_REFRESH_EVENT } from "@/lib/gateway-capabilities"
 import { useEffect, useRef, useState } from "react"
-import { Check, Loader2, Mic, RotateCcw, X } from "lucide-react"
+import { Check, Loader2, Mic, MicOff, RotateCcw, X } from "lucide-react"
 import { speechRecordingSupported, startSpeechRecording, type SpeechRecording } from "../../../frontend/src/lib/speech-media"
 import { installAndroidBack } from "@/lib/android-back"
 import { t } from "@/lib/i18n"
-import { cancelPhoneSpeech, transcribePhoneSpeech, usePhoneSpeech } from "@/lib/phone-speech"
+import { Button } from "./ui/button"
+import { inputServiceName, inputUnavailable } from "./phone-input-settings"
+import { cancelPhoneSpeech, currentInputTarget, inputSelection, transcribePhoneSpeech, usePhoneInput, type InputTarget } from "@/lib/phone-speech"
 import { SpeechCallError } from "@/lib/speech-transport"
 import { cn } from "@/lib/cn"
 
@@ -35,7 +37,9 @@ export function SpeechCapture({ disabled, providerId, onStart, onText, onPhaseCh
   onText: (text: string) => void
   onPhaseChange: (phase: SpeechCapturePhase) => void
 }) {
-  const speech = usePhoneSpeech(providerId)
+  const speech = usePhoneInput(providerId)
+  const target = useRef<InputTarget | undefined>(undefined)
+  const duration = useRef(0)
   const [phase, setPhase] = useState<SpeechCapturePhase>("idle")
   const [seconds, setSeconds] = useState(0)
   const [levels, setLevels] = useState(emptyLevels)
@@ -56,6 +60,7 @@ export function SpeechCapture({ disabled, providerId, onStart, onText, onPhaseCh
   const cancel = () => {
     controller.current?.abort(); recorder.current?.cancel()
     controller.current = undefined; recorder.current = undefined; recorded.current = undefined
+    target.current = undefined; duration.current = 0
     setError(""); setLevels(emptyLevels); changePhase("idle")
   }
   const cancelFromControl = () => {
@@ -69,7 +74,12 @@ export function SpeechCapture({ disabled, providerId, onStart, onText, onPhaseCh
     window.addEventListener("zwai.phone.speech.cancel", cancelled)
     return () => { window.removeEventListener("zwai.phone.speech.cancel", cancelled); cancelRef.current() }
   }, [])
-  useEffect(() => { cancelRef.current() }, [speech.epoch, providerId])
+  useEffect(() => { cancelRef.current() }, [providerId])
+  useEffect(() => {
+    const current = target.current
+    if (!current || current.owner === "pc" || currentInputTarget(current, providerId)) return
+    cancelRef.current()
+  }, [speech, providerId])
   const open = phase !== "idle"
   useEffect(() => {
     if (!open) return
@@ -81,14 +91,21 @@ export function SpeechCapture({ disabled, providerId, onStart, onText, onPhaseCh
     recorded.current = blob
     changePhase("transcribing")
     try {
-      const text = await transcribePhoneSpeech(blob, owner.signal, providerId)
+      const selected = target.current
+      if (!selected) throw new SpeechCallError("unavailable")
+      const text = await transcribePhoneSpeech(blob, owner.signal, providerId, selected, duration.current)
       if (controller.current !== owner || owner.signal.aborted) return
       handlers.current.onText(text)
-      recorded.current = undefined; controller.current = undefined; changePhase("idle")
+      recorded.current = undefined; controller.current = undefined; target.current = undefined; changePhase("idle")
     } catch (failure) {
       if (controller.current !== owner || owner.signal.aborted) return
-      setError(speechFailureMessage(failure)); changePhase("error")
+      setError(selectedError(failure)); changePhase("error")
     }
+  }
+  const selectedError = (failure: unknown) => {
+    if (failure instanceof SpeechCallError && failure.code === "too_large") return t("speech.inputLimit")
+    if (target.current?.owner === "pc" && speech.computer) return t("speech.inputPCFailed", { name: speech.computer })
+    return speechFailureMessage(failure)
   }
   const finish = async () => {
     const owner = controller.current
@@ -107,11 +124,17 @@ export function SpeechCapture({ disabled, providerId, onStart, onText, onPhaseCh
   }
   const finishRef = useRef(finish)
   finishRef.current = finish
-  const start = async () => {
+  const start = async (once = false) => {
+    if (disabled || !["idle", "error"].includes(phaseRef.current)) return
+    const shown = once ? speech.gateway : speech.target
     window.dispatchEvent(new Event(GATEWAY_CAPABILITY_REFRESH_EVENT))
-    const input = speech.snapshot?.input
-    if (!input || !speech.inputReady || disabled) return
     cancelPhoneSpeech()
+    const selection = inputSelection(providerId, once ? "gateway" : undefined)
+    const input = selection.speech?.input
+    if (!shown || !input || !selection.target || shown.owner !== selection.target.owner || shown.identity !== selection.target.identity) {
+      setError(inputUnavailable(speech)); changePhase("error"); return
+    }
+    target.current = selection.target
     handlers.current.onStart()
     const owner = new AbortController()
     controller.current = owner
@@ -119,8 +142,12 @@ export function SpeechCapture({ disabled, providerId, onStart, onText, onPhaseCh
     setError(""); setSeconds(0); setLevels(emptyLevels); changePhase("preparing")
     try {
       const active = await startSpeechRecording({ signal: owner.signal, format: input.recording_format,
-        maxDurationSeconds: input.max_duration_seconds, maxBytes: speech.snapshot!.limits.input_bytes,
-        onDuration: (elapsed) => setSeconds(Math.floor(elapsed)),
+        maxDurationSeconds: input.max_duration_seconds, maxBytes: selection.speech!.limits.input_bytes,
+        onDuration: (elapsed) => {
+          // The limit callback runs on the first timer tick at or past the cap.
+          duration.current = Math.min(elapsed, input.max_duration_seconds)
+          setSeconds(Math.floor(duration.current))
+        },
         onLevel: (value) => setLevels(history => [...history.slice(1), value]),
         onLimit: () => { void finishRef.current() },
         onError: (failure) => { if (!owner.signal.aborted) { setError(speechFailureMessage(failure)); changePhase("error") } },
@@ -133,27 +160,42 @@ export function SpeechCapture({ disabled, providerId, onStart, onText, onPhaseCh
       setError(speechFailureMessage(failure)); changePhase("error")
     }
   }
-  const retry = () => {
-    if (!recorded.current) { void start(); return }
+  const retry = (once = false) => {
+    if (phaseRef.current !== "error" || disabled) return
+    if (!recorded.current) { void start(once); return }
+    if (once) {
+      const gateway = inputSelection(providerId, "gateway").target
+      if (!gateway || gateway.identity !== speech.gateway?.identity) {
+        setError(inputUnavailable(speech))
+        return
+      }
+      target.current = gateway
+    }
     const owner = new AbortController()
     controller.current?.abort(); controller.current = owner
     setError("")
     void transcribe(recorded.current, owner)
   }
-  if (!open) return speech.inputReady && speechRecordingSupported() ? (
-    // The one-line field is 36px. A 44px control aligns to the bottom and
-    // leaves empty space across the top of the rounded row.
-    <button ref={trigger} type="button" aria-label={t("speech.start")} title={t("speech.start")} disabled={disabled}
-      className="flex size-9 shrink-0 items-center justify-center self-end rounded-full text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring active:bg-accent disabled:opacity-40"
-      onClick={() => { void start() }}><Mic className="size-4" aria-hidden /></button>
-  ) : null
+  const computer = target.current ? target.current.owner === "pc" : speech.manual
+  const offerGateway = computer && !!speech.gateway
+  if (!open) {
+    if (!speech.enabled || !speechRecordingSupported()) return null
+    const name = inputServiceName(speech)
+    const label = t(speech.target ? "speech.start" : "speech.inputUnavailable")
+    return <button ref={trigger} type="button" aria-label={label} title={name} aria-description={name} disabled={disabled}
+      className="flex size-9 w-auto min-w-9 max-w-24 shrink-0 flex-col items-center justify-center self-end rounded-md text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring active:bg-accent disabled:opacity-40"
+      onClick={() => { void start() }}>
+      {speech.target ? <Mic className="size-4" aria-hidden /> : <MicOff className="size-4" aria-hidden />}
+      {speech.target && <span aria-hidden className="max-w-full truncate text-xs leading-tight">{name}</span>}
+    </button>
+  }
 
   const recording = phase === "recording"
   const preparing = phase === "preparing"
   const status = recording ? t("speech.recording", { seconds }) : preparing ? t("speech.preparing") : t("speech.transcribing")
   return (
     <div ref={panel} role="group" aria-label={t("speech.panel")} tabIndex={-1}
-      className="order-first flex min-h-11 min-w-0 basis-full items-center gap-2 outline-none"
+      className="order-first flex flex-wrap min-h-11 min-w-0 basis-full items-center gap-2 outline-none"
       onKeyDown={(event) => {
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelFromControl() }
       }}>
@@ -185,8 +227,12 @@ export function SpeechCapture({ disabled, providerId, onStart, onText, onPhaseCh
         </div>
       )}
       {phase === "error" ? (
-        <button type="button" disabled={disabled} className={cn(actionClass, "bg-primary text-primary-foreground active:opacity-75")}
-          aria-label={t("speech.retry")} title={t("speech.retry")} onClick={retry}><RotateCcw className="size-5" aria-hidden /></button>
+        <div className="flex w-full flex-wrap justify-end gap-2">
+          {offerGateway && <Button type="button" variant="outline" disabled={disabled} onClick={() => retry(true)}>{t("speech.inputOnce")}</Button>}
+          <Button type="button" disabled={disabled || (computer && !speech.pcAvailable)} onClick={() => retry()}>
+            <RotateCcw className="me-1 size-4" aria-hidden />{t(computer ? "speech.inputRetryPC" : "speech.retry")}
+          </Button>
+        </div>
       ) : preparing || recording ? (
         <button type="button" disabled={!recording} className={cn(actionClass, "bg-primary text-primary-foreground active:opacity-75")}
           aria-label={t("speech.finish")} title={t("speech.finish")}

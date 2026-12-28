@@ -97,6 +97,21 @@ image per message. The paired PC owns its generation. Direct Chat sends
 using this phone's account and saves the pixels on this device. Tap the finished
 image to enlarge it or use the save action to export the original file.
 
+**Menu → Device settings → Voice input** controls this phone independently.
+Automatic mode prefers the phone's authorized Gateway on install and upgrade.
+A computer turning off its own microphone or dictation does not block this
+path. Before recording, check the service name by the microphone. If the
+Gateway cannot transcribe, the current computer can handle dictation when
+connected and configured to accept it. Direct Chat never borrows a computer.
+
+Choose **Use this computer** to remember it for this pairing and account.
+The computer may use a remote provider. If it disconnects or fails, retry or
+choose **Gateway this time only** to approve that destination for one recording.
+The next recording keeps your saved preference. Completed recordings stay in
+memory for retry. Cancel, leave the conversation or put the app in the
+background to discard them. A failed Gateway upload never automatically
+forwards audio to another service.
+
 Voice input and read aloud automatically use this phone account’s authorized
 Gateway models, even if the PC has no voice configuration. Each direction follows
 its own advertised role and source. Missing role defaults are resolved from the
@@ -110,7 +125,7 @@ During recording the composer shows an inline timer, microphone levels and
 separate icon buttons to cancel or transcribe. While recognition runs, the
 draft is visible and editable again, with recognition status in the composer.
 
-An enabled personal PC voice configuration overrides its direction while that
+An enabled personal PC read-aloud configuration overrides playback while that
 PC is live and ready. LOCAL phone personal voice settings can also override each
 direction. In LOCAL mode, open **Device settings → Personal speech** to set the default, Chinese
 and English voice IDs for a personal phone model. In **Device settings → Speech**
@@ -142,8 +157,8 @@ finishes. The speech service must provide mono signed-16 LE PCM at 24 kHz.
 Explicit PC or personal output settings retain their format and segment limits.
 Select PCM in those settings for incremental direct HTTP playback; MP3/WAV and
 the encrypted PC-local route wait for a completed segment.
-A paired PC’s explicit Voice input or Read aloud opt-out applies to that direction.
-When connected, the phone rechecks the preference before a direct Gateway call.
+A paired PC’s explicit Read aloud opt-out still applies to playback.
+When connected, the phone rechecks that preference before Gateway playback.
 Standalone phone voice follows its own settings.
 The PC snapshot declares read-aloud execution separately from dictation: an
 ordinary configurable Gateway output uses the phone's matching Mobile login

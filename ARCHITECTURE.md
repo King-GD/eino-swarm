@@ -1031,12 +1031,18 @@ The PC and phone render editable parameters from the selected model's authorized
 audio declaration. Fixed values and gateway caps still govern requests. PC
 capture format, timeouts and client limits sit under collapsed Advanced settings.
 
-The phone reuses the explicitly selected PC's safe snapshot in PC conversations
-and direct Chat. Gateway execution uses the phone's own current Mobile session
+The phone owns its dictation switch and remembers an explicit computer
+choice per pairing and account. In paired conversations, automatic input uses
+the phone Gateway before a ready computer. A PC input opt-out does not gate
+the phone's Gateway. Playback keeps the PC preference check. Account direct
+Chat has no paired speech host. Each recording pins the selected service.
+Only an explicit one-time choice can send a failed computer recording to
+the Gateway. Recheck the destination limits and authority before upload.
+Gateway execution uses the phone's own current Mobile session
 against the matching Gateway's ordinary `/v1/audio/*`; audio never goes through
 the PC in this mode. Its per-PC cache contains no key, token or local endpoint,
-is bound to the pairing authority, and permits execution only while that exact
-PC link is live and its engine is ready.
+is bound to the pairing authority, and permits PC execution only while that
+exact PC link is live and its engine is ready.
 Changes made on an unreachable PC apply after the next synchronization. Unlink
 removes that cache; another PC/account is never an implicit fallback.
 
