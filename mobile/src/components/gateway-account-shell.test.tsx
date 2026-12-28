@@ -24,7 +24,7 @@ const bootstrap = { capabilities: fixtureCapabilities(), capability_status: "rea
 beforeEach(() => {
   vi.mocked(openSaved).mockReset()
   setLocale("en")
-  mocks.account = { status: "signed_out", session: null, bootstrap: undefined, hosts: [], origin: session.origin, error: undefined, busy: false, freshLogin: false, consumeFreshLogin: vi.fn(), setOrigin: vi.fn(), login: vi.fn(), refresh: vi.fn(async () => undefined), logout: vi.fn(async () => undefined), connectHost: vi.fn() }
+  mocks.account = { status: "signed_out", session: null, bootstrap: undefined, hosts: [], origin: session.origin, error: undefined, busy: false, freshLogin: false, consumeFreshLogin: vi.fn(), setOrigin: vi.fn(), login: vi.fn(), refresh: vi.fn(async () => undefined), cancelLogin: vi.fn(), logout: vi.fn(async () => undefined), connectHost: vi.fn() }
   mocks.discover.mockReset().mockResolvedValue([{ id: "shared-model" }])
 })
 
@@ -281,6 +281,26 @@ describe("gateway account shell", () => {
     expect(screen.queryByText(t("chat.failed"))).not.toBeInTheDocument()
   })
 
+  it.each(["checking", "error", "expired"] as const)("hides sign-out for a saved session during %s", status => {
+    mocks.account = { ...mocks.account, status, session }
+    render(<App />)
+    expect(screen.getByTestId("gateway-account")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Cancel sign-in" })).not.toBeInTheDocument()
+    if (status === "checking") expect(screen.queryByRole("button", { name: "Refresh account" })).not.toBeInTheDocument()
+  })
+
+  it.each(["checking", "authorization_pending", "account_pending", "account_rejected"] as const)(
+    "can cancel a fresh %s attempt without offering sign-out", status => {
+      mocks.account = { ...mocks.account, status, busy: status === "checking" }
+      render(<App />)
+      expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Cancel sign-in" }))
+      expect(mocks.account.cancelLogin).toHaveBeenCalledOnce()
+      expect(mocks.account.logout).not.toHaveBeenCalled()
+    },
+  )
+
   it.each(["account_pending", "account_rejected", "access_denied"] as const)("%s exposes only account review, even with private models stored", async (status) => {
     saveProviders([{ id: "p-private", label: "Personal", baseURL: "https://private.invalid/v1", apiKey: "secret", api: "chat", model: "private-model", catalog: [], timeoutSeconds: 300 }])
     mocks.account = { ...mocks.account, status, session }
@@ -295,8 +315,10 @@ describe("gateway account shell", () => {
     expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument()
     expect(mocks.discover).not.toHaveBeenCalled()
     expect(localStorage.getItem("zwai.phone.providers")).toContain("private-model")
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
-    expect(mocks.account.logout).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+    expect(mocks.account.login).toHaveBeenCalledOnce()
+    expect(mocks.account.logout).not.toHaveBeenCalled()
   })
 
   it("keeps device management accessible when API access is disabled and no PCs are connected", async () => {
@@ -305,6 +327,8 @@ describe("gateway account shell", () => {
     expect(screen.getByRole("heading", { name: "User center" })).toBeVisible()
     expect(screen.getByRole("heading", { name: "Your computers" })).toBeVisible()
     expect(screen.getByTestId("pc-wait")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+    expect(mocks.account.logout).toHaveBeenCalledOnce()
     expect(screen.queryByRole("button", { name: "Scan QR" })).not.toBeInTheDocument()
     expect(mocks.discover).not.toHaveBeenCalled()
   })

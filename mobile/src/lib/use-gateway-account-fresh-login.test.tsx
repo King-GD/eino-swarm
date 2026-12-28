@@ -20,14 +20,14 @@ const bootstrap = {
 
 // A sign-in whose first poll already authorizes, so the only variable is what
 // the hook says about it afterwards.
-function stubGateway() {
+function stubGateway(bootstrapReady?: Promise<void>) {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.endsWith("/auth/mobile/start")) {
       return response({ device_code: "D".repeat(43), user_code: "abcd-1234-abcd-1234", verification_uri: origin + "/client/api/v1/auth/sso/corporate/start?mobile_code=abcd-1234-abcd-1234", interval: 5, expires_at: new Date(Date.now() + 600_000).toISOString() })
     }
     if (url.endsWith("/auth/mobile/poll")) return response({ status: "authorized", mobile_id: "m1", user: session.user })
     if (url.endsWith("/auth/me")) return response({ user: session.user, device: session.device })
-    if (url.endsWith("/bootstrap")) return response(bootstrap)
+    if (url.endsWith("/bootstrap")) { await bootstrapReady; return response(bootstrap) }
     if (url.includes("/link-hosts")) return response([{ id: "pc-1", name: "Desktop", hostname: "pc", enabled: true, online: true, owner_user_id: "u1" }])
     return response({ ok: true })
   }))
@@ -35,6 +35,24 @@ function stubGateway() {
 
 beforeEach(() => { localStorage.clear(); vi.useFakeTimers(); vi.clearAllMocks(); native.resumed = undefined })
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+it("keeps a new login checking through bootstrap and ignores a late cancellation", async () => {
+  let resume!: () => void
+  stubGateway(new Promise<void>(resolve => { resume = resolve }))
+  const { result, unmount } = renderHook(useGatewayAccount)
+  try {
+    await act(async () => { await result.current.login() })
+    const cancelLogin = result.current.cancelLogin
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(result.current.session?.user.id).toBe(session.user.id)
+    expect(result.current.status).toBe("checking")
+    await act(async () => { resume(); await vi.advanceTimersByTimeAsync(0) })
+    expect(result.current.status).toBe("authorized")
+    act(cancelLogin)
+    expect(result.current.status).toBe("authorized")
+    expect(result.current.session?.user.id).toBe(session.user.id)
+  } finally { resume(); unmount() }
+})
 
 it("marks a completed sign-in as fresh only once its first account read has loaded the computers", async () => {
   stubGateway()

@@ -85,7 +85,7 @@ describe.each(["version", "browser"] as const)("Gateway login with an unsettled 
     }
   })
 
-  it("lets Sign out clear the checking UI and keeps a later login authoritative", async () => {
+  it("lets Cancel sign-in clear the checking UI and keeps a later login authoritative", async () => {
     const release = holdNative(phase)
     const { result, unmount } = renderHook(useGatewayAccount)
     let login!: Promise<void>
@@ -93,7 +93,7 @@ describe.each(["version", "browser"] as const)("Gateway login with an unsettled 
       await act(async () => { login = result.current.login(); await vi.advanceTimersByTimeAsync(0) })
       expect(result.current.status).toBe("checking")
       expect(result.current.busy).toBe(true)
-      await act(async () => { await result.current.logout() })
+      await act(async () => { result.current.cancelLogin() })
       expect(result.current.status).toBe("signed_out")
       expect(result.current.busy).toBe(false)
       expect(loadGatewayPending()).toBeNull()

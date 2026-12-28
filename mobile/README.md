@@ -305,8 +305,15 @@ available before sign-in and after a cancelled or failed attempt.
 Android sign-in opens the validated verification page in the default external
 browser; return to zwai after authorizing. iOS retains its Browser sheet.
 Version-read and browser-launch acknowledgements each stop waiting after fifteen
-seconds or Sign out. A failed launch can be retried explicitly; the app does not
-automatically open another browser or claim to cancel an OS action already sent.
+seconds or when you choose **Cancel sign-in**. You can retry a failed launch.
+The app does not automatically open another browser or cancel a browser action
+already sent to the operating system.
+
+The welcome page and User center show **Sign out** only after the server
+confirms account access. A saved session shows **Checking account…** during
+verification. **Cancel sign-in** stops a pending device authorization without
+sending a sign-out request. If a saved account needs review, you can refresh
+its status or start a new sign-in.
 
 The selected PC publishes `model_policy`. An editable gateway permits the PC's
 model picker. A managed third-party preset offers read-only model details in

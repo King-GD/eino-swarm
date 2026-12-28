@@ -153,16 +153,28 @@ describe("desktop account entry", () => {
     }
   })
 
+  it.each(["starting", "authorization_pending", "account_pending", "account_rejected", "access_denied", "expired", "error"] as const)(
+    "hides sign-out during %s even with a saved credential", (state) => {
+      fake.status = { ...anonymous, enabled: true, auth_mode: "account", has_token: true, login: { state } }
+      render(<DestRail {...props} />)
+      const menu = openMenu()
+      expect(within(menu).queryByRole("menuitem", { name: /sign.?out/i })).not.toBeInTheDocument()
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Account details" }))
+      const panel = screen.getByRole("dialog", { name: "Account" })
+      expect(within(panel).queryByRole("button", { name: /sign.?out/i })).not.toBeInTheDocument()
+    },
+  )
+
   it("disables account mutations while another client is signing out", () => {
     fake.status = { ...anonymous, enabled: true, auth_mode: "account", has_token: true,
       login: { state: "signing_out" as NonNullable<RemoteStatus["login"]>["state"] } }
     render(<DestRail {...props} />)
     const menu = openMenu()
     expect(within(menu).getByText("Signing out of this PC…")).toBeVisible()
-    expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toHaveAttribute("data-disabled")
+    expect(within(menu).queryByRole("menuitem", { name: "Sign out" })).not.toBeInTheDocument()
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Account details" }))
     const panel = screen.getByRole("dialog", { name: "Account" })
-    expect(within(panel).getByRole("button", { name: "Sign out" })).toBeDisabled()
+    expect(within(panel).queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument()
     for (const button of within(panel).getAllByRole("button", { name: /Sign in|Reconnect as a new device/ })) {
       expect(button).toBeDisabled()
     }

@@ -142,6 +142,29 @@ test("account overlays keep the title and close control inside the safe area", a
   await expect(page.getByRole("tab", { name: "Walkthrough PC", exact: true })).toHaveAttribute("aria-selected", "true")
 })
 
+test("a saved account only offers sign-out after the server confirms it", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.mode", "account"))
+  await approved(page)
+  await fixture(page)
+  let resume!: () => void
+  const held = new Promise<void>(resolve => { resume = resolve })
+  await page.route(origin + "/client/api/v1/auth/me", async route => {
+    await held
+    await route.fallback()
+  })
+  const signOut = page.getByRole("button", { name: "退出登录", exact: true })
+  try {
+    await page.goto("/")
+    await expect(page.getByText("正在检查账号…")).toBeVisible()
+    await expect(signOut).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "取消登录" })).toHaveCount(0)
+  } finally { resume() }
+  await expect(signOut).toBeVisible()
+  await signOut.click()
+  await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible()
+  await expect(signOut).toHaveCount(0)
+})
+
 test("LOCAL welcome signs in with one tap and keeps review on the same page", async ({ page }, testInfo) => {
   const calls = await fixture(page)
   await page.goto("/")
@@ -152,7 +175,13 @@ test("LOCAL welcome signs in with one tap and keeps review on the same page", as
   await expect(page.getByLabel("服务器地址")).toHaveCount(0)
   await expect(page.getByLabel("手机直聊联网工具", { exact: true })).toHaveCount(0)
   await expect(page.getByLabel("电脑会话联网工具", { exact: true })).toHaveCount(0)
+  const cancel = page.getByRole("button", { name: "取消登录", exact: true })
+  const signOut = page.getByRole("button", { name: "退出登录", exact: true })
+  await expect(page.getByText("请在浏览器中完成登录和设备授权。")).toBeVisible()
+  await expect(cancel).toBeVisible()
+  await expect(signOut).toHaveCount(0)
   await expect(page.getByText("等待管理员审核")).toBeVisible({ timeout: 12_000 })
+  await expect(signOut).toHaveCount(0)
   await expect(welcome).toBeVisible()
   await expect(page.getByRole("dialog", { name: "用户中心", exact: true })).toHaveCount(0)
   await expect(page.getByRole("button", { name: "其他方式", exact: true })).toHaveCount(0)
@@ -165,6 +194,9 @@ test("LOCAL welcome signs in with one tap and keeps review on the same page", as
   expect(start.body).toMatchObject({ candidate_token: expect.stringMatching(/^agm_[a-f0-9]{64}$/), code_challenge: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) })
   await noOverflow(page)
   await page.screenshot({ path: testInfo.outputPath("account-review.png") })
+  await cancel.click()
+  await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible()
+  expect(calls.some(call => call.path.endsWith("/auth/logout"))).toBe(false)
 })
 
 test("LOCAL groups the signed-in gateway catalog and logout preserves private settings", async ({ page }, testInfo) => {

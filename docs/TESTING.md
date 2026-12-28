@@ -1655,7 +1655,11 @@ one `OpSend` across restoration of the same conversation.
 `gateway-login-lifecycle.test.tsx` keeps the production native metadata/opener
 promises unsettled: cancellation must end the local task, a fifteen-second wait
 must release checking, late results cannot fetch for an old flow or overwrite
-a retry, and Sign out remains usable. `gateway-login-launcher.test.ts` verifies
+a retry, and **Cancel sign-in** remains usable. The account browser tests
+hold a saved session's verification and check that **Sign out** appears only
+after authorization. Cancelling a pending login sends no logout request.
+`desktop-account.spec.ts` also covers retrying failed device revocation.
+`gateway-login-launcher.test.ts` verifies
 the Android-only default external opener, completed-false/rejected failures,
 pre-cancellation and strict URL validation; iOS/web retain Browser. These are
 native-promise seams, not proof that an OS browser action was cancelled.

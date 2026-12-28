@@ -41,6 +41,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop, Web and phone account screens show **Sign out** only after
+  sign-in succeeds. Phones can cancel a pending sign-in without signing out.
+
 - Desktop, Web and paired phone conversations can generate several distinct
   images in one request. Each card keeps its own result across reconnection
   and engine recovery.
