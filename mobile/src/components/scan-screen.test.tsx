@@ -99,7 +99,7 @@ describe("ScanScreen on a phone that can sign in", () => {
   beforeEach(() => setLocale("en"))
 
   const signIn = (login = vi.fn()) => ({ status: "signed_out" as const, login, busy: false, hasSession: false, error: undefined,
-    logout: vi.fn(), refresh: vi.fn() })
+    cancelLogin: vi.fn(), logout: vi.fn(), refresh: vi.fn() })
   const withAccount = (login = vi.fn(), onURI = vi.fn(), error?: string) => render(
     <PhoneAccountContext.Provider value={{ providers: [], welcomeSignIn: signIn(login) }}>
       <ScanScreen onURI={onURI} error={error} onAddModel={vi.fn()} />

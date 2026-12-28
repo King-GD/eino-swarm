@@ -101,16 +101,22 @@ test("sidebar account login shows review and account identity and shares Phone s
   await expect(panel.getByText("ABCD-1234-EF56-7890", { exact: true })).toBeVisible()
   await expect(panel.getByText("1122334455667788", { exact: true })).toBeVisible()
   expect(account.starts).toEqual([{ enable_account: true }])
+  const signOut = panel.getByRole("button", { name: "Sign out", exact: true })
+  await expect(panel.getByRole("button", { name: "Cancel sign-in" })).toBeVisible()
+  await expect(signOut).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath("account-login.png"), animations: "disabled" })
 
   account.setStatus({ ...account.getStatus(), login: { state: "account_pending" } })
   await expect(panel.getByText("Waiting for administrator approval. No device is connected yet.")).toBeVisible()
+  await expect(signOut).toHaveCount(0)
   account.setStatus({ ...account.getStatus(), login: { state: "account_rejected" } })
   await expect(panel.getByText("This account was rejected. Ask an administrator to review it.")).toBeVisible()
+  await expect(signOut).toHaveCount(0)
   account.setStatus({ ...account.getStatus(), has_token: true, login: {
     state: "authorized", username: "nosec_fixture_account_0123456789abcdef", display_name: "Fixture Account",
   } })
   await expect(panel.getByText("Authorized. Waiting for this PC to connect to the hub.")).toBeVisible()
+  await expect(signOut).toBeVisible()
   await expect(panel.getByText("Account: Fixture Account", { exact: true })).toBeVisible()
   await panel.getByRole("button", { name: "Close", exact: true }).click()
   const signedIn = await accountMenu(page)
@@ -207,7 +213,7 @@ test("an authorized PC with the connection off is not described as waiting", asy
 })
 
 test("logout failure retains identity and successful logout keeps local conversations", async ({ page, request }) => {
-  const account = await fixture(page, request, { ...anonymous, enabled: true, auth_mode: "account", has_token: true, online: true, login: { state: "authorized", username: "fixture-account" } })
+  const account = await fixture(page, request, { ...anonymous, enabled: true, auth_mode: "account", has_token: true, online: true, login: { state: "authorized", username: "fixture-account", host_id: "pc", user_id: "owner" } })
   await freshConversation(page)
   await send(page, "Keep this local conversation while signing out of the server")
   await waitForIdle(page)
@@ -221,7 +227,7 @@ test("logout failure retains identity and successful logout keeps local conversa
   const retry = await accountMenu(page)
   await expect(retry.getByText("fixture-account", { exact: true })).toBeVisible()
   account.setRefuseLogout(false)
-  await retry.getByRole("menuitem", { name: "Sign out", exact: true }).click()
+  await retry.getByRole("menuitem", { name: "Retry sign-out", exact: true }).click()
   await expect(panel.getByText("Sign in to associate this PC with your account.", { exact: true })).toBeVisible()
   await panel.getByRole("button", { name: "Close", exact: true }).click()
   const signedOut = await accountMenu(page)
