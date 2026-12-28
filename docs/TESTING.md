@@ -356,7 +356,11 @@ Gateway direct calls with the phone's own session and local PC chunk/cancel RPC.
 Mobile IDs of both account catalogs, independence from PC input opt-out and
 Mobile role revocation. Phone input regressions in `speech-flow.test.tsx`
 exercise a completed recording across PC loss, confirmation, cancellation
-and late replies. In `mobile/e2e/speech.spec.ts`, count Gateway uploads
+and late replies. With a pending transfer on iOS or Android, send the app
+to the background and return. The transfer controls must be gone, the
+original draft intact and the Gateway upload count unchanged. Exercise
+iOS pause and Android activity stop independently of DOM visibility.
+In `mobile/e2e/speech.spec.ts`, count Gateway uploads
 separately from PC audio chunks and transcription jobs. Verify device switch
 persistence, computer choice after reload, and one-time confirmation
 without changing the saved destination. `mobile/e2e/speech.spec.ts` opens a paired conversation with
