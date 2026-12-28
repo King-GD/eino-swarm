@@ -69,6 +69,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - A macOS native smoke queue runs serial isolated cases on one verified
   guest candidate and retains per-round readiness, timing and cleanup evidence.
 
+- `make lint` warns at 900 lines and fails above 1000 for Go and TypeScript
+  files, including tests, before type-checking both apps.
+
 ### Changed
 
 - Scheduled now shows a task table alongside the usual Conversations list,

@@ -6556,6 +6556,16 @@ source. Native install and window acceptance use their platform procedures.
 checks scope selection and the formal case registry. Use [Releases](RELEASE.md)
 for the exact package and original-device acceptance requirements.
 
+### Repository lint
+
+Run `make lint` at the root with dev dependencies installed in frontend
+and mobile. It runs `go run ./tools/lintguard` before both existing
+`npm run lint` type checks. The line check reads tracked and non-ignored
+new regular .go, .ts and .tsx files, including tests. It excludes dependency
+and output directories (vendor, node_modules, Pods, build, dist, coverage,
+playwright-report and test-results). Blank lines, comments and a final line
+without a newline count. Files with 900–1000 lines warn. Over 1000 fails.
+
 ### Choosing checks for a local change
 
 - For a localized Go change, run its regression with `-race` in the owning
