@@ -40,6 +40,8 @@ final class BindFlowTests: XCTestCase {
       settings.tap()
       let toggle = app.descendants(matching: .any)["Show Chat tab"].firstMatch
       XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+      XCTAssertTrue(app.buttons["Models"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.descendants(matching: .any)["Personal speech"].firstMatch.exists)
       let shot = XCTAttachment(screenshot: app.screenshot())
       shot.name = "Device settings with Chat off"
       shot.lifetime = .keepAlways
@@ -52,6 +54,7 @@ final class BindFlowTests: XCTestCase {
     menu.tap()
     XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Version '")).firstMatch.waitForExistence(timeout: 5), "menu did not open")
     XCTAssertTrue(app.menuItems["Device settings"].exists)
+    XCTAssertFalse(app.menuItems["Models"].exists)
     XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Check for updates'")).firstMatch.exists, "iOS menu offered the Android installer")
     let menuScreenshot = XCTAttachment(screenshot: app.screenshot())
     menuScreenshot.name = "iOS menu without Android update check"

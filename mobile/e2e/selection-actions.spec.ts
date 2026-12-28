@@ -60,11 +60,12 @@ for (const mode of ["local", "account"] as const) test(`${mode} selected passage
   await page.getByRole("button", { name: "返回", exact: true }).click()
   if (mode === "account") {
     await page.getByRole("button", { name: "用户中心", exact: true }).click()
+    await page.getByRole("button", { name: "本机设置" }).click()
   } else {
     await page.getByRole("button", { name: "菜单", exact: true }).click()
-    await page.getByRole("menuitem", { name: "用户中心", exact: true }).click()
+    await page.getByRole("menuitem", { name: "本机设置", exact: true }).click()
   }
-  const center = page.getByRole("dialog", { name: "用户中心", exact: true })
+  const center = page.getByRole("dialog", { name: "本机设置", exact: true })
   await expect(center).toBeVisible()
   if (mode === "account") {
     await expect(center.getByLabel("手机直聊联网工具", { exact: true })).toHaveCount(0)

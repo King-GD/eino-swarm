@@ -14,7 +14,7 @@ beforeEach(() => setLocale("en"))
 
 it("keeps the signed-in chat clear and distinguishes same-named models in the picker", () => {
   saveGatewaySession(session)
-  render(<DirectChatScreen hosts={[]} activeFingerprint="" path="relay" providers={[personal, gateway]} onSelectHost={vi.fn()} onAddHost={vi.fn()} onUnlink={vi.fn()} onModels={vi.fn()} />)
+  render(<DirectChatScreen hosts={[]} activeFingerprint="" path="relay" providers={[personal, gateway]} onSelectHost={vi.fn()} onAddHost={vi.fn()} onUnlink={vi.fn()} />)
   expect(screen.queryByTestId("direct-web-status")).not.toBeInTheDocument()
   expect(screen.queryByTestId("direct-model-source")).not.toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Web settings" })).not.toBeInTheDocument()

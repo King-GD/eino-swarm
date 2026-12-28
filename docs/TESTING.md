@@ -11929,7 +11929,7 @@ continuations, credential/cookie isolation, a visible 403 followed by ordinary
 chat with Web off, Stop cancellation, and the PC's persisted inherited route.
 The browser and packaged-app Web cases verify that the chat surface has no
 persistent Web settings strip and that users can change the preferences in
-User center and return to the same conversation.
+Device settings and return to the same conversation.
 Counted loopback HTTP and encrypted RPC prove the execution paths in addition
 to native screenshots. Gateway-stage receipts require zero personal-provider
 calls and exactly one Search/Fetch. Direct-chat screenshots retain their initial
@@ -11997,13 +11997,19 @@ persistence and unreadable/unknown storage. Legacy anonymous unit fixtures set
 Local explicitly. Playwright's default storage fixture likewise selects Local
 for existing pairing scenarios; `phone-account-mode.spec.ts` clears that fixture
 and checks the real default gate and signed-in mode switch on both phone layouts.
+The LOCAL settings case in `cloud-web-tools.spec.ts` opens Device settings
+from a conversation, returns from Models, switches language with an unsent
+draft and verifies personal voice and Web preferences after reload.
+`src/unread-completion.test.tsx` checks the watch and read RPCs while these
+overlays cover the transcript.
 The Chat tab test opens Device settings and checks reloads in two independent
 browser contexts with the same Gateway login. Direct-model tests opt in
 explicitly. The packaged iOS menu test saves a model, verifies Chat is hidden,
 then enables it through Device settings before checking the menu.
 On a fresh, isolated English Android install, run
 `AccountLoginTest#deviceSettingsBackKeepsTheLocalChoice` to check the
-default switch, system Back and reopening the sheet without a Gateway login.
+language selector, default switch, Back from Models to Device settings and
+Back to the start page, then reopen the sheet without a Gateway login.
 Screenshots remain in each run's private `--output` directory. Browser checks do
 not establish installed iOS/Android acceptance.
 

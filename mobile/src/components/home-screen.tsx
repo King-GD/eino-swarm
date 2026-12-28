@@ -102,7 +102,6 @@ export function HomeScreen({
   onRefresh,
   showChat = false,
   onSelectChat,
-  onModels,
   onOpenAccount,
   onCheckHostUpdate,
   pcLink,
@@ -113,7 +112,6 @@ export function HomeScreen({
   reconnecting = false,
   connecting = false,
   error,
-  onToggleLocale,
 }: {
   hosts: SavedLink[]
   activeFingerprint: string
@@ -135,7 +133,6 @@ export function HomeScreen({
   onRefresh?: () => Promise<void> | void
   showChat?: boolean
   onSelectChat?: () => void
-  onModels?: () => void
   onOpenAccount?: () => void
   onCheckHostUpdate?: () => void
   pcLink?: RemoteLink | null
@@ -146,7 +143,6 @@ export function HomeScreen({
   reconnecting?: boolean
   connecting?: boolean
   error?: string
-  onToggleLocale?: () => void
 }) {
   const [managing, setManaging] = useState(false)
   useEffect(() => setManaging(false), [pcLink, activeFingerprint])
@@ -239,10 +235,8 @@ export function HomeScreen({
         onSelect={onSelectHost}
         onAdd={onAddHost}
         onUnlink={onUnlink}
-        onToggleLocale={onToggleLocale}
         showChat={showChat}
         onSelectChat={onSelectChat}
-        onModels={onModels}
         onCheckHostUpdate={onCheckHostUpdate}
         onProjects={pcLink?.alive() ? () => setManaging(true) : undefined}
         pcLink={pcLink}

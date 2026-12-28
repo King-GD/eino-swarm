@@ -1,13 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { GatewayAccountScreen } from "@/components/gateway-account-screen"
 import { gatewaySignInState, type GatewaySignInState } from "@/components/gateway-sign-in"
-import type { PcWebSnapshot } from "@/components/pc-web-execution-status"
+import { PhoneSettingsProvider } from "./phone-settings"
 import { loadPhoneMode, savePhoneMode, type PhoneMode } from "@/lib/phone-mode"
 import { installAndroidBack } from "@/lib/android-back"
 import { type AccountPresentation } from "@/lib/account-presentation"
 import type { DirectProvider } from "@/lib/direct-provider"
 import { gatewayUserDisplayName } from "@/lib/gateway-names"
-import { t } from "@/lib/i18n"
+import { getLocale, subscribeLocale, t } from "@/lib/i18n"
 import type { GatewayHost } from "@/lib/gateway-account"
 import { type SavedLink } from "@/lib/store"
 import { useAutoGatewayPCs } from "@/lib/use-auto-gateway-pcs"
@@ -22,7 +22,7 @@ type PhoneAccount = {
   mode?: PhoneMode
   user?: { name: string; avatar?: string }
   providers: DirectProvider[]
-  openAccount?: (pcWeb?: PcWebSnapshot) => void
+  openAccount?: () => void
   accountDialogOpen?: boolean
   welcomeSignIn?: GatewaySignInState
   gatewaySourceID?: string
@@ -45,7 +45,8 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
   const account = useGatewayAccount()
   useAutoGatewayPCs(account)
   const [mode, setMode] = useState(loadPhoneMode)
-  const [dialog, setDialog] = useState<{ pcWeb?: PcWebSnapshot }>()
+  useSyncExternalStore(subscribeLocale, getLocale)
+  const [open, setDialog] = useState(false)
   const pcSwitch = useRef<((mode: PhoneMode) => Promise<void>) | null>(null)
   const bindPcModeSwitch: BindPcModeSwitch = useCallback(switcher => {
     pcSwitch.current = switcher
@@ -67,7 +68,7 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
       setModeError("")
       // The embedded sign-in or waiting screen can disappear after switching.
       // Keep it as an overlay so the user still decides when to leave.
-      if (!dialog) setDialog(current => current ?? {})
+      setDialog(true)
     }
     if (!pcSwitch.current) { commit(); return }
     switching.current = true
@@ -78,7 +79,6 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
         ? `account.mode.${error.reason}` : "account.mode.failed"))
     }).finally(() => { switching.current = false; setModeBusy(false) })
   }
-  const open = Boolean(dialog)
   const gatewayModels = useGatewayModelSources(account.status, account.session, account.bootstrap)
   const providers = gatewayModels.providers
   const modelBusy = gatewayModels.busy, modelError = gatewayModels.error
@@ -88,12 +88,12 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (restricted) return installAndroidBack(() => false, "root")
     if (!open) return
-    return installAndroidBack(() => { setDialog(undefined); return true })
+    return installAndroidBack(() => { setDialog(false); return true })
   }, [open, restricted])
   const refresh = async () => { await account.refresh(); gatewayModels.refresh() }
   const connect = async (id: string) => {
     const saved = await account.connectHost(id)
-    setDialog(undefined)
+    setDialog(false)
     window.dispatchEvent(new CustomEvent("zwai.gateway.connect", { detail: saved.fingerprint }))
   }
   useEffect(() => { if (open && !restricted) void account.refresh() }, [open, restricted])
@@ -103,7 +103,7 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
   }
   useEffect(() => { window.dispatchEvent(new Event("zwai.gateway.account")) }, [account.hosts])
   const screen = <GatewayAccountScreen account={account} onToggleMode={toggleMode} modeBusy={modeBusy} modeError={modeError} providers={providers} modelBusy={modelBusy}
-    modelError={modelError} pcRequired={mode === "account"} pcWeb={dialog?.pcWeb} onClose={restricted ? undefined : () => setDialog(undefined)} onConnect={connect} onRefresh={refresh} />
+    modelError={modelError} pcRequired={mode === "account"} onClose={restricted ? undefined : () => setDialog(false)} onConnect={connect} onRefresh={refresh} />
   return (
     <PhoneAccountContext.Provider value={{
       bindPcModeSwitch,
@@ -117,7 +117,7 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
       gatewaySourceID: account.status === "authorized" ? account.bootstrap?.models.source_id : "",
       gatewaySourceIDs: account.status === "authorized" ? [account.bootstrap?.models.source_id, account.bootstrap?.gateway_models?.source_id].filter((id): id is string => Boolean(id)) : [],
       refreshModels: refresh, modelsBusy: modelBusy, modelsError: modelError,
-      openAccount: (pcWeb) => setDialog({ pcWeb }),
+      openAccount: () => setDialog(true),
       accountDialogOpen: open,
       welcomeSignIn: gatewaySignInState(account),
       empty: account.status === "authorized" ? <GatewayAccountScreen account={account} onToggleMode={toggleMode}
@@ -126,10 +126,12 @@ export function GatewayAccountShell({ children }: { children: ReactNode }) {
         onRefresh={refresh} onOtherWays={mode === "local" ? otherWays : undefined} /> : undefined,
       pcs: account.status === "authorized" ? { hosts: account.hosts, origin: account.session?.origin, connect } : undefined,
     }}>
-      <div className="relative h-full min-h-0">
-        {restricted ? screen : <div key={`${mode}:${account.session?.origin ?? ""}:${account.session?.user.id ?? ""}:${account.session?.device.id ?? ""}`} className="h-full min-h-0" inert={open || undefined} aria-hidden={open || undefined}>{children}</div>}
-        {open && !restricted ? <div role="dialog" aria-label={t("account.title")} className="absolute inset-0 z-50 bg-background">{screen}</div> : null}
-      </div>
+      <PhoneSettingsProvider key={`${account.session?.origin ?? ""}:${account.session?.user.id ?? ""}:${account.session?.device.id ?? ""}`}>
+        <div className="relative h-full min-h-0">
+          {restricted ? screen : <div key={mode} className="h-full min-h-0" inert={open || undefined} aria-hidden={open || undefined}>{children}</div>}
+          {open && !restricted ? <div role="dialog" aria-label={t("account.title")} className="absolute inset-0 z-50 bg-background">{screen}</div> : null}
+        </div>
+      </PhoneSettingsProvider>
     </PhoneAccountContext.Provider>
   )
 }

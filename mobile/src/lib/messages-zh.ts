@@ -553,6 +553,8 @@ export const zh: Record<MessageKey, string> = {
   "home.nav": "导航",
 
   "device.title": "本机设置",
+  "device.language": "界面语言",
+  "device.personalSpeech": "个人语音服务",
   "device.scope": "仅在本机生效，不会同步到电脑或其他移动设备。",
   "device.chatTab": "显示「对话」标签",
   "device.chatHint": "开启后，可在顶部选择「对话」，用手机直连模型。关闭后只通过电脑对话。",

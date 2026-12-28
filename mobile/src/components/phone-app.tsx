@@ -1,6 +1,6 @@
-import { usePhoneSettings } from "./phone-settings"
+import { PhoneSettingsSheet, usePhoneSettings } from "./phone-settings"
 import { usePhoneAccount } from "@/components/gateway-account-shell"
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { PcConnectionGate } from "@/components/pc-connection-gate"
 import { EngineStartupBanner } from "@/components/engine-startup"
 import { useEngineStartup } from "@/lib/use-engine-startup"
@@ -29,7 +29,7 @@ import { type RemoteLink } from "@/lib/link"
 import { sameLinkAuthority } from "@/lib/link-authority"
 import { beginAnonymousPairing, gatewayUpgradePending } from "@/lib/gateway-link-upgrade"
 import { usePhoneLinkLifecycle } from "@/lib/use-phone-link-lifecycle"
-import { getLocale, t, toggleLocale } from "@/lib/i18n"
+import { getLocale, subscribeLocale, t, toggleLocale } from "@/lib/i18n"
 import { emptyInbox, inboxThreads, reduceInbox, type InboxGroupState, type InboxWindow } from "@/lib/inbox-window"
 import type { ProjectView, RemoteResponse, RunningView, ThreadView } from "@/lib/rpc"
 import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
@@ -71,11 +71,11 @@ export function PhoneApp() {
   accountRef.current = account
   const savedHosts = () => orderSavedPCs(loadSavedLinks().filter((row) => accountRef.current.allowsLink?.(row) ?? true), accountRef.current.pcs?.hosts, accountRef.current.pcs?.origin)
   const connectionError = (error: unknown) => linkError(error, Boolean(loadSavedLink()?.gatewayOwnerID))
-  const [locale, setLocaleTick] = useState(getLocale())
+  useSyncExternalStore(subscribeLocale, getLocale)
   const [hosts, setHosts] = useState(() => savedHosts())
   const [personalProviders, setProviders] = useState(() => loadProviders())
   const providers = account.officialOnly ? account.providers : [...account.providers, ...personalProviders]
-  const { showChatTab } = usePhoneSettings()
+  const { showChatTab, open: settingsOpen } = usePhoneSettings()
   const showChat = showChatTab && (account.officialOnly || providers.length > 0 || Boolean(account.gatewaySourceID))
   const localChatOnly = showChatTab && !account.officialOnly && providers.length > 0 && hosts.length === 0
   const [surface, setSurface] = useState<"hosts" | "chat">(localChatOnly ? "chat" : "hosts")
@@ -164,8 +164,9 @@ export function PhoneApp() {
   }
 
   const pairedConversationVisible = Boolean(view.detail) && !adding && !composing && !modelsOpen && surface !== "chat"
+    && !account.accountDialogOpen && !settingsOpen
     && (account.mode !== "account" || Boolean(link?.alive() && startup?.startup === "ready"))
-  useTranscriptVisibility(transcriptWatch, transcriptVisible && pairedConversationVisible && !account.accountDialogOpen &&
+  useTranscriptVisibility(transcriptWatch, transcriptVisible && pairedConversationVisible &&
     transcriptWatch?.target === link && transcriptWatch?.threadId === view.threadId)
 
   const completionRead = useCompletionRead({
@@ -387,11 +388,6 @@ export function PhoneApp() {
       releasePairing?.()
       setBindBusy(false)
     }
-  }
-
-  const flipLocale = () => {
-    toggleLocale()
-    setLocaleTick(getLocale())
   }
 
   const fail = (e: unknown) => setError(connectionError(e))
@@ -680,7 +676,7 @@ export function PhoneApp() {
     const appeared = personalProviders.length === 0 && next.length > 0
     setProviders(next)
     if (next.length === 0 && account.providers.length === 0) setSurface("hosts")
-    else if (appeared && showChatTab) {
+    else if (appeared && showChatTab && !settingsOpen) {
       setSurface("chat")
       setComposing(false)
     }
@@ -721,6 +717,9 @@ export function PhoneApp() {
   </>
 
   const withSharing = (screen: ReactNode) => <>{screen}
+    {settingsOpen && !modelsOpen ? <PhoneSettingsSheet local={account.mode === "local"}
+      signIn={account.welcomeSignIn} providers={personalProviders} onModels={() => setModelsOpen(true)}
+      pcWeb={{ connected: Boolean(link?.alive()), status: webExecutionStatus }} /> : null}
     {supportsSharing() ? <IncomingShare hosts={hosts} active={activeFp} borrow={borrow}
       projects={rosterFp.current && sameLinkAuthority(authorityRef.current, hosts.find(h => h.fingerprint === activeFp)) ? projects : undefined}
       onOpen={async (pc, id) => {
@@ -747,11 +746,10 @@ export function PhoneApp() {
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
         <div className="min-h-0 flex-1">
           <ScanScreen
-            key={locale}
             onURI={(uri) => void onURI(uri)}
             busy={bindBusy}
             error={error}
-            onToggleLocale={flipLocale}
+            onToggleLocale={toggleLocale}
             onAddModel={() => setModelsOpen(true)}
           />
         </div>
@@ -774,19 +772,13 @@ export function PhoneApp() {
       setError(previous => previous === writeUnconfirmed ? undefined : previous)
     }} />
   </>)
-  const openPcAccount = account.openAccount
-    ? () => account.openAccount?.({ connected: Boolean(link?.alive()), status: webExecutionStatus })
-    : undefined
 
   if (composing && surface !== "chat") {
     return gate(
       <div className="flex h-full min-w-0 flex-col overflow-hidden">
         {link ? banner : null}
         <div className="screen-push flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Keyed on the locale only: switching PC re-picks the project,
-              and remounting would also throw away the typed message. */}
           <NewChatScreen
-            key={locale}
             hosts={hosts}
             activeFingerprint={activeFp}
             projects={projects}
@@ -805,7 +797,7 @@ export function PhoneApp() {
             restoring={restoring}
             pending={composerPending}
             onSelectHost={selectHost}
-            onOpenAccount={openPcAccount}
+            onOpenAccount={account.openAccount}
             onBack={() => {
               setComposing(false)
               setComposeProject("")
@@ -826,7 +818,7 @@ export function PhoneApp() {
         {banner}
         <div className="screen-push flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <ThreadScreen
-            key={locale + detail.id}
+            key={detail.id}
             detail={detail}
             prediction={phonePrediction(view.events, detail, (startup?.composer_predictions ?? predictionsEnabled) && !catalogBusy)}
             onReadVisibility={onReadVisibility}
@@ -857,7 +849,7 @@ export function PhoneApp() {
             hideModel={hidePcModel}
             onTune={(next) => void tuneThread(detail.id, next)}
             onBack={() => void closeThread()}
-            onOpenAccount={openPcAccount}
+            onOpenAccount={account.openAccount}
             onOlder={loadOlder}
             historyWork={view.historyWork}
             historyBefore={view.oldestSeq || view.lastSeq}
@@ -894,7 +886,6 @@ export function PhoneApp() {
   if (surface === "chat") {
     return withSharing(
       <ChatSurface
-        locale={locale}
         hosts={hosts}
         activeFingerprint={activeFp}
         path={path}
@@ -910,8 +901,6 @@ export function PhoneApp() {
           setAdding(true)
         }}
         onUnlink={unlink}
-        onToggleLocale={flipLocale}
-        onModels={() => setModelsOpen(true)}
         onOpenChange={(open) => {
           directOpenRef.current = open
         }}
@@ -931,7 +920,6 @@ export function PhoneApp() {
           dataGeneration={startup?.data_generation}
           inboxRevision={inboxRevision}
           onCheckHostUpdate={updateHost && link?.alive() ? hostUpdate.checkNow : undefined}
-          key={locale}
           hosts={hosts}
           activeFingerprint={activeFp}
           projects={projects}
@@ -972,11 +960,9 @@ export function PhoneApp() {
           }}
           onMore={(group) => void loadMore(group)}
           onUnlink={unlink}
-          onToggleLocale={flipLocale}
           showChat={showChat}
           onSelectChat={openChat}
-          onModels={() => setModelsOpen(true)}
-          onOpenAccount={openPcAccount}
+          onOpenAccount={account.openAccount}
         />
       </div>
       {sheet}

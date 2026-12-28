@@ -327,6 +327,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- **Device settings** on phones now groups interface language, Chat visibility
+  and available voice preferences. LOCAL also includes Models, personal speech
+  and authorized Web tools. Open it from the menu or User center. Changing
+  language keeps the current draft. Completions arriving under either sheet
+  stay unread.
+
 - Desktop and Web open scheduled-task creation and editing in a dialog with
   daily, weekday, weekly, monthly, interval and one-time plans. Editing a
   prompt keeps the task name and next run. An existing custom Cron expression
