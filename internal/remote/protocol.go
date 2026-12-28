@@ -86,6 +86,7 @@ const (
 	OpSideChatDelta       = "side_chat_delta"
 	OpSideChatCancel      = "side_chat_cancel"
 	OpSideChatHistory     = "side_chat_history"
+	OpTranslationDelta    = "translation_delta"
 	OpTranslateSelection  = "translate_selection"
 	OpCancelTranslation   = "cancel_translation"
 	OpRefreshCapabilities = "refresh_capabilities"
@@ -148,8 +149,9 @@ type Request struct {
 	CallID       string          `json:"call_id,omitempty"`
 	Answers      json.RawMessage `json:"answers,omitempty"`
 	// OpTranslateSelection uses the requesting client’s mode and nearby text.
-	SelectionContext engine.SelectionContext `json:"context,omitzero"`
-	TranslationMode  string                  `json:"translation_mode,omitempty"`
+	TranslationStream bool                    `json:"translation_stream,omitempty"`
+	SelectionContext  engine.SelectionContext `json:"context,omitzero"`
+	TranslationMode   string                  `json:"translation_mode,omitempty"`
 	// Side chat carries its own prompt and never changes composer input.
 	SideChat *engine.SideChatInput `json:"side_chat,omitempty"`
 	// Continue is explicit so a missing decision cannot decline a paused turn.
@@ -250,6 +252,7 @@ type Response struct {
 	SideChatAnswer    string                   `json:"side_chat_answer,omitempty"`
 	SideChatExchanges []store.SideChatExchange `json:"side_chat_exchanges,omitempty"`
 	Translation       string                   `json:"translation,omitempty"`
+	TranslationDelta  *engine.TranslationDelta `json:"translation_delta,omitempty"`
 	TranslationMode   string                   `json:"translation_mode,omitempty"`
 	ModelPolicy       *provider.ModelPolicy    `json:"model_policy,omitempty"`
 	Speech            *speech.SnapshotView     `json:"speech,omitempty"`

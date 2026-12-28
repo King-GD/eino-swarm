@@ -1,3 +1,5 @@
+import { ApiError } from "./api-error"
+import { readTranslation } from "./api-translation"
 import { notifyEngineRestoring } from "./engine-startup"
 import { readSSE } from "./api-event-stream"
 import { desktopProcessID, desktopShell } from "./shell"
@@ -114,17 +116,7 @@ export interface BackupRestoreRequest {
   replace_project?: boolean
 }
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code?: string,
-    readonly details?: Record<string, unknown>,
-  ) {
-    super(message)
-    this.name = "ApiError"
-  }
-}
+export { ApiError } from "./api-error"
 
 /** One beat of a streaming tidy: scan, prose so far, or a skill write. */
 export interface TidyStreamEvent {
@@ -241,16 +233,18 @@ export async function requestResponse(path: string, init?: RequestInit): Promise
   return res
 }
 
-function translateSelection(id: string, input: {
+async function translateSelection(id: string, input: {
   text: string
   context?: SelectionContext
   translation_mode: SelectionTranslationMode
-}, signal: AbortSignal): Promise<{ text: string }> {
-  return request<{ text: string }>(`/api/threads/${id}/translation`, {
+}, signal: AbortSignal, preview?: (text: string) => void): Promise<{ text: string }> {
+  const res = await requestResponse(`/api/threads/${id}/translation`, {
+    headers: { Accept: "text/event-stream" },
     method: "POST",
     body: JSON.stringify(input),
     signal,
   })
+  return readTranslation(res, preview)
 }
 
 export type NotePolishPhase = "reading" | "waiting" | "generating" | "validating"

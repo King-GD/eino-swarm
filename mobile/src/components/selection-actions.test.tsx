@@ -66,7 +66,7 @@ it("keeps translations in the menu and suppresses duplicate requests while loadi
   fireEvent.click(button)
   expect(rpc).toHaveBeenCalledOnce()
   expect(rpc.mock.calls[0]).toEqual([
-    { id: expect.any(String), op: "translate_selection", thread_id: p.threadId, text: p.text, translation_mode: "zh" }, expect.anything(),
+    { id: expect.any(String), op: "translate_selection", translation_stream: true, thread_id: p.threadId, text: p.text, translation_mode: "zh" }, expect.anything(),
   ])
   expect(screen.getByText("正在翻译…")).toBeVisible()
   await act(async () => resolve({ ok: true, translation: "保留两台主机。" }))
@@ -160,7 +160,7 @@ it.each([["取件", "en"], ["pick up", "bilingual"]])("requests the phone's Engl
   render(<SelectionActions {...p} link={link(rpc)} />)
   fireEvent.click(screen.getByRole("button", { name: "Translate" }))
   expect(rpc).toHaveBeenCalledWith({
-    id: expect.any(String), op: "translate_selection", thread_id: p.threadId, text, context: p.context, translation_mode: mode,
+    id: expect.any(String), op: "translate_selection", translation_stream: true, thread_id: p.threadId, text, context: p.context, translation_mode: mode,
   }, expect.anything())
   await waitFor(() => expect(screen.getByRole("region", { name: "Translation" }).textContent).toBe("A reading\n释义"))
   expect(p.onAdd).not.toHaveBeenCalled()
@@ -211,4 +211,30 @@ it("removes and cancels selection translation when the paired PC switches it off
   expect(screen.queryByRole("region", { name: "译文" })).toBeNull()
   act(() => publishPairedSelectionTranslation(target, true))
   expect(screen.getByRole("button", { name: "翻译" })).toBeVisible()
+})
+
+it("streams only this selection, replaces a correction and ignores a late delta", async () => {
+  let finish!: (reply: unknown) => void
+  const rpc = vi.fn().mockImplementation(() => new Promise(resolve => { finish = resolve }))
+  render(<SelectionActions {...props()} link={link(rpc)} />)
+  fireEvent.click(screen.getByRole("button", { name: "翻译" }))
+  const [req, options] = rpc.mock.calls[0]
+  const delta = { v: 1, id: req.id, op: "translation_delta", ok: true, thread_id: req.thread_id, translation_mode: "zh", translation_delta: { text: "暂译" } }
+  const send = (patch = {}) => act(() => options.onTranslationDelta({ ...delta, ...patch }))
+  send({ id: "other" })
+  send({ thread_id: "other" })
+  send({ translation_mode: "en" })
+  const region = screen.getByRole("region", { name: "译文" })
+  expect(region).not.toHaveTextContent("暂译")
+  send()
+  expect(region).toHaveTextContent("暂译")
+  send({ translation_delta: { text: "保留", replace: true } })
+  send({ translation_delta: { text: "两台主机。" } })
+  expect(region.textContent).toBe("保留两台主机。")
+  expect(region).toHaveAttribute("aria-busy", "true")
+  const final = "保留两台主机。\n\nEnglish: Keep both hosts."
+  await act(async () => finish({ ok: true, translation_mode: "zh", translation: final }))
+  send()
+  expect(region.textContent).toBe(final)
+  expect(region).toHaveAttribute("aria-busy", "false")
 })

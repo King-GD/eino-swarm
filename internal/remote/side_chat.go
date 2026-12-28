@@ -85,7 +85,7 @@ func (p *LinkPump) runSideChat(ctx context.Context, cancel context.CancelFunc, r
 	defer cancel()
 	var answer string
 	var err error
-	authorityLost := !p.sideChatAllowed()
+	authorityLost := !p.workAllowed()
 	if !authorityLost {
 		answer, err = p.eng.StreamSideChat(ctx, req.ThreadID, *req.SideChat, func(delta engine.SideChatDelta) {
 			p.sideChatMu.Lock()
@@ -93,7 +93,7 @@ func (p *LinkPump) runSideChat(ctx context.Context, cancel context.CancelFunc, r
 			if ctx.Err() != nil {
 				return
 			}
-			if !p.sideChatAllowed() {
+			if !p.workAllowed() {
 				authorityLost = true
 				cancel()
 				return
@@ -114,7 +114,7 @@ func (p *LinkPump) runSideChat(ctx context.Context, cancel context.CancelFunc, r
 	if p.sideChatClosed || (p.linkContext != nil && p.linkContext.Err() != nil) {
 		return
 	}
-	if authorityLost || !p.sideChatAllowed() {
+	if authorityLost || !p.workAllowed() {
 		err = provider.ErrAccountLoginRequired
 	} else if ctx.Err() != nil {
 		err = context.Cause(ctx)
@@ -122,7 +122,7 @@ func (p *LinkPump) runSideChat(ctx context.Context, cancel context.CancelFunc, r
 	p.reply(p.sideChatResult(req, answer, err))
 }
 
-func (p *LinkPump) sideChatAllowed() bool {
+func (p *LinkPump) workAllowed() bool {
 	if p.allow == nil {
 		return true
 	}

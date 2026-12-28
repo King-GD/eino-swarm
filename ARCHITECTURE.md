@@ -3438,14 +3438,22 @@ body remains the selectable evidence source. The shared parser consumes these
 blocks in order so literal reserved tags remain escaped and recoverable.
 Desktop, Web and paired phones use `frontend/src/lib/selection-language.ts`
 to choose a translation mode from the reader's resolved interface language
-and highlighted text. In English, Chinese selections translate into English
-and English selections get bilingual explanations. In Chinese, English
-selections translate into Chinese. The clients capture nearby prose from the
+and highlighted text. In English, Chinese selections translate into English.
+Both interfaces stream English selections in the same order, with the
+full Chinese translation before an English explanation and optional example.
+The clients capture nearby prose from the
 settled DOM range with `frontend/src/lib/selection-context.ts`. Only
 translation sends this context,
 through `POST /api/threads/:id/translation` or `translate_selection` on Pairlink.
 Both requests carry `translation_mode` so a phone can use its own language.
-The engine maps that value to a fixed prompt. Only the selection and the
+The PC requests SSE and the phone opts into request-scoped
+`translation_delta` frames. These previews bypass the conversation event
+stream. A final full result replaces them. Closing the menu cancels the
+request. The engine selects a fixed prompt and streams visible model text
+through Chat Completions, Responses or the exclusive translation route.
+A missing or misordered bilingual section allows one correction on the same
+model within the original deadline. A replacement preview discards earlier
+text. A second format failure produces a localized error. Only the selection and the
 two context fragments enter the JSON user message. A phone checks the
 returned mode before showing a result from the PC. The translation role or
 conversation model receives no tools. The result stays in the menu and

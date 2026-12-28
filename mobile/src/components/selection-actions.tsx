@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { getLocale, subscribeLocale, t } from "@/lib/i18n"
 import type { RemoteLink } from "@/lib/link"
 import { cancelPhoneSpeech, synthesizePhoneSpeech, usePhoneSpeech } from "@/lib/phone-speech"
-import { nextRPCId, OpCancelTranslation, OpTranslateSelection } from "@/lib/rpc"
+import { nextRPCId, OpCancelTranslation, OpTranslateSelection, OpTranslationDelta, PROTOCOL_V } from "@/lib/rpc"
 import { speechFailureMessage } from "./speech-capture"
 
 const actionClass = "h-11 flex-1 gap-1 whitespace-nowrap rounded-lg px-1 text-xs"
@@ -92,8 +92,17 @@ export function SelectionActions({ text, context, threadId, link, providerID, on
     controller.signal.addEventListener("abort", cancel, { once: true })
     setTranslation({ status: "loading", text: "" })
     onExpand()
-    void link.rpc({ id, op: OpTranslateSelection, thread_id: threadId, text, context, translation_mode: translationMode }, {
+    void link.rpc({ id, op: OpTranslateSelection, translation_stream: true, thread_id: threadId, text, context, translation_mode: translationMode }, {
       signal: controller.signal, timeoutMs: 65000, dropOnTimeout: false,
+      onTranslationDelta: (frame) => {
+        if (controller.signal.aborted || request.current !== controller || !alive.current ||
+          !frame.ok || frame.v !== PROTOCOL_V || frame.op !== OpTranslationDelta || frame.id !== id ||
+          frame.thread_id !== threadId || frame.translation_mode !== translationMode) return
+        const delta = frame.translation_delta
+        if (!delta || typeof delta.text !== "string") return
+        setTranslation(prev => prev?.status === "loading"
+          ? { status: "loading", text: delta.replace ? delta.text : prev.text + delta.text } : prev)
+      },
     }).then((response) => {
       if (controller.signal.aborted || !alive.current) return
       if (!response.ok || !response.translation?.trim()) {
@@ -144,7 +153,7 @@ export function SelectionActions({ text, context, threadId, link, providerID, on
     {readError ? <p role="alert" className="px-3 pb-2 text-sm text-destructive">{readError}</p> : null}
     {translation ? <section aria-label={t("selection.translation")} aria-live="polite" aria-busy={translation.status === "loading"}
       className="max-h-40 overflow-y-auto overscroll-contain border-t border-border px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words select-text">
-      <p role={translation.status === "error" ? "alert" : undefined}>{translation.status === "loading" ? t("selection.translating") : translation.text}</p>
+      <p role={translation.status === "error" ? "alert" : undefined}>{translation.status === "loading" && !translation.text ? t("selection.translating") : translation.text}</p>
     </section> : null}
   </>
 }

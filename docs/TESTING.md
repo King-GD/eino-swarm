@@ -12372,7 +12372,13 @@ English UI with Chinese, English word, phrase and sentence selections.
 The English test turns Translation on in Settings and double-clicks an
 answer heading with Read aloud enabled, without reloading the page. It
 also checks that a multiline bilingual note uses the full toolbar width and
-shows both examples at the desktop test size.
+shows the example at the desktop test size. Both PC cases verify SSE
+deltas and a terminal result. `TestSelectionTranslationStreamsChineseBeforeExplanation`
+blocks the model after its first preview. The paired phone test
+`TestPhoneSelectionTranslationSealedStream` does the same over the sealed link.
+The narrow phone browser case holds the English section until the Chinese
+preview is visible. Engine regressions cover malformed order, a single
+correction and early termination across the supported provider routes.
 The paired phone tests in
 `mobile/src/components/thread-screen-translation.test.tsx` and
 `mobile/e2e/selection-actions.spec.ts` change occurrences of the same word

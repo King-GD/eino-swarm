@@ -11,6 +11,7 @@ export const translationFailureEn = {
   "translation.cancelled": "Translation was cancelled.",
   "translation.login": "Sign in again to use translation.",
   "translation.model": "No translation model is available for this conversation. Check the model settings and access permissions.",
+  "translation.format": "The model did not return the Chinese translation followed by an English explanation. Retry or choose another model.",
   "translation.empty": "The model returned no usable translation. Retry or choose another model.",
   "translation.connection": "Could not reach the model service. Check its address and connection.",
   "translation.blocked": "A content filter blocked this translation. Select different text.",
@@ -36,6 +37,7 @@ export const translationFailureZh: Record<keyof typeof translationFailureEn, str
   "translation.cancelled": "翻译已取消。",
   "translation.login": "请重新登录后再翻译。",
   "translation.model": "当前会话没有可用的翻译模型，请检查模型设置和使用权限。",
+  "translation.format": "模型未按顺序返回中文译文和英文释义，请重试或更换翻译模型。",
   "translation.empty": "模型没有返回可用的译文，请重试或更换模型。",
   "translation.connection": "无法连接模型服务，请检查服务地址和网络连接。",
   "translation.blocked": "内容过滤器拦截了这次翻译，请重新选择文字。",
@@ -75,6 +77,7 @@ export function translationFailureMessage(
       if (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds <= 0) return t("translation.timeout")
       return t(reason === "first_byte" ? "translation.firstByte" : reason === "idle" ? "translation.idle" : "translation.deadline", { seconds })
     case "timeout": return t("translation.timeout")
+    case "format": return t("translation.format")
     case "empty": return t("translation.empty")
     case "connection": return t("translation.connection")
     case "blocked": return t("translation.blocked")

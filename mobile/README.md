@@ -258,11 +258,12 @@ When translation is enabled on the paired PC, **Translate** uses the phone's
 interface language and the PC's translation settings. A local chat uses the
 PC's signed-in Gateway translator unless the user chose a translation model.
 When signed out with no override, the PC uses the conversation model.
-In English, select Chinese to translate it into English. Select an English
-word, phrase or sentence to see its meaning in context in both languages,
-then other common meanings where applicable and bilingual examples. In
-Chinese, **翻译** translates English into Chinese, with contextual word
-meanings and examples or a full passage translation with optional notes.
+In the English interface, select Chinese to translate it into English.
+For English selections in either interface, the phone shows the Chinese
+translation as the PC receives it. A short English explanation follows
+the complete translation. Words or phrases may include a bilingual example.
+Older PCs can still return one result. Closing the panel or selecting
+another occurrence cancels the request and clears any partial text.
 If the actions wrap and no longer fit below the selection, the toolbar moves
 above the composer. Translate includes up to 240 characters on each side of the selection from
 the same paragraph to help distinguish meanings. Changing phone language

@@ -317,7 +317,7 @@ export function SelectionMenu({
     el.style.left = `${left}px`
     el.style.top = `${top}px`
     el.style.transform = place === "above" ? "translate(-50%, -100%)" : "translate(-50%, 0)"
-  }, [active, annotating, multiline, canAsk, canRead, translationMode, onGraphCorrection, t.locale, translation?.status])
+  }, [active, annotating, multiline, canAsk, canRead, translationMode, onGraphCorrection, t.locale, translation?.status, translation?.text])
 
   if (!active) return null
   const choose = (action: (text: string) => void) => {
@@ -364,7 +364,9 @@ export function SelectionMenu({
     setTranslation({ status: "loading", text: "" })
     void api.translateSelection(threadId, {
       text: translationText, context: active.context, translation_mode: translationMode,
-    }, controller.signal).then(
+    }, controller.signal, (text) => {
+      if (!controller.signal.aborted) setTranslation({ status: "loading", text })
+    }).then(
       (result) => {
         if (controller.signal.aborted) return
         if (!result.text.trim()) {
@@ -519,9 +521,10 @@ export function SelectionMenu({
               role="status"
               aria-live="polite"
               aria-label={t("selection.translation")}
+              aria-busy={translation.status === "loading"}
               className="max-h-[min(45vh,26rem)] w-md min-w-full max-w-full overflow-auto overscroll-contain border-t border-border px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere"
             >
-              {translation.status === "loading" ? t("selection.translating")
+              {translation.status === "loading" && !translation.text ? t("selection.translating")
                 : translation.status === "error" ? <span className="text-destructive">{translation.error}</span>
                 : translation.text}
             </div>

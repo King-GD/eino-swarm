@@ -2006,6 +2006,12 @@ inside the model picker. Refresh never silently replaces an explicit selection.
 `translate_selection` takes `thread_id`, `text`, optional `context` with
 `before` and `after` strings of up to 240 Unicode characters each, and optional
 `translation_mode` with the same values as the HTTP translation endpoint.
+With `translation_stream: true`, the PC can send `op: "translation_delta"`
+frames on that RPC ID before the ordinary reply. Each frame repeats the
+thread and mode and carries `translation_delta: {text, replace?}`. Append
+the visible text unless `replace` is true. The terminal response replaces
+the preview. An error clears it. Only the terminal response settles the RPC.
+Older phones omit the flag and older PCs can reply without previews.
 Unknown modes return `bad_request`. The response carries `translation` and
 echoes the requested nonempty `translation_mode`. A missing mode means legacy
 Chinese output. The phone prompts an update if the reply does not confirm
@@ -3241,20 +3247,30 @@ and can also end sooner at the provider boundary.
 ### `POST /api/threads/:id/translation` → `200`
 
 Send `{"text":"…","translation_mode":"bilingual","context":{"before":"…","after":"…"}}`.
-The optional `translation_mode` selects one of three fixed instructions.
+The optional `translation_mode` selects the output language.
 
 | Mode | Requested output |
 |---|---|
-| `zh`, empty or omitted | Translate English into Simplified Chinese. A word gets its contextual sense, other applicable meanings and bilingual examples. A longer selection gets a complete translation with optional notes. |
+| `zh`, empty or omitted | Translate English into Simplified Chinese. Streaming adds the English explanation described below. Legacy JSON requests retain Chinese notes and word senses. |
 | `en` | Translate the entire Chinese or mixed Chinese-English selection into natural English. |
-| `bilingual` | Explain English in context in plain English and Simplified Chinese. Interpret expressions as a unit. Give a full paraphrase and translation for sentences and passages, then other applicable meanings and bilingual examples. |
+| `bilingual` | Give the full Simplified Chinese translation first, followed by a brief English explanation in context. Include a bilingual example only when useful for a word or expression. |
 
 Unknown modes return `400 selection_translation_invalid` before model dispatch.
 The optional `context` contains the immediate neighbours of this occurrence. Either side may be
 omitted. Each side is limited to 240 Unicode characters independently of
 `text`. Exceeding either limit returns `400 selection_translation_too_long`.
 
-The response is `{"text":"…"}` with `Cache-Control: no-store`. The value is
+Send `Accept: text/event-stream` to receive `delta` events with
+`{"text":"…"}`. Append each fragment unless it includes `"replace": true`.
+A `done` event carries the full `{"text":"…"}`. Before the first preview,
+failures use normal HTTP errors. After it, an `error` event carries the
+same safe fields plus `status`. Discard previews on error or premature EOF.
+English selections with missing or misordered sections get at most one
+format correction within the shared 60-second budget. Only a complete
+result is accepted. The offline echo remains available for testing.
+
+Without SSE the response is `{"text":"…"}`. Both paths set
+`Cache-Control: no-store`. The value is
 plain text and may contain line breaks. The model uses the neighbouring
 fragments only to resolve the meaning of the highlighted text.
 The request writes no event, queued follow-up or Trace row. The model
@@ -3282,8 +3298,9 @@ reports the saved preference in PC metadata and phone model-policy replies. A th
 call is `429 selection_translation_busy`. An empty or tool-shaped model answer
 is `502 selection_translation_unavailable`. A timeout is `504
 selection_translation_timeout`. Those errors use a fixed message and do not
-include upstream text. Closing the request before it finishes writes no body.
-The answer is clipped at 12000 Unicode characters.
+include upstream text. Closing the request cancels generation.
+Streaming rejects answers over 12000 Unicode characters. Legacy JSON
+clips at that limit.
 
 Timeout and unavailable responses can include `translation_failure`. The
 outer status and code remain compatible with older clients. For example,
@@ -3292,7 +3309,7 @@ send response headers within the configured wait. The optional fields are
 
 - `reason` identifies `first_byte`, `idle`, `deadline` (the overall translation
   budget), `timeout` (unspecified stage), `connection`, `login`, `model`
-  (access or availability), `empty` (no usable text), `blocked` (confirmed
+  (access or availability), `empty` (no usable text), `format` (invalid bilingual sections), `blocked` (confirmed
   filter), `http` or `unknown`.
 - `seconds` gives the applicable budget for the first three reasons.
 - `http_status` gives the upstream HTTP error status for `http`. A bare 403

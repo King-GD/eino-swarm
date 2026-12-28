@@ -135,6 +135,24 @@ describe("bindError", () => {
 })
 
 describe("deliverResponse", () => {
+  it("keeps a translation pending until the terminal reply and ignores late frames", () => {
+    const pending = new Map<string, PendingWait>()
+    const resolve = vi.fn()
+    const onTranslationDelta = vi.fn()
+    const push = vi.fn()
+    pending.set("tr", { resolve, reject: vi.fn(), timer: 0, onTranslationDelta })
+    const frame = { v: 1, id: "tr", ok: true, op: "translation_delta", translation_delta: { text: "译文" } }
+    deliverResponse(pending, frame, push)
+    expect(resolve).not.toHaveBeenCalled()
+    const done = { v: 1, id: "tr", ok: true, translation: "译文" }
+    deliverResponse(pending, done, push)
+    deliverResponse(pending, frame, push)
+    deliverResponse(pending, { ...frame, id: "" }, push)
+    expect(onTranslationDelta).toHaveBeenCalledExactlyOnceWith(frame)
+    expect(resolve).toHaveBeenCalledExactlyOnceWith(done)
+    expect(push).not.toHaveBeenCalled()
+  })
+
   it("keeps a side chat waiter alive through deltas and drops late deltas before the task watch", () => {
     const pending = new Map<string, PendingWait>()
     const resolve = vi.fn()

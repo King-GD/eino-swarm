@@ -41,6 +41,8 @@ func DescribeTranslationFailure(err error) TranslationFailure {
 		return TranslationFailure{Reason: "login"}
 	case errors.Is(err, provider.ErrModelPolicy), errors.Is(err, provider.ErrAccountModelsUnavailable):
 		return TranslationFailure{Reason: "model"}
+	case errors.Is(err, errTranslationFormat):
+		return TranslationFailure{Reason: "format"}
 	case errors.Is(err, ErrSelectionTranslationUnavailable):
 		return TranslationFailure{Reason: "empty"}
 	case errors.As(err, &network):

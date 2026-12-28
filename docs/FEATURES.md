@@ -507,8 +507,8 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-181 Selection reading and translation
 
 - 目的：在 PC 和配对手机选区菜单中朗读、翻译文本或查看双语释义。使用者：桌面、Web 和配对手机用户。入口：选中可引用来源中的文字后出现的菜单；输入：已经稳定的选区；输出：朗读，或仍留在菜单里的译文；前置条件：朗读需要语音输出已启用且就绪，翻译需要已打开会话、选区符合当前语言规则，且 PC 已在「可选 AI 功能」启用翻译。网关来源必须协商到可用 `translation` 角色，使用该角色发布的 Chat Completions／Responses 协议和预置或显式模型；角色缺失、未知或不可用时隐藏入口并拒绝回退。独立 LOCAL provider 保持原有翻译能力。失败表现：朗读显示可重试错误，翻译在菜单内显示失败。两者都不加入引用，也不创建回合、事件或跟进。关联契约：`C-048`、`C-049`。实现证据：`frontend/src/components/app/selection-menu.tsx`、`frontend/src/lib/selection-language.ts`、`frontend/src/lib/speech-media.ts`、`internal/engine/selection_translation.go`、`internal/server/selection_translation.go`。验证：`frontend/src/components/app/selection-menu.test.tsx`、`frontend/src/lib/selection-language.test.ts`、`internal/engine/selection_translation_test.go`、`internal/server/selection_translation_http_test.go`、`internal/server/selection_translation_limit_test.go`。
-- 英文界面选中中文或中英混排文本时整段译成英文。选中英文时，按语境先用英文释义，再给出中文解释和判断依据，用常见搭配区分其他义项，并给出保留原句用法的中英例句。单词会标出原形和词性，短语按整体解释，句子或段落先给完整英文改述和中文翻译。配对手机按手机界面语言请求，旧电脑无法确认对应模式时提示更新。
-- 中文界面选中英文单词后，先解释它在句中的意思、词性和判断依据，再列其他常见义和中英例句。语境不足时提示不确定性。短语或句子先给完整译文，遇到容易误解的表达再补充要点。只在翻译时附带同段前后文，每侧最多 240 个字符。切换到另一处同形词会清除旧释义。实现见 `frontend/src/lib/selection-context.ts` 和 `internal/engine/selection_translation.go`。验证见 `internal/engine/selection_context_test.go`、`frontend/e2e/selection-translation.spec.ts` 和 `mobile/e2e/selection-actions.spec.ts`。
+- PC、Web 和配对手机在中英文界面选中英文时，菜单流式显示完整中文译文，再显示结合语境的英文释义。单词补充原形和词性，单词或短语按需给出中英例句。英文界面选中中文或中英混排时仍整段译成英文。手机按自己的界面语言请求，旧电脑未确认对应模式时提示更新。
+- 只在翻译时附带同段前后文，每侧最多 240 个字符。切换到另一处同形词会清除旧释义。实现见 `frontend/src/lib/selection-context.ts` 和 `internal/engine/selection_translation.go`。验证见 `internal/engine/selection_context_test.go`、`frontend/e2e/selection-translation.spec.ts` 和 `mobile/e2e/selection-actions.spec.ts`。
 
 ### F-182 Generate images in chat
 

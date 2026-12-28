@@ -11,15 +11,19 @@ import (
 
 // handleSelectionTranslation reuses the PC's model policy without recording a turn.
 func handleSelectionTranslation(ctx context.Context, eng *engine.Engine, req Request, path, sessionID string) Response {
+	return translateRequest(ctx, eng, req, path, sessionID, nil)
+}
+
+func translateRequest(ctx context.Context, eng *engine.Engine, req Request, path, sessionID string, preview func(engine.TranslationDelta)) Response {
 	if req.V != 0 && req.V != ProtocolV {
 		return fail(req.ID, path, sessionID, "bad_version", "unsupported protocol version")
 	}
 	if err := requireStartupReady(eng, OpTranslateSelection); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	text, err := eng.TranslateSelectionRequest(ctx, req.ThreadID, engine.SelectionTranslationInput{
+	text, err := eng.StreamSelectionTranslation(ctx, req.ThreadID, engine.SelectionTranslationInput{
 		Text: req.Text, Context: req.SelectionContext, Mode: req.TranslationMode,
-	})
+	}, preview)
 	if err != nil {
 		code := "selection_translation_unavailable"
 		switch {
@@ -56,7 +60,30 @@ func handleSelectionTranslation(ctx context.Context, eng *engine.Engine, req Req
 
 // One cancellable translation per link keeps model latency off the receive loop.
 func (p *LinkPump) startSelectionTranslation(req Request) {
-	p.startTranslationWith(req, handleSelectionTranslation)
+	if !req.TranslationStream {
+		p.startTranslationWith(req, handleSelectionTranslation)
+		return
+	}
+	p.startTranslationWith(req, func(ctx context.Context, eng *engine.Engine, req Request, path, session string) Response {
+		return translateRequest(ctx, eng, req, path, session, func(delta engine.TranslationDelta) {
+			p.translationMu.Lock()
+			defer p.translationMu.Unlock()
+			if p.translationClosed || ctx.Err() != nil {
+				return
+			}
+			if !p.workAllowed() {
+				p.translationCancel()
+				return
+			}
+			frame := okBase(req.ID, p.currentPath(), session)
+			frame.Op, frame.ThreadID, frame.TranslationMode = OpTranslationDelta, req.ThreadID, req.TranslationMode
+			frame.TranslationDelta = &delta
+			raw, _ := json.Marshal(frame)
+			if len(raw) > plaintextBudget() || p.writeReply(frame) != nil {
+				p.translationCancel()
+			}
+		})
+	})
 }
 
 func (p *LinkPump) startTranslationWith(req Request, translate func(context.Context, *engine.Engine, Request, string, string) Response) {
@@ -73,7 +100,11 @@ func (p *LinkPump) startTranslationWith(req Request, translate func(context.Cont
 		p.reply(fail(req.ID, p.currentPath(), p.sessionID, "selection_translation_busy", "A translation is already running."))
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	parent := p.linkContext
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	p.translationID, p.translationCancel = req.ID, cancel
 	p.translationWG.Add(1)
 	go func() {
@@ -83,8 +114,10 @@ func (p *LinkPump) startTranslationWith(req Request, translate func(context.Cont
 		p.translationMu.Lock()
 		defer p.translationMu.Unlock()
 		p.translationID, p.translationCancel = "", nil
-		if !p.translationClosed {
-			if ctx.Err() != nil {
+		if !p.translationClosed && parent.Err() == nil {
+			if !p.workAllowed() {
+				resp = fail(req.ID, p.currentPath(), p.sessionID, "login_required", "Sign in before using this install.")
+			} else if ctx.Err() != nil {
 				resp = fail(req.ID, p.currentPath(), p.sessionID, "selection_translation_cancelled", "The translation could not be completed.")
 			}
 			p.reply(resp)
