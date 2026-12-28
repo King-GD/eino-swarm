@@ -8,6 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- `make lint` warns at 900 lines and fails above 1000 for Go and TypeScript
+  files, including tests, before type-checking both apps.
+
 - **Device settings → Voice input** controls dictation on this phone. New
   and upgraded phones prefer their authorized Gateway even when a paired
   computer turns off dictation. Choose a computer to use its service instead.
