@@ -1588,6 +1588,15 @@ For an expanded completion window, the phone follows the same continuation
 until it has checked the previously loaded oldest timestamp/ID boundary, then
 reconciles that range atomically. Failed continuation preserves the window;
 concurrent More extensions survive. This uses the existing list/more fields.
+
+`more` with `{group:"attention", count_only:true}` returns `attention_count`
+including zero, with no rows or cursor. It counts distinct unarchived
+conversations with `completed_seq > read_completed_seq` across all pages,
+excluding running conversations and parked waits. It does not acknowledge
+results or change a watch. Older hosts that ignore `count_only` return the
+usual attention page. The phone follows its cursor to the end and counts
+idle unread IDs, keeping the previous count if a page fails.
+
 `read` `{thread_id, completed_seq}` confirms only the primary terminal event
 that was actually displayed and returns the updated `detail`; listing, open
 for recovery and `ready` do not acknowledge it. Invalid/future/worker-event

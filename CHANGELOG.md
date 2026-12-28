@@ -12,6 +12,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- The phone's PC tabs show each computer's completed unread task count.
+  PCs with unread results move to the front without switching the current
+  computer. Reading the results restores the usual tab order.
+
 - DuckDB previews show table and result totals on desktop, Web and paired
   phones. Run a read-only SQL query or WHERE clause and turn on **NULL rates**
   to see each displayed column's NULL count and share of the full result.

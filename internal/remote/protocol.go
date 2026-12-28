@@ -202,7 +202,8 @@ type Request struct {
 	Language speech.VoiceLanguage `json:"language,omitempty"`
 	// Group pages one inbox section. "recent" is conversations with no
 	// project. A project id pages that folder. Empty is the global idle page.
-	Group string `json:"group,omitempty"`
+	Group     string `json:"group,omitempty"`
+	CountOnly bool   `json:"count_only,omitempty"`
 	// FollowupID names one queued message for drop or steer.
 	FollowupID  string          `json:"followup_id,omitempty"`
 	Selection   *QueueSelection `json:"selection,omitempty"`
@@ -273,6 +274,7 @@ type Response struct {
 	InboxMembers      *[]InboxMember           `json:"inbox_members,omitempty"`
 	Running           []RunningView            `json:"running,omitempty"`
 	Attention         []ThreadView             `json:"attention,omitempty"`
+	AttentionCount    *int64                   `json:"attention_count,omitempty"`
 	AttentionMore     bool                     `json:"attention_more,omitempty"`
 	AttentionCursor   string                   `json:"attention_cursor,omitempty"`
 	More              bool                     `json:"more,omitempty"`

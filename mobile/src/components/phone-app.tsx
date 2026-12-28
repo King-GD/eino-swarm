@@ -65,6 +65,7 @@ import { useModelCatalog } from "@/lib/use-model-catalog"
 import { usePhoneSpeechSync } from "@/lib/phone-speech"
 import { usePcModeSwitch } from "@/lib/use-pc-mode-switch"
 import { useHostUpdate } from "@/lib/use-host-update"
+import { PCUnreadContext, usePCUnread } from "@/lib/pc-unread"
 import { orderSavedPCs } from "@/lib/phone-pcs"
 
 export function PhoneApp() {
@@ -179,6 +180,7 @@ export function PhoneApp() {
       setError(undefined)
       const next = readInbox(inboxRef.current, detail, viewRef.current, baseline)
       inboxRef.current = next
+      if (linkRef.current) observeInbox(linkRef.current, next, true)
       rosterFp.current = ""
       setAttention(next.attention)
       setThreads(inboxThreads(next))
@@ -227,6 +229,7 @@ export function PhoneApp() {
     const fp = rosterFingerprint(next.projects, merged, next.running, next.more, `${next.cursor}|${groupSig}`, next.attention, next.inboxRevision)
     takeHostName(resp)
     inboxRef.current = next
+    if (target) observeInbox(target, next)
     if (!append && fp === rosterFp.current) return
     rosterFp.current = fp
     if (next.inboxRevision) setInboxRevision(next.inboxRevision)
@@ -307,13 +310,15 @@ export function PhoneApp() {
     setPath(next?.path ?? "relay")
   }, [])
 
-  const { boot, recover, borrow, close: closeLink, detach: detachLink } = usePhoneLinkLifecycle({
+  const { boot, recover, borrow, connected, close: closeLink, detach: detachLink } = usePhoneLinkLifecycle({
     link: linkRef, authority: authorityRef, generation: bindGen, unlinking: unlinkingRef, retryTimer, recoverRef,
     allowsLink: account.allowsLink, install: installLink, attach: attachPush, firstList: consumeFirstList,
     onlineLink: saved => !saved.gatewayHostID || !accountRef.current.pcs ? undefined : accountRef.current.pcs.hosts.some(host => host.id === saved.gatewayHostID && host.online && host.enabled && saved.gatewayOrigin === accountRef.current.pcs?.origin),
     restore: async (next) => { const id = viewRef.current.threadId; if (id) await openThreadOn(next, id); else await consumeFirstList(next) },
     busy: setBusy, reconnecting: setReconnecting, error: setError, message: connectionError,
   })
+
+  const { badges, observeInbox } = usePCUnread(hosts, connected, view.detail ? null : link)
 
   usePhoneVisibility(() => {
     if (!loadSavedLink() || linkRef.current?.alive()) return
@@ -721,7 +726,7 @@ export function PhoneApp() {
   ) : null}
   </>
 
-  const withSharing = (screen: ReactNode) => <>{screen}
+  const withSharing = (screen: ReactNode) => <><PCUnreadContext.Provider value={badges}>{screen}</PCUnreadContext.Provider>
     {settingsOpen && !modelsOpen ? <PhoneSettingsSheet local={account.mode === "local"}
       signIn={account.welcomeSignIn} providers={personalProviders} onModels={() => setModelsOpen(true)}
       pcWeb={{ connected: Boolean(link?.alive()), status: webExecutionStatus }} /> : null}

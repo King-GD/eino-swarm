@@ -808,6 +808,10 @@ export class MockLink {
         })
       case OpMore:
         if (req.group === GROUP_ATTENTION) {
+          if (req.count_only) {
+            const count = this.host.listing().threads.filter(row => row.unread).length
+            return this.ok({ id, attention_count: count })
+          }
           const page = this.host.attentionPage(req.cursor)
           if (!page.attention_more) this.host.finishActiveUnreadAfterMore()
           return this.ok({ id, ...page })
@@ -988,8 +992,4 @@ export class MockLink {
   private ok(part: Partial<RemoteResponse>): RemoteResponse {
     return { v: PROTOCOL_V, id: "", ok: true, path: this.path, host: MOCK_HOST, ...part }
   }
-}
-
-export function mockLink(): MockLink {
-  return new MockLink()
 }

@@ -1,3 +1,4 @@
+import { readPCUnread } from "./pc-unread"
 import { afterEach, expect, it, vi } from "vitest"
 import { DeviceLink, HANDSHAKE_TIMEOUT_MS, openSaved, TICKET_PROTO } from "./client"
 import { bytesToB64url, bytesToHex, utf8 } from "./bytes"
@@ -29,7 +30,9 @@ class RelaySocket {
     } else if (frame.type === TYPE_DATA) {
       const session = this.sessions.get(key)!
       const request = JSON.parse(new TextDecoder().decode(session.open(frame.payload)))
-      const payload = session.seal(utf8(JSON.stringify({ v: PROTOCOL_V, id: request.id, ok: true, host: bytesToHex(host.pub), startup: "ready" })))
+      const attention_count = request.op === "more" && request.group === "attention" && request.count_only ? frame.sessionID[0] : undefined
+      const payload = session.seal(utf8(JSON.stringify({ v: PROTOCOL_V, id: request.id, ok: true,
+        host: bytesToHex(host.pub), startup: "ready", attention_count })))
       queueMicrotask(() => this.deliver(marshalFrame({ type: TYPE_DATA, src: host.pub, dst: frame.src, sessionID: frame.sessionID, payload })))
     }
   }
@@ -59,6 +62,8 @@ it("keeps legacy QR pairings connected on one Hub socket across repeated 15-seco
       const [ra, rb] = await Promise.all([a.rpc({ op: OpMeta }), b.rpc({ op: OpMeta })])
       expect(ra.host).toBe(bytesToHex(first.pub)); expect(rb.host).toBe(bytesToHex(second.pub))
     }
+    const signal = new AbortController().signal
+    expect(await Promise.all([readPCUnread(a, signal), readPCUnread(b, signal)])).toEqual([1, 2])
     expect(open).toHaveBeenCalledOnce()
     expect(disconnected).not.toHaveBeenCalled()
     b.close()
@@ -94,6 +99,8 @@ it("uses each account PC's own ticket on a binding-scoped relay", async () => {
     b = result
     expect(open.mock.calls.map(([, protocol]) => protocol)).toEqual([TICKET_PROTO + "ticket-a", TICKET_PROTO + "ticket-b"])
     expect((await b.rpc({ op: OpMeta })).host).toBe(bytesToHex(second.pub))
+    const signal = new AbortController().signal
+    expect(await Promise.all([readPCUnread(a, signal), readPCUnread(b, signal)])).toEqual([1, 2])
     b.close()
     expect((await a.rpc({ op: OpMeta })).host).toBe(bytesToHex(first.pub))
   } finally { a.close(); b?.close() }

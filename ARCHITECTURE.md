@@ -4202,6 +4202,15 @@ replies; failed refreshes preserve the window. Refresh snapshots compare complet
 identities across all loaded head, tail and attention rows, preserving newer
 results verified by a concurrent read reply (`C-007`).
 
+Phone PC tabs derive their count from the complete, reconciled inbox when
+available. `mobile/src/lib/pc-unread.ts` uses an independent read-only
+`more` request for incomplete windows and other connected PCs. It observes
+existing Pairlink transports without changing the selected link or watch.
+The store counts unarchived conversations above the read watermark, excluding
+engine-running IDs and pending thread wakes. A read acknowledgement invalidates
+a pending count. Results belong to the same live transport and pairing
+authority. Only the displayed PC tabs are reordered.
+
 ## Model generation lifecycle
 
 Retained Registry workers share a mutable accounting owner updated only on a

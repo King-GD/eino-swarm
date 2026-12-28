@@ -1,3 +1,4 @@
+import { readPCUnread } from "./pc-unread"
 import { describe, expect, it, vi } from "vitest"
 
 import {
@@ -526,6 +527,28 @@ async function admitLAN() {
 }
 
 describe("reliable LAN route", () => {
+  it("sends the same read-only badge query over direct and the acknowledged relay", async () => {
+    const pair = await admitLAN()
+    const query = { op: "more", group: "attention", count_only: true }
+    const signal = new AbortController().signal
+    try {
+      const direct = readPCUnread(pair.link, signal)
+      const sent = pair.native.sent.at(-1)!
+      expect(sent).toMatchObject(query)
+      pair.native.deliver({ v: 1, id: sent.id, ok: true, attention_count: 7 })
+      await expect(direct).resolves.toBe(7)
+      const retry = readPCUnread(pair.link, signal)
+      const id = pair.native.sent.at(-1)!.id
+      pair.native.drop()
+      const [fence] = pair.readRelay()
+      pair.replyRelay(control({ type: "fallback_ready", nonce: fence.lan?.nonce }, fence.id))
+      expect(pair.readRelay()).toMatchObject([{ ...query, id }])
+      pair.replyRelay({ v: 1, id, ok: true, attention_count: 0 })
+      await expect(retry).resolves.toBe(0)
+      expect(pair.link.path).toBe("relay")
+    } finally { pair.link.close() }
+  })
+
   it("reports failed LAN attachment to the owning hub without waiting for telemetry", async () => {
     const post = vi.fn(async (_url: string, _init: RequestInit) => { throw Error("unreachable") })
     vi.stubGlobal("fetch", post)

@@ -94,12 +94,16 @@ it("sharing borrows the authorized connection without moving the visible thread"
   vi.mocked(openLink).mockResolvedValueOnce(a).mockResolvedValueOnce(b)
   const view = renderHook(() => usePhoneLinkLifecycle(options))
   await waitFor(() => expect(options.link.current).toBe(a))
+  expect(view.result.current.connected(first)).toBe(a)
+  expect(view.result.current.connected(second)).toBe(b)
+  expect(view.result.current.connected({ ...second, ticket: "changed" })).toBeUndefined()
   expect(await view.result.current.borrow(first)).toBe(a)
   expect(await view.result.current.borrow(second)).toBe(b)
   expect(options.link.current).toBe(a)
   expect(openLink).toHaveBeenCalledTimes(2)
   options.allowsLink = saved => saved.fingerprint === first.fingerprint
   view.rerender()
+  expect(view.result.current.connected(second)).toBeUndefined()
   await expect(view.result.current.borrow(second)).rejects.toThrow()
   expect(options.link.current).toBe(a)
   const borrow = view.result.current.borrow

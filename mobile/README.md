@@ -1269,6 +1269,18 @@ Chat shows the host turn's HTTP status and concrete API rejection or response-de
 
 ### Completed unread tasks
 
+Each PC tab shows how many conversations have a completed result you haven't
+read. Multiple results in one conversation count once. Running conversations,
+questions awaiting your answer and scheduled waits stay out of the count.
+The count covers all pages and ignores the search filter.
+
+While the phone app is visible, other connected PCs refresh about every two
+seconds over their own direct or relayed connection. PCs with results move
+ahead of the others, preserving the usual order within each group. The Chat
+tab and current selection stay in place. Reading a result on the phone or PC
+updates the count. At zero the badge disappears and the tab returns to the
+usual order. A failed refresh keeps the last known count for that pairing.
+
 The inbox keeps completed unread PC tasks above project folders until you tap
 and view their result. The static completion mark differs from the running
 pulse; these rows do not start or resume a task. Automatic session recovery,
