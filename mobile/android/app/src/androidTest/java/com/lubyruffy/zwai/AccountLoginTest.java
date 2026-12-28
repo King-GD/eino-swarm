@@ -58,12 +58,60 @@ public class AccountLoginTest {
         @Override protected void failed(Throwable failure, Description description) {
             if (evidence == null) return;
             try {
-                write("failure-fixture-state.json", state().toString(2));
+                if (origin != null) write("failure-fixture-state.json", state().toString(2));
                 if (secretOnScreen) write("failure-phase.json", "{\"secret_screen_capture_omitted\":true}");
                 else if (!new File(evidence, "failure.png").exists()) save("failure");
             } catch (Exception | AssertionError observation) { failure.addSuppressed(observation); }
         }
     };
+
+    @Test
+    public void deviceSettingsBackKeepsTheLocalChoice() throws Exception {
+        beginEvidence("native-device-settings");
+        launch();
+        waitFor("Sign in");
+        JSONArray controls = dom().getJSONArray("entries");
+        JSONObject portrait = null;
+        for (int i = 0; i < controls.length(); i++) {
+            JSONObject entry = controls.getJSONObject(i);
+            if ("button".equals(entry.getString("role")) && "User center".equals(entry.getString("label"))) portrait = entry;
+        }
+        assertNotNull(portrait);
+        touch(portrait); touch(portrait); touch(portrait);
+        click("Close");
+        click("Other ways");
+        click("Device settings");
+        captureChatTab(false);
+        assertSelect("Interface language", "en");
+        click("Models");
+        waitFor("Base URL");
+        assertTrue(ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
+        waitFor("Show Chat tab");
+        assertFalse(activity.isFinishing());
+        assertFalse(present("Base URL"));
+        click("Show Chat tab");
+        assertTrue(ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
+        waitFor("Other ways");
+        assertFalse(activity.isFinishing());
+        assertFalse(present("Show Chat tab"));
+        click("Device settings");
+        captureChatTab(true);
+        click("Close");
+    }
+
+    private void captureChatTab(boolean enabled) throws Exception {
+        waitFor("Show Chat tab");
+        // Read the rendered ARIA state. WebView exposes a virtual Switch
+        // without a reliable checkable flag in the system accessibility tree.
+        String checked = dom().getString("chat_tab");
+        assertEquals(Boolean.toString(enabled), checked);
+        nativeActions.put(new JSONObject().put("action", "observe_chat_tab").put("checked", checked));
+        // Idle and DOM readback can precede the compositor. Allow the
+        // sheet to paint before capturing the screenshot and recheck it.
+        SystemClock.sleep(1500);
+        assertEquals(checked, dom().getString("chat_tab"));
+        save(enabled ? "chat-enabled" : "chat-hidden");
+    }
 
     @Test
     public void preparePreviousAnonymousAndPersonalData() throws Exception {
@@ -99,9 +147,10 @@ public class AccountLoginTest {
         waitFor("Device authorized. Return to zwai."); foreground();
         waitFor("Waiting for a computer");
         assertFalse("The waiting PC surface has no composer", present("Message"));
-        waitFor("Chat");
+        assertFalse("Chat starts hidden on a fresh phone", present("Chat"));
         assertEquals(0, count("model_calls"));
         save("01-signed-in-account-waits-for-computer");
+        enableChatTab();
         click("Native test account"); click("Native test account"); click("Native test account");
         click("Close");
         waitFor("Message");
@@ -155,10 +204,10 @@ public class AccountLoginTest {
             if (upgraded) {
                 waitContaining("Native PC conversation");
                 assertEquals("Upgrade reconnects the saved ticket without redeeming another QR", 1, state().getJSONObject("counts").optInt("anonymous_origin_redeem"));
-                click("Menu"); click("Models");
+                click("Menu"); click("Device settings"); click("Models");
                 waitContaining("Native personal");
                 save("01-upgrade-preserved-personal-provider");
-                click("Close"); click("Menu"); click("User center");
+                click("Close"); click("Close"); click("Menu"); click("User center");
             } else {
                 waitFor("Sign in");
                 assertFalse("Fresh launch must not require a server URL", present("Server address"));
@@ -221,6 +270,7 @@ public class AccountLoginTest {
             foreground();
             waitFor("Your computers");
             if (present("Close")) click("Close");
+            enableChatTab();
             openAccountChatFromPCWait();
             waitFor("Could not load server models. Refresh to try again.");
             assertFalse("A refused catalog cannot enable the phone composer", domEntry("Message").getBoolean("enabled"));
@@ -329,11 +379,14 @@ public class AccountLoginTest {
         launch();
         waitContaining("Native PC conversation");
         control("review=approved&model=tools&web=normal&pc=hide");
+        click("Menu"); click("Device settings"); click("Show Chat tab"); click("Close");
         click("Menu"); click("User center");
         click("Sign in");
         waitBrowser("Sign in to test gateway"); click("Sign in to test gateway");
         waitBrowser("Authorize test device"); click("Authorize test device");
         waitFor("Device authorized. Return to zwai."); foreground();
+        waitFor("Sign out");
+        click("Device settings");
         waitFor("Phone chat Web tools");
         assertSelect("Phone chat Web tools", "auto");
         assertSelect("PC conversation Web tools", "inherit");
@@ -384,7 +437,7 @@ public class AccountLoginTest {
         waitContaining("Cloud Web tool access is unavailable");
         save("04-cloud-permission-denied");
         int beforeOff = count("web_search");
-        click("User center");
+        click("User center"); click("Device settings");
         choose("Phone chat Web tools", "Off: ordinary model chat", "off");
         assertSelect("PC conversation Web tools", "inherit");
         click("Close");
@@ -395,7 +448,7 @@ public class AccountLoginTest {
         witnessTranscriptTail("Native ordinary answer", "off-answer-visibility");
         save("05-off-recovers-same-personal-chat");
 
-        click("User center");
+        click("User center"); click("Device settings");
         choose("Phone chat Web tools", "Cloud server", "cloud");
         click("Close");
         control("web=stall");
@@ -412,22 +465,23 @@ public class AccountLoginTest {
             .put("web_cancelled", count("web_cancelled")).put("web_completed", count("web_completed")).toString(2));
         save("07-cloud-tool-stopped");
         control("web=normal&pc=show");
-        click("User center");
+        click("User center"); click("Device settings");
         assertSelect("Phone chat Web tools", "cloud");
         assertSelect("PC conversation Web tools", "inherit");
-        click("Refresh account");
+        click("Close"); click("User center"); click("Refresh account");
         click("Connect Native PC");
         waitFor("Open Native PC conversation");
         assertNoInlineWebRouting();
-        click("Menu");
-        click("User center");
+        click("Menu"); click("Device settings");
+        waitFor("PC conversation Web tools");
         waitContaining("Next turn Web tools: Follow PC (last refreshed) · Run on this PC");
         save("08-PC-route-in-user-center");
         click("Close");
         click("Open Native PC conversation");
         waitFor("User center");
         assertNoInlineWebRouting();
-        click("User center");
+        click("User center"); click("Device settings");
+        waitFor("PC conversation Web tools");
         waitContaining("Next turn Web tools: Follow PC (last refreshed) · Run on this PC");
         click("Close");
         send("Native PC follows its own Web tools");
@@ -538,6 +592,10 @@ public class AccountLoginTest {
     private void beginCase(String name) throws Exception {
         origin = InstrumentationRegistry.getArguments().getString("fixture_origin", "");
         assertTrue("Only the owned loopback fixture is permitted", origin.matches("http://127\\.0\\.0\\.1:[0-9]+"));
+        beginEvidence(name);
+    }
+
+    private void beginEvidence(String name) throws Exception {
         evidence = new File(instrumentation.getTargetContext().getExternalFilesDir(null), name);
         assertTrue(evidence.isDirectory() || evidence.mkdirs());
         Bundle identity = new Bundle(); identity.putString("evidence_directory", evidence.getAbsolutePath()); instrumentation.sendStatus(2, identity);
@@ -669,6 +727,15 @@ public class AccountLoginTest {
         MotionEvent finish = MotionEvent.obtain(at, at + 270, MotionEvent.ACTION_UP, x, end, 0); finish.setSource(InputDevice.SOURCE_TOUCHSCREEN); assertTrue(ui.injectInputEvent(finish, true)); finish.recycle();
         nativeActions.put(new JSONObject().put("action", "native_transcript_swipe").put("start_y", cssStart).put("end_y", cssEnd));
         SystemClock.sleep(150);
+    }
+
+    private void enableChatTab() throws Exception {
+        waitFor("Waiting for a computer");
+        click("Menu");
+        click("Device settings");
+        click("Show Chat tab");
+        click("Close");
+        waitFor("Chat");
     }
 
     private void openAccountChatFromPCWait() throws Exception {
@@ -867,7 +934,7 @@ public class AccountLoginTest {
     /** Read-only observations compensate for API33's stale virtual AX subtree.
      * No storage, auth state, browser transition, fetch or DOM mutation occurs here. */
     private JSONObject dom() throws Exception {
-        String script = "JSON.stringify((()=>{const tidy=s=>(s||'').replace(/\\s+/g,' ').trim();const transcript=document.querySelector('[data-testid=transcript]'),t=transcript?.getBoundingClientRect(),composer=document.querySelector('textarea[aria-label=Message]')?.closest('form'),composerTop=composer?.getBoundingClientRect().top??innerHeight;return {width:innerWidth,height:innerHeight,composer_top:composerTop,transcript_geometry:t?{x:t.x,y:t.y,width:t.width,height:t.height,bottom:Math.min(t.bottom,composerTop),scroll_top:transcript.scrollTop,scroll_height:transcript.scrollHeight,client_height:transcript.clientHeight}:null,model_dialog_open:!!document.querySelector('[role=dialog][aria-label=Model]'),composer_model:tidy(document.querySelector('button[aria-label=Model]')?.textContent),web_routing_visible:[...document.querySelectorAll('[data-testid=direct-model-source],[data-testid=direct-web-status],[data-testid=pc-web-status]')].some(e=>!e.closest('[inert],[aria-hidden=true]')&&e.getClientRects().length>0),entries:[...document.querySelectorAll('button,input,textarea,select,label,h1,h2,p,span,[role=status],[role=alert]')].flatMap(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),x=r.x+r.width/2,y=r.y+r.height/2;if(!r.width||!r.height||s.visibility==='hidden'||s.display==='none'||e.closest('[inert],[aria-hidden=true]'))return [];return [{label:e.getAttribute('aria-label')||e.labels?.[0]?.innerText||e.placeholder||tidy(e.innerText),role:e.getAttribute('role')||e.tagName.toLowerCase(),in_model_dialog:e.closest('[role=dialog]')?.getAttribute('aria-label')==='Model',model_source:e.getAttribute('role')==='radio'?tidy(e.parentElement?.querySelector('h3')?.textContent):'',hit:e.contains(document.elementFromPoint(x,y)),in_transcript:!!e.closest('[data-testid=transcript]'),unobscured:e.contains(document.elementFromPoint(x,y))&&(!e.closest('[data-testid=transcript]')||(t&&r.top>=t.top&&r.bottom<=Math.min(t.bottom,composerTop))),editable:e.matches('input,textarea'),control:e.matches('input,textarea,select'),enabled:!e.disabled,visible:x>=0&&y>=0&&x<innerWidth&&y<innerHeight,x:r.x,y:r.y,width:r.width,height:r.height,value:e.type==='password'?'':e.matches('input,textarea,select')?e.value:'',password_present:e.type==='password'&&Boolean(e.value)}];})};})())";
+        String script = "JSON.stringify((()=>{const tidy=s=>(s||'').replace(/\\s+/g,' ').trim();const transcript=document.querySelector('[data-testid=transcript]'),t=transcript?.getBoundingClientRect(),composer=document.querySelector('textarea[aria-label=Message]')?.closest('form'),composerTop=composer?.getBoundingClientRect().top??innerHeight;return {chat_tab:document.getElementById('device-chat-tab')?.getAttribute('aria-checked'),width:innerWidth,height:innerHeight,composer_top:composerTop,transcript_geometry:t?{x:t.x,y:t.y,width:t.width,height:t.height,bottom:Math.min(t.bottom,composerTop),scroll_top:transcript.scrollTop,scroll_height:transcript.scrollHeight,client_height:transcript.clientHeight}:null,model_dialog_open:!!document.querySelector('[role=dialog][aria-label=Model]'),composer_model:tidy(document.querySelector('button[aria-label=Model]')?.textContent),web_routing_visible:[...document.querySelectorAll('[data-testid=direct-model-source],[data-testid=direct-web-status],[data-testid=pc-web-status]')].some(e=>!e.closest('[inert],[aria-hidden=true]')&&e.getClientRects().length>0),entries:[...document.querySelectorAll('button,input,textarea,select,label,h1,h2,p,span,[role=status],[role=alert]')].flatMap(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),x=r.x+r.width/2,y=r.y+r.height/2;if(!r.width||!r.height||s.visibility==='hidden'||s.display==='none'||e.closest('[inert],[aria-hidden=true]'))return [];return [{label:e.getAttribute('aria-label')||e.labels?.[0]?.innerText||e.placeholder||tidy(e.innerText),role:e.getAttribute('role')||e.tagName.toLowerCase(),in_model_dialog:e.closest('[role=dialog]')?.getAttribute('aria-label')==='Model',model_source:e.getAttribute('role')==='radio'?tidy(e.parentElement?.querySelector('h3')?.textContent):'',hit:e.contains(document.elementFromPoint(x,y)),in_transcript:!!e.closest('[data-testid=transcript]'),unobscured:e.contains(document.elementFromPoint(x,y))&&(!e.closest('[data-testid=transcript]')||(t&&r.top>=t.top&&r.bottom<=Math.min(t.bottom,composerTop))),editable:e.matches('input,textarea'),control:e.matches('input,textarea,select'),enabled:!e.disabled,visible:x>=0&&y>=0&&x<innerWidth&&y<innerHeight,x:r.x,y:r.y,width:r.width,height:r.height,value:e.type==='password'?'':e.matches('input,textarea,select')?e.value:'',password_present:e.type==='password'&&Boolean(e.value)}];})};})())";
         CountDownLatch ready = new CountDownLatch(1); AtomicReference<String> value = new AtomicReference<>();
         instrumentation.runOnMainSync(() -> activity.getBridge().getWebView().evaluateJavascript(script, result -> { value.set(result); ready.countDown(); }));
         assertTrue("Read-only packaged DOM observation must return", ready.await(5, TimeUnit.SECONDS));

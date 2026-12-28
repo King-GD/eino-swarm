@@ -33,7 +33,6 @@ function harness(complete: typeof streamCompletion = async (input) => {
       onSelectHost={vi.fn()}
       onAddHost={vi.fn()}
       onUnlink={vi.fn()}
-      onModels={vi.fn()}
       complete={complete}
     />,
   )
@@ -89,7 +88,6 @@ describe("DirectChatScreen", () => {
         onSelectHost={vi.fn()}
         onAddHost={vi.fn()}
         onUnlink={vi.fn()}
-        onModels={vi.fn()}
       />,
     )
     fireEvent.focus(screen.getByLabelText(t("thread.message")))
@@ -103,7 +101,6 @@ describe("DirectChatScreen", () => {
         onSelectHost={vi.fn()}
         onAddHost={vi.fn()}
         onUnlink={vi.fn()}
-        onModels={vi.fn()}
       />,
     )
     fireEvent.focus(screen.getByLabelText(t("thread.message")))
@@ -129,7 +126,6 @@ describe("DirectChatScreen", () => {
         onSelectHost={vi.fn()}
         onAddHost={vi.fn()}
         onUnlink={vi.fn()}
-        onModels={vi.fn()}
         complete={async (input) => {
           input.onDelta({ text: "pong", reasoning: "" })
         }}
@@ -147,7 +143,6 @@ describe("DirectChatScreen", () => {
         onSelectHost={vi.fn()}
         onAddHost={vi.fn()}
         onUnlink={vi.fn()}
-        onModels={vi.fn()}
         complete={async (input) => {
           input.onDelta({ text: "pong", reasoning: "" })
         }}
@@ -189,7 +184,6 @@ describe("DirectChatScreen", () => {
         onSelectHost={vi.fn()}
         onAddHost={vi.fn()}
         onUnlink={vi.fn()}
-        onModels={vi.fn()}
         complete={complete}
       />
     )

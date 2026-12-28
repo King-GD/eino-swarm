@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { App } from "@/app"
 import type { useGatewayAccount } from "@/lib/use-gateway-account"
@@ -92,12 +92,112 @@ describe("the signed-in start page", () => {
     expect(screen.getByLabelText(t("scan.uri"))).toBeVisible()
   })
 
+  it("opts into direct Chat on this phone and returns to waiting when disabled", async () => {
+    signedIn({ hosts: [] })
+    const showSettings = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Menu" }))
+      fireEvent.click(screen.getByRole("menuitem", { name: "Device settings" }))
+      return screen.getByRole("switch", { name: "Show Chat tab" })
+    }
+    const back = () => {
+      let handled: boolean | undefined
+      act(() => { handled = window.__zwaiAndroidBack?.() })
+      return handled
+    }
+    const first = render(<App />)
+    await screen.findByTestId("pc-wait")
+    expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument()
+    const toggle = showSettings()
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    expect(toggle).toBeChecked()
+    expect(back()).toBe(true)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(back()).toBe(false)
+    expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "false")
+    first.unmount()
+    render(<App />)
+    fireEvent.click(await screen.findByRole("tab", { name: "Chat" }))
+    expect(screen.getByLabelText("Message")).toBeVisible()
+    fireEvent.click(showSettings())
+    expect(back()).toBe(true)
+    expect(screen.getByTestId("pc-wait")).toBeVisible()
+    expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Message")).not.toBeInTheDocument()
+    expect(mocks.account.connectHost).not.toHaveBeenCalled()
+  })
+
+  it("does not enable Chat when the saved choice is invalid or the device cannot persist it", async () => {
+    signedIn({ hosts: [] })
+    localStorage.setItem("zwai.phone.showChatTab", "unknown")
+    render(<App />)
+    await screen.findByTestId("pc-wait")
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Device settings" }))
+    const toggle = screen.getByRole("switch", { name: "Show Chat tab" })
+    const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("storage full") })
+    try {
+      const language = screen.getByRole("combobox", { name: "Interface language" })
+      fireEvent.change(language, { target: { value: "zh" } })
+      expect(language).toHaveValue("en")
+      expect(screen.getByRole("alert")).toHaveTextContent(t("device.failed"))
+      fireEvent.click(toggle)
+      expect(toggle).not.toBeChecked()
+      expect(screen.getByRole("alert")).toHaveTextContent(t("device.failed"))
+    } finally { write.mockRestore() }
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument()
+  })
+
   it("keeps alternate configuration out of the gateway waiting page", async () => {
     signedIn({ hosts: [pc("pc-online", "Work PC")], freshLogin: false })
     render(<App />)
     await screen.findByTestId("pc-wait")
-    expect(screen.getByRole("tab", { name: "Chat" })).toBeVisible()
+    expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Connect Work PC" })).toBeVisible()
     expect(screen.queryByRole("button", { name: t("welcome.other") })).not.toBeInTheDocument()
+  })
+})
+
+describe("Device settings", () => {
+  it("moves LOCAL preferences into one sheet and returns from Models before dismissing it", async () => {
+    localStorage.setItem("zwai.phone.mode", "local")
+    signedIn({ hosts: [] })
+    render(<App />)
+    fireEvent.click(await screen.findByRole("button", { name: "Other ways" }))
+    fireEvent.click(screen.getByRole("button", { name: "Device settings" }))
+    const panel = () => within(screen.getByRole("dialog", { name: "Device settings" }))
+    expect(panel().getByLabelText("Phone chat Web tools")).toHaveValue("auto")
+    expect(panel().getByLabelText("PC conversation Web tools")).toHaveValue("inherit")
+    fireEvent.click(panel().getByText("Personal speech"))
+    fireEvent.change(panel().getByLabelText("Chinese voice"), { target: { value: "selected" } })
+    expect(JSON.parse(localStorage.getItem("zwai.phone.localSpeech")!).output.voice_zh).toBe("selected")
+    fireEvent.click(panel().getByRole("button", { name: "Models" }))
+    expect(screen.getByTestId("provider-sheet")).toBeVisible()
+    expect(screen.queryByLabelText("Chinese voice")).not.toBeInTheDocument()
+    const back = () => { let handled = false; act(() => { handled = Boolean(window.__zwaiAndroidBack?.()) }); return handled }
+    expect(back()).toBe(true)
+    expect(panel().getByLabelText("Chinese voice")).toHaveValue("selected")
+    expect(back()).toBe(true)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(back()).toBe(false)
+  })
+
+  it("keeps personal options out of Account and changes the language in place", async () => {
+    signedIn({ hosts: [] })
+    render(<App />)
+    fireEvent.click(await screen.findByRole("button", { name: "Menu" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Device settings" }))
+    const sheet = screen.getByRole("dialog", { name: "Device settings" })
+    expect(within(sheet).queryByRole("button", { name: "Models" })).not.toBeInTheDocument()
+    expect(within(sheet).queryByText("Personal speech")).not.toBeInTheDocument()
+    expect(within(sheet).queryByLabelText("Phone chat Web tools")).not.toBeInTheDocument()
+    fireEvent.change(within(sheet).getByLabelText("Interface language"), { target: { value: "zh" } })
+    expect(sheet).toHaveAccessibleName("本机设置")
+    expect(localStorage.getItem("zwai.phone.locale")).toBe("zh")
+    fireEvent.click(within(sheet).getByRole("button", { name: "关闭" }))
+    expect(screen.getByRole("button", { name: "菜单" })).toBeVisible()
+    expect(screen.getByTestId("pc-wait")).toHaveTextContent(t("pcWait.title"))
+    expect(mocks.account.connectHost).not.toHaveBeenCalled()
   })
 })

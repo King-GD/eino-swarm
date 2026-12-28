@@ -1,3 +1,4 @@
+import { PhoneSettingsButton } from "./phone-settings"
 import { useEffect, useRef, useState } from "react"
 import { X } from "lucide-react"
 import { AccountPcList } from "@/components/account-pc-list"
@@ -8,11 +9,8 @@ import type { DirectProvider } from "@/lib/direct-provider"
 import { AccountPortrait } from "@/components/account-portrait"
 import { t } from "@/lib/i18n"
 import { gatewayUserDisplayName } from "@/lib/gateway-names"
-import { WebExecutionSettings } from "@/components/web-execution-settings"
-import type { PcWebSnapshot } from "@/components/pc-web-execution-status"
-import { SpeechStatus } from "@/components/speech-status"
 
-export function GatewayAccountScreen({ account, providers, modelBusy, modelError, pcWeb, onClose, onConnect, onRefresh, onOtherWays, onToggleMode, modeBusy, modeError, pcRequired=false }: {
+export function GatewayAccountScreen({ account, providers, modelBusy, modelError, onClose, onConnect, onRefresh, onOtherWays, onToggleMode, modeBusy, modeError, pcRequired=false }: {
   modeBusy?: boolean
   modeError?: string
   pcRequired?: boolean
@@ -21,7 +19,6 @@ export function GatewayAccountScreen({ account, providers, modelBusy, modelError
   providers: DirectProvider[]
   modelBusy: boolean
   modelError: boolean
-  pcWeb?: PcWebSnapshot
   onClose?: () => void
   /** Present on the signed-in start page, where pairing by QR and a model
    *  service of one's own are the secondary ways in. */
@@ -71,8 +68,7 @@ export function GatewayAccountScreen({ account, providers, modelBusy, modelError
         {modeBusy ? <p role="status" className="text-sm text-muted-foreground">{t("account.mode.switching")}</p> : null}
         {modeError ? <p role="alert" className="text-sm text-destructive">{modeError}</p> : null}
         <GatewaySignIn account={signIn} />
-        {authorized && !pcRequired ? <WebExecutionSettings pcWeb={pcWeb} /> : null}
-        {!waiting && (!pcRequired || (authorized && onClose)) ? <SpeechStatus gatewayOnly={pcRequired} /> : null}
+        {onClose && !waiting ? <PhoneSettingsButton onLeave={onClose} /> : null}
         {authorized && account.bootstrap?.capability_status !== "ready" ? <p role="status" className="text-sm text-muted-foreground">{t("account.capabilitiesUnknown")}</p> : null}
         {authorized ? <>
           {!pcRequired && (providers.length > 0 || modelBusy || modelError) ? <section className="flex flex-col gap-2">
@@ -99,6 +95,7 @@ export function GatewayAccountScreen({ account, providers, modelBusy, modelError
             {otherWays ? <div id="account-other-ways" className="flex flex-col gap-2">
               <p className="text-xs text-muted-foreground">{t("welcome.otherHint")}</p>
               <Button variant="outline" onClick={onOtherWays.scan}>{t("home.addHost")}</Button>
+              <PhoneSettingsButton />
               <Button variant="outline" onClick={onOtherWays.addModel}>{t("chat.connect")}</Button>
             </div> : null}
           </section> : null}

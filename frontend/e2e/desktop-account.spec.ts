@@ -1,3 +1,5 @@
+import { once } from "node:events"
+import { createServer } from "node:http"
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
 
 import type { RemoteStatus } from "../src/lib/types"
@@ -210,6 +212,56 @@ test("an authorized PC with the connection off is not described as waiting", asy
   expect(saves[0]).toMatchObject({ remote: { enabled: true, hub_url: hub, auth_mode: "account" } })
   expect(account.starts).toEqual([])
   await expect(panel.getByText("Authorized. Waiting for this PC to connect to the hub.")).toBeVisible()
+})
+
+test("cancelling a replacement restores the original account and allows sign-out", async ({ page, request }) => {
+  // Exercise the actual engine's login, cancel and logout endpoints.
+  const original = (await (await request.get("/api/settings")).json()).settings.remote
+  let origin = "", starts = 0, logouts = 0
+  const gateway = createServer((req, res) => {
+    req.resume()
+    const reply = (data: unknown, status = 200) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify({ data }))
+    if (req.url === "/admin/api/v1/auth/desktop/start") {
+      starts++
+      reply({ device_code: "d".repeat(64), user_code: "PUBLIC", verification_uri: origin + "/login?desktop_code=PUBLIC",
+        expires_at: new Date(Date.now() + 300_000).toISOString(), interval: 5 }, 201)
+    } else if (req.url === "/admin/api/v1/auth/desktop/poll") {
+      reply(starts === 1 ? { status: "authorized", host_id: "a".repeat(32), user: { id: "b".repeat(32), username: "original-user" } }
+        : { status: "authorization_pending" })
+    } else if (req.url === "/admin/api/v1/auth/desktop/logout") {
+      logouts++
+      reply({ logged_out: true })
+    } else res.writeHead(404).end()
+  })
+  gateway.listen(0, "127.0.0.1")
+  await once(gateway, "listening")
+  try {
+    const address = gateway.address()
+    if (!address || typeof address === "string") throw new Error("Missing test gateway address")
+    origin = `http://127.0.0.1:${address.port}`
+    const remote = { ...original, enabled: true, auth_mode: "account", hub_url: origin }
+    expect((await request.put("/api/settings", { data: { remote } })).ok()).toBeTruthy()
+    await page.goto("/")
+    const menu = await accountMenu(page)
+    await menu.getByRole("menuitem", { name: "Sign in", exact: true }).click()
+    const panel = page.getByTestId("desktop-account-dialog")
+    const signOut = panel.getByRole("button", { name: "Sign out", exact: true })
+    await expect(signOut).toBeEnabled()
+    await panel.getByRole("button", { name: "Reconnect as a new device" }).click()
+    await page.getByRole("button", { name: "Confirm reconnect" }).click()
+    await expect(panel.getByText("PUBLIC", { exact: true })).toBeVisible()
+    await expect(signOut).toHaveCount(0)
+    await panel.getByRole("button", { name: "Cancel sign-in" }).click()
+    await expect(panel.getByText("Account: original-user", { exact: true })).toBeVisible()
+    await expect(signOut).toBeEnabled()
+    expect(logouts).toBe(0)
+    await signOut.click()
+    await expect(panel.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled()
+    expect(logouts).toBe(2) // The active and staged credentials are both revoked.
+  } finally {
+    gateway.close()
+    expect((await request.put("/api/settings", { data: { remote: original } })).ok()).toBeTruthy()
+  }
 })
 
 test("logout failure retains identity and successful logout keeps local conversations", async ({ page, request }) => {

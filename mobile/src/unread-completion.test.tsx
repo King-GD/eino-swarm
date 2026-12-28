@@ -87,6 +87,27 @@ describe("completed task attention", () => {
     await waitFor(() => expect(viewing()).toEqual([["current-watch", true], ["current-watch", false], ["current-watch", true]]))
   })
 
+  it("does not acknowledge completions behind User center or Device settings", async () => {
+    const host = fixture({ last: true, watchId: "settings-watch" })
+    const watching = () => host.calls.filter(r => r.op === OpWatchVisibility).map(r => r.viewing)
+    const complete = (seq: number) => act(async () => host.link.onPush?.({ v: 1, id: "", ok: true,
+      op: "event", thread_id: "done-thread", event: { thread_id: "done-thread", seq, kind: "done",
+        agent_id: "manager", text: "", created_at: "" } }))
+    render(<App />)
+    await screen.findByTestId("transcript")
+    await waitFor(() => expect(watching()).toEqual([true]))
+    fireEvent.click(screen.getByRole("button", { name: "User center" }))
+    await complete(13)
+    fireEvent.click(screen.getByRole("button", { name: "Device settings" }))
+    await complete(14)
+    expect(watching()).toEqual([true, false])
+    expect(host.readCalls()).toEqual([])
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(watching()).toEqual([true, false, true]))
+    await complete(15)
+    await waitFor(() => expect(host.readCalls()).toEqual([{ op: "read", thread_id: "done-thread", completed_seq: 15 }]))
+  })
+
   it("keeps completed unread tasks at the top with a static state distinct from running", async () => {
     fixture()
     render(<App />)

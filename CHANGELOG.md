@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Phones now open the computer connection flow by default. **Menu → Device
+  settings → Show Chat tab** enables direct chat independently on each phone.
+  Hiding the tab keeps saved models and history.
+
 - Project editors on desktop, Web and paired phones can review agent proposals
   and restore previous instructions. Agent proposals require explicit approval.
   Unversioned direct SQL overwrites are rejected.
@@ -46,8 +50,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   composers, and added a 6px bottom breathing margin above the toolbar while
   preserving the centered empty-box height.
 
+- Waiting for other conversations to publish events no longer consumes the
+  five seconds available to verify and run a history query. This prevents
+  a queued lookup from ending the turn and interrupting its workers.
+
 - Desktop, Web and phone account screens show **Sign out** only after
   sign-in succeeds. Phones can cancel a pending sign-in without signing out.
+  Cancelling a desktop device replacement restores the original account and
+  its sign-out action. An incomplete phone account profile now shows an error
+  and allows another sign-in.
 
 - Desktop, Web and paired phone conversations can generate several distinct
   images in one request. Each card keeps its own result across reconnection
@@ -320,6 +331,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   so operators can correlate the two observations without task content.
 
 ### Changed
+
+- **Device settings** on phones now groups interface language, Chat visibility
+  and available voice preferences. LOCAL also includes Models, personal speech
+  and authorized Web tools. Open it from the menu or User center. Changing
+  language keeps the current draft. Completions arriving under either sheet
+  stay unread.
 
 - Desktop and Web open scheduled-task creation and editing in a dialog with
   daily, weekday, weekly, monthly, interval and one-time plans. Editing a

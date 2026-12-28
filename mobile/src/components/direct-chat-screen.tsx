@@ -65,8 +65,6 @@ export function DirectChatScreen({
   onSelectHost,
   onAddHost,
   onUnlink,
-  onToggleLocale,
-  onModels,
   onOpenAccount,
   onOpenChange,
   onBindClose,
@@ -83,8 +81,6 @@ export function DirectChatScreen({
   onSelectHost: (fingerprint: string) => void
   onAddHost: () => void
   onUnlink: () => void
-  onToggleLocale?: () => void
-  onModels: () => void
   onOpenAccount?: () => void
   onOpenChange?: (open: boolean) => void
   onBindClose?: (close: () => void) => void
@@ -356,8 +352,6 @@ export function DirectChatScreen({
           onSelectChat={() => setOpenID(null)}
           onAdd={onAddHost}
           onUnlink={onUnlink}
-          onModels={onModels}
-          onToggleLocale={onToggleLocale}
         />
       )}
       {open ? (

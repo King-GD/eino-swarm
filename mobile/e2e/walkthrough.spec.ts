@@ -146,6 +146,7 @@ test("switching PCs stays on the selected inbox instead of opening its latest co
 test("phone model chooser uses the app type scale and keeps long names on screen", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 812 })
   await page.addInitScript(() => {
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.providers", JSON.stringify([{
       id: "p-test", label: "Demo", baseURL: "https://endpoint.invalid/v1",
       apiKey: "", api: "chat", model: "small",

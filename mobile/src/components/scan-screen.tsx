@@ -1,3 +1,4 @@
+import { PhoneSettingsButton } from "./phone-settings"
 import { usePhoneAccount } from "@/components/gateway-account-shell"
 import { GatewaySignIn, gatewaySignInWaiting } from "@/components/gateway-sign-in"
 import { useEffect, useState } from "react"
@@ -111,6 +112,7 @@ export function ScanScreen({
           <Button variant="outline" onClick={submitPaste} disabled={busy}>
             {t("scan.paste")}
           </Button>
+          {!embedded ? <PhoneSettingsButton /> : null}
           {onAddModel && !embedded ? (
             <Button type="button" variant="outline" onClick={onAddModel}>
               {t("chat.connect")}

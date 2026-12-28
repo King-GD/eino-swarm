@@ -39,9 +39,10 @@ final class BindFlowTests: XCTestCase {
     let waiting = app.staticTexts["Waiting for a computer"]
     XCTAssertTrue(waiting.waitForExistence(timeout: 15))
     XCTAssertFalse(app.textViews["Message"].exists, "The waiting PC surface has no composer")
-    XCTAssertTrue(app.buttons["Chat"].firstMatch.exists)
+    XCTAssertFalse(app.buttons["Chat"].firstMatch.exists)
     XCTAssertEqual(try count("model_calls"), 0)
     record(app, "signed-in-account-waits-for-computer")
+    enableChatTab(app)
 
     let portrait = app.buttons["Native test account"]
     XCTAssertTrue(portrait.exists)
@@ -128,6 +129,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertTrue(login.waitForExistence(timeout: 15))
     login.tap()
     try browserLogin(app, authorize: true)
+    enableChatTab(app)
     let chat = app.buttons["Chat"].firstMatch
     XCTAssertTrue(chat.waitForExistence(timeout: 15))
     chat.tap()
@@ -200,6 +202,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertTrue(login.waitForExistence(timeout: 15))
     login.tap()
     try browserLogin(app, authorize: true)
+    enableChatTab(app)
     let chat = app.buttons["Chat"].firstMatch
     XCTAssertTrue(chat.waitForExistence(timeout: 15))
     chat.tap()
@@ -245,6 +248,7 @@ final class BindFlowTests: XCTestCase {
     // These requests go through the shipping WKWebView fetch bridge. Neither
     // an error message alone nor a source mock proves redirect/abort behavior.
     try control("start=redirect")
+    enableChatTab(app, localWelcome: true)
     login.tap()
     try waitForCount("redirect_sent", atLeast: 1, timeout: 8)
     XCTAssertTrue(app.staticTexts["The endpoint rejected the request."].waitForExistence(timeout: 8))
@@ -371,6 +375,7 @@ final class BindFlowTests: XCTestCase {
     app.launch()
     let login = app.buttons["Sign in"].firstMatch
     XCTAssertTrue(login.waitForExistence(timeout: 15), "This case requires a fresh private app container")
+    enableChatTab(app, localWelcome: true)
     login.tap()
     try browserLogin(app, authorize: true)
     XCTAssertTrue(app.textViews["Message"].waitForExistence(timeout: 15))
@@ -406,6 +411,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertTrue(login.waitForExistence(timeout: 15))
     login.tap()
     try browserLogin(app, authorize: true)
+    enableChatTab(app)
     let chat = app.buttons["Chat"].firstMatch
     XCTAssertTrue(chat.waitForExistence(timeout: 15))
     chat.tap()
@@ -435,11 +441,13 @@ final class BindFlowTests: XCTestCase {
     app.launch()
     let login = app.buttons["Sign in"].firstMatch
     XCTAssertTrue(login.waitForExistence(timeout: 15), "This case requires a fresh private app container")
+    enableChatTab(app, localWelcome: true)
     login.tap()
     try browserLogin(app, authorize: true)
     try openUserCenter(app)
     XCTAssertTrue(app.staticTexts["native-fixture-model"].waitForExistence(timeout: 15))
 
+    app.buttons["Device settings"].firstMatch.tap()
     try choosePreference(app, label: "Phone chat Web tools", option: "Cloud server")
     try assertPreference(app, label: "PC conversation Web tools", option: "Follow this PC's settings")
     try choosePreference(app, label: "PC conversation Web tools", option: "Run on this PC")
@@ -459,7 +467,8 @@ final class BindFlowTests: XCTestCase {
 
     app.buttons["Back"].firstMatch.tap()
     app.buttons["Menu"].tap()
-    app.menuItems["Models"].tap()
+    app.menuItems["Device settings"].tap()
+    app.buttons["Models"].tap()
     if app.buttons["Add a model"].exists && !app.textFields["Name"].exists { app.buttons["Add a model"].tap() }
     try enterField(app, label: "Name", value: "Native personal")
     try enterField(app, label: "Base URL", value: fixtureOrigin + "/personal/v1")
@@ -468,6 +477,7 @@ final class BindFlowTests: XCTestCase {
     let save = app.buttons["Save"].firstMatch
     try reveal(app, save)
     save.tap()
+    app.buttons["Close"].firstMatch.tap()
     try chooseModel(app, name: "native-personal-model", source: "Native personal")
     try send(app, "Native personal Web proof")
     XCTAssertTrue(app.staticTexts["Native cloud evidence answer"].waitForExistence(timeout: 20))
@@ -486,6 +496,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertEqual(try count("web_denied"), 1)
     let deniedModelCalls = try count("personal_model_calls")
     app.buttons["User center"].tap()
+    app.buttons["Device settings"].firstMatch.tap()
     try choosePreference(app, label: "Phone chat Web tools", option: "Off: ordinary model chat")
     try assertPreference(app, label: "PC conversation Web tools", option: "Follow this PC's settings")
     app.buttons["Close"].firstMatch.tap()
@@ -497,6 +508,7 @@ final class BindFlowTests: XCTestCase {
     record(app, "web-denied-visible-off-recovers-same-conversation")
 
     app.buttons["User center"].tap()
+    app.buttons["Device settings"].firstMatch.tap()
     try choosePreference(app, label: "Phone chat Web tools", option: "Cloud server")
     try assertPreference(app, label: "PC conversation Web tools", option: "Follow this PC's settings")
     app.buttons["Close"].firstMatch.tap()
@@ -515,8 +527,11 @@ final class BindFlowTests: XCTestCase {
 
     try control("web=normal")
     app.buttons["User center"].tap()
+    app.buttons["Device settings"].firstMatch.tap()
     try assertPreference(app, label: "Phone chat Web tools", option: "Cloud server")
     try assertPreference(app, label: "PC conversation Web tools", option: "Follow this PC's settings")
+    app.buttons["Close"].firstMatch.tap()
+    app.buttons["User center"].tap()
     let connect = app.buttons["Connect Native PC"]
     try reveal(app, connect)
     connect.tap()
@@ -526,7 +541,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertFalse(app.buttons["Web settings"].exists)
     XCTAssertFalse(pcRoute.exists)
     app.buttons["Menu"].tap()
-    app.buttons["User center"].tap()
+    app.menuItems["Device settings"].tap()
     XCTAssertTrue(pcRoute.waitForExistence(timeout: 12))
     let pcExecution = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Run on this PC")).firstMatch
     XCTAssertTrue(pcExecution.exists, "Settings must show the anonymous PC's local execution snapshot")
@@ -536,6 +551,7 @@ final class BindFlowTests: XCTestCase {
     XCTAssertFalse(app.buttons["Web settings"].exists)
     XCTAssertFalse(pcRoute.exists)
     app.buttons["User center"].tap()
+    app.buttons["Device settings"].firstMatch.tap()
     XCTAssertTrue(pcRoute.waitForExistence(timeout: 5))
     app.buttons["Close"].tap()
     try send(app, "Native inherited PC proof")
@@ -796,6 +812,21 @@ final class BindFlowTests: XCTestCase {
       app.swipeUp()
     }
     XCTAssertTrue(element.isHittable)
+  }
+
+  private func enableChatTab(_ app: XCUIApplication, localWelcome: Bool = false) {
+    let entry = app.buttons[localWelcome ? "Other ways" : "Menu"].firstMatch
+    XCTAssertTrue(entry.waitForExistence(timeout: 15))
+    entry.tap()
+    let settings = app.descendants(matching: .any)["Device settings"].firstMatch
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    settings.tap()
+    let toggle = app.descendants(matching: .any)["Show Chat tab"].firstMatch
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    toggle.tap()
+    app.buttons["Close"].firstMatch.tap()
+    if localWelcome { entry.tap() }
+    else { XCTAssertTrue(app.buttons["Chat"].firstMatch.waitForExistence(timeout: 5)) }
   }
 
   private func openUserCenter(_ app: XCUIApplication) throws {

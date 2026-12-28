@@ -15,6 +15,7 @@ test("LOCAL groups both catalogs, routes duplicates and drops only a revoked sou
     localStorage.setItem("zwai.phone.mode", "local")
     localStorage.setItem("zwai.phone.gateway.origin", origin)
     localStorage.setItem("zwai.phone.gateway.session", JSON.stringify({ origin, token, user, device }))
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.providers", JSON.stringify([{ id: "personal", label: "个人接口", baseURL: "https://personal.invalid/v1", apiKey: "personal-key", api: "chat", model: "conversation", catalog: ["conversation"], timeoutSeconds: 300 }]))
   }, { origin, token, user, device })
   const bootstrap = {

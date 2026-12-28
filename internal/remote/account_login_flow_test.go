@@ -194,6 +194,31 @@ func TestAccountLoginDeviceAuthorizationUsesRealWireAndConnectsOnlyAfterApproval
 	if _, err := host.Offer(context.Background()); err != nil {
 		t.Fatalf("approved online host cannot pair: %v", err)
 	}
+
+	// A replacement stops the relay, but cannot sign out the original owner.
+	if err := host.StartAccountLogin(nil, true); err != nil {
+		t.Fatal(err)
+	}
+	waitAccountLogin(t, func() bool { return host.Status().Login.State == "authorization_pending" })
+	replacement := <-requests
+	if replacement.Candidate == start.Candidate || host.Status().Online {
+		t.Fatal("replacement did not isolate a new candidate")
+	}
+	host.CancelLogin()
+	host.CancelLogin() // A second or delayed tap cannot discard the restored account.
+	resumed := host.Status()
+	if resumed.Login.State != "authorized" || resumed.Login.UserID != saved.UserID || resumed.Login.HostID != saved.HostID ||
+		resumed.Login.UserCode != "" || resumed.Login.VerificationURI != "" || !resumed.HasToken {
+		t.Fatalf("cancellation lost account or retained verification details: %+v", resumed.Login)
+	}
+	checkDisplayName(resumed.Login)
+	if pending, err := cfg.PendingRemoteToken(origin, start.PublicKey); err != nil || pending.Token != replacement.Candidate {
+		t.Fatal("cancellation discarded the replacement proof")
+	}
+	waitAccountLogin(t, func() bool { return host.Status().Online })
+	if registrations.Load() != 2 {
+		t.Fatalf("expected one reconnection, got %d registrations in total", registrations.Load())
+	}
 	stopped := make(chan struct{})
 	go func() { host.Stop(); close(stopped) }()
 	select {

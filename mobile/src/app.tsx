@@ -15,7 +15,9 @@ export function App() {
       <div className="flex h-full min-h-0 flex-col">
         <UpdateNotice />
         <div className="min-h-0 flex-1">
-          <GatewayAccountShell><PhoneApp /></GatewayAccountShell>
+          <GatewayAccountShell>
+            <PhoneApp />
+          </GatewayAccountShell>
         </div>
       </div>
     </AppUpdateProvider>
