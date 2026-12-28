@@ -1306,7 +1306,13 @@ read-only and excludes views.
 Desktop and Web read byte ranges on demand, so the usual 8 MiB preview
 limit does not apply. Use a complete, unencrypted database with changes
 checkpointed into the file. The preview does not load a separate write-ahead
-log. If a writer changes the database, finish saving and refresh the preview.
+log. The reader closes after each page. Switching tables, paging or choosing
+**Retry** opens the saved file again. The preview finds the same schema and
+table by name. If the table has gone, it opens the first available table.
+If the page has gone, it returns to the first page. Use **Refresh** to see
+changes while staying in the preview. The displayed rows do not update in
+the background. If the file keeps changing during a read, let the writer
+finish saving before retrying.
 
 Open a supported audio or video file and select **Play** to stream it. Use
 the playback controls to pause or seek. M4A opens in the audio player.

@@ -76,6 +76,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   and stops sending images after an access denial. Rejected first OCR requests
   from a paired phone no longer leave empty conversations.
 
+- DuckDB previews close the reader after each page. Desktop and Web reopen
+  the saved file on navigation, so replacing a database no longer leaves
+  stale rows or out-of-range reads from the previous file. A detected
+  change during a read triggers one automatic retry.
+
 - Waiting for other conversations to publish events no longer consumes the
   five seconds available to verify and run a history query. This prevents
   a queued lookup from ending the turn and interrupting its workers.

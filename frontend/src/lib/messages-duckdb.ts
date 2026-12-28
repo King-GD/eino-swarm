@@ -10,6 +10,7 @@ export const duckdbEn = {
   "files.dbError": "Cannot preview this DuckDB file. Check that it is complete, unencrypted and saved in a compatible format.",
   "files.dbRetry": "Retry",
   "files.dbTimeout": "DuckDB took too long to respond. Retry or open a smaller extract.",
+  "files.dbChanging": "The DuckDB file kept changing during the read. Retry once the writer finishes saving.",
   "files.dbPageError": "Could not read this table. Choose another table or retry.",
 } as const
 
@@ -25,5 +26,6 @@ export const duckdbZh: Record<keyof typeof duckdbEn, string> = {
   "files.dbError": "无法预览此 DuckDB 文件。请检查文件是否完整、未加密且存储版本兼容。",
   "files.dbRetry": "重试",
   "files.dbTimeout": "DuckDB 读取超时。请重试或打开较小的数据子集。",
+  "files.dbChanging": "读取期间 DuckDB 文件仍在更新。请等写入完成后重试。",
   "files.dbPageError": "无法读取这张表。请选择其他表或重试。",
 }

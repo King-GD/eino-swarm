@@ -11132,7 +11132,11 @@ using `frontend/e2e/fixtures/preview-duckdb.sql` with DuckDB 2.0.1. Cover both
 storage formats, scoped byte ranges, table and page changes, quoted identifiers,
 exact large integers, NULL, empty tables, excluded views, refresh, malformed
 input and unchanged downloads. The component tests also check delayed pages,
-failed queries, timeout, retry and disposal.
+failed queries, timeout, retry and disposal. Replace a database while it is
+open with a same-size fixture retaining its modification time, change catalog
+order and check the next page by schema and table name. Cover replacement
+with an empty catalog, shortened tables, concurrent checkpoint changes,
+bounded retries and worker termination while the grid is still displayed.
 
 The audio cases in `frontend/e2e/file-preview.spec.ts` and
 `mobile/e2e/file-preview-controls.spec.ts` open a four-second PCM WAV from

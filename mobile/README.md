@@ -723,7 +723,8 @@ PNG, JPEG, GIF and WebP can be previewed up to the 32 MiB phone read limit.
 For a DuckDB database (`.duckdb`, `.ddb` or `.db`) up to 32 MiB, choose a
 stored table to see column types and browse 50 rows per page. The phone
 reads the saved file locally in read-only mode. Tap a long value to expand it.
-Save a complete, unencrypted database first.
+The reader closes after each page. Reopen the file to download newer data
+from the computer. Save a complete, unencrypted database first.
 The [same display limits](../docs/USAGE.md#files-and-the-workspace)
 apply on desktop and phone. Download keeps the original bytes.
 

@@ -145,6 +145,61 @@ test("browses DuckDB tables over byte ranges without executing views", async ({ 
   expect((await download.body()).equals(fixture)).toBe(true)
 })
 
+test("reloads a replaced DuckDB at the same path while paging", async ({ page }, info) => {
+  const fixture = readFileSync(new URL("./fixtures/preview.duckdb", import.meta.url))
+  const updated = readFileSync(new URL("./fixtures/preview-updated.duckdb", import.meta.url))
+  expect(updated.length).toBe(fixture.length)
+  const workers = new Set<string>()
+  page.on("worker", worker => {
+    if (worker.url().includes("duckdb-browser")) workers.add(worker.url())
+  })
+  const activeReaders = () => page.workers().filter(worker => workers.has(worker.url()))
+  const name = "changing.duckdb"
+  const { tree, threadId, path } = await workspace(page, info.title, name, fixture)
+  const listing = await (await page.request.get(`/api/threads/${threadId}/files`)).json()
+  const filename = join(listing.workspace, path)
+  await tree.getByRole("treeitem", { name, exact: true }).click()
+  const preview = page.getByTestId("file-preview")
+  await expect(preview.getByText("item 49")).toBeVisible()
+  expect(workers.size).toBeGreaterThan(0)
+  await expect.poll(activeReaders).toHaveLength(0)
+  const before = statSync(filename)
+  writeFileSync(filename, updated)
+  utimesSync(filename, before.atime, before.mtime)
+  await preview.getByRole("button", { name: "Next page" }).click()
+  await expect(preview.getByText("changed 52")).toBeVisible()
+  await expect.poll(activeReaders).toHaveLength(0)
+  const table = preview.getByRole("combobox", { name: "Table" })
+  await expect(table.locator("option:checked")).toHaveText("main.records")
+  await expect(table.locator("option")).toHaveText(["main.added", "main.records"])
+  writeFileSync(filename, readFileSync(new URL("./fixtures/preview-empty.duckdb", import.meta.url)))
+  await table.selectOption({ label: "main.added" })
+  await expect(preview.getByText("No stored tables in this database.")).toBeVisible()
+})
+
+test("discards a DuckDB read if the file changes before the final header check", async ({ page }, info) => {
+  const fixture = readFileSync(new URL("./fixtures/preview.duckdb", import.meta.url))
+  const updated = readFileSync(new URL("./fixtures/preview-updated.duckdb", import.meta.url))
+  const name = "saving.duckdb"
+  const { tree, threadId, path } = await workspace(page, info.title, name, fixture)
+  const listing = await (await page.request.get(`/api/threads/${threadId}/files`)).json()
+  const filename = join(listing.workspace, path)
+  let checks = 0
+  await page.route("**/download/**", async route => {
+    const request = route.request()
+    if (request.resourceType() === "fetch" && request.headers().range === "bytes=0-12287") {
+      if (++checks === 2) writeFileSync(filename, updated)
+    }
+    await route.continue()
+  })
+  await tree.getByRole("treeitem", { name, exact: true }).click()
+  const preview = page.getByTestId("file-preview")
+  await expect(preview.getByRole("cell", { name: "42" })).toBeVisible()
+  await expect(preview.getByRole("combobox")).toHaveValue("0")
+  await expect(preview.getByText("item 49")).toHaveCount(0)
+  expect(checks).toBe(4)
+})
+
 test("opens a legacy DuckDB database without stored tables in a narrow window", async ({ page }, info) => {
   const fixture = readFileSync(new URL("./fixtures/preview-empty.duckdb", import.meta.url))
   await page.setViewportSize({ width: 1024, height: 720 })
