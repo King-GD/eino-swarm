@@ -65,7 +65,7 @@ test("streams paired M4A, video, and audio above the assembly limit", async ({ p
   await expect(audio).not.toHaveAttribute("src")
   await play.tap()
   await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.duration)).toBeGreaterThan(3)
-  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(0)
+  await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(0.5)
   await page.getByRole("button", { name: "返回列表" }).tap()
 
   await page.getByRole("button", { name: "clip.mp4", exact: true }).tap()
