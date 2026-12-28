@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { pinTheme } from "./theme"
 
 /** Highlight and math live on the scripted answer. Kept out of
  *  conversation.spec.ts so that file stays under 1000 lines. */
@@ -43,9 +44,10 @@ test("paints a tagged code fence, inline math, and a contained gfm table", async
 })
 
 test("renders the admitted manager answer as markdown", async ({ page }) => {
+  await pinTheme(page, "dark", { palette: "fofa" })
   await freshConversation(page)
   await page.getByTestId("composer-input").fill(
-    "Look at this from two angles and merge the findings",
+    "Look at this from two angles and **merge the findings**",
   )
   await page.getByTestId("composer-input").press("Enter")
   const transcript = page.getByTestId("transcript")
@@ -57,6 +59,17 @@ test("renders the admitted manager answer as markdown", async ({ page }) => {
     timeout: 60_000,
   })
   await expect(transcript.getByRole("heading", { name: "Result" })).toBeVisible()
+  const answer = transcript.locator("[data-final-answer] .md")
+  await expect(answer.locator("p").first()).toHaveCSS("color", "rgb(166, 182, 201)")
+  await expect(answer.locator("h2").first()).toHaveCSS("color", "rgb(215, 221, 229)")
+  await expect(answer.locator("strong").first()).toHaveCSS("color", "rgb(215, 221, 229)")
+  await expect(transcript.locator(".wb-user-message .md")).toHaveCSS("color", "rgb(168, 189, 209)")
+  const projects = page.getByTestId("dest-projects")
+  await expect(projects.locator(".wb-nav-label")).toHaveCSS("color", "rgb(210, 219, 229)")
+  await expect(projects.locator("svg")).toHaveCSS("color", "rgb(168, 189, 209)")
+  await expect(page.getByTestId("dest-chats").locator(".wb-nav-label")).toHaveCSS("color", "rgb(255, 255, 255)")
+  await projects.hover()
+  await expect(projects.locator(".wb-nav-label")).toHaveCSS("color", "rgb(5, 240, 240)")
 })
 
 test("a refused desktop open shows the address of a named Markdown link", async ({ page }) => {

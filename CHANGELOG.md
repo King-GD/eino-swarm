@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Soften final answers and brighten unselected sidebar labels in FOFA One dark mode.
+
 - Desktop, Web and paired phones show selection translations as they arrive.
   English selections start with the full Chinese translation, followed by
   an English explanation and a bilingual example when useful. Chinese in
