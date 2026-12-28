@@ -757,6 +757,7 @@ stored events or the inputs used by recovery.
 | `final` | the manager's final answer |
 | `error` | why it failed, when it did |
 | `image_command` | whether this is a direct `/image` turn. Legacy rows default to false. Recovery uses its durable image events to settle the turn |
+| `ocr_command` | dedicated `/ocr` turn, false for older turns. The user event owns display image references. The replay message contains text only. Completed `ocr_page` events retain page text for retry and history. |
 | `provider_id`, `model` | what actually ran, not what is configured now — settings change. An official-source turn stores the alias `account` here even when the conversation row still names an own provider |
 | `reasoning_effort` | the thinking level this turn ran with, so a trace shows what produced the answer |
 | `web_execution` | captured Web-tool preference at turn start; restoration and parked workers use it before later conversation/global settings. Old rows remain empty and use the current inherited policy |
@@ -1152,7 +1153,7 @@ pinned to that `project_id`.
 | `preamble_streak` | Count of consecutive confirmed preambles on this schedule through this run. Defaults to zero and omitted from JSON at zero |
 | `kind` | `thread` or `standalone` at claim time. Quiet archive uses this, not the schedule row after a destination edit. Empty on fires claimed before the column: those still follow the schedule row |
 | `status` | `skipped_busy`, `running`, `findings`, `quiet`, `error` |
-| `summary` | short findings text from a fire. The inbox does not paint it on live rows; **Open findings** opens the conversation. Empty on quiet |
+| `summary` | short findings text from a fire. Click the task name in the Scheduled tasks table to open its available conversation. Empty on quiet |
 | `unread` | true for `findings` and `error`. Quiet runs are not unread |
 | `created_at`, `updated_at`, `ended_at` | `ended_at` is null while `running` |
 

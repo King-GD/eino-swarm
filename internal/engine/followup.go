@@ -24,7 +24,7 @@ func (e *Engine) EnqueueFollowupWithScope(threadID, text string, requirePlanning
 
 func (e *Engine) enqueueFollowupInput(threadID string, in *UserInput) (*store.Followup, error) {
 	text := strings.TrimSpace(in.Text)
-	if IsImageCommand(text) {
+	if IsImageCommand(text) || IsOCRCommand(text) {
 		return nil, ErrBusy
 	}
 	th, err := e.store.GetThread(threadID)
@@ -128,7 +128,7 @@ func (e *Engine) RequeueFollowup(threadID, id, text string) (*store.Followup, er
 // RequeueFollowupWithScope protects the edit even when the original row
 // came from an execution turn and the editor is now planning.
 func (e *Engine) RequeueFollowupWithScope(threadID, id, text string, requirePlanning bool) (*store.Followup, error) {
-	if IsImageCommand(text) {
+	if IsImageCommand(text) || IsOCRCommand(text) {
 		return nil, ErrBusy
 	}
 	text = strings.TrimSpace(text)

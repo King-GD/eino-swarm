@@ -21,6 +21,7 @@ import { graphAPI } from "@/lib/graph/api"
 import type { GraphEnrichmentMode } from "@/lib/graph/types"
 import type { DeliveryOptions, InsertMode } from "@/lib/delivery-mode"
 import { parseSlashSubmit } from "@/lib/slash-core"
+import { clearOCRRefusal, ocrLabel } from "@/lib/ocr"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
 import {
   changeWorkspaceScope,
@@ -455,6 +456,7 @@ export const useApp = create<AppState>((set, get, store) => ({
   startDraft: (projectId) => {
     setDeskDest(listDestForThread(projectId))
     closeClient()
+    if (get().scheduleInboxOpen) get().closeScheduleInbox()
     set((s) => ({ completionVisit: (s.completionVisit ?? 0) + 1, scheduleInboxOpen: false }))
     // Recovery reads the scope synchronously. Select the destination while
     // the previous thread still owns its location to avoid reporting a
@@ -465,17 +467,14 @@ export const useApp = create<AppState>((set, get, store) => ({
 
   openThread: async (id, opts) => {
     set((s) => ({ completionVisit: (s.completionVisit ?? 0) + 1 }))
-    // Leave Scheduled even when this conversation is already open; Open
-    // findings would otherwise be a no-op and leave the page up. A project
+    // Leave Scheduled even when this conversation is already open. A project
     // topic stays on the project list; a loose one opens Conversations.
     // keepList leaves the rail where the reader already put it.
     const known = get().threads.find((th) => th.id === id)
     const guess = listDestForThread(known?.project_id)
     if (!opts?.keepList) setDeskDest(guess)
     closeClient()
-    if (get().scheduleInboxOpen) {
-      set({ scheduleInboxOpen: false, error: undefined })
-    }
+    if (get().scheduleInboxOpen) get().closeScheduleInbox()
     if (get().activeId === id) return
     const generation = switchConversation(set, id, opts?.freshlyCreated)
     await loadOpenedThread(
@@ -616,7 +615,8 @@ export const useApp = create<AppState>((set, get, store) => ({
         return false
       }
     }
-    const command = opts?.command ?? (parseSlashSubmit(text)?.id === "image" ? "image" : undefined)
+    const parsed = parseSlashSubmit(text)?.id
+    const command = opts?.command ?? (parsed === "image" || parsed === "ocr" ? parsed : undefined)
     const target = opts?.threadId ?? (creating ? undefined : get().activeId)
     const key = inflightKey(target, text)
     if (inflightDrafts.has(key)) return false
@@ -693,9 +693,10 @@ export const useApp = create<AppState>((set, get, store) => ({
         ? { steered: Boolean(delivery.steer_seq), turn: delivery.turn }
         : opts?.historyReport
         ? { steered: false, turn: await api.startTurn(id, text, images, opts?.files, undefined, true, shown, undefined, planning) }
-        : (command === "plan" || command === "image")
+        : (command === "plan" || command === "image" || command === "ocr")
           ? { steered: false, turn: await api.startTurn(id, text, images, opts?.files, undefined, undefined, shown, undefined, planning) }
           : await api.steer(id, text, images, opts?.files, shown, planning)
+      if (command === "ocr" && get().activeId === id) set({ error: clearOCRRefusal(get().error) })
       set((s) => {
         // The acknowledgement may arrive after this turn's terminal event.
         if (s.activeId !== id || (!s.status.running &&
@@ -716,6 +717,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       return true
     } catch (e) {
       if (opts?.planningOnly && e instanceof ApiError && e.status === 409 && e.code === "plan_changed") opts.onPlanningRefused?.()
+      if (command === "ocr" && e instanceof ApiError && (e.code?.startsWith("ocr_") || e.status === 409)) opts?.onOCRRefused?.()
       set({ error: command === "image" ? imageSendError(e, get().locale) : sendError(e, get().locale) })
       return false
     } finally {
@@ -926,6 +928,7 @@ async function currentThread(get: () => AppState): Promise<string | undefined> {
 }
 
 function sendError(error: unknown, locale: AppState["locale"]): string {
+  if (error instanceof ApiError && error.code?.startsWith("ocr_")) return ocrLabel(resolveLocale(locale), error.code) ?? message(error)
   return error instanceof ApiError && error.code === "plan_changed"
     ? t(resolveLocale(locale), "plan.sendChanged")
     : message(error)

@@ -40,6 +40,7 @@ type FunctionalCatalog struct {
 	EmbeddingModels     []string `json:"embedding_models,omitempty"`
 	TranscriptionModels []string `json:"transcription_models,omitempty"`
 	SpeechModels        []string `json:"speech_models,omitempty"`
+	OCRModels           []string `json:"ocr_models,omitempty"`
 	ImageModels         []string `json:"image_models,omitempty"`
 }
 
@@ -145,12 +146,12 @@ func (p *Pool) functionalCatalogs() []FunctionalCatalog {
 		}
 		seen[src.id] = true
 		kinds := src.Kinds()
-		if len(kinds.EmbeddingModels) == 0 && len(kinds.TranscriptionModels) == 0 && len(kinds.SpeechModels) == 0 && len(kinds.ImageModels) == 0 {
+		if len(kinds.EmbeddingModels) == 0 && len(kinds.TranscriptionModels) == 0 && len(kinds.SpeechModels) == 0 && len(kinds.ImageModels) == 0 && len(kinds.OCRModels) == 0 {
 			return
 		}
 		out = append(out, FunctionalCatalog{
 			ProviderID: src.id, Label: strings.TrimSpace(src.label), CatalogGroup: src.catalogGroup,
-			EmbeddingModels: kinds.EmbeddingModels, TranscriptionModels: kinds.TranscriptionModels, SpeechModels: kinds.SpeechModels, ImageModels: kinds.ImageModels,
+			EmbeddingModels: kinds.EmbeddingModels, TranscriptionModels: kinds.TranscriptionModels, SpeechModels: kinds.SpeechModels, ImageModels: kinds.ImageModels, OCRModels: kinds.OCRModels,
 		})
 	}
 	if p.localExecution() {

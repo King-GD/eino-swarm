@@ -1,7 +1,10 @@
+import { App } from "@capacitor/app"
+import { Capacitor } from "@capacitor/core"
+import { inputPreference, pruneInputPreferences, writeInputPreference } from "./phone-input-preferences"
 import { GATEWAY_AUDIO_PREFERENCES_EVENT } from "./gateway-audio-parameters"
-import { scopedSpeechPreferences, selectPhoneSpeech, speechExecutionKey, type VoiceOwner } from "./phone-speech-selection"
+import { scopedSpeechPreferences, selectPhoneSpeech, playbackKey, type VoiceOwner } from "./phone-speech-selection"
 import { authoritativeGatewayAudio, currentGatewayVoice, gatewayCapabilityAllows, gatewayCatalogSourceID, GATEWAY_CAPABILITIES_EVENT } from "./gateway-capabilities"
-import { useEffect, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useSyncExternalStore } from "react"
 import type { ModelPolicy } from "../../../frontend/src/lib/model-policy"
 import { speechRoute, type SpeechLanguage, type SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
 import { speechPlayback } from "../../../frontend/src/lib/speech-media"
@@ -34,10 +37,23 @@ const requests = new Set<AbortController>()
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 const snapshot = () => state
 
+const inputRequests = new Set<AbortController>()
+let inputGeneration = 0
+
+function cancelInput() {
+  inputGeneration++
+  for (const request of inputRequests) request.abort()
+  window.dispatchEvent(new Event("zwai.phone.speech.cancel"))
+}
+
 export function cancelPhoneSpeech(): void {
+  cancelInput()
+  cancelOutput()
+}
+
+function cancelOutput() {
   for (const request of requests) request.abort()
   speechPlayback.stop()
-  window.dispatchEvent(new Event("zwai.phone.speech.cancel"))
 }
 
 let owners: Partial<Record<"input" | "output", VoiceOwner>> = {}
@@ -58,7 +74,7 @@ function pairedGatewayVoiceCatalog(session: GatewaySession, desktopID: string): 
   if (group === "third_party" || policy.mode === "gateway") return "preset"
 }
 
-function voiceSelection(sourceID?: string) {
+function voiceSelection(sourceID?: string, forceInput?: VoiceOwner) {
   const scoped = sourceID?.startsWith("gateway:") ? sourceID : undefined
   const session = loadGatewaySession()
   const authorized = Boolean(session && gatewayAuthorityCurrent(session))
@@ -71,7 +87,7 @@ function voiceSelection(sourceID?: string) {
   const configured = standalone ? localSpeechSnapshot() : source?.cached?.snapshot
   const pairedCatalog = session && authorized && scoped ? pairedGatewayVoiceCatalog(session, scoped) : undefined
   const mobileScope = pairedCatalog && session ? gatewayCatalogSourceID(session, pairedCatalog) : scoped
-  const gateway = session && authorized && (!scoped || (mobileScope && pairedAccountMatches))
+  const gateway = session && authorized && pairedAccountMatches && (!scoped || mobileScope)
     ? currentGatewayVoice(session, mobileScope) : undefined
   const preferred = scoped && configured ? scopedSpeechPreferences(configured, scoped, gateway) : configured
   const gatewayAllowed = (kind: "input" | "output") => {
@@ -81,23 +97,33 @@ function voiceSelection(sourceID?: string) {
       gatewayCapabilityAllows(session, route.source_id, kind === "input" ? "transcription" : "speech") &&
       pairedAccountMatches)
   }
-  const chosen = selectPhoneSpeech(gateway, preferred, standalone && !scoped, connected, gatewayAllowed)
+  const computer = standalone ? undefined : source?.pc
+  const preference = inputPreference(computer, session)
+  const mode = !preference.enabled || (scoped && !pairedAccountMatches) ? "off"
+    : forceInput ?? (preference.manual ? "pc" : "auto")
+  // A PC transcriber is independent of a conversation's Gateway catalog.
+  // Only the PC's own audio RPC can use it. Never borrow another catalog.
+  const localPC = computer && configured?.execution === "pc_local" && speechRoute(configured, "input")?.execution === "pc_local"
+  const settings = localPC && preferred ? { ...preferred, input: configured.input } : preferred
+  const chosen = selectPhoneSpeech(gateway, settings, standalone && !scoped, connected, gatewayAllowed, mode)
   const speech = session && chosen.snapshot ? authoritativeGatewayAudio(session,chosen.snapshot) ?? chosen.snapshot : chosen.snapshot
-  return { speech, owners: chosen.owners, session, connected, pairedCatalog }
+  return { speech, owners: chosen.owners, session, connected, pairedCatalog, preference,
+    computer: computer?.label || computer?.fingerprint, pcAvailable: Boolean(localPC && connected && configured.input.enabled && configured.input.ready && configured.input.model) }
 }
 
 function publish(forceCancel: boolean) {
   const selection = voiceSelection()
   const { speech, session, connected } = selection
   owners = selection.owners
-  const key = speechExecutionKey(speech, owners)
+  const key = playbackKey(speech, owners.output)
   const usesPC = Object.values(owners).includes("pc")
-  const usesGateway = Object.values(owners).includes("gateway")
-  const nextPC = usesPC ? source?.link : undefined
+  const usesGateway = owners.output === "gateway"
+  const nextPC = owners.output === "pc" ? source?.link : undefined
   const nextGateway = usesGateway && session ? JSON.stringify([session.origin, session.token, session.user.id, session.device.id]) : ""
   const changed = forceCancel || executionKey !== key || pcOwner !== nextPC || gatewayOwner !== nextGateway
   executionKey = key; pcOwner = nextPC; gatewayOwner = nextGateway
-  if (changed) cancelPhoneSpeech()
+  if (forceCancel) cancelInput()
+  if (changed) cancelOutput()
   state = { epoch: state.epoch + (changed ? 1 : 0), snapshot: speech,
     syncedAt: usesPC ? source?.cached?.syncedAt : undefined, host: usesPC ? source?.pc.label || source?.pc.fingerprint : undefined,
     connected, standalone, inputReady: Boolean(speech?.input.enabled && speech.input.ready), outputReady: Boolean(speech?.output.enabled && speech.output.ready) }
@@ -134,6 +160,22 @@ export function acceptPhoneSpeechConfig(pc: SavedLink, raw: unknown): boolean {
 }
 
 export function usePhoneSpeechSync(link: RemoteLink | null, pc: SavedLink | undefined, hosts: SavedLink[], local = false, providers?: unknown, policy?: ModelPolicy): void {
+  // WKWebView may remain visible to the DOM after Home. Use didEnterBackground
+  // on iOS and Activity.onStop on Android so a microphone prompt alone does
+  // not discard the recording. Keep this listener across PC reconnects.
+  useEffect(() => {
+    let mounted = true
+    const background = () => { if (mounted) cancelPhoneSpeech() }
+    window.addEventListener("pagehide", background)
+    const listener = !Capacitor.isNativePlatform() ? undefined
+      : Capacitor.getPlatform() === "ios" ? App.addListener("pause", background)
+      : App.addListener("appStateChange", ({ isActive }) => { if (!isActive) background() })
+    return () => {
+      mounted = false
+      window.removeEventListener("pagehide", background)
+      void listener?.then(handle => handle.remove()).catch(() => undefined)
+    }
+  }, [])
   const binding = pc ? speechBinding(pc) : ""
   // Phone model catalogs refresh independently of the selected PC. Only a
   // standalone phone binding may retire voice when those providers change.
@@ -144,7 +186,7 @@ export function usePhoneSpeechSync(link: RemoteLink | null, pc: SavedLink | unde
     window.addEventListener(LOCAL_SPEECH_EVENT,refresh)
     return ()=>{standalone=false;window.removeEventListener(LOCAL_SPEECH_EVENT,refresh);publish(true)}
   },[local,localRevision])
-  useEffect(() => { pruneSpeechCaches(hosts) }, [hosts])
+  useEffect(() => { pruneSpeechCaches(hosts); pruneInputPreferences(hosts) }, [hosts])
   // Retire the authority on PC/grant changes or unmount. The link effect below
   // also cancels owned audio requests when the selected transport changes.
   useEffect(() => () => {
@@ -184,12 +226,13 @@ export function usePhoneSpeechSync(link: RemoteLink | null, pc: SavedLink | unde
       publish(changed)
     }
     const authorityRefused = () => publish(false)
+    const revoked = () => publish(true)
     const visibility = () => { if (document.hidden) cancelPhoneSpeech(); else void refresh() }
     const timer = setInterval(() => { void refresh() }, 15000)
     window.addEventListener("focus", refresh)
     document.addEventListener("visibilitychange", visibility)
     window.addEventListener(GATEWAY_ACCOUNT_EVENT, authorityChanged)
-    window.addEventListener(GATEWAY_REFUSAL_EVENT, authorityRefused)
+    window.addEventListener(GATEWAY_REFUSAL_EVENT, revoked)
     window.addEventListener(GATEWAY_CAPABILITIES_EVENT, authorityRefused)
     window.addEventListener(GATEWAY_AUDIO_PREFERENCES_EVENT, authorityRefused)
     void refresh()
@@ -198,7 +241,7 @@ export function usePhoneSpeechSync(link: RemoteLink | null, pc: SavedLink | unde
       window.removeEventListener("focus", refresh)
       document.removeEventListener("visibilitychange", visibility)
       window.removeEventListener(GATEWAY_ACCOUNT_EVENT, authorityChanged)
-      window.removeEventListener(GATEWAY_REFUSAL_EVENT, authorityRefused)
+      window.removeEventListener(GATEWAY_REFUSAL_EVENT, revoked)
       window.removeEventListener(GATEWAY_CAPABILITIES_EVENT, authorityRefused)
       window.removeEventListener(GATEWAY_AUDIO_PREFERENCES_EVENT, authorityRefused)
     }
@@ -222,15 +265,16 @@ export function usePhoneSpeech(sourceID?: string): PhoneSpeechState {
     outputReady: Boolean(speech?.output.enabled && speech.output.ready) }
 }
 
-async function call(operation: "transcribe" | "speak", input: Blob | string, signal: AbortSignal, sourceID?: string, language?: SpeechLanguage): Promise<string | SpeechAudio> {
+export async function synthesizePhoneSpeech(input: string, signal: AbortSignal, sourceID?: string, language?: SpeechLanguage): Promise<SpeechAudio> {
+  const operation = "speak"
   const target = source
   const scoped = sourceID?.startsWith("gateway:") ? voiceSelection(sourceID) : undefined
   const speech = scoped ? scoped.speech : state.snapshot
-  const kind = operation === "transcribe" ? "input" : "output"
+  const kind = "output"
   const owner = (scoped?.owners ?? owners)[kind]
   const epoch = state.epoch
   if (!speech || !owner || !speech[kind].enabled || !speech[kind].ready) throw new SpeechCallError("unavailable")
-  const scopedKey = scoped && speechExecutionKey(speech, scoped.owners)
+  const scopedKey = scoped && playbackKey(speech, scoped.owners.output)
   let checkedState = state
   const controller = new AbortController()
   const abort = () => controller.abort()
@@ -242,7 +286,7 @@ async function call(operation: "transcribe" | "speak", input: Blob | string, sig
     if (controller.signal.aborted || state.epoch !== epoch || (owner === "pc" && (source?.link !== target?.link || !target?.link?.alive()))) throw new DOMException("Aborted", "AbortError")
     if (scoped && checkedState !== state) {
       const latest = voiceSelection(sourceID)
-      if (speechExecutionKey(latest.speech, latest.owners) !== scopedKey) throw new DOMException("Aborted", "AbortError")
+      if (playbackKey(latest.speech, latest.owners.output) !== scopedKey) throw new DOMException("Aborted", "AbortError")
       checkedState = state
     }
   }
@@ -267,7 +311,8 @@ async function call(operation: "transcribe" | "speak", input: Blob | string, sig
       result = await localSpeechCall(speech!, target.link, operation, input, controller.signal, language)
     }
     check()
-    if (typeof result !== "string" && "chunks" in result) {
+    if (typeof result === "string") throw new SpeechCallError()
+    if ("chunks" in result) {
       retained = true
       return retainSpeechStream(result, release, check, undefined, controller.signal)
     }
@@ -275,11 +320,76 @@ async function call(operation: "transcribe" | "speak", input: Blob | string, sig
   } finally { if (!retained) release() }
 }
 
-export async function transcribePhoneSpeech(blob: Blob, signal: AbortSignal, sourceID?: string): Promise<string> {
-  const text = transcriptionText(await call("transcribe", blob, signal, sourceID) as string)
-  if (!text.trim()) throw new SpeechCallError("empty")
-  return text
+export function savePhoneInput(change: { enabled: boolean } | { manual: boolean }) {
+  if (!writeInputPreference(standalone ? undefined : source?.pc, loadGatewaySession(), change)) return false
+  cancelInput()
+  publish(false)
+  return true
 }
-export async function synthesizePhoneSpeech(text: string, signal: AbortSignal, sourceID?: string, language?: SpeechLanguage): Promise<SpeechAudio> {
-  return await call("speak", text, signal, sourceID, language) as SpeechAudio
+
+// The target belongs to one recording. A changed default may affect the next
+// recording but never authorizes forwarding this one to a different service.
+export type InputTarget = { owner: VoiceOwner; identity: string; generation: number }
+
+export function inputSelection(sourceID?: string, owner?: VoiceOwner) {
+  const selection = voiceSelection(sourceID, owner)
+  const { speech, owners } = selection
+  const input = speech?.input
+  const identity = JSON.stringify([sourceID, input?.gateway_origin, input?.source_id, input?.model])
+  const target: InputTarget | undefined = owners.input && input?.enabled && input.ready
+    ? { owner: owners.input, identity, generation: inputGeneration } : undefined
+  return { ...selection, target }
+}
+
+export function usePhoneInput(sourceID?: string) {
+  const revision = useSyncExternalStore(subscribe, snapshot, snapshot)
+  // Avoid reading account storage and hashing the pairing on every meter tick.
+  return useMemo(() => {
+    const selected = inputSelection(sourceID)
+    const gateway = selected.target?.owner === "gateway" ? selected : inputSelection(sourceID, "gateway")
+    return { ...selected.preference, computer: selected.computer, pcAvailable: selected.pcAvailable,
+      connected: selected.connected, signedIn: Boolean(selected.session), target: selected.target,
+      speech: selected.speech, gateway: gateway.target }
+  }, [revision, sourceID])
+}
+
+export function currentInputTarget(target: InputTarget, sourceID?: string) {
+  const current = inputSelection(sourceID, target.owner)
+  if (current.target?.owner !== target.owner || current.target.identity !== target.identity || target.generation !== inputGeneration) return
+  return current.speech
+}
+
+export async function transcribePhoneSpeech(blob: Blob, signal: AbortSignal, sourceID?: string,
+  target = inputSelection(sourceID).target, duration = 0): Promise<string> {
+  const speech = target && currentInputTarget(target, sourceID)
+  if (!target || !speech) throw new SpeechCallError("unavailable")
+  if (duration > speech.input.max_duration_seconds || blob.size > speech.limits.input_bytes) throw new SpeechCallError("too_large")
+  const link = source?.link
+  const request = new AbortController()
+  const abort = () => request.abort()
+  const check = () => {
+    if (!currentInputTarget(target, sourceID) || (target.owner === "pc" && (source?.link !== link || !link?.alive()))) abort()
+  }
+  const unsubscribe = subscribe(check)
+  inputRequests.add(request)
+  signal.addEventListener("abort", abort, { once: true })
+  try {
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError")
+    const session = loadGatewaySession()
+    let result
+    if (target.owner === "phone") result = await localPhoneSpeechCall("transcribe", blob, request.signal)
+    else if (target.owner === "gateway" && session) result = await gatewaySpeechCall(speech, session, "transcribe", blob, request.signal)
+    else if (target.owner === "pc" && link?.alive()) result = await localSpeechCall(speech, link, "transcribe", blob, request.signal)
+    else throw new SpeechCallError("unavailable")
+    check()
+    if (request.signal.aborted) throw new DOMException("Aborted", "AbortError")
+    if (typeof result !== "string") throw new SpeechCallError("failed")
+    const text = transcriptionText(result)
+    if (!text.trim()) throw new SpeechCallError("empty")
+    return text
+  } finally {
+    unsubscribe()
+    inputRequests.delete(request)
+    signal.removeEventListener("abort", abort)
+  }
 }

@@ -41,7 +41,7 @@ export class MockSpeech {
   async handle(req: Request): Promise<Fields> {
     const params = new URLSearchParams(location.search)
     const paired = mockPairedVoice()
-    const execution = paired ? "gateway" : params.get("speech")
+    const execution = paired ? params.get("pc_voice") ?? "gateway" : params.get("speech")
     if (req.op === "speech_config") {
       if (execution !== "local" && execution !== "gateway" && execution !== "off") return { ok: false, code: "unknown_op" }
       const settings = defaultSpeechSettings()
@@ -50,13 +50,16 @@ export class MockSpeech {
         execution: execution === "gateway" ? "gateway" : "pc_local",
         ...(execution === "gateway" ? { gateway_origin: location.origin } : {}),
         input: { ...settings.input, enabled, ready: enabled, model: "transcription", label: "transcription",
-          ...(paired ? { source_id: mockVoicePairing.desktopSourceID, user_disabled: false } : {}) },
+          ...(paired ? { source_id: mockVoicePairing.desktopSourceID, user_disabled: !enabled } : {}) },
         output: { ...settings.output, enabled, ready: enabled, model: "speech", label: "speech", format: params.get("speech_format") === "pcm" ? "pcm" : "wav",
           ...(paired ? { source_id: mockVoicePairing.desktopSourceID, user_disabled: false } : {}),
           ...(params.get("speech_output") === "gateway" ? { execution: "gateway", gateway_origin: location.origin } : {}) },
         limits: settings.limits,
       }
       return { speech }
+    }
+    if (params.has("observe_voice") && (req.op === "put" || req.op === "audio_transcribe")) {
+      window.dispatchEvent(new CustomEvent("mock-speech-received", { detail: req.op }))
     }
     const id = req.audio_id || req.put_id || ""
     if (req.op === "audio_cancel") {
@@ -84,6 +87,7 @@ export class MockSpeech {
         catch { return { ok: false, code: "audio_invalid" } }
         finally { await context.close() }
         this.uploads.delete(id)
+        if (params.has("fail_transcription")) return { ok: false, code: "audio_unavailable" }
         return { audio: { audio_id: id, text: params.get("dictated") || "Voice draft" } }
       }
       const original = Uint8Array.from(atob(scanChimeSrc().split(",")[1]), (char) => char.charCodeAt(0))

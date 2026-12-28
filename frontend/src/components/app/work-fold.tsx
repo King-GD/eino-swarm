@@ -158,6 +158,7 @@ function keepOutsideProcess(block: Block, visibleAnswer?: string) {
     case "steer":
     case "question":
     case "error":
+    case "ocr_page":
     case "image_generation":
       return true
     case "answer": return block.id === visibleAnswer

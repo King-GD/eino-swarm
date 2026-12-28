@@ -10,8 +10,10 @@ import { useTerminal, type TerminalSession } from "@/store/terminal"
 
 export function TerminalPanel({
   onNew,
+  covered = false,
 }: {
   onNew: () => void
+  covered?: boolean
 }) {
   const t = useT()
   const open = useTerminal((s) => s.open)
@@ -25,18 +27,19 @@ export function TerminalPanel({
   const setCwd = useTerminal((s) => s.setCwd)
 
   if (!open && sessions.length === 0) return null
+  const visible = open && !covered
 
   return (
     <div
-      hidden={!open}
+      hidden={!visible}
       className={cn(
         "relative flex shrink-0 flex-col overflow-hidden border-t border-border bg-card",
-        !open && "hidden",
+        !visible && "hidden",
       )}
-      style={{ height: open ? height : 0 }}
+      style={{ height: visible ? height : 0 }}
       data-testid="terminal-panel"
     >
-      {open ? (
+      {visible ? (
         <ResizeHandle
           width={height}
           onWidthChange={setHeight}
@@ -91,7 +94,7 @@ export function TerminalPanel({
           >
             <TerminalSessionView
               session={session}
-              visible={open && session.id === activeId}
+              visible={visible && session.id === activeId}
               onReady={(cwd) => setCwd(session.id, cwd)}
             />
           </div>

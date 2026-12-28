@@ -47,7 +47,7 @@ func ValidateComposerDelivery(mode DeliveryMode, expectedTurn, followupID, text 
 	}
 	_, goal := slash.Lookup(text, "goal")
 	_, plan := slash.Lookup(text, "plan")
-	if goal || plan || IsImageCommand(text) {
+	if goal || plan || IsImageCommand(text) || IsOCRCommand(text) {
 		return ErrInvalidDelivery
 	}
 	return nil

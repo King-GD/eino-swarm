@@ -14,6 +14,14 @@ const batch = Array.from({ length: 4 }, (_, i) => id + "_" + i)
 
 export function mockGeneratedImageTurn(text: string): Step[] | undefined {
   const turnID = crypto.randomUUID()
+  if (parseSlashSubmit(text)?.id === "ocr") {
+    return [
+      { kind: "user_message", turnID, text },
+      { kind: "ocr_page", turnID, messageID: "1/1", err: "ocr_running" },
+      { kind: "ocr_page", turnID, messageID: "1/1", text: "Paired transcription" },
+      { kind: "done", turnID },
+    ]
+  }
   if (imageMode() === "batch") {
     return [
       { kind: "user_message", turnID, text },

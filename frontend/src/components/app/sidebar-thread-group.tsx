@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 export function SidebarThreadGroup({
   threads,
   activeId,
+  previewId = activeId,
   runningId,
   waitingIds,
   askingIds,
@@ -25,6 +26,7 @@ export function SidebarThreadGroup({
 }: {
   threads: Thread[]
   activeId?: string
+  previewId?: string
   runningId?: string
   waitingIds?: ReadonlySet<string>
   askingIds?: ReadonlySet<string>
@@ -39,13 +41,13 @@ export function SidebarThreadGroup({
     () =>
       splitSidebarPreview(threads, {
         keepIds: [
-          ...[activeId, runningId].filter((id): id is string => Boolean(id)),
+          ...[previewId, runningId].filter((id): id is string => Boolean(id)),
           ...threads.filter((th) => th.running || th.awaiting_answer).map((th) => th.id),
           ...(waitingIds ?? []),
           ...(askingIds ?? []),
         ],
       }),
-    [threads, activeId, runningId, waitingIds, askingIds],
+    [threads, previewId, runningId, waitingIds, askingIds],
   )
   const shown = expanded ? threads : visible
   const sortable = useSortableList((from, to) => {

@@ -63,7 +63,7 @@ test("a completed local reply decodes and plays audio, then Stop releases playba
   await expect(page.getByRole("alert")).toHaveCount(0)
 })
 
-test("a paired desktop model uses the matching Mobile Gateway for dictation and playback", async ({ page }, info) => {
+async function pairedGateway(page: Page) {
   let transcriptions = 0
   let synthesis = 0
   const user = { id: mockVoicePairing.ownerID, username: "voice-owner", approval_status: "approved", enabled: true }
@@ -120,16 +120,70 @@ test("a paired desktop model uses the matching Mobile Gateway for dictation and 
     for (let index = 0; index < data.length; index += 2) data.writeInt16LE(Math.round(1200 * Math.sin(index / 2 * Math.PI * 2 * 440 / 24000)), index)
     await route.fulfill({ contentType: "audio/pcm", body: data })
   })
+  return { transcriptions: () => transcriptions, synthesis: () => synthesis }
+}
+
+test("a paired desktop model uses the matching Mobile Gateway for dictation and playback", async ({ page }, info) => {
+  const counts = await pairedGateway(page)
   await page.goto("/?mock=1&tick=0&speech=paired-gateway&speech_format=pcm")
   await expect(start(page)).toBeVisible()
   await record(page)
   await expect(input(page)).toHaveValue("Gateway voice draft")
-  expect(transcriptions).toBe(1)
+  expect(counts.transcriptions()).toBe(1)
   await page.locator("form button[type=submit]").click()
   await page.getByRole("button", { name: "朗读", exact: true }).last().click()
   const stop = page.getByRole("button", { name: "停止朗读", exact: true })
   await expect(stop).toHaveAttribute("data-playback-state", "playing")
-  expect(synthesis).toBe(1)
+  expect(counts.synthesis()).toBe(1)
   await page.screenshot({ path: info.outputPath("phone-direct-gateway-speech.png") })
   await stop.click()
+})
+
+async function settings(page: Page) {
+  await page.getByRole("button", { name: "返回", exact: true }).click()
+  await page.getByRole("button", { name: "菜单", exact: true }).click()
+  await page.getByRole("menuitem", { name: "本机设置" }).click()
+  return page.getByRole("dialog", { name: "本机设置" })
+}
+
+for (const pc of ["off", "local"]) test(`phone chooses its own Gateway over ${pc} PC input and keeps device preferences`, async ({ page }, info) => {
+  const counts = await pairedGateway(page)
+  const received: string[] = []
+  await page.exposeFunction("observeVoice", (op: string) => { received.push(op) })
+  await page.addInitScript(() => window.addEventListener("mock-speech-received", event => {
+    void (window as unknown as { observeVoice: (op: string) => Promise<void> }).observeVoice((event as CustomEvent).detail)
+  }))
+  await page.goto("/?mock=1&tick=0&speech=paired-gateway&observe_voice&fail_transcription&pc_voice=" + pc)
+  await expect(start(page)).toHaveAttribute("title", "手机网关")
+  await record(page)
+  await expect(input(page)).toHaveValue("Gateway voice draft")
+  expect(counts.transcriptions()).toBe(1)
+  expect(received).toEqual([])
+  const dialog = await settings(page)
+  const toggle = dialog.getByRole("switch", { name: "语音输入" })
+  await expect(toggle).toBeChecked()
+  if (pc === "off") {
+    await toggle.click()
+    await page.reload()
+    await expect(input(page)).toBeVisible()
+    await expect(start(page)).toHaveCount(0)
+    await settings(page)
+    await expect(toggle).not.toBeChecked()
+    return
+  }
+  await dialog.getByRole("radio", { name: /使用这台电脑/ }).check()
+  await page.screenshot({ path: info.outputPath("input-settings.png") })
+  await page.reload()
+  await expect(start(page)).toHaveAttribute("title", "Walkthrough PC")
+  await record(page)
+  const once = panel(page).getByRole("button", { name: "仅本次使用网关" })
+  await expect(once).toBeVisible()
+  expect(received).toContain("put")
+  expect(received.filter(op => op === "audio_transcribe")).toHaveLength(1)
+  expect(counts.transcriptions()).toBe(1)
+  await page.screenshot({ path: info.outputPath("confirm-once.png") })
+  await once.click()
+  await expect(input(page)).toHaveValue("Gateway voice draft")
+  expect(counts.transcriptions()).toBe(2)
+  await expect(start(page)).toHaveAttribute("title", "Walkthrough PC")
 })

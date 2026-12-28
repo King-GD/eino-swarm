@@ -13,7 +13,6 @@ import { SidebarSection } from "@/components/app/sidebar-section"
 import { SidebarThreadGroup } from "@/components/app/sidebar-thread-group"
 import { SidebarThreadRow } from "@/components/app/sidebar-thread-row"
 import { DestRail, useVisibleDest } from "@/components/app/dest-rail"
-import { ScheduleListPane } from "@/components/app/schedule-inbox"
 import {
   isProjectExpanded,
   readProjectExpanded,
@@ -43,7 +42,7 @@ function deleteDisplayName(name: string) {
   return `${characters.slice(0, 35).join("")}…${characters.slice(-12).join("")}`
 }
 
-/** The active rail item selects projects, conversations without a project or waits. */
+/** Scheduled keeps the same conversation list available for navigation. */
 export function Sidebar({
   threads,
   activeId,
@@ -122,7 +121,8 @@ export function Sidebar({
     if (pinned) setSectionOpen("pinnedRecents", true)
     onPin(id, pinned)
   }
-  const pinnedSection = pane === "chats" ? "pinnedRecents" : "pinned"
+  const listPane = pane === "projects" ? "projects" : "chats"
+  const pinnedSection = listPane === "chats" ? "pinnedRecents" : "pinned"
   const pinnedThreads = buckets[pinnedSection]
   const threadScroll = useRef<HTMLDivElement>(null)
   const pendingPinFocus = useRef<{
@@ -135,7 +135,7 @@ export function Sidebar({
   useLayoutEffect(() => {
     const pending = pendingPinFocus.current
     if (!pending) return
-    if (!listOpen || pending.section !== pinnedSection || pane === "scheduled") {
+    if (!listOpen || pending.section !== pinnedSection) {
       pendingPinFocus.current = null
       return
     }
@@ -238,118 +238,115 @@ export function Sidebar({
       />
       {listOpen ? (
       <div className="wb-nav-content flex min-h-0 min-w-0 flex-1 flex-col">
-        {pane === "projects" || pane === "chats" ? (
-          <div
-            key={pane}
-            ref={threadScroll}
-            data-sidebar-thread-scroll
-            className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-(--sidebar-list-px) pb-3 pt-1"
-          >
-            {pinnedThreads.length > 0 ? (
-              <SidebarSection
-                testId={pane === "projects" ? "pinned-list" : "pinned-recents-list"}
-                label={t("sidebar.pinned")}
-                open={sections[pinnedSection]}
-                onToggle={() => toggleSection(pinnedSection)}
-              >
-                {pinnedThreads.map((thread) => (
-                  <SidebarThreadRow
-                    key={thread.id}
-                    thread={thread}
-                    active={thread.id === currentId}
-                    running={thread.running || thread.id === runningId}
-                    waiting={waitingIds?.has(thread.id)}
-                    asking={Boolean(askingIds?.has(thread.id) || thread.awaiting_answer)}
-                    onOpen={onOpen}
-                    onRename={onRename}
-                    onDelete={askDelete}
-                    onPin={pane === "projects" ? onPin : pinRecent}
-                    onKeyboardUnpin={(trigger) => {
-                      pendingPinFocus.current = {
-                        id: thread.id,
-                        projectId: thread.project_id,
-                        section: pinnedSection,
-                        trigger,
-                        menu: document.getElementById(trigger.getAttribute("aria-controls") ?? ""),
-                      }
-                    }}
-                  />
-                ))}
-              </SidebarSection>
-            ) : null}
-            {pane === "projects" ? (
-              <ProjectList
-                projects={projects}
-                showEmptyHint={projectsLoaded}
-                threadsByProject={buckets.byProject}
-                expanded={openByProject}
-                activeId={currentId}
-                runningId={runningId}
-                waitingIds={waitingIds}
-                askingIds={askingIds}
-                sectionOpen={sections.projects}
-                onToggleSection={() => toggleSection("projects")}
-                onSelect={onSelectProject}
-                onToggle={(id) => {
-                  const next = { ...expanded, [id]: !openByProject[id] }
-                  setExpanded(next)
-                  writeProjectExpanded(next)
-                }}
-                onNew={onNewProject}
-                onNewConversation={onNewInProject}
-                onHistoryReport={onHistoryReport}
-                onEdit={onEditProject}
-                onDelete={onDeleteProject}
-                onOpenSkill={onOpenSkill}
-                onOpenExternalSkills={onOpenExternalSkills}
-                onReorder={onReorderProjects}
-                onOpenThread={onOpen}
-                onRenameThread={onRename}
-                onDeleteThread={askDelete}
-                onReorderThreads={onReorder}
-                onPinThread={onPin}
-              />
-            ) : buckets.recents.length > 0 ? (
-              <SidebarSection
-                testId="recents-list"
-                label={t("sidebar.recents")}
-                open={sections.recents}
-                onToggle={() => toggleSection("recents")}
-                actions={
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    data-testid="recents-new"
-                    onClick={onNew}
-                    aria-label={t("sidebar.newInRecents")}
-                    title={t("sidebar.newInRecents")}
-                  >
-                    <MessageSquarePlus />
-                  </Button>
-                }
-              >
-                <SidebarThreadGroup
-                  threads={buckets.recents}
-                  activeId={currentId}
-                  runningId={runningId}
-                  waitingIds={waitingIds}
-                  askingIds={askingIds}
+        <div
+          key={listPane}
+          ref={threadScroll}
+          data-sidebar-thread-scroll
+          className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-(--sidebar-list-px) pb-3 pt-1"
+        >
+          {pinnedThreads.length > 0 ? (
+            <SidebarSection
+              testId={listPane === "projects" ? "pinned-list" : "pinned-recents-list"}
+              label={t("sidebar.pinned")}
+              open={sections[pinnedSection]}
+              onToggle={() => toggleSection(pinnedSection)}
+            >
+              {pinnedThreads.map((thread) => (
+                <SidebarThreadRow
+                  key={thread.id}
+                  thread={thread}
+                  active={thread.id === currentId}
+                  running={thread.running || thread.id === runningId}
+                  waiting={waitingIds?.has(thread.id)}
+                  asking={Boolean(askingIds?.has(thread.id) || thread.awaiting_answer)}
                   onOpen={onOpen}
                   onRename={onRename}
                   onDelete={askDelete}
-                  onPin={pinRecent}
-                  onReorder={onReorder}
+                  onPin={listPane === "projects" ? onPin : pinRecent}
+                  onKeyboardUnpin={(trigger) => {
+                    pendingPinFocus.current = {
+                      id: thread.id,
+                      projectId: thread.project_id,
+                      section: pinnedSection,
+                      trigger,
+                      menu: document.getElementById(trigger.getAttribute("aria-controls") ?? ""),
+                    }
+                  }}
                 />
-              </SidebarSection>
-            ) : (
-              <p className={cn(chromeTypeClass, "px-(--sidebar-row-px) py-6 text-sidebar-foreground/70")}>
-                {t("sidebar.empty")}
-              </p>
-            )}
-          </div>
-        ) : null}
-        {pane === "scheduled" ? <ScheduleListPane /> : null}
-
+              ))}
+            </SidebarSection>
+          ) : null}
+          {listPane === "projects" ? (
+            <ProjectList
+              projects={projects}
+              showEmptyHint={projectsLoaded}
+              threadsByProject={buckets.byProject}
+              expanded={openByProject}
+              activeId={currentId}
+              runningId={runningId}
+              waitingIds={waitingIds}
+              askingIds={askingIds}
+              sectionOpen={sections.projects}
+              onToggleSection={() => toggleSection("projects")}
+              onSelect={onSelectProject}
+              onToggle={(id) => {
+                const next = { ...expanded, [id]: !openByProject[id] }
+                setExpanded(next)
+                writeProjectExpanded(next)
+              }}
+              onNew={onNewProject}
+              onNewConversation={onNewInProject}
+              onHistoryReport={onHistoryReport}
+              onEdit={onEditProject}
+              onDelete={onDeleteProject}
+              onOpenSkill={onOpenSkill}
+              onOpenExternalSkills={onOpenExternalSkills}
+              onReorder={onReorderProjects}
+              onOpenThread={onOpen}
+              onRenameThread={onRename}
+              onDeleteThread={askDelete}
+              onReorderThreads={onReorder}
+              onPinThread={onPin}
+            />
+          ) : buckets.recents.length > 0 ? (
+            <SidebarSection
+              testId="recents-list"
+              label={t("sidebar.recents")}
+              open={sections.recents}
+              onToggle={() => toggleSection("recents")}
+              actions={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  data-testid="recents-new"
+                  onClick={onNew}
+                  aria-label={t("sidebar.newInRecents")}
+                  title={t("sidebar.newInRecents")}
+                >
+                  <MessageSquarePlus />
+                </Button>
+              }
+            >
+              <SidebarThreadGroup
+                threads={buckets.recents}
+                activeId={currentId}
+                previewId={activeId}
+                runningId={runningId}
+                waitingIds={waitingIds}
+                askingIds={askingIds}
+                onOpen={onOpen}
+                onRename={onRename}
+                onDelete={askDelete}
+                onPin={pinRecent}
+                onReorder={onReorder}
+              />
+            </SidebarSection>
+          ) : (
+            <p className={cn(chromeTypeClass, "px-(--sidebar-row-px) py-6 text-sidebar-foreground/70")}>
+              {t("sidebar.empty")}
+            </p>
+          )}
+        </div>
       </div>
       ) : null}
       <ConfirmDeleteDialog

@@ -10,6 +10,7 @@ export function composerDelivery(planning?: boolean) {
     ? { planningOnly: true, onPlanningRefused: () => { refused = true } }
     : {}
   return {
+    refused() { refused = true },
     options,
     async failed(session?: ComposerDraftSession | null, receipt?: DraftSend) {
       if (!session || !receipt) return

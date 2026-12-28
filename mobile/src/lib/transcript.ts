@@ -1,3 +1,7 @@
+import { toolTicker, lastLine } from "./phone-ticker"
+export { formatPhoneTicker } from "./phone-ticker"
+import { updateOCR, settleOCR, type OCRPage } from "../../../frontend/src/lib/ocr"
+import { phoneOCRLabel } from "./ocr"
 import { generationEvent, identifiedOutput, recoverLegacyGeneration, type GenerationInterruption } from "./transcript-generation"
 import {
   ASK_TOOL,
@@ -14,8 +18,8 @@ import { t } from "./i18n"
 import { gatewayImageCode } from "./paired-image-generation"
 import { imageGenerationLabel } from "./image-generation-labels"
 import { iterationConfirmationText, parseIterationConfirmation, settleIterationLimits, type IterationConfirmation } from "./iteration-limit"
-import { flatten, jsonPreview, looksPacked } from "./tool-preview"
-import { PROJECT_TOPIC_TOOL, scheduleToolNotice } from "./inbox-preview"
+import { looksPacked } from "./tool-preview"
+import { scheduleToolNotice } from "./inbox-preview"
 import { quietScheduleTurns, scheduleCompletionQuiet, scheduleReportOutcome } from "./schedule"
 import { applyAnswerBackoff, modelBackoffNotice, scheduleAnswerBackoff, type ScheduleAnswerBackoff } from "../../../frontend/src/lib/transcript-backoff"
 import { goalPauseKey, goalProgress, type GoalProgress } from "../../../frontend/src/lib/goal-progress"
@@ -27,6 +31,7 @@ export type BlockKind =
   | "answer"
   | "reasoning"
   | "tool"
+  | "ocr_page"
   | "image_generation"
   | "question"
   | "notice"
@@ -58,6 +63,7 @@ export type CompactBlock = {
   args?: string
   hasImages?: boolean
   imageIDs?: string[]
+  ocr?: OCRPage[]
   imageGeneration?: ImageGeneration
   questions?: AskQuestion[]
   answers?: Record<string, string>
@@ -85,6 +91,13 @@ export type CompactBlock = {
 
 export function applyEvent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlock[] {
   if (ev.kind === "engine_restore" || ev.kind === "worker_progress") return blocks
+  if (ev.kind === "ocr_page") {
+    const prior = blocks.find(row => row.ocr && row.turnId === ev.turn_id)
+    const ocr = updateOCR(prior?.ocr, ev)
+    if (!ocr.length) return blocks
+    if (prior) return blocks.map(row => row === prior ? { ...row, ocr } : row)
+    return blocks.concat({ id: blockId(ev), kind: "ocr_page", text: "", turnId: ev.turn_id, sourceSeq: ev.seq, ocr })
+  }
   if (ev.kind === "image_generation") {
     const next = imageGeneration(ev, ev.generated_image)
     if (!next) return blocks
@@ -507,6 +520,7 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
       if (quiet !== undefined) ended.scheduleQuiet = quiet
       const settled = next.map((block): CompactBlock => {
         const current = ev.kind === "done" && block.streaming ? { ...block, streaming: false } : block
+        if (current.turnId === ev.turn_id && current.ocr) return { ...current, ocr: settleOCR(current.ocr, cancelled) }
         if (current.turnId === ev.turn_id && current.imageGeneration?.status === "running") {
           return { ...current, imageGeneration: { ...current.imageGeneration, status: pendingStatus } }
         }
@@ -516,7 +530,7 @@ function applyEventForAgent(blocks: CompactBlock[], ev: RemoteEvent): CompactBlo
         settled.some((block) => block.turnId === ev.turn_id && block.imageGeneration)) return settled.concat(ended)
       const code = gatewayImageCode(ev.err)
       return settled.concat({ id: blockId(ev), kind: cancelled ? "notice" : "error",
-        text: code ? imageGenerationLabel(code) : ev.err || ev.text }, ended)
+        text: code ? imageGenerationLabel(code) : phoneOCRLabel(ev.err) ?? (ev.err || ev.text) }, ended)
     }
     case "goal_progress": {
       const progress = goalProgress(ev)
@@ -809,6 +823,7 @@ export function isPhoneOmitted(block: CompactBlock): boolean {
 
 function isAlwaysVisible(block: CompactBlock): boolean {
   return (
+    block.kind === "ocr_page" ||
     block.gatewayActivity === true ||
     block.kind === "user" ||
     block.kind === "steer" ||
@@ -947,51 +962,4 @@ export function phoneWorkTicker(
   if (pending) return toolTicker(pending)
   if (thought) return { kind: "thinking", detail: lastLine(thought.text) }
   return { kind: "planning", detail: "" }
-}
-
-export function formatPhoneTicker(frame: PhoneTicker): string {
-  switch (frame.kind) {
-    case "planning":
-      return t("thread.planningMoves")
-    case "thinking":
-      return frame.detail.trim() || t("thread.thinking")
-    case "editing":
-      return t("thread.workEditing", { name: frame.detail })
-    case "reading":
-      return t("thread.workReading", { name: frame.detail })
-    case "exec":
-      return t("thread.workExec", { name: frame.detail })
-    default:
-      return frame.detail
-  }
-}
-
-function toolTicker(block: CompactBlock): PhoneTicker {
-  if (block.toolName === PROJECT_TOPIC_TOOL) return { kind: "using", detail: PROJECT_TOPIC_TOOL }
-  if (block.toolProgress) return { kind: "using", detail: lastLine(block.toolProgress) }
-  const name = block.toolName || ""
-  const preview = jsonPreview(block.args) || jsonPreview(block.text)
-  if (name === "read") {
-    return { kind: "reading", detail: fileLeaf(preview) || name }
-  }
-  if (name === "edit" || name === "write") {
-    return { kind: "editing", detail: fileLeaf(preview) || name }
-  }
-  if (name === "exec" || name === "python_runner") {
-    return { kind: "exec", detail: flatten(preview) || name }
-  }
-  const detail = preview && preview !== name ? `${name}  ${preview}` : name
-  return { kind: "using", detail }
-}
-
-function fileLeaf(path: string): string {
-  const s = path.trim().replace(/\\/g, "/")
-  if (!s) return ""
-  const i = s.lastIndexOf("/")
-  return i >= 0 ? s.slice(i + 1) : s
-}
-
-function lastLine(text: string): string {
-  const lines = text.split("\n").map((row) => row.trim()).filter(Boolean)
-  return lines[lines.length - 1] ?? ""
 }

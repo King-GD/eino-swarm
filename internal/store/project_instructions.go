@@ -68,7 +68,7 @@ func (s *Store) ProposeProjectInstruction(ctx context.Context, p *Project, turnI
  SELECT 1 FROM turns JOIN threads ON threads.id = turns.thread_id
  WHERE turns.id = ? AND turns.status = ? AND turns.project_id = projects.id
  AND COALESCE(turns.goal_continue, false) = false AND COALESCE(turns.schedule_continue, false) = false
- AND COALESCE(turns.schedule_run_id, '') = '' AND turns.graph_replay = false AND turns.image_command = false
+ AND COALESCE(turns.schedule_run_id, '') = '' AND turns.graph_replay = false AND turns.image_command = false AND turns.ocr_command = false
  AND threads.project_id = projects.id AND COALESCE(threads.plan_mode, false) = false
  )`, string(pending), p.ID, p.InstructionRevision, p.SystemPrompt, turnID, TurnRunning)
 	if res.Error != nil {

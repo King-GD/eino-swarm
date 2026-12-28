@@ -14,7 +14,7 @@ function policyKey(value: typeof current): string {
   if (!value) return ""
   const { session, bootstrap } = value
   return JSON.stringify([session.origin, session.token, session.user.id, session.device.id, bootstrap.capabilities,
-    bootstrap.models.source_id, bootstrap.gateway_models?.source_id, bootstrap.models.defaults, bootstrap.gateway_models?.defaults, bootstrap.image_models])
+    bootstrap.models.source_id, bootstrap.gateway_models?.source_id, bootstrap.models.defaults, bootstrap.gateway_models?.defaults, bootstrap.image_models, bootstrap.ocr_models])
 }
 export function publishGatewayCapabilities(session: GatewaySession, bootstrap: GatewayBootstrap): void {
   const policyChanged = policyKey(current) !== policyKey({ session, bootstrap })
@@ -98,4 +98,14 @@ export function invalidateGatewayImageCapability(session: GatewaySession, source
       },
     },
   })
+}
+
+export function currentGatewayOCR(session: GatewaySession, id: string) {
+  const boot = bootstrapFor(session)
+  if (!boot || !gatewayCapabilityAllows(session, id, "ocr")) return
+  const source = gatewayImageModel(boot, id, "ocr")
+  const kind = id === boot.models.source_id ? "preset" : "gateway"
+  const methods = boot.capabilities?.sources[kind]?.capabilities.ocr?.endpoints
+  if (!source || !methods) return
+  return { ...source, methods }
 }

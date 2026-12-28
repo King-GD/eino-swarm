@@ -223,3 +223,22 @@ func TestSteerCarriesAPastedImage(t *testing.T) {
 	h.json(http.MethodPost, "/api/threads/"+id+"/interrupt", nil, http.StatusAccepted)
 	h.waitTurnDone(id)
 }
+
+func TestOCRCommandRejectsMissingAndUnconfiguredInput(t *testing.T) {
+	h := newHarness(t)
+	id := h.newThread()
+	for _, route := range []string{"/turns", "/steer"} {
+		for _, withImage := range []bool{true, false} {
+			body := map[string]any{"text": "/ocr"}
+			want := "ocr_images_required"
+			if withImage {
+				body["images"] = []any{pngBody()}
+				want = "ocr_unavailable"
+			}
+			got := h.json(http.MethodPost, "/api/threads/"+id+route, body, http.StatusBadRequest)
+			if got["code"] != want {
+				t.Fatalf("route %s got %v", route, got)
+			}
+		}
+	}
+}

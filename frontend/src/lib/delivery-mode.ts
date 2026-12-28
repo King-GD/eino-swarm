@@ -7,5 +7,6 @@ export type DeliveryOptions = {
   deliveryMode?: DeliveryMode
   expectedTurnId?: string
   planningOnly?: boolean
+  onOCRRefused?: () => void
   onPlanningRefused?: () => void
 }

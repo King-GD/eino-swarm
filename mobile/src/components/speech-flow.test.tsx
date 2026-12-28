@@ -1,13 +1,23 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { clearGatewaySession, saveGatewaySession } from "@/lib/gateway-account"
+import { publishGatewayCapabilities } from "@/lib/gateway-capabilities"
+import { gatewayAudioBootstrap } from "@/test/gateway-audio"
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { SpeechSnapshot } from "../../../frontend/src/lib/speech-types"
-import { setPhoneSpeechSource, acceptPhoneSpeechConfig, cancelPhoneSpeech } from "@/lib/phone-speech"
+import { savePhoneInput, usePhoneSpeechSync, setPhoneSpeechSource, acceptPhoneSpeechConfig, cancelPhoneSpeech } from "@/lib/phone-speech"
 import type { RemoteLink } from "@/lib/link"
 import type { RemoteResponse } from "@/lib/rpc"
 import type { SavedLink } from "@/lib/store"
 import { Composer } from "./composer"
 import { renderBlock } from "./thread-blocks"
 
+const native = vi.hoisted(() => ({ platform: "web", add: vi.fn() }))
+vi.mock("@capacitor/app", () => ({ App: { addListener: native.add } }))
+vi.mock("@capacitor/core", async importOriginal => {
+  const original = await importOriginal<typeof import("@capacitor/core")>()
+  return { ...original, Capacitor: { ...original.Capacitor, getPlatform: () => native.platform,
+    isNativePlatform: () => native.platform !== "web" } }
+})
 const media = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), cancel: vi.fn(), play: vi.fn(), stopPlaying: vi.fn() }))
 vi.mock("../../../frontend/src/lib/speech-media", () => ({
   speechRecordingSupported: () => true,
@@ -33,6 +43,7 @@ beforeEach(() => {
   media.play.mockResolvedValue(undefined)
   media.stop.mockResolvedValue(blob)
   rpc = vi.fn<RemoteLink["rpc"]>(async (request) => {
+    if (request.op === "speech_config") return { ok: true, speech: config } as RemoteResponse
     if (request.op === "audio_transcribe") return new Promise((resolve) => { resolveText = (text) => resolve({ ok: true, audio: { audio_id: request.audio_id!, text } } as RemoteResponse) })
     return { ok: true, audio: { audio_id: request.audio_id! } } as RemoteResponse
   })
@@ -119,5 +130,114 @@ describe("phone voice input and response actions", () => {
     expect(screen.queryByRole("button", { name: "Read aloud" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copy response" })).toBeVisible()
     cancelPhoneSpeech()
+  })
+})
+
+describe("phone-owned dictation", () => {
+  function gateway() {
+    const session = { origin: "https://gateway.test", token: "agm_" + "a".repeat(64), user: { id: "viewer", username: "viewer", approval_status: "approved" }, device: { id: "phone", expires_at: "2099-01-01T00:00:00Z" } }
+    saveGatewaySession(session)
+    publishGatewayCapabilities(session, gatewayAudioBootstrap(session))
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ text: "Gateway draft" }))
+    vi.stubGlobal("fetch", fetcher)
+    return fetcher
+  }
+  afterEach(() => { native.platform = "web"; native.add.mockReset(); clearGatewaySession(); vi.unstubAllGlobals(); localStorage.clear() })
+
+  async function record() {
+    fireEvent.click(screen.getByRole("button", { name: "Start voice input" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Finish and transcribe" })).toBeEnabled())
+    fireEvent.click(screen.getByRole("button", { name: "Finish and transcribe" }))
+  }
+
+  it.each(["confirm", "cancel", "background", "pagehide", "ios", "android"])("retains the completed recording after disconnect until %s", async action => {
+    const fetcher = gateway()
+    const remove = vi.fn()
+    if (action === "ios" || action === "android") {
+      native.platform = action
+      native.add.mockResolvedValue({ remove })
+    }
+    const active = link()
+    const sync = renderHook(() => usePhoneSpeechSync(active, pc, [pc]))
+    expect(savePhoneInput({ manual: true })).toBe(true)
+    const mounted = render(<Composer label="Message" sendLabel="Send" onSubmit={vi.fn()} />)
+    await record()
+    await waitFor(() => expect(resolveText).toBeTypeOf("function"))
+    act(() => setPhoneSpeechSource(pc, null))
+    await act(async () => resolveText?.("late result"))
+    const once = await screen.findByRole("button", { name: "Gateway this time only" })
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("Message")).toHaveValue("")
+    if (action === "confirm") {
+      fireEvent.click(once)
+      await waitFor(() => expect(screen.getByLabelText("Message")).toHaveValue("Gateway draft"))
+      expect(fetcher).toHaveBeenCalledOnce()
+      const file = (fetcher.mock.calls[0][1]?.body as FormData).get("file") as File
+      expect(file.size).toBe(blob.size)
+      expect(media.start).toHaveBeenCalledOnce()
+    } else {
+      if (action === "cancel") fireEvent.click(screen.getByRole("button", { name: "Cancel voice input" }))
+      else if (action === "pagehide") fireEvent(window, new Event("pagehide"))
+      else if (action === "ios" || action === "android") {
+        const event = action === "ios" ? "pause" : "appStateChange"
+        const callback = native.add.mock.calls.find(([key]) => key === event)?.[1]
+        expect(callback).toBeTypeOf("function")
+        if (action === "android") {
+          act(() => callback({ isActive: true }))
+          expect(once).toBeInTheDocument()
+        }
+        act(() => callback({ isActive: false }))
+      } else {
+        const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+        try { fireEvent(document, new Event("visibilitychange")) } finally { hidden.mockRestore() }
+      }
+      expect(fetcher).not.toHaveBeenCalled()
+    }
+    expect(once).not.toBeInTheDocument()
+    act(() => setPhoneSpeechSource(pc, link()))
+    expect(screen.getByRole("button", { name: "Start voice input" })).toHaveAttribute("title", pc.fingerprint)
+    mounted.unmount()
+    sync.unmount()
+    if (action === "ios" || action === "android") await waitFor(() => expect(remove).toHaveBeenCalled())
+  })
+
+  it("finishes on the first timer tick past the recording cap", async () => {
+    render(<Composer label="Message" sendLabel="Send" onSubmit={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Start voice input" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Finish and transcribe" })).toBeEnabled())
+    const options = media.start.mock.calls[0][0]
+    act(() => { options.onDuration(options.maxDurationSeconds + 0.05); options.onLimit() })
+    await waitFor(() => expect(resolveText).toBeTypeOf("function"))
+    await act(async () => resolveText?.("draft"))
+    expect(screen.getByLabelText("Message")).toHaveValue("draft")
+  })
+
+  it("offers the one-time choice before requesting permission on an offline computer", async () => {
+    const fetcher = gateway()
+    savePhoneInput({ manual: true })
+    setPhoneSpeechSource(pc, null)
+    render(<Composer label="Message" sendLabel="Send" onSubmit={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Voice input unavailable" }))
+    expect(media.start).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Gateway this time only" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Finish and transcribe" })).toBeEnabled())
+    fireEvent.click(screen.getByRole("button", { name: "Finish and transcribe" }))
+    await waitFor(() => expect(screen.getByLabelText("Message")).toHaveValue("Gateway draft"))
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it("keeps a recording on its selected computer if Gateway service becomes available", async () => {
+    render(<Composer label="Message" sendLabel="Send" onSubmit={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Start voice input" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Finish and transcribe" })).toBeEnabled())
+    const fetcher = gateway()
+    act(() => { acceptPhoneSpeechConfig(pc, config) })
+    fireEvent.click(screen.getByRole("button", { name: "Finish and transcribe" }))
+    await waitFor(() => expect(resolveText).toBeTypeOf("function"))
+    await act(async () => resolveText?.("PC draft"))
+    expect(screen.getByLabelText("Message")).toHaveValue("PC draft")
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Start voice input" })).toHaveAttribute("title", "Phone Gateway")
   })
 })

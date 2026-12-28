@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest"
 
-import { applySlashPick, directImageSlashCommands, pairedSlashCommands } from "./composer-commands"
+import { applySlashPick, directSlashCommands, pairedSlashCommands } from "./composer-commands"
 
 const goal = pairedSlashCommands.find((command) => command.id === "goal")!
 const plan = pairedSlashCommands.find((command) => command.id === "plan")!
-const image = directImageSlashCommands[0]!
+const image = directSlashCommands(true)[0]!
 
 describe("phone slash commands", () => {
   it("offers the commands each phone chat can execute", () => {
-    expect(pairedSlashCommands.map((command) => command.id)).toEqual(["goal", "plan", "image"])
-    expect(directImageSlashCommands.map((command) => command.id)).toEqual(["image"])
+    expect(pairedSlashCommands.map((command) => command.id)).toEqual(["goal", "plan", "image", "ocr"])
+    expect(directSlashCommands(true).map(command => command.id)).toEqual(["image", "ocr"])
+    expect(directSlashCommands(false).map(command => command.id)).toEqual(["ocr"])
   })
 
   it("uses the existing draft as the argument when a leading command is picked", () => {

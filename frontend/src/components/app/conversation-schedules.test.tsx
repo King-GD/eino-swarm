@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { ScheduleDetail } from "./schedule-inbox"
+import { SchedulePage } from "./schedule-page"
 import { ConversationSchedules } from "./conversation-schedules"
 import { setDeskDest } from "@/lib/desk-nav"
 import type { Meta, Schedule } from "@/lib/types"
@@ -82,7 +82,7 @@ describe("conversation schedules", () => {
     render(
       <>
         <ConversationSchedules threadId="th_home" />
-        <ScheduleDetail />
+        <SchedulePage />
       </>,
     )
     const list = await screen.findByTestId("conversation-schedules")

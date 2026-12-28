@@ -7,7 +7,7 @@ import { mockEditInput } from "./mock-edit-input"
 import { insertMockGoalCompletion, mockGoalVerificationReceipt } from "./mock-goal-receipt"
 import { mockTurnID, olderThreadSeed, threadSeed, transcriptFileLinksSeed, type MockThread } from "./mock-threads"
 import { MockProductMode } from "./mock-product-mode"
-import { mockCatalogRows } from "./mock-model-catalog"
+import { initialCatalog, mockCatalogRows } from "./mock-model-catalog"
 import { MockSpeech, mockPairedVoice, mockVoicePairing, mockVoicePolicy } from "./mock-speech"
 import { MOCK_HOST, mockTickMs, mockPauseOpenMs, mockPauseClientsMs } from "./mock-link-timing"
 import { mockTaskPanelRPC, releaseMockTaskPanels, resetMockTaskPanels } from "./mock-task-panels"
@@ -782,6 +782,7 @@ export class MockLink {
         const [completed, total] = (search.get("restore") ?? "0,0").split(",").map(Number)
         return this.ok({ id, ...mockGraphMeta(), model_policy: mockVoicePolicy(), startup: search.get("startup") === "restoring" ? "restoring" : "ready", restore: { completed, total }, web_execution_supported: true, web_execution_status: { preference: "auto", execution: "local", cloud_account: "sign_in_required" } })
       }
+      case "ocr_check":
       case OpHello:
         return this.ok({ id })
       case OpUnwatch:
@@ -793,15 +794,10 @@ export class MockLink {
         return this.ok({ id, ...listing })
       }
       case OpClientRead:
-        return this.ok({
-          id,
-          client_view: {
-            id: req.task_id ?? "",
-            title: "open session",
-            status: "running",
-            entries: [{ role: "user", text: "open session" }],
-          },
-        })
+        return this.ok({ id, client_view: {
+          id: req.task_id ?? "", title: "open session", status: "running",
+          entries: [{ role: "user", text: "open session" }],
+        } })
       case OpClients:
         if (req.group && mockPauseClientsMs()) {
           await new Promise((resolve) => setTimeout(resolve, mockPauseClientsMs()))
@@ -857,17 +853,7 @@ export class MockLink {
         }
         return this.ok({ id, max_completion_tokens: this.host.readCompletionLimit() })
       }
-      case OpCatalog:
-        return this.ok({
-          model_policy: { mode: "local", configurable: true, ready: true, scope: "local" },
-          memory_available: true,
-          composer_predictions: new URLSearchParams(location.search).get("prediction") !== "off",
-          id,
-          web_execution_supported: true,
-          web_execution_status: { preference: "auto", execution: "local", cloud_account: "sign_in_required" },
-          models: mockCatalogRows(new URLSearchParams(location.search).get("catalog"), false),
-          reasoning_levels: ["none", "low", "medium", "high"],
-        })
+      case OpCatalog: return this.ok({ id, ...initialCatalog() })
       case OpTune: {
         const th = thread()
         if (!th) return this.missing(id)

@@ -20,6 +20,7 @@ const fake = vi.hoisted(() => ({
   patchFail: false,
   marked: [] as string[],
   listFail: false,
+  listGate: undefined as Promise<void> | undefined,
 }))
 
 vi.mock("@/lib/api", () => {
@@ -58,10 +59,15 @@ vi.mock("@/lib/api", () => {
       files: async () => ({ workspace: "/tmp/ws", files: [] }),
       followups: async () => [],
       schedules: async () => {
+        if (fake.listGate) await fake.listGate
         fake.listed += 1
         if (fake.listFail) throw new Error("offline")
         return { schedules: fake.rows, unread: fake.unread }
       },
+      schedule: async (id: string) => ({
+        schedule: fake.rows.find((row) => row.id === id),
+        runs: [{ turn_id: "tn_1", status: "findings" }],
+      }),
       createSchedule: async (body: Record<string, unknown>) => {
         fake.created.push(body)
         return { id: "sch_new", ...body, status: "active" }
@@ -82,7 +88,7 @@ vi.mock("@/lib/api", () => {
           throw new Error(fake.runFail)
         }
         fake.ran.push(id)
-        return { id: "tn_1", schedule_continue: true }
+        return { id: "tn_1", thread_id: "th_result", schedule_continue: true }
       },
       markScheduleRunRead: async (rid: string) => {
         fake.marked.push(rid)
@@ -143,6 +149,7 @@ beforeEach(() => {
   fake.runFail = ""
   fake.marked = []
   fake.listFail = false
+  fake.listGate = undefined
   useApp.setState({
     threads: [],
     activeId: undefined,
@@ -214,12 +221,47 @@ describe("schedule store", () => {
   })
 
   it("sets a localized error when run-now hits a busy conversation", async () => {
+    await useApp.getState().refreshSchedules()
     fake.runBusy = true
     await expect(useApp.getState().runScheduleNow("sch_1")).resolves.toBeUndefined()
     expect(fake.ran).toEqual([])
     expect(useApp.getState().error).toBe(
       "The conversation is already running a turn.",
     )
+  })
+
+  it("returns the accepted turn to a Run now caller and leaves navigation to that caller", async () => {
+    useApp.setState({ activeId: "th_old" })
+    await useApp.getState().refreshSchedules()
+    await expect(useApp.getState().runScheduleNow("sch_1")).resolves.toMatchObject({
+      id: "tn_1", thread_id: "th_result",
+    })
+    expect(useApp.getState().activeId).toBe("th_old")
+  })
+
+  it("loads a missing schedule before running it", async () => {
+    fake.rows = [wait()]
+    await expect(useApp.getState().runScheduleNow("sch_1")).resolves.toMatchObject({
+      id: "tn_1", thread_id: "th_result",
+    })
+    expect(fake.ran).toEqual(["sch_1"])
+  })
+
+  it("returns the accepted turn before the schedule refresh completes", async () => {
+    await useApp.getState().refreshSchedules()
+    let release!: () => void
+    fake.listGate = new Promise<void>((resolve) => { release = resolve })
+    let settled = false
+    const run = useApp.getState().runScheduleNow("sch_1").then((turn) => {
+      settled = true
+      return turn
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(settled).toBe(true)
+    await expect(run).resolves.toMatchObject({ id: "tn_1", thread_id: "th_result" })
+    release()
+    fake.listGate = undefined
   })
 
   it("paints the open conversation running when run-now fires a thread wake", async () => {

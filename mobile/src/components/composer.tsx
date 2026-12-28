@@ -4,6 +4,7 @@ import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
 
 import { installAndroidBack } from "@/lib/android-back"
 import { cn } from "@/lib/cn"
+import { phoneOCRLabel } from "@/lib/ocr"
 import { applySlashPick, type PhoneSlashCommand } from "@/lib/composer-commands"
 import { t } from "@/lib/i18n"
 import { createPhoneDraft, PlanningDraftError } from "@/lib/planning-draft"
@@ -116,8 +117,8 @@ export function Composer({
   const speechAnchor = useRef({ text: "", caret: 0 })
   const [speechPhase, setSpeechPhase] = useState<SpeechCapturePhase>("idle")
   const capturingSpeech = speechPhase === "preparing" || speechPhase === "recording"
-  const speechBusy = capturingSpeech || speechPhase === "transcribing"
-  const [commandRejected, setCommandRejected] = useState<"text" | "prompt">()
+  const speechBusy = speechPhase !== "idle"
+  const [commandRejected, setCommandRejected] = useState<"text" | "prompt" | "ocr">()
   const [addOpen, setAddOpen] = useState(false)
   const [slashIndex, setSlashIndex] = useState(0)
   const [pick, setPick] = useState(() => chosen(models, providerId, model))
@@ -154,7 +155,7 @@ export function Composer({
   const thinkingLevels = declaredEfforts ?? reasoningLevels
   const unavailableEffort = !reasoningAllowed(declaredEfforts, level)
   const checkingEffort = Boolean(normalizeReasoning(level) && catalogBusy)
-  const blockEffort = !imageCommand && (unavailableEffort || checkingEffort)
+  const blockEffort = !imageCommand && !(command?.id === "ocr" && !command.arg) && (unavailableEffort || checkingEffort)
   const showThinking = thinkingLevels.length > 0 || unavailableEffort
   const expanded = !capturingSpeech && (editing || Boolean(picker))
   const followKeyboard = editing && !picker && !capturingSpeech
@@ -181,7 +182,7 @@ export function Composer({
   })) ?? []
   const draft = catalog.length ? slashDraft(text) : null
   const slashItems = draft ? filterSlashCommands(draft.query, catalog) : []
-  const slashOpen = slashItems.length > 0 && !command?.arg
+  const slashOpen = slashItems.length > 0 && command?.id !== "ocr" && !command?.arg
   const awaitingCommand = catalog.some((item) => item.id === slashAwaitingArg(text))
   const commandDraft = slashOpen || awaitingCommand
   const ready = hasDraft && !blockedDraft && !disabled && !pending && !speechBusy && !commandDraft && !blockEffort
@@ -324,6 +325,10 @@ export function Composer({
     if (awaitingCommand) return
     // The quote envelope hides the command from the PC. Refuse before clearing
     // or uploading any part of this draft, as the desktop composer does.
+    if (command?.id === "ocr" && (hasQuotes || files.length || !images.length || images.length > 8)) {
+      setCommandRejected("ocr")
+      return
+    }
     if (textOnlyRefusal || (imageCommand && !command.arg)) {
       setCommandRejected(textOnlyRefusal ? "text" : "prompt")
       return
@@ -447,7 +452,9 @@ export function Composer({
           ))}
         </ul>
       ) : null}
-      {commandRejected === "text" && textOnlyRefusal ? (
+      {commandRejected === "ocr" && command?.id === "ocr" && (hasQuotes || files.length > 0 || !images.length || images.length > 8) ? (
+        <p role="alert" className="mb-2 text-sm text-destructive">{phoneOCRLabel("ocr_images_required")}</p>
+      ) : commandRejected === "text" && textOnlyRefusal ? (
         <p role="alert" className="mb-2 text-sm text-destructive">{t("composer.commandTextOnly")}</p>
       ) : commandRejected === "prompt" && imageCommand && !command.arg ? (
         <p role="alert" className="mb-2 text-sm text-destructive">{t("composer.imagePrompt")}</p>

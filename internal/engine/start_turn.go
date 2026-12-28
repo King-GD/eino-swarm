@@ -36,18 +36,19 @@ func (e *Engine) StartTurnInput(threadID string, in UserInput) (*store.Turn, err
 func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, error) {
 	rt := e.runtimeFor(threadID)
 	var imagePrompt string
-	var imageCommand bool
+	var imageCommand, ocrCommand bool
 	if in.peerDelegation == nil && !in.ContinueGoal && !in.ContinueSchedule && !in.ImplementPlan && !in.queuedFollowup {
+		ocrCommand = IsOCRCommand(in.Text)
 		imagePrompt, imageCommand = slash.Lookup(in.Text, "image")
 	}
 	if in.FromEventSeq > 0 {
-		if _, command := slash.Lookup(in.Text, "goal", "plan", "image"); command {
+		if _, command := slash.Lookup(in.Text, "goal", "plan", "image", "ocr"); command {
 			return nil, fmt.Errorf("engine: edit and resend requires a chat message")
 		}
 	}
 	// Keep project ownership stable across an edit and its successor claim.
 	// Image admission and explicit goal resume take these locks in this order.
-	if in.FromEventSeq > 0 || imageCommand {
+	if in.FromEventSeq > 0 || imageCommand || ocrCommand {
 		rt.projectMoveMu.Lock()
 		defer rt.projectMoveMu.Unlock()
 	}
@@ -57,6 +58,9 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 	} else {
 		rt.editAdmission.RLock()
 		defer rt.editAdmission.RUnlock()
+	}
+	if ocrCommand {
+		return rt.startOCRCommand(in)
 	}
 	if imageCommand {
 		return rt.startImageCommand(in, imagePrompt)

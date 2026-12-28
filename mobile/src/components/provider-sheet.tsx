@@ -252,6 +252,10 @@ export function ProviderSheet({
                 )}
               </div>
             </Field>
+            <Field label={t("chat.ocrModel")}>
+              <Input aria-label={t("chat.ocrModel")} className="text-base" value={editing.ocrModel ?? ""}
+                onChange={event => setEditing({ ...editing, ocrModel: event.target.value })} />
+            </Field>
             <Field label={t("chat.listed")} hint={t("chat.listedHint")}>
               <input
                 type="checkbox"

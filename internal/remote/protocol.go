@@ -68,6 +68,8 @@ const (
 	OpClientRead          = "client_read"
 	OpFiles               = "files"
 	OpFileChunk           = "file_chunk"
+	OpOCRCheck            = "ocr_check"
+	OpOCRText             = "ocr_text"
 	OpInputImageChunk     = "input_image_chunk"
 	OpGeneratedImageChunk = "generated_image_chunk"
 	OpGraph               = "graph"
@@ -233,6 +235,7 @@ type Request struct {
 // Response is what the PC replies. Path and SessionID are pairlink
 // metadata so zwai trace can join the remote hop.
 type Response struct {
+	OCRText             *OCRTextView       `json:"ocr_text,omitempty"`
 	HostVersion         string             `json:"host_version,omitempty"`
 	HostUpdateSupported bool               `json:"host_update_supported,omitempty"`
 	HostUpdateOffer     *hostUpdateOffer   `json:"host_update_offer,omitempty"`
@@ -434,6 +437,7 @@ type WakeView struct {
 // EventView is one conversation event on pairlink. Same kind/seq as the
 // desktop SSE payload; text may be clipped so a frame stays under MaxPushPayload.
 type EventView struct {
+	OCRClipped           bool            `json:"ocr_clipped,omitempty"`
 	SourceThreadID       string          `json:"source_thread_id,omitempty"`
 	SourceTurnID         string          `json:"source_turn_id,omitempty"`
 	ThreadID             string          `json:"thread_id"`

@@ -23,6 +23,7 @@ export type EventKind =
   | "tool_call"
   | "builtin_tool"
   | "tool_result"
+  | "ocr_page"
   | "image_generation"
   | "ask_ready"
   | "ask_recovered"
@@ -365,6 +366,7 @@ export interface Turn {
   quiet?: boolean
   /** Engine-started /goal session. Not a human send; the jump rail
    *  stays on the last user_message. */
+  ocr_command?: boolean
   image_command?: boolean
   goal_continue?: boolean
   schedule_continue?: boolean
@@ -438,6 +440,7 @@ export interface AccountModelKinds {
   other: number
   unclassified: number
   embedding_models?: string[]
+  ocr_models?: string[]
   image_models?: string[]
   transcription_models?: string[]
   speech_models?: string[]
@@ -839,6 +842,8 @@ export type ScheduleCreatedBy = "human" | "manager"
  *  keeps exactly one set. `until` is create-body only; the row stores until_at. */
 export interface Schedule {
   id: string
+  target_thread_id?: string
+  running?: boolean
   kind: ScheduleKind | string
   origin_thread_id: string
   thread_id: string

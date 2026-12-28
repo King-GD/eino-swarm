@@ -19,6 +19,7 @@ var PushKinds = []string{
 	"tool_call",
 	"builtin_tool",
 	"tool_result",
+	"ocr_page",
 	"image_generation",
 	"ask_ready",
 	"ask_recovered",

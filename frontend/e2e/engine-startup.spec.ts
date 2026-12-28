@@ -109,21 +109,21 @@ test("restoration blocks schedule changes and Run now while preserving the edito
   const { schedule } = await created.json()
   try {
     await page.getByTestId("schedule-inbox").click()
-    await page.getByTestId("schedule-row").filter({ hasText: "Independent verification" }).getByTestId("schedule-row-toggle").click()
+    const row = page.locator(`[data-testid="schedule-row"][data-schedule-id="${schedule.id}"]`)
+    const actions = row.getByRole("button", { name: "Actions for Independent verification" })
+    await actions.click()
+    await page.getByRole("menuitem", { name: "Edit task" }).click()
     const editor = page.getByTestId("schedule-edit-dialog")
     await editor.getByLabel("Task", { exact: true }).fill("Retained schedule editor draft")
     await expect(editor.getByRole("button", { name: "Save changes", exact: true })).toBeEnabled()
     startup = "restoring"
     await expect(page.getByTestId("engine-startup")).toBeVisible()
-    for (const name of ["Run now", "Cancel wait", "Pause", "Save changes"]) {
-      await expect(editor.getByRole("button", { name, exact: true })).toBeDisabled()
-    }
+    await expect(editor.getByRole("button", { name: "Save changes", exact: true })).toBeDisabled()
     await expect(editor.getByLabel("Task", { exact: true })).toHaveValue("Retained schedule editor draft")
     expect((await (await request.get(`/api/schedules/${schedule.id}`)).json()).schedule.prompt).toBe("Inspect the assigned operation.")
     await page.screenshot({ path: info.outputPath("restoration-schedule-mutations-disabled.png") })
     startup = "ready"
     await expect(page.getByTestId("engine-startup")).toHaveCount(0)
-    await expect(editor.getByRole("button", { name: "Run now", exact: true })).toBeEnabled()
     await expect(editor.getByRole("button", { name: "Save changes", exact: true })).toBeEnabled()
     await expect(editor.getByLabel("Task", { exact: true })).toHaveValue("Retained schedule editor draft")
     let patches = 0
@@ -144,6 +144,23 @@ test("restoration blocks schedule changes and Run now while preserving the edito
     expect(patches).toBe(2)
     expect((await (await request.get(`/api/schedules/${schedule.id}`)).json()).schedule.prompt)
       .toBe("Retained schedule editor draft")
+
+    startup = "restoring"
+    await expect(page.getByTestId("engine-startup")).toBeVisible()
+    await expect(page.getByTestId("schedule-create")).toBeDisabled()
+    await expect(row.getByRole("switch")).toBeDisabled()
+    await actions.click()
+    await expect(page.getByRole("menuitem", { name: "Run now" })).toBeDisabled()
+    await expect(page.getByRole("menuitem", { name: "Delete task" })).toBeDisabled()
+    await page.keyboard.press("Escape")
+    await expect(page.getByTestId("schedule-page")).toBeVisible()
+    await page.screenshot({ path: info.outputPath("restoration-schedule-table-disabled.png") })
+    startup = "ready"
+    await expect(page.getByTestId("engine-startup")).toHaveCount(0)
+    await expect(page.getByTestId("schedule-create")).toBeEnabled()
+    await expect(row.getByRole("switch")).toBeEnabled()
+    await actions.click()
+    await expect(page.getByRole("menuitem", { name: "Run now" })).toBeEnabled()
   } finally { await request.delete(`/api/schedules/${schedule.id}`) }
 })
 
@@ -151,7 +168,7 @@ test("restoration blocks schedule changes and Run now while preserving the edito
 test("a restoring schedule-create refusal keeps the instruction and requires an explicit retry", async ({ page }, info) => {
   await freshConversation(page)
   await page.getByTestId("schedule-inbox").click()
-  await page.getByRole("button", { name: "New task", exact: true }).click()
+  await page.getByTestId("schedule-create").click()
   const editor = page.getByTestId("schedule-create-dialog")
   await editor.getByLabel("Task", { exact: true }).fill("Retained schedule creation instruction")
   await editor.getByLabel("Time", { exact: true }).fill("08:40")

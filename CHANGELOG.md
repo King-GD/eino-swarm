@@ -6,11 +6,24 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Changed
+
+- Center the existing introduction in the side chat empty state while keeping the title in the panel header.
+
 ### Added
+
+- **Device settings → Voice input** controls dictation on this phone. New
+  and upgraded phones prefer their authorized Gateway even when a paired
+  computer turns off dictation. Choose a computer to use its service instead.
+  Sending a failed computer recording to the Gateway requires confirmation.
 
 - Phones now open the computer connection flow by default. **Menu → Device
   settings → Show Chat tab** enables direct chat independently on each phone.
   Hiding the tab keeps saved models and history.
+
+- Desktop, Web, paired phones and direct phone chat support `/ocr` with
+  one to eight attached images. Copy the original text or add an instruction
+  to process it with the conversation model. Retry keeps completed pages.
 
 - Project editors on desktop, Web and paired phones can review agent proposals
   and restore previous instructions. Agent proposals require explicit approval.
@@ -43,12 +56,25 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - A macOS native smoke queue runs serial isolated cases on one verified
   guest candidate and retains per-round readiness, timing and cleanup evidence.
 
+### Changed
+
+- Scheduled now shows a task table alongside the usual Conversations list,
+  and scheduled result rows in the desktop/web sidebar stay on a single line
+  with a clock icon instead of exposing raw schedule IDs. Create a task from
+  the header, pause or resume it in the table, and use its menu to run, edit
+  or delete it. Run now opens the admitted conversation immediately. Deleting
+  a task stops future checks and preserves its conversation, history and
+  files. (#4181, #4197)
+
 ### Fixed
 
 - Removed the FOFA welcome-only `16px` composer font-size override so the home
   composer shares the `--ui-font-size` content scale with thread and side-chat
   composers, and added a 6px bottom breathing margin above the toolbar while
   preserving the centered empty-box height.
+
+- The composer tools menu list now uses the app's thin scrollbar styling instead
+  of the unstyled native scrollbar.
 
 - Waiting for other conversations to publish events no longer consumes the
   five seconds available to verify and run a history query. This prevents
@@ -93,6 +119,7 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Side chat now reuses the main composer card shell without a top divider, aligns vertically with the main composer across FOFA and zwai themes, embeds selected quotes inside the card, honors the model-hiding policy, shows an explicit read-only indicator, and adapts its toolbar on a single row down to 260px.
   Escape dismisses the read-only hint while keeping the panel, draft, quote
   and history intact.
+
 - Replaced the clipped `focus-within` border ring on deep-linked settings rows
   with a brief edge-to-edge wash when jumping to an anchor, and kept focused
   settings inputs free of extra accent borders or outlines beyond the text
@@ -7009,3 +7036,6 @@ First GitHub Release. Tag `v0.1.0` is `1faf1a8`.
 - Added a FOFA batch-collection/local HTTP-check example with country shading, incremental geographic markers and separate collection/check progress. No real query or public probe runs automatically.
 - Fixed task-panel ordering faults found by model checks and real-boundary regressions: hidden iframe retries, snapshot/live-update merging and deleted-instance recovery, running source write ownership, per-conversation recovery isolation and cancelled delivery of already observed HTTP results. Equivalent default-port origins now share one asset/check; known collection failures retain their recorded reason.
 - Added paired-phone task panels using the same bundled HTML/JS, full-screen touch presentation and immutable chunked Pairlink snapshots/patches. PC/conversation/database-generation changes fence old reads; hidden panes retain their iframe/zoom without restarting sources. Corrected two postal-code fallbacks that incorrectly colored unrelated map regions.
+# 2026-12-25
+
+- Answer start control now matches the compact copy action and shows its label on hover.

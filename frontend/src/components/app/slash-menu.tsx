@@ -1,4 +1,4 @@
-import { Flag, ImageIcon, ListTodo, MessageSquare, Minimize2 } from "lucide-react"
+import { ScanText, Flag, ImageIcon, ListTodo, MessageSquare, Minimize2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import type { SlashCommand } from "@/lib/slash"
@@ -8,6 +8,7 @@ const ICONS = {
   goal: Flag,
   plan: ListTodo,
   image: ImageIcon,
+  ocr: ScanText,
   compact: Minimize2,
   side: MessageSquare,
 } as const

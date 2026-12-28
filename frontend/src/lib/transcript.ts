@@ -1,3 +1,5 @@
+import { upsertTurn, addAgentToTurn, recordedInstruction } from "./transcript-turns"
+import { updateOCR, settleOCR, type OCRPage } from "./ocr"
 import type { HistoryWork } from "./thread-log"
 import type { ImageRef, ReviewOutcome, SwarmEvent } from "./types"
 import { imageGeneration, imageGenerationIsNewer, type ImageGeneration } from "./image-generation"
@@ -69,6 +71,7 @@ export type BlockKind =
   | "history_work"
   | "answer"
   | "tool"
+  | "ocr_page"
   | "image_generation"
   | "question"
   | "spawn"
@@ -151,6 +154,7 @@ export interface Block {
   at: string
   /** Pasted vision inputs on user / steer blocks. */
   images?: ImageRef[]
+  ocr?: OCRPage[]
   imageGeneration?: ImageGeneration
 }
 
@@ -481,6 +485,15 @@ export function reduceEvent(
   if (applyInterruptedOutput(agent, ev)) return next
 
   switch (ev.kind) {
+    case "ocr_page": {
+      const index = agent.blocks.findIndex(row => row.ocr && row.turnId === ev.turn_id)
+      const prior = agent.blocks[index]
+      const ocr = updateOCR(prior?.ocr, ev)
+      if (!ocr.length) break
+      if (prior) agent.blocks[index] = { ...prior, ocr }
+      else append(agent, { ...block(ev, "ocr_page", ""), ocr })
+      break
+    }
     case "image_generation": {
       const nextImage = imageGeneration(ev, ev.images?.[0])
       if (!nextImage) break
@@ -697,6 +710,7 @@ export function reduceEvent(
       closeStreaming(manager, "answer")
       closePendingTools(manager, ev.err)
       manager.blocks = manager.blocks.map((row) =>
+        row.turnId === ev.turn_id && row.ocr ? { ...row, ocr: settleOCR(row.ocr, cancelled) } :
         row.turnId === ev.turn_id && row.imageGeneration?.status === "running"
           ? { ...row, imageGeneration: { ...row.imageGeneration, status: cancelled ? "cancelled" : "unknown" } }
           : row,
@@ -886,49 +900,6 @@ export function placePendingEdit(
     at: "",
   })
   return next
-}
-
-/** Older spawned events stored the role in `text`. The instruction only
- *  exists when `role` is set and `text` is something else — the system prompt
- *  that worker actually received. */
-function recordedInstruction(role?: string, text?: string): string | undefined {
-  const prompt = (text ?? "").trim()
-  const name = (role ?? "").trim()
-  if (!prompt || !name || prompt === name) return undefined
-  return prompt
-}
-
-function upsertTurn(
-  state: TranscriptState,
-  turnId: string,
-  patch: Partial<TurnState>,
-) {
-  const i = state.turns.findIndex((t) => t.id === turnId)
-  if (i === -1) {
-    state.turns = [
-      ...state.turns,
-      { id: turnId, userText: "", status: "running", agentIds: [], ...patch },
-    ]
-    return
-  }
-  const turns = state.turns.slice()
-  turns[i] = { ...turns[i], ...patch }
-  state.turns = turns
-}
-
-function addAgentToTurn(state: TranscriptState, turnId: string, agentId: string) {
-  const i = state.turns.findIndex((t) => t.id === turnId)
-  if (i === -1) {
-    state.turns = [
-      ...state.turns,
-      { id: turnId, userText: "", status: "running", agentIds: [agentId] },
-    ]
-    return
-  }
-  if (state.turns[i].agentIds.includes(agentId)) return
-  const turns = state.turns.slice()
-  turns[i] = { ...turns[i], agentIds: [...turns[i].agentIds, agentId] }
-  state.turns = turns
 }
 
 /** Stable with engine.resumeToolStopped. The wire event is English; a

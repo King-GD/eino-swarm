@@ -207,6 +207,8 @@ export const zh: Record<MessageKey, string> = {
   "slash.commands": "命令",
   "slash.goal": "设置一个持续追求直到完成的目标",
   "slash.plan": "先探索并写出计划，再动手改",
+  "chat.ocrModel": "图片文字识别（选填 OCR 模型）",
+  "slash.ocr": "提取图片中的文字，可附加处理要求",
   "slash.image": "根据文字描述生成图片",
   "home.newChat": "新建对话",
   "home.newChatIn": "在{name}新建对话",

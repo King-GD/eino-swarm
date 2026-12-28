@@ -23,14 +23,14 @@ const show = (speech: SpeechSnapshot, connected = true, standalone = false) => {
 describe("speech status displays each operation's actual execution route", () => {
   it("shows PC recognition and direct Gateway read aloud for a configurable account", () => {
     show(config)
-    expect(screen.getByText(/^Voice input:/)).toHaveTextContent("This PC runs the local speech models")
+    expect(screen.getByText(/^Voice input:/)).toHaveTextContent("This computer handles speech")
     expect(screen.getByText(/^Read aloud:/)).toHaveTextContent("Phone calls the Gateway directly")
   })
 
   it("shows Gateway recognition and personal PC read aloud independently", () => {
     show({ ...config, execution: "gateway", gateway_origin: "https://gateway.test", output: { ...config.output, execution: "pc_local", gateway_origin: undefined } })
     expect(screen.getByText(/^Voice input:/)).toHaveTextContent("Phone calls the Gateway directly")
-    expect(screen.getByText(/^Read aloud:/)).toHaveTextContent("This PC runs the local speech models")
+    expect(screen.getByText(/^Read aloud:/)).toHaveTextContent("This computer handles speech")
   })
 
   it("keeps both standalone operations on the phone's own service", () => {
@@ -40,7 +40,7 @@ describe("speech status displays each operation's actual execution route", () =>
 
   it("explains the disconnected personal PC route without disabling Gateway playback", () => {
     show(config, false)
-    expect(screen.getByRole("status")).toHaveTextContent("Connect to this PC to use its local speech models.")
+    expect(screen.getByRole("status")).toHaveTextContent("Connect to this computer to use its speech service.")
   })
 
   it("retains the legacy global route for an old host's output", () => {

@@ -9,7 +9,7 @@ import { parseSlashSubmit, splitSlash } from "./slash-core"
 // variants, whitespace JavaScript and Go classify differently, quotes, code
 // fences, paths and URLs.
 const TOKENS = [
-  "/goal", "/plan", "/compact", "/", "／", "、", "goal", "plan", "GOAL", " ", "\n", "\t",
+  "/ocr", "ocr", "/goal", "/plan", "/compact", "/", "／", "、", "goal", "plan", "GOAL", " ", "\n", "\t",
   "\u3000", "\u00a0", "\ufeff", "\u0085", "\u2028", "a", "中", "x/", "./", '"', "'", "`",
   "```", "~~~", ">", "\\", "(", "]", ":", "https://h/", "/tmp/", "-", "_", "“", "”", "「", "」",
   "😀", "𝐀", "²", "Ⅻ", "\\a", ".",

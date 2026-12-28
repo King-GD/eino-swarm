@@ -55,6 +55,23 @@ func newImageFixture(t *testing.T, dataDir string, pixels []byte, delay time.Dur
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/client/desktop/v1/chat/completions" && os.Getenv("ZWAI_IMAGE_BROWSER_FIXTURE") != "" {
+			raw, _ := io.ReadAll(r.Body)
+			var selection struct {
+				Model  string
+				Stream bool
+			}
+			if err := json.Unmarshal(raw, &selection); err != nil {
+				t.Error(err)
+				return
+			}
+			if selection.Model == "scan-fixture" {
+				if !bytes.Contains(raw, []byte("data:image/")) {
+					t.Error("missing original image")
+				}
+				slashReply(w, selection.Stream, map[string]any{"content": "fixture transcription"}, "stop")
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
 			var req struct {
 				Stream   bool
 				Tools    []struct{ Function struct{ Name string } }
@@ -131,15 +148,16 @@ func newImageFixture(t *testing.T, dataDir string, pixels []byte, delay time.Dur
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	source, err := provider.NewAccountSource(imageFixtureSource, "Fixture gateway", upstream.URL+"/client/desktop/v1", "fixture-image-token", provider.Catalog{
-		Names: []string{"dialog-fixture", "drawing-fixture"}, Types: map[string]string{"dialog-fixture": "chat", "drawing-fixture": "image"},
+		Names: []string{"dialog-fixture", "drawing-fixture", "scan-fixture"}, Types: map[string]string{"dialog-fixture": "chat", "drawing-fixture": "image", "scan-fixture": "ocr"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	source.SetModelPolicy(true, map[string]string{"conversation": "dialog-fixture", "image": "drawing-fixture"})
+	source.SetModelPolicy(true, map[string]string{"conversation": "dialog-fixture", "image": "drawing-fixture", "ocr": "scan-fixture"})
 	source.SetCapabilities(&provider.SourceCapabilities{Authorized: true, Available: true, Configurable: true,
 		Capabilities: map[string]provider.RoleCapability{
 			"conversation": {Available: true, Supported: true, Configurable: true, Endpoints: []string{"chat_completions"}},
+			"ocr":          {Available: true, Supported: true, Configurable: true, Endpoints: []string{"chat_completions"}},
 			"image":        {Available: true, Supported: true, Configurable: true, Endpoints: []string{"images"}},
 		}})
 	pool := provider.New(cfg)

@@ -7,11 +7,7 @@ import {
   applyFiredThreadWake,
   cadenceAmount,
   conversationSchedules,
-  inboxFilterMatch,
-  inboxFilteredSchedules,
   inboxScheduleOrder,
-  inboxSearchMatch,
-  inboxStatusTab,
   isLiveSchedule,
   isLiveThreadWake,
   isScheduleDue,
@@ -68,69 +64,12 @@ describe("schedule-view", () => {
     ])
   })
 
-  it("splits the inbox into All / Active / Paused / Completed", () => {
-    const done = wait({ id: "sch_old" })
-    const cancelled = wait({ id: "sch_cancel", status: "cancelled" })
-    const paused = wait({
-      id: "sch_paused",
-      status: "paused",
-      next_run_at: "2026-09-19T03:00:00.000Z",
-    })
-    const live = wait({
-      id: "sch_new",
-      status: "active",
-      next_run_at: "2026-09-19T04:00:00.000Z",
-    })
-    const rows = [done, cancelled, paused, live]
-    expect(isLiveSchedule(live)).toBe(true)
-    expect(isLiveSchedule(paused)).toBe(true)
-    expect(isLiveSchedule(done)).toBe(false)
-    expect(isLiveSchedule(cancelled)).toBe(false)
-    expect(inboxStatusTab("")).toBe("active")
-    expect(inboxStatusTab("paused")).toBe("paused")
-    expect(inboxStatusTab("done")).toBe("completed")
-    expect(inboxStatusTab("cancelled")).toBe("completed")
-    expect(inboxFilterMatch(live, "active")).toBe(true)
-    expect(inboxFilterMatch(paused, "active")).toBe(false)
-    expect(inboxFilteredSchedules(rows, "active", "").map((row) => row.id)).toEqual([
-      "sch_new",
-    ])
-    expect(inboxFilteredSchedules(rows, "paused", "").map((row) => row.id)).toEqual([
-      "sch_paused",
-    ])
-    expect(inboxFilteredSchedules(rows, "completed", "").map((row) => row.id)).toEqual([
-      "sch_old",
-      "sch_cancel",
-    ])
-    expect(inboxFilteredSchedules(rows, "all", "").map((row) => row.id)).toEqual([
-      "sch_paused",
-      "sch_new",
-      "sch_old",
-      "sch_cancel",
-    ])
+  it.each(["active", "paused"])("keeps %s waits editable", (status) => {
+    expect(isLiveSchedule(wait({ status }))).toBe(true)
   })
 
-  it("filters the inbox by title or prompt without treating the query as a rule", () => {
-    const named = wait({
-      id: "sch_named",
-      status: "active",
-      title: "wake",
-      prompt: "Continue the wait.",
-    })
-    const other = wait({
-      id: "sch_other",
-      status: "active",
-      title: "other",
-      prompt: "Stay parked.",
-    })
-    expect(inboxSearchMatch(named, "WAKE")).toBe(true)
-    expect(inboxSearchMatch(named, "parked")).toBe(false)
-    expect(inboxFilteredSchedules([named, other], "all", "wait").map((row) => row.id)).toEqual([
-      "sch_named",
-    ])
-    expect(JSON.stringify(inboxFilteredSchedules([named, other], "all", "wait"))).not.toMatch(
-      /CI|deploy|GitHub/,
-    )
+  it.each(["done", "cancelled"])("makes %s waits read-only", (status) => {
+    expect(isLiveSchedule(wait({ status }))).toBe(false)
   })
 
   it("names cadence in whole minutes or hours when the seconds divide evenly", () => {
