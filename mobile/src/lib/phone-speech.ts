@@ -1,3 +1,5 @@
+import { App } from "@capacitor/app"
+import { Capacitor } from "@capacitor/core"
 import { inputPreference, pruneInputPreferences, writeInputPreference } from "./phone-input-preferences"
 import { GATEWAY_AUDIO_PREFERENCES_EVENT } from "./gateway-audio-parameters"
 import { scopedSpeechPreferences, selectPhoneSpeech, playbackKey, type VoiceOwner } from "./phone-speech-selection"
@@ -158,6 +160,22 @@ export function acceptPhoneSpeechConfig(pc: SavedLink, raw: unknown): boolean {
 }
 
 export function usePhoneSpeechSync(link: RemoteLink | null, pc: SavedLink | undefined, hosts: SavedLink[], local = false, providers?: unknown, policy?: ModelPolicy): void {
+  // WKWebView may remain visible to the DOM after Home. Use didEnterBackground
+  // on iOS and Activity.onStop on Android so a microphone prompt alone does
+  // not discard the recording. Keep this listener across PC reconnects.
+  useEffect(() => {
+    let mounted = true
+    const background = () => { if (mounted) cancelPhoneSpeech() }
+    window.addEventListener("pagehide", background)
+    const listener = !Capacitor.isNativePlatform() ? undefined
+      : Capacitor.getPlatform() === "ios" ? App.addListener("pause", background)
+      : App.addListener("appStateChange", ({ isActive }) => { if (!isActive) background() })
+    return () => {
+      mounted = false
+      window.removeEventListener("pagehide", background)
+      void listener?.then(handle => handle.remove()).catch(() => undefined)
+    }
+  }, [])
   const binding = pc ? speechBinding(pc) : ""
   // Phone model catalogs refresh independently of the selected PC. Only a
   // standalone phone binding may retire voice when those providers change.

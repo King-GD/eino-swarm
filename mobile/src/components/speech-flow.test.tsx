@@ -11,6 +11,13 @@ import type { SavedLink } from "@/lib/store"
 import { Composer } from "./composer"
 import { renderBlock } from "./thread-blocks"
 
+const native = vi.hoisted(() => ({ platform: "web", add: vi.fn() }))
+vi.mock("@capacitor/app", () => ({ App: { addListener: native.add } }))
+vi.mock("@capacitor/core", async importOriginal => {
+  const original = await importOriginal<typeof import("@capacitor/core")>()
+  return { ...original, Capacitor: { ...original.Capacitor, getPlatform: () => native.platform,
+    isNativePlatform: () => native.platform !== "web" } }
+})
 const media = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), cancel: vi.fn(), play: vi.fn(), stopPlaying: vi.fn() }))
 vi.mock("../../../frontend/src/lib/speech-media", () => ({
   speechRecordingSupported: () => true,
@@ -135,7 +142,7 @@ describe("phone-owned dictation", () => {
     vi.stubGlobal("fetch", fetcher)
     return fetcher
   }
-  afterEach(() => { clearGatewaySession(); vi.unstubAllGlobals(); localStorage.clear() })
+  afterEach(() => { native.platform = "web"; native.add.mockReset(); clearGatewaySession(); vi.unstubAllGlobals(); localStorage.clear() })
 
   async function record() {
     fireEvent.click(screen.getByRole("button", { name: "Start voice input" }))
@@ -143,8 +150,13 @@ describe("phone-owned dictation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Finish and transcribe" }))
   }
 
-  it.each(["confirm", "cancel", "background"])("retains the completed recording after disconnect until %s", async action => {
+  it.each(["confirm", "cancel", "background", "pagehide", "ios", "android"])("retains the completed recording after disconnect until %s", async action => {
     const fetcher = gateway()
+    const remove = vi.fn()
+    if (action === "ios" || action === "android") {
+      native.platform = action
+      native.add.mockResolvedValue({ remove })
+    }
     const active = link()
     const sync = renderHook(() => usePhoneSpeechSync(active, pc, [pc]))
     expect(savePhoneInput({ manual: true })).toBe(true)
@@ -165,7 +177,17 @@ describe("phone-owned dictation", () => {
       expect(media.start).toHaveBeenCalledOnce()
     } else {
       if (action === "cancel") fireEvent.click(screen.getByRole("button", { name: "Cancel voice input" }))
-      else {
+      else if (action === "pagehide") fireEvent(window, new Event("pagehide"))
+      else if (action === "ios" || action === "android") {
+        const event = action === "ios" ? "pause" : "appStateChange"
+        const callback = native.add.mock.calls.find(([key]) => key === event)?.[1]
+        expect(callback).toBeTypeOf("function")
+        if (action === "android") {
+          act(() => callback({ isActive: true }))
+          expect(once).toBeInTheDocument()
+        }
+        act(() => callback({ isActive: false }))
+      } else {
         const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true)
         try { fireEvent(document, new Event("visibilitychange")) } finally { hidden.mockRestore() }
       }
@@ -176,6 +198,7 @@ describe("phone-owned dictation", () => {
     expect(screen.getByRole("button", { name: "Start voice input" })).toHaveAttribute("title", pc.fingerprint)
     mounted.unmount()
     sync.unmount()
+    if (action === "ios" || action === "android") await waitFor(() => expect(remove).toHaveBeenCalled())
   })
 
   it("finishes on the first timer tick past the recording cap", async () => {
