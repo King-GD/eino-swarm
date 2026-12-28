@@ -11173,6 +11173,21 @@ multipart spool and metadata failure. The phone test uses two names and a
 dangling link. The desktop pull test exercises a local peer file service
 and a multi-chunk transfer. It does not contact a live gateway.
 
+## OCR command
+
+Run `go test -race ./internal/{engine,provider,remote,server,store} -run 'OCR|TestQueuedImageReaches|TestGatewayFunctionalCatalog'`.
+Inspect actual OCR and conversation HTTP bodies, including later questions.
+Check ordered multi-page output, blank pages, failed-page and processing-only
+retry, Stop, missing authorization, recovery, and clipped Unicode RPC reads.
+The adjacent ordinary-image case must retain the selected image bytes.
+
+Build the frontend and run `ZWAI_E2E_IMAGE_GENERATION=1 npm run e2e -- generated-image.spec.ts`
+from `frontend` with an isolated port, data directory and output directory.
+Run `npm run e2e -- image-generation.spec.ts` in `mobile` for paired and direct chat.
+Check the slash menu, missing input, draft preservation, page copy, reload and
+a follow-up without image parts. Use `npm test -- ocr` in each frontend for
+page replay, retry and text expansion cases.
+
 ## Decodable image input and sent-image preview (F-140 / C-028)
 
 `vision-labels-*` distinguishes the type used at send time from the kind

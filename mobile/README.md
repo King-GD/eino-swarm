@@ -80,6 +80,14 @@ completed tool results. Once the PC accepts the retry, the previous error,
 generation interruptions, automatic retry messages and model waits disappear
 from that turn. Earlier turns stay visible. The paired PC must support failed-turn Retry.
 
+In either chat, attach one to eight images and enter `/ocr` to extract and
+copy text in page order. Add an instruction to process the combined text once.
+Only the OCR model receives image bytes. A paired phone checks PC support
+before upload. Direct Chat uses the authorized Gateway OCR role or your
+personal provider’s OCR model. After a reload, retry asks you to reselect
+only missing images in the displayed order. Retrying a failed processing
+step uses the saved text.
+
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized
 gateway image source. In a paired PC conversation, describe separate images

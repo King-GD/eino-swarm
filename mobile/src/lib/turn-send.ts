@@ -1,6 +1,7 @@
+import { parseSlashSubmit } from "../../../frontend/src/lib/slash-core"
 import type { ComposerExtra } from "@/components/composer"
 
-import type { RemoteRequest, RemoteResponse } from "./rpc"
+import { OpOCRCheck, type RemoteRequest, type RemoteResponse } from "./rpc"
 import { stageFiles } from "./stage-files"
 
 type RPC = (req: Omit<RemoteRequest, "v" | "id">) => Promise<RemoteResponse>
@@ -12,6 +13,10 @@ export async function sendComposed(
   req: Omit<RemoteRequest, "v" | "id">,
   extra?: ComposerExtra,
 ): Promise<RemoteResponse> {
+  if (parseSlashSubmit(req.text ?? "")?.id === "ocr") {
+    const support = await rpc({ op: OpOCRCheck })
+    if (!support.ok) return support.code === "unknown_op" ? { ...support, code: "ocr_upgrade" } : support
+  }
   const files = extra ? [...extra.images, ...extra.files] : []
   const puts = files.length ? await stageFiles(rpc, files) : []
   return rpc({

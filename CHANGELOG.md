@@ -12,6 +12,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   settings → Show Chat tab** enables direct chat independently on each phone.
   Hiding the tab keeps saved models and history.
 
+- Desktop, Web, paired phones and direct phone chat support `/ocr` with
+  one to eight attached images. Copy the original text or add an instruction
+  to process it with the conversation model. Retry keeps completed pages.
+
 - Project editors on desktop, Web and paired phones can review agent proposals
   and restore previous instructions. Agent proposals require explicit approval.
   Unversioned direct SQL overwrites are rejected.

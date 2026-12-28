@@ -92,6 +92,7 @@ type ModelKinds struct {
 	EmbeddingModels     []string `json:"embedding_models,omitempty"`
 	TranscriptionModels []string `json:"transcription_models,omitempty"`
 	SpeechModels        []string `json:"speech_models,omitempty"`
+	OCRModels           []string `json:"ocr_models,omitempty"`
 	ImageModels         []string `json:"image_models,omitempty"`
 }
 
@@ -274,6 +275,7 @@ func (s *AccountSource) Kinds() ModelKinds {
 			kinds.EmbeddingModels = append(kinds.EmbeddingModels, name)
 		case "ocr":
 			kinds.OCR++
+			kinds.OCRModels = append(kinds.OCRModels, name)
 		case "decisions":
 			kinds.Decisions++
 		case "transcription":

@@ -1235,6 +1235,16 @@ role's own provider and protocol and sends the selected stored image. The
 result belongs to the open preview. Conversation sends use the conversation
 model's visual input path, independently of OCR availability.
 
+A leading `/ocr` takes the media turn path in `internal/engine/ocr_command.go`.
+The engine admits the turn with a text-only replay message and display-only
+image references on the user event. One isolated recognition call per image
+publishes ordered `ocr_page` results. A nonempty instruction and transcript
+enable one tool-free text call using the conversation selection. Retry reads
+the successful pages by turn ID. Recovery settles interrupted work without
+resubmitting it. Paired clients expand clipped pages by event sequence.
+Direct phone chat uses the same page semantics and drops attachment bytes
+from local storage and conversation model input.
+
 ## Conversation export and explicit sharing
 
 The local server reads a single SQLite snapshot through `internal/store`.

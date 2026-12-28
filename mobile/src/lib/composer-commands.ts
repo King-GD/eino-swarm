@@ -6,13 +6,15 @@ import {
   type SlashCommand,
 } from "../../../frontend/src/lib/slash-core"
 
-export type PhoneSlashCommand = SlashCommand & { id: "goal" | "plan" | "image" }
+export type PhoneSlashCommand = SlashCommand & { id: "goal" | "plan" | "image" | "ocr" }
 
 export const pairedSlashCommands = SLASH_COMMANDS.filter(
-  (command): command is PhoneSlashCommand => command.id === "goal" || command.id === "plan" || command.id === "image",
+  (command): command is PhoneSlashCommand => command.id === "goal" || command.id === "plan" || command.id === "image" || command.id === "ocr",
 )
 
-export const directImageSlashCommands = pairedSlashCommands.filter((command) => command.id === "image")
+export function directSlashCommands(imageAvailable: boolean) {
+  return pairedSlashCommands.filter(item => item.id === "ocr" || item.id === "image" && imageAvailable)
+}
 
 export function applySlashPick(text: string, { name, leadingOnly }: SlashCommand): { text: string; caret: number } {
   const draft = slashDraft(text)

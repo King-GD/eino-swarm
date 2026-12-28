@@ -22,7 +22,7 @@ func (e *Engine) peekRewind(threadID string, fromSeq int64) ([]store.ImageRef, e
 	if err != nil {
 		return nil, err
 	}
-	if ev.Kind != KindUser {
+	if ev.Kind != KindUser || IsOCRCommand(ev.Text) {
 		return nil, ErrNotRewindable
 	}
 	return append([]store.ImageRef(nil), ev.Images...), nil

@@ -128,6 +128,10 @@ func dispatch(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, req R
 		return handleFiles(eng, req, path, sessionID)
 	case OpFileChunk:
 		return handleFileChunk(eng, req, path, sessionID)
+	case OpOCRCheck:
+		return okBase(req.ID, path, sessionID)
+	case OpOCRText:
+		return handleOCRText(eng.Store(), req, path, sessionID)
 	case OpInputImageChunk:
 		return handleImageChunk(eng.OpenInputImage, req, path, sessionID)
 	case OpGeneratedImageChunk:
@@ -353,6 +357,8 @@ func mapErr(id, path, sessionID string, err error) Response {
 		return fail(id, path, sessionID, "graph_conflict", err.Error())
 	case errors.Is(err, graph.ErrInvalid):
 		return fail(id, path, sessionID, "graph_invalid", err.Error())
+	case errors.Is(err, engine.ErrOCRImages), errors.Is(err, engine.ErrOCRUnavailable), errors.Is(err, engine.ErrOCRAccess):
+		return fail(id, path, sessionID, err.Error(), err.Error())
 	case errors.Is(err, engine.ErrImageUnavailable):
 		return fail(id, path, sessionID, "image_generation_unavailable", err.Error())
 	case errors.Is(err, engine.ErrImagePrompt):

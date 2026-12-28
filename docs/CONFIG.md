@@ -496,6 +496,14 @@ title or compression model also clears its older settings.
 
 The Settings API projects only the current scope as `models.bindings`; its PUT
 replaces that scope's map and accepts a bindings-only body. Other scopes survive.
+The `ocr` function serves both preview extraction and `/ocr`. The conversation
+source must authorize OCR. An editable Gateway source can use its scoped
+selection, a published default or a typed OCR catalog entry. Managed sources
+keep their role policy. Personal settings can bind an OCR provider and model.
+A missing OCR selection never automatically routes images to the chat model.
+Direct phone chat uses the authorized role for the selected Gateway source or
+the OCR model configured on the personal provider.
+
 The `image` function uses the `images` capability of an authorized gateway
 source. A configurable source uses the explicit scoped image binding when saved.
 Otherwise the conversation's gateway source supplies the role default, then

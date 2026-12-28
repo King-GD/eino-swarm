@@ -11,6 +11,9 @@ import (
 // engineCommand is the order Engine.StartTurnInput applies: a leading /plan
 // owns any trailing /goal in its argument, otherwise /goal is looked up.
 func engineCommand(line string) (name, arg string) {
+	if arg, ok := Lookup(line, "ocr"); ok {
+		return "ocr", arg
+	}
 	if arg, ok := Lookup(line, "plan"); ok {
 		return "plan", arg
 	}

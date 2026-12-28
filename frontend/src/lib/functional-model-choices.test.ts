@@ -131,3 +131,18 @@ describe("functional model choices", () => {
     ])
   })
 })
+
+it("offers authorized OCR models and retains the saved selection without inferring from chat", () => {
+  const next = policy()
+  next.account_sources!["gateway:origin"] = {
+    ...granted(["chat_completions"]),
+    capabilities: { ocr: { supported: true, available: true, configurable: true, endpoints: ["chat_completions"] } },
+  }
+  next.functional_catalogs = [
+    { provider_id: "gateway:origin", label: "Origin", ocr_models: ["scan"] },
+    { provider_id: "gateway:partner", label: "Partner", ocr_models: ["denied"] },
+  ]
+  const options = functionalModelChoices({ role: "ocr", policy: next, models, providers: [],
+    selected: { provider_id: "gateway:origin", model: "old" } })
+  expect(options.map(row => row.model)).toEqual(["scan", "old"])
+})

@@ -1,3 +1,4 @@
+import { phoneOCRLabel } from "@/lib/ocr"
 import type { ComposerExtra } from "@/components/composer"
 import type { InsertMode } from "../../../frontend/src/lib/delivery-mode"
 
@@ -60,7 +61,7 @@ export async function retryPhoneTurn(deps: Pick<TurnDeps, "link" | "view" | "ref
   }
   if (!reply.ok) {
     if (reply.code === "no_failed_turn") throw new Error(t("thread.retryUnavailable"))
-    throw new Error(reasoningRefusal(reply, deps.refreshModels) ?? remoteError(reply.error || reply.code || ""))
+    throw new Error(phoneOCRLabel(reply.code) ?? reasoningRefusal(reply, deps.refreshModels) ?? remoteError(reply.error || reply.code || ""))
   }
 }
 
@@ -171,7 +172,7 @@ export async function sendPhoneTurn(
     }
     if (!r.ok) {
       const imageCode = gatewayImageCode(r.code)
-      deps.setError(reasoningRefusal(r, deps.refreshModels) ?? (imageCode ? imageGenerationLabel(imageCode) : deliveryError(r)))
+      deps.setError(phoneOCRLabel(r.code) ?? reasoningRefusal(r, deps.refreshModels) ?? (imageCode ? imageGenerationLabel(imageCode) : deliveryError(r)))
       throw draftFailure(new Error("refused"), planning || r.code === "plan_changed")
     }
     const view = deps.view()

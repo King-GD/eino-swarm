@@ -402,15 +402,15 @@ func TestTaggedVoiceModelsStayOutOfTheComposerAndReachTheirCatalog(t *testing.T)
 func TestGatewayFunctionalCatalogPublishesTypedVoiceNames(t *testing.T) {
 	p := New(config.Default())
 	src, err := NewAccountSource(accountTestID, "Server", "https://gateway.invalid/v1", "token", Catalog{
-		Names: []string{"chat-model", "recognizer"},
-		Types: map[string]string{"chat-model": "chat", "recognizer": "transcription"},
+		Names: []string{"chat-model", "recognizer", "scan"},
+		Types: map[string]string{"chat-model": "chat", "recognizer": "transcription", "scan": "ocr"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.SetAccountSource(src)
 	policy := p.ModelPolicy()
-	if len(policy.FunctionalCatalogs) != 1 || policy.FunctionalCatalogs[0].ProviderID != accountTestID || len(policy.FunctionalCatalogs[0].TranscriptionModels) != 1 || policy.FunctionalCatalogs[0].TranscriptionModels[0] != "recognizer" {
+	if len(policy.FunctionalCatalogs) != 1 || policy.FunctionalCatalogs[0].ProviderID != accountTestID || len(policy.FunctionalCatalogs[0].TranscriptionModels) != 1 || policy.FunctionalCatalogs[0].TranscriptionModels[0] != "recognizer" || len(policy.FunctionalCatalogs[0].OCRModels) != 1 || policy.FunctionalCatalogs[0].OCRModels[0] != "scan" {
 		t.Fatalf("catalogs=%+v", policy.FunctionalCatalogs)
 	}
 	for _, row := range p.List() {

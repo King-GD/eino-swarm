@@ -1,3 +1,6 @@
+import { OCRResult } from "./ocr-result"
+import { ocrLabel } from "@/lib/ocr"
+import { parseSlashSubmit } from "@/lib/slash"
 import { toolDisplayName } from "@/lib/i18n"
 import { SpeechReadButton } from "./speech-read-button"
 import { IterationLimitCard } from "./iteration-limit-card"
@@ -420,7 +423,7 @@ const BlockView = memo(function TranscriptBlockView({
           threadId={threadId}
           editing={editing}
           editDraft={editDraft}
-          onBeginEdit={onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined}
+          onBeginEdit={parseSlashSubmit(block.text)?.id !== "ocr" && onResendUser && onBeginEdit ? () => onBeginEdit(block.seq) : undefined}
           onCancelEdit={onCancelEdit}
           onResend={onResendUser}
         />
@@ -452,6 +455,8 @@ const BlockView = memo(function TranscriptBlockView({
       return <Answer block={block} threadId={threadId} showClock={showClock}
         finalAnswer={finalAnswer} completion={completion} onReadAnswer={onReadAnswer} />
 
+    case "ocr_page":
+      return block.ocr ? <OCRResult pages={block.ocr} /> : null
     case "image_generation":
       return block.imageGeneration && threadId ? <GeneratedImageCard data={block.imageGeneration} threadId={threadId} /> : null
 
@@ -483,7 +488,7 @@ const BlockView = memo(function TranscriptBlockView({
       const imageError = imageGenerationErrorKey(block.text)
       return (
         <TranscriptError
-          text={imageError ? t(imageError) : block.text}
+          text={imageError ? t(imageError) : ocrLabel(t.locale, block.text) ?? block.text}
           turnId={block.turnId}
           onRetry={onRetry}
           retrying={retrying}

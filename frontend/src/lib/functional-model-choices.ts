@@ -35,13 +35,14 @@ function sourceAllows(policy: ModelPolicy | undefined, providerId: string, role:
   return capabilityAllows(models.find(row => row.provider_id === providerId)?.capabilities, role)
 }
 
-type TypedRole = "embedding" | "transcription" | "speech" | "image"
+type TypedRole = "ocr" | "embedding" | "transcription" | "speech" | "image"
 
 function typedRole(role: ModelRole): role is TypedRole {
-  return role === "embedding" || role === "transcription" || role === "speech" || role === "image"
+  return role === "ocr" || role === "embedding" || role === "transcription" || role === "speech" || role === "image"
 }
 
 function catalogNames(role: TypedRole, catalog: FunctionalCatalog): string[] {
+  if (role === "ocr") return catalog.ocr_models ?? []
   if (role === "image") return catalog.image_models ?? []
   if (role === "embedding") return catalog.embedding_models ?? []
   if (role === "transcription") return catalog.transcription_models ?? []
@@ -49,6 +50,7 @@ function catalogNames(role: TypedRole, catalog: FunctionalCatalog): string[] {
 }
 
 function legacyKindNames(role: TypedRole, account?: AccountModels): string[] {
+  if (role === "ocr") return account?.kinds?.ocr_models ?? []
   if (role === "image") return account?.kinds?.image_models ?? []
   if (role === "embedding") return account?.kinds?.embedding_models ?? []
   if (role === "transcription") return account?.kinds?.transcription_models ?? []

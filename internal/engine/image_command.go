@@ -100,6 +100,10 @@ func (rt *runtime) runImageCommand(ctx context.Context, cancel context.CancelFun
 }
 
 func (e *Engine) finishImageCommand(turn *store.Turn, status, code string) error {
+	return e.finishMediaCommand(turn, status, code, "")
+}
+
+func (e *Engine) finishMediaCommand(turn *store.Turn, status, code, final string) error {
 	event := store.Event{ThreadID: turn.ThreadID, TurnID: turn.ID, AgentID: swarm.DefaultManagerID}
 	if status == store.TurnDone {
 		event.Kind = swarm.NotifyDone.String()
@@ -111,5 +115,5 @@ func (e *Engine) finishImageCommand(turn *store.Turn, status, code string) error
 	if err := e.recordImageEvent(context.Background(), event); err != nil {
 		return err
 	}
-	return e.store.FinishTurn(turn.ID, status, "", code)
+	return e.store.FinishTurn(turn.ID, status, final, code)
 }

@@ -289,6 +289,7 @@ export const en = {
   "slash.commands": "Commands",
   "slash.goal": "Set a standing objective to pursue until done",
   "slash.plan": "Explore and write a plan before changing anything",
+  "slash.ocr": "Extract image text, optionally with instructions",
   "slash.image": "Generate an image from a description",
   "slash.compact": "Compact this chat's context",
   "slash.full": "{pct}% full",

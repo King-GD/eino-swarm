@@ -757,6 +757,7 @@ stored events or the inputs used by recovery.
 | `final` | the manager's final answer |
 | `error` | why it failed, when it did |
 | `image_command` | whether this is a direct `/image` turn. Legacy rows default to false. Recovery uses its durable image events to settle the turn |
+| `ocr_command` | dedicated `/ocr` turn, false for older turns. The user event owns display image references. The replay message contains text only. Completed `ocr_page` events retain page text for retry and history. |
 | `provider_id`, `model` | what actually ran, not what is configured now — settings change. An official-source turn stores the alias `account` here even when the conversation row still names an own provider |
 | `reasoning_effort` | the thinking level this turn ran with, so a trace shows what produced the answer |
 | `web_execution` | captured Web-tool preference at turn start; restoration and parked workers use it before later conversation/global settings. Old rows remain empty and use the current inherited policy |

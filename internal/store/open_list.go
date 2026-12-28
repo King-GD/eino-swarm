@@ -53,7 +53,7 @@ CASE WHEN goal_continue <> 0 OR schedule_continue <> 0 THEN '' ELSE user_text EN
 '' AS final,
 error, provider_id, model, worker_model_recovery, reasoning_effort, web_execution,
 nuwa_enabled, work_ledger, work_ledger_read_only,
-image_command, goal_continue, schedule_run_id, retry_turn_id, quiet, schedule_continue,
+image_command, ocr_command, goal_continue, schedule_run_id, retry_turn_id, quiet, schedule_continue,
 started_at, ended_at, duration_ms`
 
 // ListTurnOpenings is the conversation-open turn list. ListTurns remains the

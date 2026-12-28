@@ -304,7 +304,7 @@ func (e *Engine) Steer(threadID, text string) error {
 }
 
 func (e *Engine) SteerInput(threadID string, in UserInput) error {
-	if IsImageCommand(in.Text) {
+	if IsImageCommand(in.Text) || IsOCRCommand(in.Text) {
 		return ErrBusy
 	}
 	if in.HistoryReport {

@@ -1,4 +1,6 @@
 import { PhoneSettingsSheet, usePhoneSettings } from "./phone-settings"
+import { clearOCRRefusal } from "../../../frontend/src/lib/ocr"
+import { phoneOCRLabel } from "@/lib/ocr"
 import { usePhoneAccount } from "@/components/gateway-account-shell"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { PcConnectionGate } from "@/components/pc-connection-gate"
@@ -430,9 +432,10 @@ export function PhoneApp() {
       // A refusal has to leave the compose screen up: the text the user
       // typed only exists in that box.
       if (!started) {
-        setError(reasoningRefusal(r, refreshModels) ?? (r.error || r.code ? remoteError(r.error || r.code || "") : t("err.start")))
+        setError(phoneOCRLabel(r.code) ?? reasoningRefusal(r, refreshModels) ?? (r.error || r.code ? remoteError(r.error || r.code || "") : t("err.start")))
         throw new Error("refused")
       }
+      if (parseSlashSubmit(text)?.id === "ocr") setError(clearOCRRefusal)
       setComposing(false)
       setComposeProject("")
       await openThread(started.id)
@@ -456,8 +459,10 @@ export function PhoneApp() {
     refreshModels,
   }
   const graphReplay = usePhoneGraphReplay(turnDeps, link, view.threadId, startup?.graph_subjects_and_links_available === true)
-  const postTurn = (op: string, threadId: string, text: string, extra?: ComposerExtra) =>
-    sendPhoneTurn(turnDeps, op, threadId, text, extra)
+  const postTurn = async (op: string, threadId: string, text: string, extra?: ComposerExtra) => {
+    await sendPhoneTurn(turnDeps, op, threadId, text, extra)
+    if (threadId === viewRef.current.threadId && parseSlashSubmit(text)?.id === "ocr") setError(clearOCRRefusal)
+  }
 
   const tuneThread = async (
     threadId: string,
@@ -475,7 +480,7 @@ export function PhoneApp() {
         ...await pcWebSelection(target),
       })
       if (!r.ok) {
-        setError(reasoningRefusal(r, refreshModels) ?? remoteError(r.error || r.code || ""))
+        setError(phoneOCRLabel(r.code) ?? reasoningRefusal(r, refreshModels) ?? remoteError(r.error || r.code || ""))
         return
       }
       const cur = viewRef.current

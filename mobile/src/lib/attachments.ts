@@ -1,3 +1,4 @@
+import { mergeOCR } from "../../../frontend/src/lib/ocr"
 import { bytesToBase64, putName, visionMediaType } from "./put-chunks"
 import type { StoredAttachment } from "./direct-threads"
 import type { DirectMessage } from "./direct-threads"
@@ -45,11 +46,16 @@ export function missingAttachmentData(message: DirectMessage): boolean {
 
 export function partsFromMessage(message: DirectMessage): WirePart[] {
   const parts: WirePart[] = []
+  if (message.ocr) {
+    const raw = mergeOCR(message.ocr)
+    if (raw) parts.push({ kind: "text", text: raw })
+  }
   if (message.text) parts.push({ kind: "text", text: message.text })
   if (message.role === "assistant" && message.image?.status === "completed") {
     const image = message.image.image
     if (image) parts.push({ kind: "text", text: `Generated one image (${image.width} × ${image.height}) in this conversation.` })
   }
+  if (message.ocrInput) return parts
   for (const item of message.attachments ?? []) {
     if (item.kind === "image" && item.dataUrl) {
       parts.push({

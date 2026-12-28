@@ -1,5 +1,6 @@
 import { PendingAskDock } from "./ask-card"
 import { CapabilityNotice } from "./capability-notice"
+import { ocrLabel } from "@/lib/ocr"
 import { ComposerContextMeter, ComposerSlashMenu } from "./composer-widgets"
 import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
@@ -261,7 +262,7 @@ export function Composer({
     }
   }
   const [submitting, setSubmitting] = useState(false)
-  const [slashRejected, setSlashRejected] = useState<"attachments" | "side">()
+  const [slashRejected, setSlashRejected] = useState<"attachments" | "side" | "ocr">()
   const submittingRef = useRef(false)
   const requiresPlanning = Boolean(durable.snapshot?.draft.planning_only && !planMode)
   const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
@@ -402,7 +403,7 @@ export function Composer({
   const slashItems = draft
     ? filterSlashCommands(draft.query, commands, draft.afterText)
     : []
-  const slashOpen = slashItems.length > 0
+  const slashOpen = slashItems.length > 0 && slash?.id !== "ocr"
   const awaitingArg = slash && commandNeedsArgument(slash.id) && !slash.arg ? slash.id : undefined
   const sendReady = Boolean(slash && !awaitingArg)
   const awaitingArgument = Boolean(awaitingArg)
@@ -419,7 +420,7 @@ export function Composer({
   })
   const sendUnavailable = requiresPlanning || Boolean(disabled) || speechInput.busy || uploading
   const sendDisabled = sendUnavailable || !submittable || Boolean(modelSettingsPending) ||
-    (unavailableEffort && !waitingForAnswer && slash?.id !== "side" && slash?.id !== "compact")
+    (unavailableEffort && !(slash?.id === "ocr" && !slash.arg) && !waitingForAnswer && slash?.id !== "side" && slash?.id !== "compact")
   const restoreStop = Boolean(restoring && canStopWhileRestoring)
   const corner = restoreStop ? { stop: true, send: true } : composerCornerActions({
     running,
@@ -469,7 +470,12 @@ export function Composer({
       if (cmd) pickCommand(cmd)
       return
     }
-    if (slash) {
+    if (slash?.id === "ocr") {
+      if (!attachments.length || attachments.length > MAX_PASTE_IMAGES || pending.some(file => !isPasteImage(file)) || quoted.length) {
+        setSlashRejected("ocr")
+        return
+      }
+    } else if (slash) {
       if (slash.id === "compact") {
         setText("")
         onCompact?.()
@@ -481,7 +487,7 @@ export function Composer({
         return
       }
     }
-    if (unavailableEffort && !waitingForAnswer && (mode === "queue" || !activeTurnId)) return
+    if (unavailableEffort && !(slash?.id === "ocr" && !slash.arg) && !waitingForAnswer && (mode === "queue" || !activeTurnId)) return
     const payload = formatQuotedMessage(quoted, text)
     if (!payload && pending.length === 0 && pasted.length === 0) return
     if (echoRef.current && payload.trim() === echoRef.current) return
@@ -504,6 +510,17 @@ export function Composer({
       let accepted: void | boolean
       if (slash?.id === "image") {
         accepted = await onSend(payload, undefined, planMode ? { threadId, ...delivery.options } : threadId ? { threadId } : undefined)
+      } else if (slash?.id === "ocr") {
+        // A paperclip normally uploads workspace files. OCR reads only the
+        // current draft bytes in selection order, including picked images.
+        const selected = session?.getSnapshot().draft.files ?? attachments
+        if (selected.some(item => !isPasteImage(item.file))) {
+          delivery.refused()
+          setSlashRejected("ocr")
+          throw new Error("ocr_images_required")
+        }
+        const images = await toSendImages(selected.map(item => ({ ...item, previewUrl: item.previewUrl || "" })))
+        accepted = await onSend(payload, images, { ...delivery.options, threadId, onOCRRefused: delivery.refused })
       } else if (slash?.arg) {
         const action = slash.id === "plan" ? onSetPlan : onSetGoal
         const result = threadId ? action?.(slash.arg, threadId) : action?.(slash.arg)
@@ -527,7 +544,7 @@ export function Composer({
         accepted = result instanceof Promise ? await result : result
       }
       if (accepted === false) throw new Error("The send was not acknowledged. The draft was kept.")
-      echoRef.current = payload.trim()
+      echoRef.current = slash?.id === "ocr" ? "" : payload.trim()
       if (session && receipt) await session.completeSend(receipt)
       else { setText(""); changeQuotes([]); removeAttachments() }
       if (sourceSession && sourceReceipt) await sourceSession.completeSend(sourceReceipt)
@@ -667,7 +684,7 @@ export function Composer({
           {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread || restoring} requiresPlanning={requiresPlanning} onReturnToPlanning={onSetPlan && (() => void onSetPlan(""))} /> : null}
           {slashRejected ? (
             <p role="alert" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-destructive">
-              {t(slashRejected === "side" ? "sideChat.openUnavailable" : "draft.slashTextOnly")}
+              {slashRejected === "ocr" ? ocrLabel(t.locale, "ocr_images_required") : t(slashRejected === "side" ? "sideChat.openUnavailable" : "draft.slashTextOnly")}
             </p>
           ) : null}
           {unavailableEffort ? (

@@ -1,4 +1,8 @@
 [
+  { "text": "/ocr", "command": "ocr", "arg": "" },
+  { "text": " ／OCR  action /goal", "command": "ocr", "arg": "action /goal" },
+  { "text": "/ocr/asset" },
+  { "text": "inline /ocr" },
   { "text": "/plan inspect then change", "command": "plan", "arg": "inspect then change" },
   { "text": "  /goal inspect the state", "command": "goal", "arg": "inspect the state" },
   { "text": "/compact", "command": "compact", "arg": "" },

@@ -173,6 +173,8 @@ export const en = {
   "slash.commands": "Commands",
   "slash.goal": "Set a standing objective to pursue until done",
   "slash.plan": "Explore and write a plan before changing anything",
+  "chat.ocrModel": "Image text recognition (optional OCR model)",
+  "slash.ocr": "Extract image text, optionally with instructions",
   "slash.image": "Generate an image from a description",
   "home.newChat": "New chat",
   "home.newChatIn": "New chat in {name}",

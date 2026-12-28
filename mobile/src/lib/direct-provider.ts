@@ -22,6 +22,7 @@ export type DirectProvider = {
   apiKey: string
   api: ApiStyle
   model: string
+  ocrModel?: string
   catalog: string[]
   timeoutSeconds: number
   /** False hides this endpoint from the composer. Missing on an old row means on. */
@@ -128,6 +129,7 @@ function asProvider(value: unknown): DirectProvider | null {
     baseURL,
     apiKey: typeof row.apiKey === "string" ? row.apiKey : "",
     api: normalizeApiStyle(typeof row.api === "string" ? row.api : ""),
+    ocrModel: typeof row.ocrModel === "string" ? row.ocrModel.trim() || undefined : undefined,
     model: typeof row.model === "string" ? row.model : "",
     catalog: Array.isArray(row.catalog) ? row.catalog.filter((name) => typeof name === "string") : [],
     timeoutSeconds: typeof row.timeoutSeconds === "number" ? row.timeoutSeconds : defaultTimeoutSeconds,
@@ -146,6 +148,7 @@ function normalizeProvider(row: DirectProvider): DirectProvider {
     apiKey: row.apiKey,
     api: normalizeApiStyle(row.api),
     model: row.model.trim(),
+    ocrModel: row.ocrModel?.trim() || undefined,
     catalog: unique(row.catalog),
     timeoutSeconds: timeout >= 10 ? timeout : defaultTimeoutSeconds,
     enabled: row.enabled !== false,
