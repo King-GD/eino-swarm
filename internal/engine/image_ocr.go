@@ -51,6 +51,12 @@ func (e *Engine) recognizeImage(ctx context.Context, threadID, imageID, source s
 	if out == nil || len(out.ToolCalls) != 0 {
 		return "", errors.New("engine: invalid OCR response")
 	}
+	if out.ResponseMeta != nil && out.ResponseMeta.FinishReason == "content_filter" {
+		return "", errAnswerVerificationBlocked
+	}
+	if out.ResponseMeta == nil || out.ResponseMeta.FinishReason != "stop" {
+		return out.Content, errOCRIncomplete
+	}
 	if strings.TrimSpace(out.Content) == "" {
 		return "", nil
 	}

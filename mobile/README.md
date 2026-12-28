@@ -86,7 +86,10 @@ Only the OCR model receives image bytes. A paired phone checks PC support
 before upload. Direct Chat uses the authorized Gateway OCR role or your
 personal provider’s OCR model. After a reload, retry asks you to reselect
 only missing images in the displayed order. Retrying a failed processing
-step uses the saved text.
+step uses the saved text. You can also ask about it in your next message.
+Incomplete pages are flagged and excluded from processing. Direct Chat stops
+sending images if access is denied. A rejected first OCR request leaves no
+empty conversation on the paired computer.
 
 In a PC conversation or the phone's direct Chat, ask for an image or enter
 `/image` followed by a description. The selected chat needs an authorized

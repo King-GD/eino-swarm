@@ -49,12 +49,17 @@ func TestPairedOCRAndFullText(t *testing.T) {
 		if err := stageAll(stage, id, "page.png", "image/png", phonePNG); err != nil {
 			t.Fatal(err)
 		}
-		resp := call(Request{Op: op, ThreadID: tid, Text: "/ocr", Puts: []string{id}, ProviderID: accountModelsSourceID, Model: "chat"})
+		web, effort := "local", "low"
+		resp := call(Request{Op: op, ThreadID: tid, Text: "/ocr", WebExecution: &web, Reasoning: &effort, Puts: []string{id}, ProviderID: accountModelsSourceID, Model: "chat"})
 		if !resp.OK {
 			t.Fatalf("%s: %s %s", op, resp.Code, resp.Error)
 		}
 		if tid == "" {
 			tid = resp.Threads[0].ID
+			saved, err := e.Store().GetThread(tid)
+			if err != nil || saved.WebExecution != web || saved.ReasoningEffort != effort || saved.ProviderID != accountModelsSourceID {
+				t.Fatalf("wrong draft selection: %+v %v", saved, err)
+			}
 		}
 		var turn store.Turn
 		deadline := time.Now().Add(5 * time.Second)
@@ -108,5 +113,36 @@ func TestPairedOCRAndFullText(t *testing.T) {
 		if call(req).OK {
 			t.Fatal("user input treated as OCR")
 		}
+	}
+}
+
+func TestPairedOCRRefusalLeavesNoThread(t *testing.T) {
+	e := accountPhoneEngine(t, "chat")
+	stage := NewStaging()
+	for i := 0; i < 2; i++ {
+		id := fmt.Sprintf("img%d", i)
+		if err := stageAll(stage, id, "page.png", "image/png", phonePNG); err != nil {
+			t.Fatal(err)
+		}
+		resp := HandleWith(e, config.RemoteConfig{}, stage, Request{Op: OpStart, Text: "/ocr", Puts: []string{id}, ProviderID: accountModelsSourceID, Model: "chat"}, "relay", "fixture")
+		if resp.OK || resp.Code != "ocr_unavailable" {
+			t.Fatalf("unexpected reply: %v %q", resp.OK, resp.Code)
+		}
+	}
+	if err := stageAll(stage, "notes", "notes.txt", "text/plain", []byte("file")); err != nil {
+		t.Fatal(err)
+	}
+	for _, puts := range [][]string{nil, {"img0", "notes"}} {
+		resp := HandleWith(e, config.RemoteConfig{}, stage, Request{Op: OpStart, Text: "/ocr", Puts: puts}, "relay", "fixture")
+		if resp.OK || resp.Code != "ocr_images_required" {
+			t.Fatalf("mixed or missing input: %s %s", resp.Code, resp.Error)
+		}
+	}
+	if _, err := stage.Take([]string{"img0", "img1", "notes"}); err != nil {
+		t.Fatalf("refusal consumed staged images: %v", err)
+	}
+	rows, err := e.Store().ListThreads(true, "")
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("rejected OCR created %d threads: %v", len(rows), err)
 	}
 }

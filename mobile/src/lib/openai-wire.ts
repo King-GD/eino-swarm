@@ -334,6 +334,19 @@ export function decodeCompletionData(data: string, thinkingOff = false, event = 
   return { piece: deltaPiece(json), json, responseCompleted }
 }
 
+// Chat Completions can end with [DONE] after a length cap or refusal.
+// Only the choice itself can certify a complete transcription or transformation.
+export function ocrChatFinished(json: unknown): boolean {
+  const choice = firstRecord(asRecord(json)?.choices)
+  const payload = asRecord(choice?.delta) ?? asRecord(choice?.message)
+  const reason = choice?.finish_reason
+  if (reason === "content_filter" || payload?.refusal) throw new ModelCallError(MODEL_REQUEST_BLOCKED, "http")
+  if (firstRecord(payload?.tool_calls) || payload?.function_call || (reason != null && reason !== "stop")) {
+    throw new ModelCallError("ocr_incomplete", "parse")
+  }
+  return reason === "stop"
+}
+
 export function isCompletedResponsesJSON(json: unknown): boolean {
   const root = asRecord(json)
   return root?.object === "response" && root.status === "completed"

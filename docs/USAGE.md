@@ -424,8 +424,12 @@ A page with no detected text has its own label.
 Add an instruction after `/ocr` to run it once on the combined text. The
 conversation model receives the instruction and the recognition result.
 It receives no original image from this command, including in later turns.
-If a page fails, retry the failed turn to finish the missing pages first.
-If processing fails, the text remains available and retry skips recognition.
+An incomplete page may show a fragment. **Copy text** skips that page and
+processing waits for the whole batch. Retry to finish missing pages.
+If access is denied, check your permissions before retrying. No further
+images in the batch are sent after that refusal.
+If processing fails, you can ask about the saved text in your next message
+or retry the processing step without repeating recognition.
 Stop cancels outstanding work. An interrupted request never restarts on its own.
 
 The command remains visible without a model. Check **Settings → Functional

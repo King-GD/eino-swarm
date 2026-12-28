@@ -11182,14 +11182,20 @@ Run `go test -race ./internal/{engine,provider,remote,server,store} -run 'OCR|Te
 Inspect actual OCR and conversation HTTP bodies, including later questions.
 Check ordered multi-page output, blank pages, failed-page and processing-only
 retry, Stop, missing authorization, recovery, and clipped Unicode RPC reads.
-The adjacent ordinary-image case must retain the selected image bytes.
+Reject missing or truncated completions and verify no partial batch reaches
+processing. Check that a refused first phone request preserves uploads and
+an event insert failure rolls back the new thread. The adjacent ordinary-image
+case must retain the selected image bytes.
 
 Build the frontend and run `ZWAI_E2E_IMAGE_GENERATION=1 npm run e2e -- generated-image.spec.ts`
 from `frontend` with an isolated port, data directory and output directory.
 Run `npm run e2e -- image-generation.spec.ts` in `mobile` for paired and direct chat.
 Check the slash menu, missing input, draft preservation, page copy, reload and
 a follow-up without image parts. Use `npm test -- ocr` in each frontend for
-page replay, retry and text expansion cases.
+page replay, retry and text expansion cases. Direct phone tests pass repeated
+deltas, final snapshots, premature EOF, and denied requests through the stream
+decoder. Verify the exact transcript once, without image parts, on a follow-up
+after processing fails and the conversation reloads.
 
 ## Decodable image input and sent-image preview (F-140 / C-028)
 

@@ -11,6 +11,7 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/slash"
+	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/LubyRuffy/eino-swarm/internal/tools"
 )
 
@@ -129,7 +130,30 @@ func composeStart(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, r
 	if err := validateSelection(eng, req); err != nil {
 		return mapErr(req.ID, path, sessionID, err)
 	}
-	if req.Reasoning != nil && config.NormalizeReasoning(*req.Reasoning) != "" && !engine.IsImageCommand(req.Text) && !engine.IsOCRCommand(req.Text) {
+	if engine.IsOCRCommand(req.Text) {
+		var thread *store.Thread
+		_, err := preparePuts(stage, req.Puts, func(puts preparedPuts) error {
+			if len(puts.files) != 0 {
+				return engine.ErrOCRImages
+			}
+			choice := store.ComposerSelection{ProviderID: req.ProviderID, Model: req.Model}
+			if req.Reasoning != nil {
+				choice.ReasoningEffort = *req.Reasoning
+			}
+			var web string
+			if req.WebExecution != nil {
+				web = *req.WebExecution
+			}
+			var err error
+			thread, err = eng.StartOCRThread(req.ProjectID, choice, web, engine.UserInput{Text: req.Text, Images: puts.images})
+			return err
+		})
+		if err != nil {
+			return mapErr(req.ID, path, sessionID, err)
+		}
+		return startedView(eng, cfg, req, thread.ID, path, sessionID)
+	}
+	if req.Reasoning != nil && config.NormalizeReasoning(*req.Reasoning) != "" && !engine.IsImageCommand(req.Text) {
 		prov, err := eng.Providers().StoredConversationModel(req.ProviderID, req.Model)
 		if err == nil {
 			err = provider.ValidateReasoningEffort(prov, config.NormalizeReasoning(*req.Reasoning))
@@ -139,7 +163,7 @@ func composeStart(eng *engine.Engine, cfg config.RemoteConfig, stage *Staging, r
 		}
 	}
 	var threadID string
-	prepared, err := preparePuts(stage, req.Puts, func() error {
+	prepared, err := preparePuts(stage, req.Puts, func(preparedPuts) error {
 		thread, err := eng.CreateThread("", "", strings.TrimSpace(req.ProjectID))
 		if err != nil {
 			return err
@@ -344,7 +368,7 @@ func inputFromPuts(eng *engine.Engine, stage *Staging, req Request, selectModel 
 			return engine.UserInput{}, err
 		}
 	}
-	prepared, err := preparePuts(stage, req.Puts, func() error {
+	prepared, err := preparePuts(stage, req.Puts, func(preparedPuts) error {
 		if len(req.Puts) != 0 || req.requirePlanning {
 			if err := req.observeInputMode(eng); err != nil {
 				return err
@@ -368,7 +392,7 @@ type preparedPuts struct {
 	files  []StagedBlob
 }
 
-func preparePuts(stage *Staging, ids []string, admit func() error) (preparedPuts, error) {
+func preparePuts(stage *Staging, ids []string, admit func(preparedPuts) error) (preparedPuts, error) {
 	var prepared preparedPuts
 	_, err := stage.takeChecked(ids, func(blobs []StagedBlob) error {
 		for _, blob := range blobs {
@@ -386,7 +410,7 @@ func preparePuts(stage *Staging, ids []string, admit func() error) (preparedPuts
 			}
 			prepared.images = append(prepared.images, input)
 		}
-		return admit()
+		return admit(prepared)
 	})
 	return prepared, err
 }

@@ -71,6 +71,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - The composer tools menu list now uses the app's thin scrollbar styling instead
   of the unstyled native scrollbar.
 
+- `/ocr` flags incomplete pages and keeps the full transcript for follow-up
+  questions when processing fails. Direct phone chat preserves repeated text
+  and stops sending images after an access denial. Rejected first OCR requests
+  from a paired phone no longer leave empty conversations.
+
 - Waiting for other conversations to publish events no longer consumes the
   five seconds available to verify and run a history query. This prevents
   a queued lookup from ending the turn and interrupting its workers.

@@ -1244,10 +1244,13 @@ model's visual input path, independently of OCR availability.
 A leading `/ocr` takes the media turn path in `internal/engine/ocr_command.go`.
 The engine admits the turn with a text-only replay message and display-only
 image references on the user event. One isolated recognition call per image
-publishes ordered `ocr_page` results. A nonempty instruction and transcript
-enable one tool-free text call using the conversation selection. Retry reads
-the successful pages by turn ID. Recovery settles interrupted work without
-resubmitting it. Paired clients expand clipped pages by event sequence.
+publishes ordered `ocr_page` results. Paired `start` commits the new thread,
+turn, input and user event together before consuming staged uploads.
+The engine saves the complete transcript before an optional tool-free call
+using the conversation selection. Retry reads successful pages by turn ID
+and reuses any saved transcript and processing result. Recovery settles
+interrupted work without resubmitting it. Paired clients expand clipped
+pages by event sequence.
 Direct phone chat uses the same page semantics and drops attachment bytes
 from local storage and conversation model input.
 

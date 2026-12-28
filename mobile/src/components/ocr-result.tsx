@@ -12,14 +12,14 @@ export function OCRResult({ pages, link, threadId, turnId }: {
   const [notice, setNotice] = useState("")
   const [loading, setLoading] = useState(false)
   const full = pages.map(page => page.clipped && loaded[page.seq] ? { ...page, text: loaded[page.seq], clipped: false } : page)
-  const incomplete = full.some(page => page.clipped)
+  const incomplete = full.some(page => page.clipped && !page.error)
   const text = mergeOCR(full)
   async function load() {
     if (!link || !threadId || !turnId) return
     setLoading(true)
     setNotice("")
     try {
-      for (const page of full) if (page.clipped) {
+      for (const page of full) if (page.clipped && !page.error) {
         const value = await readOCRPage(link, threadId, turnId, page)
         setLoaded(old => ({ ...old, [page.seq]: value }))
       }
