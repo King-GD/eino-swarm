@@ -59,7 +59,9 @@ async function readPage(source: string | Uint8Array, selection: Selection, signa
         // A WHERE shorthand belongs to its original table, never the fallback.
         view = { ...view, error: "files.dbMissingTable" }
       } else if (tables.length) {
-        show(view)
+        // Phone bytes stay fixed for this read. A PC URL can still change, so
+        // publish its catalog only after the rewrite check below.
+        if (!url) show(view)
         const data = await page(table, offset, selection.sql, selection.stats)
         signal.throwIfAborted()
         // A shorter replacement can leave the requested page beyond the end.

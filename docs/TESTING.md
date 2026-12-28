@@ -596,6 +596,10 @@ until after a local answer and checks that a closed pending question is not
 replaced. `mobile/src/lib/use-side-chat.test.tsx` delivers a late history
 reply after the owner or thread changes. `internal/store/side_chat_test.go`
 refuses an append that races conversation deletion.
+`TestCancelledSideChatDoesNotPersistACompletedAnswer` holds the history write
+until the caller cancels and checks that the completed answer never enters
+saved history. `TestSideChatSaveFailureDoesNotReportSuccess` refuses the
+history write and checks that the request fails without storing the answer.
 Run it with a private port, data directory and output directory.
 
 ```bash
@@ -11168,6 +11172,7 @@ open with a same-size fixture retaining its modification time, change catalog
 order and check the next page by schema and table name. Cover replacement
 with an empty catalog, shortened tables, concurrent checkpoint changes,
 bounded retries and worker termination while the grid is still displayed.
+Hold the post-read header check and confirm a rewritten catalog is not shown.
 Verify table totals and query totals across pages, including empty results,
 a quoted identifier, a CTE and WHERE shorthand. Put the sole NULL on the
 second page and check the full-result percentage on both pages. Reject
