@@ -58,10 +58,22 @@ async function expectToolGeometry(page: Page, rootBox: Rect, rowBox: Rect) {
         return left < list.left || right > list.left + el.children[1].clientWidth || height > 15
       }).length,
       stable: getComputedStyle(el.children[1]).scrollbarGutter,
+      scrollbarWidth: getComputedStyle(el.children[1]).scrollbarWidth,
+      scrollbarMatchesBorder: getComputedStyle(el.children[1]).scrollbarColor ===
+        `${getComputedStyle(el.children[1]).borderTopColor} rgba(0, 0, 0, 0)`,
       blockedControls,
       toolbarOverlap: el.getAttribute("data-placement") === "drill-in" && overlaps(toolbar.getBoundingClientRect(), pane),
     }
-  })).toEqual({ overflow: 0, overlap: 0, switchOutside: 0, stable: "stable", blockedControls: [], toolbarOverlap: false })
+  })).toEqual({
+    overflow: 0,
+    overlap: 0,
+    switchOutside: 0,
+    stable: "stable",
+    scrollbarWidth: "thin",
+    scrollbarMatchesBorder: true,
+    blockedControls: [],
+    toolbarOverlap: false,
+  })
 
   const pane = (await menu.boundingBox())!
   const side = await menu.getAttribute("data-placement") === "side"
