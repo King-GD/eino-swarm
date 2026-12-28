@@ -6491,7 +6491,7 @@ Fix SHAs must be ancestors of the integration checkout's main candidate. These
 accounting checks do not replace application tests or platform acceptance.
 
 ```bash
-make test        # go test -race -cover -timeout 25m ./...  +  front-end unit tests + mobile unit tests
+make test        # go test -p=2 -race -cover -timeout 25m ./...  +  front-end unit tests + mobile unit tests
 make e2e         # Playwright, on the scripted offline provider
 make check       # go vet + both of the above
 ```
@@ -6621,7 +6621,7 @@ without a newline count. Files with 900–1000 lines warn. Over 1000 fails.
 
 | layer | what it covers | command |
 |---|---|---|
-| Go unit tests | config, store, memory, provider, tools, engine, search, server, CLI, TUI, and the swarm library | `go test -race -cover -timeout 25m ./...` |
+| Go unit tests | config, store, memory, provider, tools, engine, search, server, CLI, TUI, and the swarm library | `go test -p=2 -race -cover -timeout 25m ./...` |
 | HTTP tests | every endpoint, SSE replay and resume, the tail log page (`GET /log`, including the live-edge roster sidecar), one worker's log (`GET /agents/:agent/log`), upload path traversal, restart recovery (leftover turns, in-flight sub-agents, and the follow-up queue continue; in-flight tools are closed), PTY terminals (`GET /terminal`, same-origin / loopback Origin, DNS-rebind Host refused, project cwd), phone pairing status/token/offer (`/api/remote/*`, token never echoed), conversation search (`GET /api/search` finds a body the title does not contain; embeddings stay off until a model is pinned), SPA freeze (a Vite rebuild of `dist/` cannot steal hashed JS from a live window; a missing `/assets/*` file is 404 text, not the HTML shell) | `go test ./internal/server/` |
 | Front-end unit tests | the event reducer that turns the stream into blocks, the store's conversation targeting, quoting selected transcript text into the composer (count chip at rest, hover to read/edit/drop; tagged `<selected_text>` / `<user_request>` on send; Copy message without the wire tags; the Add to chat snapshot surviving a live stream), clipboard image paste, copying transcript text when the Clipboard API refuses (copy event plant, not a silent execCommand true), file drop onto the composer, find-in-conversation matching (count vs a paint window so a live turn does not freeze), http(s) links leaving the window, sidebar drag order (title drag after 8px, first click still opens), the search control's screen-reader name and the build number staying out of the list column, Scheduled inbox / wake banner / notice Run now and cancel / live waits sort first and show prompt / Swarm schedule caps, chrome i18n (`en`/`zh` key parity, locale persist through settings), appearance tokens (`font` / `ui_font_size` / `font_size` / `content_width` / `transcript_mode` / `palette`, directory density), tail-first history pages (`thread-log` / `thread-history` / `use-history-window` / `use-turn-jump`), dismissible settings toasts, ⌘K palette body search (`thread-search` / `palette.test`, stale hits cleared while the next query is in flight), semantic-search settings (off until a model is named) | `cd frontend && npm test` |
 | End-to-end | a real browser against a real server: conversation, streaming, sub-agents, files, settings (including the per-note memory cap), theme, chrome language, font and conversation width, directory rows tracking UI size, scheduled inbox / wake banner, Phone settings without a pairing QR (Bound phones paints a reported model) | `cd frontend && npm run e2e` |
@@ -8759,7 +8759,7 @@ compare package/test elapsed times and retain failures as well as successes.
 Historical full-suite measurements above are not a current before/after pair.
 
 ```bash
-go test -race -cover -timeout 25m ./...       # everything
+go test -p=2 -race -cover -timeout 25m ./...       # everything
 go test -race ./internal/engine/              # one package
 go test -race -run TestSteer ./internal/engine/
 go test ./internal/server/ -coverprofile=/tmp/c.out && go tool cover -html=/tmp/c.out
@@ -10556,7 +10556,10 @@ The packaged iOS case uses `ios-transcript-images.swift`,
 `AppUITests/BindFlowTests/testPCAttachedImagesLoadOnlyAfterTappingView`.
 
 Workspace media regressions use the real desktop HTTP download handler and
-decodable AAC M4A, H.264 MP4 and PCM WAV fixtures. The phone Range reader tests
+decodable AAC M4A, H.264 MP4 and PCM WAV fixtures.
+Both Playwright suites use Chromium's silent output sink so the host audio
+device cannot stall the playback clock. M4A playback must advance past
+half a second. Decoding one buffer alone cannot pass this check. The phone Range reader tests
 the two-byte probe, bounded chunks, seeks above 32 MiB, file replacement and
 cancellation. Paired browser cases open the same fixtures through Outputs and
 observe playback time and decoded video frames. The packaged mobile scenarios

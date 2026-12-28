@@ -65,6 +65,10 @@ Git checkout of the exact candidate; a linked worktree is refused before build
 because automatic VCS discovery previously omitted its revision. Source proof
 is saved before the first build and rechecked after taking the checkout lock.
 
+Both make check and release verification limit Go race testing to two concurrent
+packages to reduce CPU and disk contention. Each package retains the 25-minute
+timeout, race instrumentation and coverage.
+
 Preflight does not install or repair dependencies. It rejects missing development
 tools, dependency self-links or links outside the checkout, wrong installed
 versions, core module loading failures and failed local Playwright collection.

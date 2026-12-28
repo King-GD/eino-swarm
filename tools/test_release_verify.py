@@ -87,6 +87,8 @@ class VerificationEntryTests(unittest.TestCase):
         self.assertEqual(plan["native_status"], "required_separate_guest_acceptance")
         by_name = {stage["name"]: stage for stage in plan["stages"]}
         self.assertIn("-race", by_name["go-race"]["argv"])
+        self.assertIn("-p=2", by_name["go-race"]["argv"])
+        self.assertIn("25m", by_name["go-race"]["argv"])
         self.assertIn("./...", by_name["go-race"]["argv"])
         self.assertIn("--retries=0", by_name["pc-e2e"]["argv"])
         for name in ("frontend-unit", "mobile-unit"):

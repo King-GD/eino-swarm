@@ -360,7 +360,7 @@ test("streams the AAC M4A preview from the real download handler", async ({ page
   }
   const player = preview.locator("audio[controls]")
   await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.duration)).toBeGreaterThan(3)
-  await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+  await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0.5)
 })
 
 test("decodes frames from an MP4 workspace file", async ({ page }, info) => {

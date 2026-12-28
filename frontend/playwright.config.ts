@@ -49,6 +49,7 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     locale: "en-US",
     trace: "retain-on-failure",
+    launchOptions: { args: ["--disable-audio-output"] },
   },
   webServer: {
     // The wipe belongs here rather than in globalSetup: Playwright starts the
