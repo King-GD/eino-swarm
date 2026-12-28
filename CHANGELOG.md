@@ -88,6 +88,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   answer into the conversation history. A failed history write is reported
   instead of returning an unsaved answer as success.
 
+- DuckDB previews on desktop and Web wait for the rewrite check before
+  showing tables from a file that changed during the read.
+
 - The selected phone PC tab stays visible when unread results reorder the
   tabs after a swipe and selection. A connected PC also shows its unread
   count while the gateway's device list is empty.

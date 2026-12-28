@@ -64,8 +64,8 @@ timeout, navigation and close all terminate the worker. The UI retains the
 catalog, SQL editor state and rendered page data.
 For PC range reads, each attempt uses a fresh URL and compares the file length
 and first 12 KiB (main and checkpoint headers) before and after reading. A
-detected change discards the result and permits one fresh attempt within the
-same timeout. This detects common concurrent updates without locking the
+detected change discards the catalog and rows and permits one fresh attempt
+within the same timeout. This detects common concurrent updates without locking the
 writer or guaranteeing an atomic snapshot. The phone reuses its downloaded
 bytes until the user reloads the file.
 
