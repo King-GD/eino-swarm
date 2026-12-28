@@ -20,6 +20,7 @@ export function ConfirmDeleteDialog({
   cancelLabel,
   onOpenChange,
   onConfirm,
+  confirmDisabled,
 }: {
   open: boolean
   title: string
@@ -28,6 +29,7 @@ export function ConfirmDeleteDialog({
   cancelLabel: string
   onOpenChange: (open: boolean) => void
   onConfirm: () => void
+  confirmDisabled?: boolean
 }) {
   if (!open) return null
   return (
@@ -44,6 +46,7 @@ export function ConfirmDeleteDialog({
           <Button
             type="button"
             variant="destructive"
+            disabled={confirmDisabled}
             onClick={() => {
               onConfirm()
               onOpenChange(false)
