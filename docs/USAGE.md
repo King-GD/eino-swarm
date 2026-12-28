@@ -1910,11 +1910,16 @@ keeps that sign-in and retries on its own. **Refresh account status** only
 reads the current result. Stop, sign-out, and saving settings cancel the
 pending retry. Local conversations remain usable without signing in.
 
+The account menu and dialog show **Sign out** only after authorization.
+Use **Cancel sign-in** while waiting for browser authorization or administrator
+approval.
+An authorized account can still sign out while this PC is offline.
+
 **Account → Sign out** stops this PC's remote connections and confirms device
 revocation before removing the corresponding local private credential. During
 **Signing out of this PC…**, another login or logout cannot start. A failed
-confirmation retains private credentials for retry. An older Gateway without
-device logout must be upgraded first. Successful sign-out preserves local
+confirmation retains private credentials for **Retry sign-out**. An older
+Gateway without device logout must be upgraded first. Successful sign-out preserves local
 conversations, model configuration, device identity, and unrelated Hub
 credentials. It does not sign out every device or the browser account.
 **Cancel sign-in** only stops the current flow. To sign in again, explicitly
