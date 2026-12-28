@@ -262,7 +262,7 @@ test("keeps hosted-tool thinking segments in run order after expand and reload",
   await assertOrder()
 })
 
-test("keeps the current activity, elapsed time and disclosure on one visible line", async ({ page }) => {
+test("shows live thinking and running tool inline without a duplicate outer fold", async ({ page }) => {
   await page.route(/\/api\/threads\/[^/]+\/events\?/, async route => {
     const threadId = new URL(route.request().url()).pathname.split("/")[3]
     const base = { thread_id: threadId, agent_id: "manager", turn_id: "live-turn", created_at: new Date().toISOString() }
@@ -276,25 +276,18 @@ test("keeps the current activity, elapsed time and disclosure on one visible lin
       `event: ${ev.kind}\ndata: ${JSON.stringify(ev)}\n\n`).join("") })
   })
   await freshConversation(page)
-  const row = page.getByTestId("work-fold")
-  const activity = row.getByTestId("swap-line")
-  const clock = row.getByTestId("live-elapsed")
+  const transcript = page.getByTestId("transcript")
   for (const width of [1280, 760]) {
     await page.setViewportSize({ width, height: 900 })
-    await expect(activity).toContainText("overview.txt")
-    await expect(clock).toHaveText(/Working for \d+s/)
-    await expect(row.locator(".animate-spin")).toHaveCount(1)
+    await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
+    await expect(transcript.getByTestId("thought-toggle")).toBeVisible()
+    await expect(transcript.getByRole("button", { name: /overview\.txt/ })).toBeVisible()
+    await expect(transcript.locator(".animate-spin")).toHaveCount(1)
     await expect(page.getByTestId("heartbeat")).toHaveCount(0)
-    const a = (await activity.boundingBox())!
-    const c = (await clock.boundingBox())!
-    expect(a.width).toBeGreaterThan(40)
-    expect(c.width).toBeGreaterThan(40)
-    expect(Math.abs(a.y + a.height / 2 - c.y - c.height / 2)).toBeLessThan(2)
   }
-  await expect(row).toHaveAttribute("aria-expanded", "true")
-  await expect(page.getByTestId("thought-toggle")).toBeVisible()
-  await row.click()
-  await expect(page.getByTestId("thought-toggle")).toHaveCount(0)
+  await expect(transcript.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+  await transcript.getByTestId("thought-toggle").click()
+  await expect(transcript.getByTestId("thought-scroll")).toContainText("Review the file")
 })
 
 test("a completed wait shows a compact status in the transcript", async ({ page }) => {
