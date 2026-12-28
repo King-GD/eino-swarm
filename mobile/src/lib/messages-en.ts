@@ -559,6 +559,11 @@ export const en = {
 
   "home.nav": "Navigation",
 
+  "device.title": "Device settings",
+  "device.scope": "These settings apply only to this phone. They won’t sync to computers or other phones.",
+  "device.chatTab": "Show Chat tab",
+  "device.chatHint": "Chat connects directly to a model from this phone. Turn it off to use your computer only.",
+  "device.failed": "Couldn’t save this setting. Check device storage and try again.",
   "chat.tab": "Chat",
   "chat.models": "Models",
   "chat.connect": "Connect a model",

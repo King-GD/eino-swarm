@@ -407,6 +407,7 @@ describe("gateway account shell", () => {
   })
 
   it("opens only this account's Gateway chat history while waiting for a PC", async () => {
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     const own = { ...newThread({ providerId: "gateway:owner", model: "shared-model", reasoning: "" }), title: "Own history" }
     const other = { ...newThread({ providerId: "gateway:other", model: "shared-model", reasoning: "" }), title: "Other history" }
     const personal = { ...newThread({ providerId: "personal", model: "shared-model", reasoning: "" }), title: "Personal history" }
@@ -423,6 +424,7 @@ describe("gateway account shell", () => {
   })
 
   it("keeps an open Gateway chat and its draft while a PC connects in the background", async () => {
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     const saved = { hubURL: session.origin, ticket: "ticket", hostPub: "pub", sessionID: "session", fingerprint: "account-pc",
       gatewayOrigin: session.origin, gatewayOwnerID: session.user.id, gatewayMobileID: session.device.id, gatewayHostID: "host", label: "Office" }
     const connectHost = vi.fn(async () => { saveLink(saved, false); return saved })
@@ -456,11 +458,20 @@ describe("gateway account shell", () => {
       expect(screen.getByRole("tab", { name: "Office" })).toHaveAttribute("aria-selected", "true")
       expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "false")
       expect(screen.queryByLabelText("Message")).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Menu" }))
+      fireEvent.click(screen.getByRole("menuitem", { name: "Device settings" }))
+      fireEvent.click(screen.getByRole("switch", { name: "Show Chat tab" }))
+      fireEvent.click(screen.getByRole("button", { name: "Close" }))
+      expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument()
+      expect(screen.getByRole("tab", { name: "Office" })).toHaveAttribute("aria-selected", "true")
+      expect(rpc.mock.calls.some(([req]) => req.op === "set_product_mode")).toBe(false)
+      expect(localStorage.getItem("zwai.phone.mode")).toBeNull()
       expect(openSaved).toHaveBeenCalledTimes(1)
     } finally { view.unmount(); host.stop() }
   })
 
   it("shows the signed-in Gateway models beside personal models in LOCAL", async () => {
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.mode", "local")
     saveGatewaySession(session)
     saveProviders([{ id: "private", label: "Personal", baseURL: "https://private.invalid/v1", apiKey: "private-secret", api: "chat", model: "shared-model", catalog: ["shared-model"], timeoutSeconds: 300 }])
@@ -475,6 +486,7 @@ describe("gateway account shell", () => {
   })
 
   it("groups a retained third-party profile in LOCAL without importing its credential", async () => {
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.mode","local")
     saveGatewaySession(session)
     mocks.account={...mocks.account,status:"authorized",session,bootstrap:{...bootstrap,models:{...bootstrap.models,profile:{label:"Partner model",tools:["read"]}}}}

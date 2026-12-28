@@ -6783,8 +6783,9 @@ explicitly selecting a saved PC stays on its inbox rather than applying this
 startup resume rule to that PC's live or last conversation.
 `mobile/src/lib/phone-shell.test.ts` and `mobile/src/app.test.tsx` are why a
 saved ticket paints host chips and a connecting skeleton on the first frame
-instead of the scan form, and why Add a PC is a sheet. A saved model does the
-same: the scan form stays hidden and a Chat tab is the first screen
+instead of the scan form, and why Add a PC is a sheet. A saved model alone
+keeps pairing available until the user enables the Chat tab on this phone.
+Then LOCAL opens Chat first when no PC is paired
 (`direct-chat-screen.test.tsx`, `provider-sheet.test.tsx`,
 `openai-wire.test.ts`, `openai-client.test.ts`). `mobile/e2e/direct-chat.spec.ts`
 drives discover and a reply against a routed endpoint, and opens the thought
@@ -11987,6 +11988,13 @@ persistence and unreadable/unknown storage. Legacy anonymous unit fixtures set
 Local explicitly. Playwright's default storage fixture likewise selects Local
 for existing pairing scenarios; `phone-account-mode.spec.ts` clears that fixture
 and checks the real default gate and signed-in mode switch on both phone layouts.
+The Chat tab test opens Device settings and checks reloads in two independent
+browser contexts with the same Gateway login. Direct-model tests opt in
+explicitly. The packaged iOS menu test saves a model, verifies Chat is hidden,
+then enables it through Device settings before checking the menu.
+On a fresh, isolated English Android install, run
+`AccountLoginTest#deviceSettingsBackKeepsTheLocalChoice` to check the
+default switch, system Back and reopening the sheet without a Gateway login.
 Screenshots remain in each run's private `--output` directory. Browser checks do
 not establish installed iOS/Android acceptance.
 

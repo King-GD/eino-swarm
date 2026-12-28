@@ -58,7 +58,7 @@ describe("App boot chrome", () => {
     expect(screen.queryByRole("button", { name: t("update.upgrade") })).not.toBeInTheDocument()
   })
 
-  it("shows a chat tab instead of the scan form once a model is saved", async () => {
+  it("keeps a saved local model out of the pairing flow until Chat is enabled", async () => {
     saveProviders([
       {
         id: "p-1",
@@ -72,6 +72,12 @@ describe("App boot chrome", () => {
       },
     ])
     render(<App />)
+    expect(screen.queryByRole("tab", { name: t("chat.tab") })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: t("welcome.other") }))
+    expect(screen.getByRole("button", { name: t("scan.camera") })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Device settings" }))
+    fireEvent.click(screen.getByRole("switch", { name: "Show Chat tab" }))
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
     expect(screen.getByRole("tab", { name: t("chat.tab") })).toHaveAttribute("aria-selected", "true")
     expect(screen.queryByRole("button", { name: t("scan.camera") })).not.toBeInTheDocument()
     fireEvent.focus(screen.getByLabelText(t("thread.message")))

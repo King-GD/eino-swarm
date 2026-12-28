@@ -48,6 +48,7 @@ test("a paired conversation highlights submitted fences without changing copy or
 })
 
 test("an offline direct-model answer keeps highlighted source after reload", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   let completions = 0
   // Stay on the owned test origin: WebKit rejects reserved port 9 before its
   // network interception runs, even though Chromium permits the route.

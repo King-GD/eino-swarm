@@ -200,6 +200,7 @@ test("LOCAL welcome signs in with one tap and keeps review on the same page", as
 })
 
 test("LOCAL groups the signed-in gateway catalog and logout preserves private settings", async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await approved(page, true)
   const calls = await fixture(page)
   let privateCalls = 0
@@ -300,7 +301,8 @@ test("sign-in prepares all online PCs and displays the offline PC last", async (
   await page.goto("/")
   await expect.poll(() => connectCalls(calls).length).toBe(2)
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("zwai.remote.links") || "[]").length)).toBe(2)
-  const tabs = page.getByRole("tablist", { name: "导航" }).getByRole("tab").filter({ hasText: /办公电脑|实验室电脑|离线电脑/ })
+  await expect(page.getByRole("tab", { name: "对话", exact: true })).toHaveCount(0)
+  const tabs = page.getByRole("tablist", { name: "电脑" }).getByRole("tab").filter({ hasText: /办公电脑|实验室电脑|离线电脑/ })
   await expect(tabs).toHaveCount(3)
   await expect(tabs.last()).toHaveAccessibleName("离线电脑")
   await expect(tabs.last()).toBeDisabled()

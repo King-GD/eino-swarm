@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test"
 
 /** A phone with no PC can still talk to an OpenAI-compatible endpoint.
  *  The route stands in for that endpoint: no key, no network. */
-test("connecting a model adds a chat tab and answers on the phone", async ({ page }) => {
+test("connecting a model waits for local opt-in before direct chat", async ({ page }) => {
   let wire = ""
   await page.route("http://127.0.0.1:9/**", async (route) => {
     const url = route.request().url()
@@ -44,6 +44,10 @@ test("connecting a model adds a chat tab and answers on the phone", async ({ pag
   await expect(page.getByLabel("默认模型")).toHaveValue("unit-model")
   await page.getByRole("button", { name: "保存" }).click()
 
+  await expect(page.getByRole("tab", { name: "对话" })).toHaveCount(0)
+  await page.getByRole("button", { name: "本机设置" }).click()
+  await page.getByRole("switch", { name: "显示「对话」标签" }).click()
+  await page.getByRole("button", { name: "关闭" }).click()
   await expect(page.getByRole("tab", { name: "对话" })).toHaveAttribute("aria-selected", "true")
   await activateComposer(page)
   await expect(page.getByRole("button", { name: "模型", exact: true })).toBeVisible()

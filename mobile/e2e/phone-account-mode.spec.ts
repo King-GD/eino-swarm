@@ -38,6 +38,7 @@ test("default Account mode blocks chat and QR until sign-in", async ({ page }, i
 })
 
 test("signed-in avatar toggles Local menus and returns to Account without a connected PC", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await page.addInitScript(({ origin, user, device, token }) => {
     localStorage.setItem("zwai.phone.gateway.origin", origin)
     localStorage.setItem("zwai.phone.gateway.session", JSON.stringify({ origin, user, device, token }))
@@ -150,6 +151,43 @@ async function hiddenGateway(page: Page, bindMockPC = false, endpoint?: "respons
   return () => modelRequests
 }
 
+test("the Chat tab is opt-in per device even with the same Gateway login", async ({ page, browser, baseURL }, info) => {
+  const second = await browser.newContext({ baseURL, locale: "zh-CN", storageState: { cookies: [], origins: [] } })
+  const chat = (phone: Page) => phone.getByRole("tab", { name: "对话", exact: true })
+  const toggle = async (phone: Page, enabled: boolean) => {
+    await phone.getByRole("button", { name: "菜单", exact: true }).click()
+    await phone.getByRole("menuitem", { name: "本机设置" }).click()
+    const settings = phone.getByRole("dialog", { name: "本机设置" })
+    const control = settings.getByRole("switch", { name: "显示「对话」标签" })
+    await expect(control).toBeChecked({ checked: !enabled })
+    if (enabled) await phone.screenshot({ path: info.outputPath("device-settings.png") })
+    await control.click()
+    await expect(control).toBeChecked({ checked: enabled })
+    await settings.getByRole("button", { name: "关闭" }).click()
+  }
+  try {
+    await hiddenGateway(page)
+    await page.goto("/")
+    await expect(page.getByTestId("pc-wait")).toBeVisible()
+    await expect(chat(page)).toHaveCount(0)
+    await toggle(page, true)
+    await page.reload()
+    await expect(chat(page)).toHaveAttribute("aria-selected", "false")
+    const other = await second.newPage()
+    await hiddenGateway(other)
+    await other.goto("/")
+    await expect(other.getByTestId("pc-wait")).toBeVisible()
+    await expect(chat(other)).toHaveCount(0)
+    await chat(page).click()
+    await expect(page.getByLabel("消息", { exact: true })).toBeVisible()
+    await toggle(page, false)
+    await expect(page.getByTestId("pc-wait")).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId("pc-wait")).toBeVisible()
+    await expect(chat(page)).toHaveCount(0)
+  } finally { await second.close() }
+})
+
 test("switching PCs keeps timeout and retry on the selected computer", async ({ page }, info) => {
   await hiddenGateway(page, true)
   let handshakes = 0
@@ -167,6 +205,7 @@ test("switching PCs keeps timeout and retry on the selected computer", async ({ 
   const connection = page.getByTestId("pc-connection")
   const retry = connection.getByRole("button", { name: "重试连接", exact: true })
   await expect(inbox).toBeVisible()
+  await expect(page.getByRole("tab", { name: "对话", exact: true })).toHaveCount(0)
   await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 100))
   await page.evaluate(({ origin, user, device }) => {
     // Leave the first PC's existing mock connection alive. Only new dials use
@@ -183,6 +222,7 @@ test("switching PCs keeps timeout and retry on the selected computer", async ({ 
   await next.click()
   await expect(next).toHaveAttribute("aria-selected", "true")
   await expect(connection.getByRole("status")).toHaveText("正在连接到实验室电脑…")
+  await expect(page.getByRole("tab", { name: "对话", exact: true })).toHaveCount(0)
   await expect.poll(() => handshakes).toBe(1)
   await page.clock.runFor(5_000)
   await expect(connection.getByRole("alert")).toContainText("handshake timeout")
@@ -217,6 +257,7 @@ test("switching PCs keeps timeout and retry on the selected computer", async ({ 
 })
 
 test("Account streams a Gateway reply from the phone while all PCs are unavailable", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await hiddenGateway(page)
   await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [
     { id: "title", model_type: "chat" },
@@ -241,6 +282,7 @@ test("Account streams a Gateway reply from the phone while all PCs are unavailab
 })
 
 test("Account direct chat animates live reasoning in a single collapsed row", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   test.setTimeout(90_000)
   const fixture = await startAccountFixture(info)
   const control = async (query: string) => {
@@ -304,6 +346,7 @@ test("Account direct chat animates live reasoning in a single collapsed row", as
 })
 
 test("Account gateway tool cards fold multiple inputs and display public values beside their tool", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await hiddenGateway(page, false, "responses", true)
   await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [
     { id: "conversation", model_type: "chat" },
@@ -367,6 +410,7 @@ test("Account gateway tool cards fold multiple inputs and display public values 
 })
 
 test("Account gateway separates parallel delegated thoughts, tools and answers after reopening", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await hiddenGateway(page, false, "responses", true, true)
   await page.route(origin + "/client/models/v1/preset/models", route => {
     expect(route.request().headers().authorization).toBe("Bearer " + token)
@@ -462,6 +506,7 @@ test("Account gateway separates parallel delegated thoughts, tools and answers a
 })
 
 test("Account Responses sends the previous reply after reopening a direct conversation", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await hiddenGateway(page, false, "responses")
   await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [
     { id: "conversation", model_type: "chat" },
@@ -513,6 +558,7 @@ test("Account Responses sends the previous reply after reopening a direct conver
 })
 
 test("Account Responses shows a hosted tool failure without sending the turn again", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await hiddenGateway(page, false, "responses")
   await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [{ id: "conversation", model_type: "chat" }] } }))
   const requests: string[] = []
@@ -537,6 +583,7 @@ test("Account Responses shows a hosted tool failure without sending the turn aga
 
 for (const ending of ["explicit incomplete terminal", "clean EOF without a terminal"]) {
   test(`Account Responses keeps the incomplete reply after reopening on ${ending}`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
     await hiddenGateway(page, false, "responses", true)
     await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [{ id: "conversation", model_type: "chat" }] } }))
     const requests: string[] = []
@@ -586,6 +633,7 @@ for (const ending of ["explicit incomplete terminal", "clean EOF without a termi
 }
 
 test("Account direct chat retries a Web tool failure and edits user history on the phone", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.showChatTab", "true"))
   await hiddenGateway(page, false, "responses")
   await page.route(origin + "/v1/models", route => route.fulfill({ json: { data: [{ id: "conversation", model_type: "chat" }] } }))
   const requests: unknown[] = []

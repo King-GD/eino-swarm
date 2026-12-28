@@ -16,6 +16,7 @@ async function fixture(page: Page, api: "chat" | "responses", { denied = false, 
   await page.addInitScript(({ origin, token, user, device, api, modelOrigin }) => {
     localStorage.setItem("zwai.phone.gateway.origin", origin)
     localStorage.setItem("zwai.phone.gateway.session", JSON.stringify({ origin, token, user, device }))
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.providers", JSON.stringify([{ id: "personal", label: "手机自配工具模型", baseURL: modelOrigin + "/v1", apiKey: "personal-secret", api, model: "tool-model", catalog: ["tool-model"], timeoutSeconds: 30 }]))
   }, { origin, token, user, device, api, modelOrigin })
   const calls: { path: string; auth: string; body: Record<string, unknown> }[] = []

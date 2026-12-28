@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { App } from "@/app"
 import type { useGatewayAccount } from "@/lib/use-gateway-account"
@@ -92,11 +92,64 @@ describe("the signed-in start page", () => {
     expect(screen.getByLabelText(t("scan.uri"))).toBeVisible()
   })
 
+  it("opts into direct Chat on this phone and returns to waiting when disabled", async () => {
+    signedIn({ hosts: [] })
+    const showSettings = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Menu" }))
+      fireEvent.click(screen.getByRole("menuitem", { name: "Device settings" }))
+      return screen.getByRole("switch", { name: "Show Chat tab" })
+    }
+    const back = () => {
+      let handled: boolean | undefined
+      act(() => { handled = window.__zwaiAndroidBack?.() })
+      return handled
+    }
+    const first = render(<App />)
+    await screen.findByTestId("pc-wait")
+    expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument()
+    const toggle = showSettings()
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    expect(toggle).toBeChecked()
+    expect(back()).toBe(true)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(back()).toBe(false)
+    expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "false")
+    first.unmount()
+    render(<App />)
+    fireEvent.click(await screen.findByRole("tab", { name: "Chat" }))
+    expect(screen.getByLabelText("Message")).toBeVisible()
+    fireEvent.click(showSettings())
+    expect(back()).toBe(true)
+    expect(screen.getByTestId("pc-wait")).toBeVisible()
+    expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Message")).not.toBeInTheDocument()
+    expect(mocks.account.connectHost).not.toHaveBeenCalled()
+  })
+
+  it("does not enable Chat when the saved choice is invalid or the device cannot persist it", async () => {
+    signedIn({ hosts: [] })
+    localStorage.setItem("zwai.phone.showChatTab", "unknown")
+    render(<App />)
+    await screen.findByTestId("pc-wait")
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Device settings" }))
+    const toggle = screen.getByRole("switch", { name: "Show Chat tab" })
+    const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("storage full") })
+    try {
+      fireEvent.click(toggle)
+      expect(toggle).not.toBeChecked()
+      expect(screen.getByRole("alert")).toHaveTextContent(t("device.failed"))
+    } finally { write.mockRestore() }
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument()
+  })
+
   it("keeps alternate configuration out of the gateway waiting page", async () => {
     signedIn({ hosts: [pc("pc-online", "Work PC")], freshLogin: false })
     render(<App />)
     await screen.findByTestId("pc-wait")
-    expect(screen.getByRole("tab", { name: "Chat" })).toBeVisible()
+    expect(screen.queryByRole("tab", { name: "Chat" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Connect Work PC" })).toBeVisible()
     expect(screen.queryByRole("button", { name: t("welcome.other") })).not.toBeInTheDocument()
   })

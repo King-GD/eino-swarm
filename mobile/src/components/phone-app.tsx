@@ -1,3 +1,4 @@
+import { usePhoneSettings } from "./phone-settings"
 import { usePhoneAccount } from "@/components/gateway-account-shell"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { PcConnectionGate } from "@/components/pc-connection-gate"
@@ -74,9 +75,10 @@ export function PhoneApp() {
   const [hosts, setHosts] = useState(() => savedHosts())
   const [personalProviders, setProviders] = useState(() => loadProviders())
   const providers = account.officialOnly ? account.providers : [...account.providers, ...personalProviders]
-  const [surface, setSurface] = useState<"hosts" | "chat">(() =>
-    !account.officialOnly && loadProviders().length > 0 && savedHosts().length === 0 ? "chat" : "hosts",
-  )
+  const { showChatTab } = usePhoneSettings()
+  const showChat = showChatTab && (account.officialOnly || providers.length > 0 || Boolean(account.gatewaySourceID))
+  const localChatOnly = showChatTab && !account.officialOnly && providers.length > 0 && hosts.length === 0
+  const [surface, setSurface] = useState<"hosts" | "chat">(localChatOnly ? "chat" : "hosts")
   const [modelsOpen, setModelsOpen] = useState(false)
   const [activeFp, setActiveFp] = useState(
     () => savedHosts().find((row) => row.fingerprint === loadActiveFingerprint())?.fingerprint || savedHosts()[0]?.fingerprint || "",
@@ -678,7 +680,7 @@ export function PhoneApp() {
     const appeared = personalProviders.length === 0 && next.length > 0
     setProviders(next)
     if (next.length === 0 && account.providers.length === 0) setSurface("hosts")
-    else if (appeared) {
+    else if (appeared && showChatTab) {
       setSurface("chat")
       setComposing(false)
     }
@@ -690,8 +692,9 @@ export function PhoneApp() {
   }
 
   useEffect(() => {
-    if (!account.officialOnly && account.providers.length > 0 && hosts.length === 0) setSurface("chat")
-  }, [account.officialOnly, account.providers.length, hosts.length])
+    if (!showChatTab) setSurface("hosts")
+    else if (localChatOnly) setSurface("chat")
+  }, [showChatTab, localChatOnly])
 
   const modelSheet = modelsOpen && account.mode !== "account" ? (
     <ProviderSheet
@@ -734,11 +737,11 @@ export function PhoneApp() {
     <div className="min-h-0 flex-1">
       <PcConnectionGate hosts={hosts} activeFingerprint={activeFp} connecting={busy || reconnecting}
         connected={Boolean(link?.alive())} ready={startup?.startup === "ready"} error={error} onRetry={() => void recover(true)}
-        onSelectHost={selectHost} onOpenChat={openChat}>{children}</PcConnectionGate>
+        onSelectHost={selectHost} onOpenChat={showChat ? openChat : undefined}>{children}</PcConnectionGate>
     </div>
   </div>)
 
-  if (account.mode !== "account" && phoneShell(hosts.length, providers.length) === "scan" && !(surface === "chat" && account.gatewaySourceID)) {
+  if (account.mode !== "account" && phoneShell(hosts.length, showChatTab ? providers.length : 0) === "scan" && !(surface === "chat" && account.gatewaySourceID)) {
     if (account.empty) return withSharing(<>{account.empty}{sheet}{modelSheet}</>)
     return withSharing(
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -970,7 +973,7 @@ export function PhoneApp() {
           onMore={(group) => void loadMore(group)}
           onUnlink={unlink}
           onToggleLocale={flipLocale}
-          showChat={account.officialOnly || providers.length > 0 || Boolean(account.gatewaySourceID)}
+          showChat={showChat}
           onSelectChat={openChat}
           onModels={() => setModelsOpen(true)}
           onOpenAccount={openPcAccount}

@@ -1,3 +1,4 @@
+import { PhoneSettingsButton } from "./phone-settings"
 import { useEffect, useRef, useState } from "react"
 import { X } from "lucide-react"
 import { AccountPcList } from "@/components/account-pc-list"
@@ -99,6 +100,7 @@ export function GatewayAccountScreen({ account, providers, modelBusy, modelError
             {otherWays ? <div id="account-other-ways" className="flex flex-col gap-2">
               <p className="text-xs text-muted-foreground">{t("welcome.otherHint")}</p>
               <Button variant="outline" onClick={onOtherWays.scan}>{t("home.addHost")}</Button>
+              <PhoneSettingsButton />
               <Button variant="outline" onClick={onOtherWays.addModel}>{t("chat.connect")}</Button>
             </div> : null}
           </section> : null}

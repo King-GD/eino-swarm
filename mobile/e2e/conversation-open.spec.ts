@@ -231,6 +231,7 @@ for (const earlierFirst of [false, true]) {
 test("browsing the turn strip survives rerenders at the same reading position", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("zwai.phone.locale", "en")
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.providers", JSON.stringify([{
       id: "offline", label: "Offline", baseURL: "http://127.0.0.1:1", api: "chat", model: "fixture",
     }]))
@@ -282,6 +283,7 @@ test("scrolls Chat and PC tabs in one strip", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.addInitScript(() => {
     localStorage.setItem("zwai.phone.locale", "en")
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.providers", JSON.stringify([{
       id: "offline", label: "Offline", baseURL: "http://127.0.0.1:1", api: "chat", model: "fixture",
     }]))
@@ -309,6 +311,7 @@ test("scrolls Chat and PC tabs in one strip", async ({ page }) => {
 test("direct Chat shows jump controls starting at the third prompt", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("zwai.phone.locale", "en")
+    localStorage.setItem("zwai.phone.showChatTab", "true")
     localStorage.setItem("zwai.phone.providers", JSON.stringify([{
       id: "offline", label: "Offline", baseURL: "http://127.0.0.1:1", api: "chat", model: "fixture",
     }]))

@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Phones now open the computer connection flow by default. **Menu → Device
+  settings → Show Chat tab** enables direct chat independently on each phone.
+  Hiding the tab keeps saved models and history.
+
 - Project editors on desktop, Web and paired phones can review agent proposals
   and restore previous instructions. Agent proposals require explicit approval.
   Unversioned direct SQL overwrites are rejected.
