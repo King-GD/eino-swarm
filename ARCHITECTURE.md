@@ -51,10 +51,17 @@ selected file under a fixed name, using the scoped same-origin download URL
 for PC range reads or a copy of the paired phone's assembled file bytes.
 The worker attaches it read-only with extension auto-install, autoload,
 persistent browser storage and spill disabled. External access is restricted
-to the registered name and the engine's journal existence check. The client
-queries only catalogued base tables and bounds the returned page before
-Arrow conversion. Page completion, error, timeout, navigation and close all
-terminate the worker. Only the catalog and rendered page data remain in the UI.
+to the registered name and the engine's journal existence check. The picker
+lists stored base tables. The worker locks its configuration after attaching
+the file. The optional SQL editor passes a quoted string to DuckDB's
+single-SELECT `query()` function. A WHERE clause expands against the selected
+table's quoted schema and name. The worker computes full-result counts and
+optional per-column NULL counts with a single aggregate and returns up to
+50 bounded data rows separately. Counts cross Arrow as decimal strings
+and are decoded as BigInt. Draft edits do not change the applied statement.
+The worker reruns the statement for each page. Page completion, error,
+timeout, navigation and close all terminate the worker. The UI retains the
+catalog, SQL editor state and rendered page data.
 For PC range reads, each attempt uses a fresh URL and compares the file length
 and first 12 KiB (main and checkpoint headers) before and after reading. A
 detected change discards the result and permits one fresh attempt within the

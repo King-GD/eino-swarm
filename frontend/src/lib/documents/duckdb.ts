@@ -1,15 +1,12 @@
 import { AsyncDuckDB, DuckDBDataProtocol, VoidLogger } from "@duckdb/duckdb-wasm"
 import workerURL from "@duckdb/duckdb-wasm/dist/duckdb-browser-base.worker.js?url"
 import wasmURL from "@duckdb/duckdb-wasm/dist/duckdb-base.wasm?url"
+import { identifier, querySource, tableName } from "./duckdb-sql"
 
 const maxTables = 1000
 const maxColumns = 64
 const maxCharacters = 512
 const pageSize = 50
-
-function identifier(value: string): string {
-  return '"' + value.replaceAll('"', '""') + '"'
-}
 
 export async function openDatabase(source: string | Uint8Array, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -38,7 +35,9 @@ export async function openDatabase(source: string | Uint8Array, signal: AbortSig
     SET autoload_known_extensions=false;
     SET allowed_paths=['preview.duckdb', 'preview.duckdb.wal'];
     SET enable_external_access=false;
-    ATTACH 'preview.duckdb' AS preview (READ_ONLY)
+    ATTACH 'preview.duckdb' AS preview (READ_ONLY);
+    USE preview;
+    SET lock_configuration=true
   `)
   const catalog = await connection.query(`
     SELECT schema_name, table_name FROM duckdb_tables()
@@ -49,27 +48,42 @@ export async function openDatabase(source: string | Uint8Array, signal: AbortSig
     schema: String(row.schema_name), name: String(row.table_name),
   }))
 
-  async function page(index: number, offset: number) {
+  async function page(index: number, offset: number, sql = "", stats = false) {
     const table = tables[index]
-    const from = `preview.${identifier(table.schema)}.${identifier(table.name)}`
+    const base = tableName(table)
+    const from = sql ? querySource(table, sql) : base
     const description = await connection.query(`DESCRIBE SELECT * FROM ${from}`)
     const columns = description.toArray().slice(0, maxColumns).map((row) => ({
       name: String(row.column_name), type: String(row.column_type),
     }))
+    // One aggregate over the entire result, before any display limits or
+    // string conversion. Keep 64-bit counts exact across the Arrow boundary.
+    const counts = ["count(*)::VARCHAR AS n"]
+    if (sql) counts.push(`(SELECT count(*) FROM ${base})::VARCHAR AS original`)
+    if (stats) columns.forEach(({ name }, i) => {
+      counts.push(`(count(*) - count(${identifier(name)}))::VARCHAR AS n${i}`)
+    })
+    const summary = (await connection.query(`SELECT ${counts.join(", ")} FROM ${from}`)).get(0)!
+    const total = BigInt(summary.n)
+    const tableTotal = sql ? BigInt(summary.original) : total
+    const nulls = stats ? columns.map((_, i) => BigInt(summary[`n${i}`])) : undefined
     // Convert before Arrow serialization to keep exact decimal and integer text.
     // Synthetic aliases avoid collisions with JavaScript object properties.
     const fields = columns.map(({ name }, i) =>
       `left(CAST(${identifier(name)} AS VARCHAR), ${maxCharacters + 1}) AS c${i}`)
     const result = await connection.query(`
-      SELECT ${fields.join(", ")} FROM ${from} LIMIT ${pageSize + 1} OFFSET ${offset}
+      SELECT ${fields.join(", ")} FROM ${from} LIMIT ${pageSize} OFFSET ${offset}
     `)
-    const rows = result.toArray().slice(0, pageSize).map((row) => columns.map((_, i) => {
+    const rows = result.toArray().map((row) => columns.map((_, i) => {
       const value: string | null = row[`c${i}`]
       if (value === null || value.length <= maxCharacters) return value
       const chars = Array.from(value)
       return chars.length > maxCharacters ? chars.slice(0, maxCharacters).join("") + "…" : value
     }))
-    return { columns, rows, previous: Math.max(0, offset - pageSize), more: result.numRows > pageSize, wide: description.numRows > maxColumns }
+    return {
+      columns, rows, total, tableTotal, nulls, previous: Math.max(0, offset - pageSize),
+      more: BigInt(offset + rows.length) < total, wide: description.numRows > maxColumns,
+    }
   }
   return { tables, limited: catalog.numRows > maxTables, page }
 }

@@ -1,12 +1,14 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { openDatabase, type DatabasePage } from "../../lib/documents/duckdb"
+import { t } from "../../lib/i18n"
 import { en } from "../../lib/messages-en"
 import { DuckDBPreview } from "./duckdb-preview"
 
 vi.mock("../../lib/documents/duckdb", () => ({ openDatabase: vi.fn() }))
 
 const result: DatabasePage = {
+  total: 1n, tableTotal: 1n, nulls: undefined,
   columns: [{ name: "note", type: "VARCHAR" }], rows: [["current"]], previous: 0, more: false, wide: false,
 }
 const tables = ["one", "two"].map((name) => ({ schema: "main", name }))
@@ -66,7 +68,7 @@ it("disposes a completed read and follows the selected table by schema and name"
   expect(vi.mocked(openDatabase).mock.calls[0][1].aborted).toBe(true)
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "1" } })
   expect(await screen.findByText("new value")).toBeVisible()
-  expect(next).toHaveBeenCalledWith(0, 0)
+  expect(next).toHaveBeenCalledWith(0, 0, "", false)
   expect(screen.getByRole("combobox")).toHaveDisplayValue("main.two")
   expect(vi.mocked(openDatabase).mock.calls[1][1].aborted).toBe(true)
 })
@@ -86,7 +88,7 @@ it("recovers if an update shortens a table or removes the selection", async () =
   fireEvent.change(screen.getByRole("combobox"), { target: { value: "1" } })
   expect(await screen.findByText("replacement")).toBeVisible()
   expect(screen.getByRole("combobox")).toHaveDisplayValue("main.one")
-  expect(page.mock.calls).toEqual([[0, 0], [0, 1], [0, 0], [0, 0]])
+  expect(page.mock.calls).toEqual([[0, 0], [0, 1], [0, 0], [0, 0]].map(args => [...args, "", false]))
 })
 
 function serveCheckpoints(...versions: number[]) {
@@ -143,4 +145,44 @@ it("cancels an ignored range without opening a worker", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(en["files.dbError"])
   expect(response.bodyUsed).toBe(true)
   expect(openDatabase).not.toHaveBeenCalled()
+})
+
+it("formats exact totals and keeps the applied SQL separate from edits while paging", async () => {
+  const total = 9007199254740993n
+  const page = vi.fn().mockResolvedValueOnce({ ...result, total, tableTotal: total })
+    .mockResolvedValueOnce({ ...result, total: 2n, tableTotal: total, more: true })
+    .mockResolvedValueOnce({ ...result, total: 2n, tableTotal: total })
+  vi.mocked(openDatabase).mockResolvedValue({ tables, limited: false, page })
+  render(<DuckDBPreview source={new Uint8Array(12)} t={(key, vars) => t("zh", key, vars)} />)
+  expect(await screen.findByText(`第 1–1 行，共 ${total.toLocaleString()} 行`)).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "SQL" }))
+  const editor = screen.getByRole("textbox", { name: "SQL 查询" })
+  expect(editor).toHaveValue('SELECT * FROM "main"."one"')
+  const sql = "WHERE note IS NOT NULL"
+  fireEvent.change(editor, { target: { value: sql } })
+  fireEvent.click(screen.getByRole("button", { name: "运行查询" }))
+  expect(await screen.findByText("查询结果第 1–1 行，共 2 行")).toBeVisible()
+  expect(screen.getByText(`所选表共 ${total.toLocaleString()} 行`)).toBeVisible()
+  fireEvent.change(editor, { target: { value: "WHERE false" } })
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }))
+  expect(await screen.findByText("查询结果第 2–2 行，共 2 行")).toBeVisible()
+  expect(page).toHaveBeenLastCalledWith(0, 1, sql, false)
+})
+
+it("does not redirect a filter to a different table after replacement", async () => {
+  const page = vi.fn().mockResolvedValue(result)
+  const replacement = vi.fn().mockResolvedValue(result)
+  vi.mocked(openDatabase).mockResolvedValueOnce({ tables, limited: false, page })
+    .mockResolvedValue({ tables: tables.slice(1), limited: false, page: replacement })
+  render(preview)
+  fireEvent.click(await screen.findByRole("button", { name: "SQL" }))
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "WHERE note IS NULL" } })
+  fireEvent.click(screen.getByRole("button", { name: "Run query" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent(en["files.dbMissingTable"])
+  expect(screen.getByRole("button", { name: "NULL rates" })).toBeDisabled()
+  expect(screen.getByRole("button", { name: "Run query" })).toBeDisabled()
+  expect(replacement).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole("button", { name: "Reset" }))
+  expect(await screen.findByText("current")).toBeVisible()
+  expect(replacement).toHaveBeenCalledWith(0, 0, "", false)
 })

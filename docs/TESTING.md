@@ -11137,6 +11137,13 @@ open with a same-size fixture retaining its modification time, change catalog
 order and check the next page by schema and table name. Cover replacement
 with an empty catalog, shortened tables, concurrent checkpoint changes,
 bounded retries and worker termination while the grid is still displayed.
+Verify table totals and query totals across pages, including empty results,
+a quoted identifier, a CTE and WHERE shorthand. Put the sole NULL on the
+second page and check the full-result percentage on both pages. Reject
+writes, multiple statements and external reads in the actual WebAssembly
+worker, then run a valid query and compare the downloaded bytes. Check
+draft vs applied SQL, missing tables, counts beyond the JavaScript safe
+integer range and percentage rounding in the focused unit tests.
 
 The audio cases in `frontend/e2e/file-preview.spec.ts` and
 `mobile/e2e/file-preview-controls.spec.ts` open a four-second PCM WAV from
