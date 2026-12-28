@@ -895,7 +895,9 @@ header is one row: which PC this is, not the app's own name. Pulling the
 list down past the top reloads the roster. Expanded pages also update when
 the PC deletes, archives or moves a conversation. An empty inbox says so. Search
 immediately filters the loaded rows and also searches conversation history on
-the selected PC. A search result can open an older conversation before it
+the selected PC. With the keyboard open, tap another PC tab once to switch
+computers and dismiss the keyboard. The same query applies to the new PC.
+A search result can open an older conversation before it
 appears in the inbox. If the PC is offline, needs an update, or cannot
 complete the search, the inbox identifies the matches as limited to loaded
 conversations.
@@ -1277,7 +1279,10 @@ The count covers all pages and ignores the search filter.
 While the phone app is visible, other connected PCs refresh about every two
 seconds over their own direct or relayed connection. PCs with results move
 ahead of the others, preserving the usual order within each group. The Chat
-tab and current selection stay in place. Reading a result on the phone or PC
+tab and current selection stay in place. You can scroll away to browse other
+computers. Once you select a tab, it stays in view as counts change until you
+scroll away again. The selected PC can supply its count from its live inbox
+even when the gateway's computer list is empty. Reading a result on the phone or PC
 updates the count. At zero the badge disappears and the tab returns to the
 usual order. A failed refresh keeps the last known count for that pairing.
 

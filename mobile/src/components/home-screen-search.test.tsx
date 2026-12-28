@@ -54,6 +54,31 @@ describe("HomeScreen PC history search", () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
+  it("holds the search viewport until the PC click and switches exactly once without clearing the query", () => {
+    const hosts = ["desk-a", "desk-b"].map(fingerprint => ({
+      fingerprint, label: fingerprint, hubURL: "https://hub.invalid", hostPub: fingerprint, sessionID: fingerprint, ticket: fingerprint,
+    }))
+    const input = props({ hosts })
+    render(<HomeScreen {...input} />)
+    const search = screen.getByRole("searchbox")
+    const tab = screen.getByRole("tab", { name: "desk-b" })
+    expect(fireEvent.mouseDown(tab)).toBe(true)
+    act(() => search.focus())
+    query("work")
+    // A press can turn into a horizontal swipe. Only click commits the switch.
+    fireEvent.pointerDown(tab)
+    fireEvent.pointerCancel(tab)
+    expect(search).toHaveFocus()
+    expect(fireEvent.mouseDown(tab)).toBe(false)
+    expect(search).toHaveFocus()
+    expect(input.onSelectHost).not.toHaveBeenCalled()
+    fireEvent.mouseUp(tab)
+    fireEvent.click(tab)
+    expect(input.onSelectHost).toHaveBeenCalledExactlyOnceWith("desk-b")
+    expect(search).not.toHaveFocus()
+    expect(search).toHaveValue("work")
+  })
+
   it("debounces across the link, opens an unloaded history hit, and lists remote results in host order", async () => {
     const { link, calls } = pc()
     const input = props({

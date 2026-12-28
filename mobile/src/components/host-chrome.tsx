@@ -22,6 +22,11 @@ import { linkLabel, type SavedLink } from "@/lib/store"
 import { PCUnreadContext } from "@/lib/pc-unread"
 import { phonePCChoices } from "@/lib/phone-pcs"
 
+function focusedSearch() {
+  const field = document.activeElement
+  return field instanceof HTMLInputElement && field.type === "search" ? field : undefined
+}
+
 export function HostChrome({
   hosts,
   activeFingerprint,
@@ -77,6 +82,8 @@ export function HostChrome({
   // Only adjust the rail when a reordering would clip a previously visible
   // selection. Leave a user who scrolled away to browse other PCs alone.
   const following = useRef(true)
+  // Selecting a fully visible tab after browsing does not fire a scroll event.
+  useLayoutEffect(() => { following.current = true }, [activeFingerprint, chatSelected])
   const selectedOffset = () => {
     const row = rail.current?.getBoundingClientRect()
     const chip = rail.current?.querySelector('[aria-selected="true"]')?.getBoundingClientRect()
@@ -206,7 +213,13 @@ export function HostChrome({
                     : "bg-muted text-muted-foreground",
                 )}
                 disabled={!host.enabled || host.online === false}
+                // WebKit can lose the click if hiding the keyboard moves the
+                // inbox on mousedown. A swipe must never select a PC.
+                onMouseDown={event => {
+                  if (event.button === 0 && focusedSearch()) event.preventDefault()
+                }}
                 onClick={() => {
+                  focusedSearch()?.blur()
                   if (host.fingerprint) onSelect(host.fingerprint)
                   else if (host.hostID) void account.pcs?.connect(host.hostID).catch(() => undefined)
                 }}
