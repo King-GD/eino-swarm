@@ -149,9 +149,10 @@ describe("Reasoning smooth collapse and reading protection", () => {
     }
   })
 
-  it("keeps the workbench CSS grid collapse rule aligned with thought-collapse", () => {
+  it("keeps the workbench CSS grid collapse and full-width wait row rules aligned", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../../styles/workbench.css"), "utf8")
     expect(css).toMatch(/\[data-slot=thought-collapse\] \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
     expect(css).toMatch(/\[data-slot=thought-collapse\]\[inert\] \{[^}]*grid-template-rows: 0fr/)
+    expect(css).toMatch(/\.wb-wait-progress \{[^}]*width: 100%/)
   })
 })
