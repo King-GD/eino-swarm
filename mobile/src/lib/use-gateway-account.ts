@@ -195,7 +195,8 @@ export function useGatewayAccount() {
     try {
       const result = await pollGatewayLogin(flow, gatewayFetch, controller.signal)
       if (round !== generation.current || pending.current !== flow || controller.signal.aborted) return
-      putStatus(result.status)
+      // A new credential still needs the same account checks as a saved one.
+      putStatus(result.session ? "checking" : result.status)
       putError(undefined)
       if (result.session) {
         pending.current = null
@@ -249,6 +250,15 @@ export function useGatewayAccount() {
       }
     } finally { if (round === generation.current) putBusy(false) }
   }, [cancel, clearResources, failure, forgetFreshLogin])
+
+  const cancelLogin = useCallback(() => {
+    // A late tap after authorization must never revoke a saved session.
+    if (loadGatewaySession()) return
+    cancel()
+    clearGatewayPending()
+    putStatus("signed_out")
+    putError(undefined)
+  }, [cancel])
 
   const logout = useCallback(async () => {
     cancel()
@@ -326,5 +336,5 @@ export function useGatewayAccount() {
 
   const consumeFreshLogin = useCallback(() => putFreshLogin(false), [])
 
-  return { origin, session, status, bootstrap, hosts, error, busy, freshLogin, consumeFreshLogin, login, refresh, logout, setOrigin, connectHost }
+  return { origin, session, status, bootstrap, hosts, error, busy, freshLogin, consumeFreshLogin, login, cancelLogin, refresh, logout, setOrigin, connectHost }
 }

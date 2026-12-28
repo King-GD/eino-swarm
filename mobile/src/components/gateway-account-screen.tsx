@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { X } from "lucide-react"
 import { AccountPcList } from "@/components/account-pc-list"
 import type { GatewayAccountController } from "@/components/gateway-account-shell"
-import { GatewaySignIn, gatewaySignInState, gatewaySignInWaiting } from "@/components/gateway-sign-in"
+import { GatewayAccountActions, GatewaySignIn, gatewaySignInState, gatewaySignInWaiting } from "@/components/gateway-sign-in"
 import { Button } from "@/components/ui/button"
 import type { DirectProvider } from "@/lib/direct-provider"
 import { AccountPortrait } from "@/components/account-portrait"
@@ -103,8 +103,7 @@ export function GatewayAccountScreen({ account, providers, modelBusy, modelError
             </div> : null}
           </section> : null}
         </> : null}
-        {(authorized || waiting) ? <Button variant="outline" disabled={account.busy} onClick={() => void onRefresh()}>{t("account.retry")}</Button> : null}
-        {(account.session || waiting) ? <Button variant="ghost" onClick={() => void account.logout()}>{t("account.logout")}</Button> : null}
+        <GatewayAccountActions account={signIn} onRefresh={onRefresh} />
       </div>
       </main>
     </div>

@@ -293,7 +293,8 @@ final class BindFlowTests: XCTestCase {
 
     // A rejected device flow never becomes a credential. Start a new explicit
     // sign-in after the fixture administrator changes the account approval.
-    app.buttons["Sign out"].tap()
+    XCTAssertFalse(app.buttons["Sign out"].exists)
+    app.buttons["Cancel sign-in"].tap()
     try control("review=approved&pc=hide&catalog=redirect")
     XCTAssertTrue(login.waitForExistence(timeout: 8))
     login.tap()

@@ -108,8 +108,10 @@ export function DesktopAccountMenu() {
   const initial = (authorized || signingOut) && accountName ? Array.from(accountName)[0]?.toLocaleUpperCase(t.locale) : undefined
   const picture = accountAvatarURL(unavailable ? undefined : login, models)
   useEffect(() => { setPictureFailed(false) }, [picture])
-  const pending = login && !["signed_out", "cancelled"].includes(login.state)
-  const canLogout = managed && !unavailable && (status.has_token || !!pending)
+  // A failed revocation retains the previously authorized host and user IDs.
+  // A token alone may belong to a login still awaiting approval.
+  const retryLogout = !unavailable && login?.state === "error" && status?.has_token && login.host_id && login.user_id
+  const logoutLabel = authorized ? t("desktopAccount.signOut") : retryLogout ? t("desktopAccount.retrySignOut") : undefined
   const summary = t(summaryKey(status, unavailable))
   const ready = !!status?.login_available && !busy && !unavailable && !signingOut
 
@@ -229,9 +231,9 @@ export function DesktopAccountMenu() {
           <DropdownMenuItem onSelect={settings}>
             <Settings2 aria-hidden="true" />{t("desktopAccount.settings")}
           </DropdownMenuItem>
-          {canLogout ? (
-            <DropdownMenuItem data-tone="danger" disabled={busy || signingOut} onSelect={() => { showDialog(); logout() }}>
-              <LogOut aria-hidden="true" />{t("desktopAccount.signOut")}
+          {logoutLabel ? (
+            <DropdownMenuItem data-tone="danger" disabled={busy} onSelect={() => { showDialog(); logout() }}>
+              <LogOut aria-hidden="true" />{logoutLabel}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent> : null}
@@ -319,9 +321,9 @@ export function DesktopAccountMenu() {
               <Button type="button" variant="ghost" size="sm" onClick={settings}>
                 <Settings2 aria-hidden="true" />{t("desktopAccount.settings")}
               </Button>
-              {canLogout ? (
-                <Button type="button" variant="outline" size="sm" data-tone="danger" disabled={busy || signingOut} onClick={logout}>
-                  <LogOut aria-hidden="true" />{t("desktopAccount.signOut")}
+              {logoutLabel ? (
+                <Button type="button" variant="outline" size="sm" data-tone="danger" disabled={busy} onClick={logout}>
+                  <LogOut aria-hidden="true" />{logoutLabel}
                 </Button>
               ) : null}
             </div>
