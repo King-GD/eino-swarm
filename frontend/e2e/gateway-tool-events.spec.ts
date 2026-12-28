@@ -171,10 +171,7 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
   await expect(answer(first, "B")).toHaveCount(0)
   await expect(transcript.getByText(mainAnswerText, { exact: true })).toHaveCount(0)
 
-  const toggle = transcript.getByTestId("work-fold")
-  await toggle.click()
-  await expect(groups).toHaveCount(0)
-  await toggle.click()
+  await expect(transcript.getByTestId("work-fold")).toHaveCount(0)
   await expect(groups).toHaveCount(2)
   await thought(first).click()
   await thought(second).click()
@@ -182,7 +179,6 @@ test("desktop separates interleaved same-name child thoughts, tools and answers 
   await expect(second.getByTestId("thought-scroll")).toHaveText("Thought for record B.")
   await page.screenshot({ path: info.outputPath("parallel-children-live.png"), animations: "disabled" })
 
-  await toggle.click()
   expect((await request.post("/__fixture/release-children")).status()).toBe(204)
   await waitForIdle(page)
   await expect(groups).toHaveCount(0)

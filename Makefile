@@ -16,6 +16,7 @@ help:
 	@echo "make build      build ./bin/zwai"
 	@echo "make frontend   rebuild frontend/dist if the sources changed"
 	@echo "make dev        vite dev server against a running zwai web"
+	@echo "make lint       check Go and TypeScript line limits and type-check both apps"
 	@echo "make test       go test -race -cover ./... plus the front-end and phone unit tests"
 	@echo "make e2e        Playwright end-to-end tests on the offline provider"
 	@echo "make mobile-sync  copy the phone web bundle into the iOS/Android apps"
@@ -65,6 +66,12 @@ frontend:
 .PHONY: dev
 dev: node_modules
 	cd $(FRONTEND) && npm run dev
+
+.PHONY: lint
+lint:
+	go run ./tools/lintguard
+	cd $(FRONTEND) && npm run lint
+	cd mobile && npm run lint
 
 .PHONY: test
 test: test-go test-web test-mobile

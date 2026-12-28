@@ -6187,12 +6187,17 @@ result after animation, then close Find and check the original process state.
 and nested payloads. A settled failure is not the next live planning ticker.
 
 `frontend/src/components/app/transcript-fold.test.tsx` verifies that one finished
-thought or tool result opens with one click, a lone live thought can fold,
-failed tools retain their error state, Find reveals a lone thought, and work
-still aggregates when another row arrives. `work-fold.test.tsx` keeps pending
-hidden registry activity visible. `frontend/e2e/work-fold.spec.ts` walks the
-single-thought and single-exec controls through replayed log events and the
-multi-row fold through replayed events. `transcript-boundary.test.tsx` opens a
+thought or tool result opens with one click, a lone live thought can be toggled
+closed, failed tools retain their error state, Find reveals a lone thought, and
+standalone incomplete multi-row work still aggregates when another row arrives.
+`transcript-reasoning.test.tsx` covers WAAPI smooth collapse, reduced motion,
+scroll-up and hover reading holds (including hover → finish → scroll-up →
+pointer-leave and scrolling back to bottom after finish). `work-fold.test.tsx`
+covers the inline live timeline without an outer running header, single-to-multi
+reading-hold preservation, superseded-thought collapse across split slices,
+pending hidden registry activity, and cloud-tool handoff. `frontend/e2e/work-fold.spec.ts`
+walks the inline live timeline, single-thought and single-exec controls through
+replayed log events, and the completed elapsed-time fold. `transcript-boundary.test.tsx` opens a
 failed turn's process, continues the same turn, and checks that completion
 folds it again while leaving the final answer visible. The offline-provider conversation
 suite also verifies the live chrome on directly rendered work rows.
@@ -6550,6 +6555,16 @@ source. Native install and window acceptance use their platform procedures.
 `PYTHONPATH=tools python3 -B -m unittest test_quality_scope test_model_check.CaseTable`
 checks scope selection and the formal case registry. Use [Releases](RELEASE.md)
 for the exact package and original-device acceptance requirements.
+
+### Repository lint
+
+Run `make lint` at the root with dev dependencies installed in frontend
+and mobile. It runs `go run ./tools/lintguard` before both existing
+`npm run lint` type checks. The line check reads tracked and non-ignored
+new regular .go, .ts and .tsx files, including tests. It excludes dependency
+and output directories (vendor, node_modules, Pods, build, dist, coverage,
+playwright-report and test-results). Blank lines, comments and a final line
+without a newline count. Files with 900–1000 lines warn. Over 1000 fails.
 
 ### Choosing checks for a local change
 
@@ -9127,8 +9142,9 @@ Several things are tested here, some as pure logic and some in jsdom:
   quiet on the manager like a generated title — no chat row, no extra worker.
   Finished `goal_session` / `goal_continued` turns keep every answer visible
   in `transcript-session.test.tsx`, including the live-to-finished transition
-  and multiple answer/process groups. Reasoning and tool contents remain
-  collapsed by default in the main user view; developer/Agents inspection and
+  and multiple answer/process groups. Finished reasoning and tool contents remain
+  collapsed by default in the main user view while live thoughts stream open
+  with smooth collapse and reading protection; developer/Agents inspection and
   Find expansion retain their behavior. Armed waits, goal completion, budget
   holds and errors remain visible, with one completion footer and the hover
   clock on only the last finished answer. `MemoMarkdown` reuses unchanged
@@ -9321,21 +9337,24 @@ Several things are tested here, some as pure logic and some in jsdom:
   a width comparison (jsdom cannot layout a real line), a longer line gets a
   longer loop, and a live `MarqueeText` is marked `data-marquee="shimmer"` while
   idle text stays `"off"`.
-- **`src/lib/work-fold.ts`**, **`src/components/app/work-fold.tsx`**, and
-  **`src/components/app/swap-line.tsx`**: user mode has one process toggle per turn.
-  It starts open during execution and keeps a manual collapse across new tools,
-  intermediate prose, and interleaved late reviews. Pending human actions stay
-  available. On completion the elapsed-time toggle starts closed, with the
-  final answer visible. Transcript boundary tests keep its file list and
-  start control when an earlier review interleaves with the completed turn.
-  The work-fold browser cases cover tool-name find and searching fetched
-  historical thoughts without another read. The live summary follows the latest
-  activity, including **Planning next moves** during a quiet gap. Developer mode
-  shows the detailed log.
-  Copy is **Thinking** or the latest thought line, **Editing** / **Reading** /
-  **Exec** `{name}` for file and shell tools. `SwapLine` always wraps `MarqueeText` so a
-  long line still scrolls left-to-right; changing the activity key slides
-  the previous line up.
+- **`src/lib/work-fold.ts`**, **`src/components/app/work-fold.tsx`**, **`src/components/app/transcript-reasoning.tsx`**, and
+  **`src/components/app/swap-line.tsx`**: while a user-mode turn is running,
+  thoughts, local/cloud tools, sub-agent rows, and progress notices render
+  inline on one timeline without an outer collapsible activity header. Live
+  thoughts stream open with a static `Brain` icon and shimmer and smoothly
+  collapse when finished or superseded unless the reader is scrolling up or
+  hovering inside the thought body (preserving the hold across a lone-thought
+  to first-local-tool transition). Pending human actions stay available. A
+  single-line `live-activity` `SwapLine` appears at the tail only during
+  planning gaps (**Planning next moves**), pending hidden registry tools, or
+  continued unsegmented same-stream thinking after cloud tools. On completion
+  the elapsed-time `turn-process` toggle starts closed, with the final answer
+  visible. Transcript boundary tests keep its file list and start control when
+  an earlier review interleaves with the completed turn. The work-fold browser
+  cases cover tool-name find and searching fetched historical thoughts without
+  another read. Developer mode shows every thought and tool row ungrouped.
+  `SwapLine` always wraps `MarqueeText` so a long line still scrolls
+  left-to-right; changing the activity key slides the previous line up.
 - **`src/lib/chart-spec.ts`**: a `chart` fence body is JSON for bar / line /
   area / pie. Parallel `labels`+`values`, a values object, missing x/y,
   and x/y written as captions while the row uses other keys (including the
@@ -9384,12 +9403,15 @@ Several things are tested here, some as pure logic and some in jsdom:
   arguments. A streaming answer (manager transcript and a worker's panel) is a
   heading, not raw hashes. A live thought is a 10-line scrolling box that
   follows new tokens and fades at the top once earlier lines have left; the
-  **Thinking** label sweeps (`MarqueeText`) until it collapses to **Thought**.
-  Clicking the row hides it while tokens still arrive; later deltas do not
-  force it back open.   User mode (`transcript.test.tsx`, `transcript-fold.test.tsx`, `work-fold.test.tsx`)
-  folds execution rows under one turn control and keeps the final answer visible. The live summary is a `SwapLine` of **Thinking**
-  / the latest thought line, **Planning next moves**, or **Editing** /
-  **Reading** / **Exec**, still on `MarqueeText`.
+  **Thinking** label sweeps (`MarqueeText`) with a static `Brain` icon until it
+  smoothly collapses to **Thought**. Clicking the row hides it while tokens
+  still arrive; later deltas do not force it back open. User mode
+  (`transcript.test.tsx`, `transcript-fold.test.tsx`,
+  `transcript-reasoning.test.tsx`, `work-fold.test.tsx`) renders running process
+  rows inline on one timeline (with `live-activity` `SwapLine` only for planning
+  gaps, hidden tools, or continued unsegmented thinking) and folds completed
+  turns under the elapsed-time `turn-process` control while keeping the final
+  answer visible.
   Developer mode is the previous every-row log. Opening an `exec` row wraps the full command with shell
   highlighting instead of leaving it truncated (`transcript-exec.test.tsx`).
   A pending `exec` does not paint stdout until that click
@@ -9997,8 +10019,8 @@ long enough for Steer; unit tests leave it unset.
 | `e2e/agent-failure.spec.ts` | replayed failure details remain visible outside a long worker log; the exact watchdog setting receives focus, saves and survives reload; an ambiguous provider deadline has no guessed repair link, and a parent-turn failure keeps its origin and cause after replay |
 | `e2e/agent-roster.spec.ts` | Agents opens on last update, newest first; Name flips between Z to A and A to Z and the rows follow the label; Created flips between oldest and newest |
 | `e2e/worker-roster-history.spec.ts` | opt-in loopback model adapter: a later turn queries an existing finished worker, emits no new spawn call/event, survives reload and exposes its Trace |
-| `e2e/work-fold.spec.ts` | live work starts expanded under its activity and elapsed time; click collapses the list. Completed process details open from the elapsed-time row |
-| `e2e/conversation.spec.ts` | a full swarm turn, user-mode work folded behind one live ticker (`work-fold` + `swap-line` + `MarqueeText` shimmer or left-to-right scroll), a live status line marked as sweeping while the turn runs, opening a sub-agent (back control beside the scroller, not sticky on it; system prompt from the chrome; log at the live edge; a collapsed `write` opens to the file body, not `Updated file`), a generated sidebar title from the opening message (not the raw request, not a transcript row), a chart in the scripted answer with Chart/Table tabs (reload returns to the home page with nothing selected; reopening the row replays the chart), scrolling up mid-stream leaving the viewport put and a jump-to-latest control returning to the live edge (developer view, so spawn rows exist to overflow), switching conversations landing at the latest turn rather than the top of the history (latest jump-rail tick current), context carried across turns, jumping to an earlier user message from the left rail (latest tick current while idle at the live edge), Enter while `wait_agents` is pending queuing a follow-up until the turn finishes, the corner button swapping from Stop to Send once that draft is typed and the click queueing without leaving Working, **Steer** on that queued row injecting and emptying the tray, **Steer** after Stop starting that leftover row as the next user turn, pulling a queued row into the composer and Enter queueing that edit at the back of the FIFO, a pencil on unread steering doing the same, **Steer** (⌘Enter while `wait_agents` is pending) pinning unread steering under the working line with Interrupt and Delete, retracting an unread steer so the turn stays Working, Interrupt aborting the current tool without cancelling the turn, **Stop** while a tool is in flight leaving no spinner next to the interrupted banner, hovering a user request or the last finished answer fading in the reserved event clock without a layout jump, copying or editing a sent message in place so Send restarts from that bubble and clears everything below, file upload appearing in the Files panel with the user bubble naming `uploads/brief.txt`, collapsing a workspace directory in Files and filtering to a nested file, dropping a file and an image onto the composer (unchanged composer during drag, then a workspace chip vs a vision thumb), the turn id on the Trace summary with the event log folded until Full log, an IME-confirming Enter leaving the draft in the box, the manager tool-round cap pausing for Continue/Stop instead of dumping eino's iteration error, and that pause opening Settings → Swarm focused on Manager tool rounds, and switching the catalog model from a grouped searchable picker (Refresh models / Edit providers) so a reload still sends that name, and the composer context ring plus Trace usage after a turn (reload keeps the ring; the snapshot never lands as a transcript row), `/` listing goal, plan and compact without a 0% hint on an empty chat, pinning a standing objective, starting it from the banner without a human message, editing it in place, compacting without rewriting user bubbles (a labelled disclosure expands the briefing inline), auto-compacting at a low token budget with a secondary compressed status and the same briefing control, a scripted run hiding its completed goal strip while preserving the completion notice, and a one-round ReAct slice leaving a standing objective running until completion instead of pausing it as two Worked-for sessions, `/plan` (`e2e/plan.spec.ts`) showing a Planning banner and an `ask_user` form above the composer, with retry and draft preservation, then a read-only question and answer outside the process disclosure (**Your answer needed**, still `border-ask`, no ring or ping on the card; **Your turn** on the title bar with a pinging `ask-mark`; a numbered choice then Submit continues the same turn), then Implement remounting work and leaving planning |
+| `e2e/work-fold.spec.ts` | live work renders inline on one timeline without an outer activity header, streaming thoughts open and collapsing smoothly when superseded; completed process details open from the elapsed-time row |
+| `e2e/conversation.spec.ts` | a full swarm turn, user-mode live work rendered inline on one timeline (`MarqueeText` shimmer on live thoughts and `live-activity` gaps, then folded under elapsed time on completion), a live status line marked as sweeping while the turn runs, opening a sub-agent (back control beside the scroller, not sticky on it; system prompt from the chrome; log at the live edge; a collapsed `write` opens to the file body, not `Updated file`), a generated sidebar title from the opening message (not the raw request, not a transcript row), a chart in the scripted answer with Chart/Table tabs (reload returns to the home page with nothing selected; reopening the row replays the chart), scrolling up mid-stream leaving the viewport put and a jump-to-latest control returning to the live edge (developer view, so spawn rows exist to overflow), switching conversations landing at the latest turn rather than the top of the history (latest jump-rail tick current), context carried across turns, jumping to an earlier user message from the left rail (latest tick current while idle at the live edge), Enter while `wait_agents` is pending queuing a follow-up until the turn finishes, the corner button swapping from Stop to Send once that draft is typed and the click queueing without leaving Working, **Steer** on that queued row injecting and emptying the tray, **Steer** after Stop starting that leftover row as the next user turn, pulling a queued row into the composer and Enter queueing that edit at the back of the FIFO, a pencil on unread steering doing the same, **Steer** (⌘Enter while `wait_agents` is pending) pinning unread steering under the working line with Interrupt and Delete, retracting an unread steer so the turn stays Working, Interrupt aborting the current tool without cancelling the turn, **Stop** while a tool is in flight leaving no spinner next to the interrupted banner, hovering a user request or the last finished answer fading in the reserved event clock without a layout jump, copying or editing a sent message in place so Send restarts from that bubble and clears everything below, file upload appearing in the Files panel with the user bubble naming `uploads/brief.txt`, collapsing a workspace directory in Files and filtering to a nested file, dropping a file and an image onto the composer (unchanged composer during drag, then a workspace chip vs a vision thumb), the turn id on the Trace summary with the event log folded until Full log, an IME-confirming Enter leaving the draft in the box, the manager tool-round cap pausing for Continue/Stop instead of dumping eino's iteration error, and that pause opening Settings → Swarm focused on Manager tool rounds, and switching the catalog model from a grouped searchable picker (Refresh models / Edit providers) so a reload still sends that name, and the composer context ring plus Trace usage after a turn (reload keeps the ring; the snapshot never lands as a transcript row), `/` listing goal, plan and compact without a 0% hint on an empty chat, pinning a standing objective, starting it from the banner without a human message, editing it in place, compacting without rewriting user bubbles (a labelled disclosure expands the briefing inline), auto-compacting at a low token budget with a secondary compressed status and the same briefing control, a scripted run hiding its completed goal strip while preserving the completion notice, and a one-round ReAct slice leaving a standing objective running until completion instead of pausing it as two Worked-for sessions, `/plan` (`e2e/plan.spec.ts`) showing a Planning banner and an `ask_user` form above the composer, with retry and draft preservation, then a read-only question and answer outside the process disclosure (**Your answer needed**, still `border-ask`, no ring or ping on the card; **Your turn** on the title bar with a pinging `ask-mark`; a numbered choice then Submit continues the same turn), then Implement remounting work and leaving planning |
 | `e2e/quotes.spec.ts` | Editable annotations, Add to chat during streaming, and literal tags in the quote and request after reload. The `quoted-payload` TLC cases cover cross-role nesting, partial framing and escape collisions. Both clients exercise the shared codec; `TestTitleKeepsLiteralTagsInTheirOwnBlock` and `TestSideChatPreviewStartsAtTheRequestWithoutAnOrphanedCloser` check Go extraction and bounded SQL projection. |
 | `e2e/terminal-quotes.spec.ts` | selecting real integrated-terminal text, using the shared Add to chat action, preserving its source context in the current composer draft across refresh, and submitting that reference separately from the user request |
 | `e2e/skill-copy.spec.ts` | a skill copied from one project into another stays on its own file: the copy names where it came from, **Update** brings a later source change across, **Cancel** keeps a local edit when both sides changed, **Replace with source** then takes the source text, and the source file does not gain the local edit |

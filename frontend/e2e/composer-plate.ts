@@ -28,9 +28,12 @@ export async function showDeveloperLog(page: Page) {
   await page.getByRole("button", { name: "App menu" }).click()
 }
 
-/** Live work can be an aggregate fold or one directly rendered row. */
+/** Live work can be a directly rendered row, inline process group, or live activity row. */
 export function liveWorkFold(page: Page) {
-  return page.getByTestId("work-fold").or(page.getByTestId("single-work"))
+  return page.getByTestId("work-fold")
+    .or(page.getByTestId("single-work"))
+    .or(page.getByTestId("live-activity"))
+    .or(page.locator('[data-slot="process-content"]'))
     .filter({ has: page.locator(".animate-spin") }).last()
 }
 
