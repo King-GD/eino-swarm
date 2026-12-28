@@ -537,3 +537,46 @@ func TestSkippedEventInsertDoesNotAcknowledgeADurableEvent(t *testing.T) {
 		})
 	}
 }
+
+func TestCompletionCountExcludesLiveReadAndArchived(t *testing.T) {
+	s := open(t)
+	a, b, c := completionThread(t, s), completionThread(t, s), completionThread(t, s)
+	for _, th := range []*Thread{a, b, c} {
+		completionEvent(t, s, th.ID, "done")
+	}
+	_, ev := completionEvent(t, s, b.ID, "error")
+	check := func(want int64, running ...string) {
+		t.Helper()
+		if got, err := s.CountIdleUnreadThreads(running); err != nil || got != want {
+			t.Fatalf("count = %d, %v want %d", got, err, want)
+		}
+	}
+	check(3)
+	check(2, a.ID)
+	if err := s.MarkThreadRead(b.ID, ev.Seq); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateThread(c.ID, map[string]any{"archived": true}); err != nil {
+		t.Fatal(err)
+	}
+	check(0, a.ID)
+	check(1)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CountIdleUnreadThreads(nil); err == nil {
+		t.Fatal("closed store reported count")
+	}
+}
+
+func TestCompletionListRejectsUnavailableScheduleSources(t *testing.T) {
+	s := open(t)
+	th := completionThread(t, s)
+	completionEvent(t, s, th.ID, "done")
+	if err := s.DB().Migrator().DropTable(&ScheduleRun{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListUnreadThreads(); err == nil {
+		t.Fatal("missing schedule sources reported success")
+	}
+}

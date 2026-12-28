@@ -38,6 +38,11 @@ export class RetainedPhoneLinks {
     else { this.links.delete(saved.fingerprint); link.close() }
   }
 
+  peek(saved: SavedLink): RemoteLink | undefined {
+    const entry = this.links.get(saved.fingerprint)
+    if (entry?.link.alive() && sameLinkAuthority(entry.saved, saved)) return entry.link
+  }
+
   take(saved: SavedLink): RemoteLink | undefined {
     const entry = this.links.get(saved.fingerprint)
     this.links.delete(saved.fingerprint)

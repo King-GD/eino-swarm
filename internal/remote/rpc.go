@@ -240,6 +240,14 @@ func withHost(resp Response, cfg config.RemoteConfig) Response {
 func handleList(eng *engine.Engine, cfg config.RemoteConfig, req Request, path, sessionID string) Response {
 	resp := okBase(req.ID, path, sessionID)
 	if req.Group == GroupAttention {
+		if req.Op == OpMore && req.CountOnly {
+			count, err := eng.Store().CountIdleUnreadThreads(eng.Running())
+			if err != nil {
+				return mapErr(req.ID, path, sessionID, err)
+			}
+			resp.AttentionCount = &count
+			return resp
+		}
 		return packAttention(eng, cfg, req, resp)
 	}
 	ps, err := listProjects(eng)

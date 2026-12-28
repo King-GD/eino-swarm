@@ -144,6 +144,7 @@ export type RemoteRequest = {
   parts?: number
   data?: string
   group?: string
+  count_only?: boolean
   followup_id?: string
   selection?: { action: typeof OpFollowupDrop | typeof OpFollowupSteer | typeof OpDeliver; seq: number; planning_only?: boolean }
   task_id?: string
@@ -437,6 +438,7 @@ export type RemoteResponse = EngineStartup & {
   search_hits?: ThreadSearchHit[]
   inbox_revision?: string
   inbox_members?: InboxMember[]
+  attention_count?: number
   attention_more?: boolean
   attention_cursor?: string
   running?: RunningView[]

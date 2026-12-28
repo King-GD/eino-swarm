@@ -3,7 +3,7 @@ import { AccountButton } from "@/components/account-button"
 import { usePhoneAccount } from "@/components/gateway-account-shell"
 import { Capacitor } from "@capacitor/core"
 import { Cable, Cloud, CloudOff, Menu, MessageSquare, Monitor, RefreshCw } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { PCTimeoutSheet } from "@/components/pc-timeout-sheet"
@@ -19,6 +19,7 @@ import {
   pathIndicatorTitleKey,
 } from "@/lib/path-indicator"
 import { linkLabel, type SavedLink } from "@/lib/store"
+import { PCUnreadContext } from "@/lib/pc-unread"
 import { phonePCChoices } from "@/lib/phone-pcs"
 
 export function HostChrome({
@@ -65,7 +66,26 @@ export function HostChrome({
   const rail = useRef<HTMLDivElement>(null)
   const pathKind = pathIndicatorKind({ path, connected, reconnecting })
   const activeHost = hosts.find((host) => host.fingerprint === activeFingerprint)
+  const counts = useContext(PCUnreadContext)
+  const choices = phonePCChoices(hosts, account.pcs?.hosts, account.pcs?.origin)
+    .map(host => ({ ...host, unread: counts.get(host.fingerprint) ?? 0 }))
+    .sort((a, b) => Number(b.unread > 0) - Number(a.unread > 0))
+  const compact = choices.length >= 3
+  const railLayout = JSON.stringify(choices.map(pc => [pc.id, pc.label, pc.unread ? String(pc.unread).length : 0]))
   const canCheckUpdates = Capacitor.getPlatform() !== "ios"
+
+  // Only adjust the rail when a reordering would clip a previously visible
+  // selection. Leave a user who scrolled away to browse other PCs alone.
+  const following = useRef(true)
+  const selectedOffset = () => {
+    const row = rail.current?.getBoundingClientRect()
+    const chip = rail.current?.querySelector('[aria-selected="true"]')?.getBoundingClientRect()
+    if (!row || !chip) return 0
+    return Math.min(0, chip.left - row.left) || Math.max(0, chip.right - row.right)
+  }
+  useLayoutEffect(() => {
+    if (rail.current && following.current) rail.current.scrollLeft += selectedOffset()
+  }, [railLayout])
 
   // Enough PCs and the row scrolls. A header that leaves the one you are
   // actually on past its edge names no PC at all.
@@ -144,6 +164,7 @@ export function HostChrome({
       <h1 className="sr-only">{t("home.app")}</h1>
       <div
         ref={rail}
+        onScroll={() => { following.current = Math.abs(selectedOffset()) < 1 }}
         role="tablist"
         aria-label={showChat ? t("home.nav") : t("home.hosts")}
         className="rail flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
@@ -166,7 +187,7 @@ export function HostChrome({
             <span className="max-w-28 truncate">{t("chat.tab")}</span>
           </button>
         ) : null}
-        {phonePCChoices(hosts, account.pcs?.hosts, account.pcs?.origin).map((host) => {
+        {choices.map((host) => {
             const selected = !chatSelected && Boolean(host.fingerprint) && host.fingerprint === activeFingerprint
             const label = host.label || t("account.unnamedPC")
             return (
@@ -175,9 +196,11 @@ export function HostChrome({
                 type="button"
                 role="tab"
                 aria-label={label}
+                aria-description={host.unread ? `${t("home.completedUnread")} ${host.unread}` : undefined}
                 aria-selected={selected}
                 className={cn(
-                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium",
+                  "inline-flex h-8 shrink-0 items-center rounded-full text-[13px] font-medium",
+                  compact ? "gap-1 px-2" : "gap-1.5 px-2.5",
                   selected
                     ? "bg-primary text-primary-foreground"
                     : "bg-muted text-muted-foreground",
@@ -189,7 +212,13 @@ export function HostChrome({
                 }}
               >
                 <Monitor className="size-3.5 shrink-0" aria-hidden />
-                <span className="max-w-28 truncate">{label}</span>
+                <span className={cn("truncate", compact ? "max-w-20" : "max-w-28")}>{label}</span>
+                {host.unread > 0 ? (
+                  <span aria-hidden data-testid="pc-unread"
+                    className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-destructive px-1 text-[11px] font-semibold leading-none text-destructive-foreground tabular-nums">
+                    {host.unread}
+                  </span>
+                ) : null}
                 {selected || host.online !== undefined ? (
                   // Color is liveness. The glyph distinguishes direct vs relay.
                   <span
