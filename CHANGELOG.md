@@ -76,6 +76,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- The selected phone PC tab stays visible when unread results reorder the
+  tabs after a swipe and selection. A connected PC also shows its unread
+  count while the gateway's device list is empty.
+
 - On iPhone, tapping a PC tab while searching now switches computers on
   the first tap and keeps the search text.
 

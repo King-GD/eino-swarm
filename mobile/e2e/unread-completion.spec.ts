@@ -140,6 +140,40 @@ test("completion More survives first-page polls and reading its cursor anchor", 
   await page.screenshot({ path: info.outputPath("completion-paged-after-anchor-read.png"), animations: "disabled" })
 })
 
+test("after browsing the strip, selecting a visible PC keeps it in view when badges reorder", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.setViewportSize({ width: 320, height: 812 })
+  await page.addInitScript(() => {
+    localStorage.setItem("zwai.phone.locale", "en")
+    localStorage.setItem("zwai.remote.links", JSON.stringify(["workstation-a", "workstation-b", "workstation-c"].map(fingerprint => ({
+      hubURL: "https://hub.invalid", ticket: "mock", hostPub: fingerprint, sessionID: fingerprint, fingerprint, label: fingerprint,
+    }))))
+  })
+  await page.goto("/?mock=1&history=pc-unread&tick=0")
+  await page.getByRole("button", { name: "Back", exact: true }).click()
+  const strip = page.getByRole("tablist")
+  const tab = (name: string) => strip.getByRole("tab", { name, exact: true })
+  const selected = tab("workstation-a")
+  await expect(tab("Walkthrough PC")).toBeInViewport()
+  await strip.evaluate(el => { el.scrollLeft = 0 })
+  await expect(tab("Walkthrough PC")).not.toBeInViewport()
+  await expect(selected).toBeInViewport({ ratio: 1 })
+  await selected.tap()
+  await expect(selected).toHaveAttribute("aria-selected", "true")
+  for (const pc of ["workstation-b", "workstation-c"]) {
+    await page.evaluate(id => window.dispatchEvent(new CustomEvent("mock.pc.run", { detail: id })), pc)
+    await expect(tab(pc).getByTestId("pc-unread")).toHaveText("1", { timeout: 8000 })
+  }
+  await expect(selected).toHaveAttribute("aria-selected", "true")
+  await expect(selected).toBeInViewport({ ratio: 1 })
+  await strip.evaluate(el => { el.scrollLeft = 0 })
+  await expect(selected).not.toBeInViewport()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("mock.pc.run", { detail: "walkthrough" })))
+  await expect(tab("Walkthrough PC").getByTestId("pc-unread")).toHaveText("1", { timeout: 8000 })
+  await expect(selected).not.toBeInViewport()
+  await expect(selected).toHaveAttribute("aria-selected", "true")
+})
+
 test("other PCs finish during search, keep stable priority, and return to their slots after reads", async ({ page }, info) => {
   await page.addInitScript(() => {
     localStorage.setItem("zwai.phone.locale", "en")

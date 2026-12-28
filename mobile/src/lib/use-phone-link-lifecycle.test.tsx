@@ -89,6 +89,20 @@ it("releases retained PCs after account access is revoked", async () => {
   view.unmount()
 })
 
+it("uses the selected live inbox without a gateway presence entry, but never dials another PC for badges", async () => {
+  const { first, second, options } = fixture(), a = transport()
+  vi.mocked(openLink).mockResolvedValueOnce(a)
+  const view = renderHook(() => usePhoneLinkLifecycle({ ...options, onlineLink: () => false }))
+  await waitFor(() => expect(options.link.current).toBe(a))
+  expect(view.result.current.connected(first)).toBe(a)
+  expect(view.result.current.connected(second)).toBeUndefined()
+  expect(openLink).toHaveBeenCalledOnce()
+  options.allowsLink = () => false
+  view.rerender()
+  expect(view.result.current.connected(first)).toBeUndefined()
+  view.unmount()
+})
+
 it("sharing borrows the authorized connection without moving the visible thread", async () => {
   const { first, second, options } = fixture(), a = transport(), b = transport()
   vi.mocked(openLink).mockResolvedValueOnce(a).mockResolvedValueOnce(b)

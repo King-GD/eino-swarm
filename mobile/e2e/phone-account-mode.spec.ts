@@ -193,6 +193,24 @@ test("the Chat tab is opt-in per device even with the same Gateway login", async
   } finally { await second.close() }
 })
 
+test("a connected account PC shows unread results even when the gateway roster is empty", async ({ page }) => {
+  await hiddenGateway(page, true)
+  await page.addInitScript(() => localStorage.setItem("zwai.phone.locale", "en"))
+  await page.goto("/?mock=1&tick=0&history=unread-completion")
+  const back = page.getByRole("button", { name: "Back", exact: true })
+  await back.click()
+  const attention = page.getByTestId("completion-attention")
+  const tab = page.getByRole("tab", { name: "Walkthrough PC", selected: true })
+  await expect(attention.getByTestId("row-state")).toHaveAttribute("data-state", "unread")
+  await expect(tab.getByTestId("pc-unread")).toHaveText("1")
+  await attention.getByRole("button", { name: /^Open / }).click()
+  await expect(page.getByTestId("transcript")).toBeVisible()
+  await back.click()
+  await expect(attention).toHaveCount(0)
+  await expect(tab).toBeVisible()
+  await expect(tab.getByTestId("pc-unread")).toHaveCount(0)
+})
+
 test("switching PCs keeps timeout and retry on the selected computer", async ({ page }, info) => {
   await hiddenGateway(page, true)
   let handshakes = 0

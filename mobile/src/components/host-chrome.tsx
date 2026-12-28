@@ -82,6 +82,8 @@ export function HostChrome({
   // Only adjust the rail when a reordering would clip a previously visible
   // selection. Leave a user who scrolled away to browse other PCs alone.
   const following = useRef(true)
+  // Selecting a fully visible tab after browsing does not fire a scroll event.
+  useLayoutEffect(() => { following.current = true }, [activeFingerprint, chatSelected])
   const selectedOffset = () => {
     const row = rail.current?.getBoundingClientRect()
     const chip = rail.current?.querySelector('[aria-selected="true"]')?.getBoundingClientRect()

@@ -152,8 +152,11 @@ export function usePhoneLinkLifecycle(options: Options) {
   // redial an offline machine faster than the normal warm/reconnect policy.
   const connected = useCallback((saved: SavedLink) => {
     const o = latest.current
-    if (!mounted.current || !permitted(saved) || o.onlineLink?.(saved) === false) return
+    if (!mounted.current || !permitted(saved)) return
+    // The selected PC can already be serving its inbox while the gateway
+    // roster is empty. Presence still gates reads on inactive links.
     if (sameLinkAuthority(saved, o.authority.current)) return o.link.current?.alive() ? o.link.current : undefined
+    if (o.onlineLink?.(saved) === false) return
     return retained.current.peek(saved)
   }, [permitted])
   return { boot, recover, close, detach, borrow, connected }

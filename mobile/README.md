@@ -1279,7 +1279,10 @@ The count covers all pages and ignores the search filter.
 While the phone app is visible, other connected PCs refresh about every two
 seconds over their own direct or relayed connection. PCs with results move
 ahead of the others, preserving the usual order within each group. The Chat
-tab and current selection stay in place. Reading a result on the phone or PC
+tab and current selection stay in place. You can scroll away to browse other
+computers. Once you select a tab, it stays in view as counts change until you
+scroll away again. The selected PC can supply its count from its live inbox
+even when the gateway's computer list is empty. Reading a result on the phone or PC
 updates the count. At zero the badge disappears and the tab returns to the
 usual order. A failed refresh keeps the last known count for that pairing.
 
