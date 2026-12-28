@@ -67,7 +67,9 @@ is saved before the first build and rechecked after taking the checkout lock.
 
 Both make check and release verification limit Go race testing to two concurrent
 packages to reduce CPU and disk contention. Each package retains the 25-minute
-timeout, race instrumentation and coverage.
+timeout, race instrumentation and coverage. The superagent evaluation test
+uses a numeric loopback server name so reverse DNS cannot delay its private
+engine lease. It still launches a child process and uses real HTTP.
 
 Preflight does not install or repair dependencies. It rejects missing development
 tools, dependency self-links or links outside the checkout, wrong installed
