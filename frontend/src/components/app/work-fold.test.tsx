@@ -790,4 +790,49 @@ describe("TurnBlockList live ticker", () => {
     fireEvent.pointerLeave(body)
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
   })
+
+  it("omits live-activity when a visible local tool runs after a superseded streaming thought", () => {
+    const thought = block({
+      id: "r-old",
+      kind: "reasoning",
+      text: "Checking sources before running tool.",
+      messageId: "output-1",
+      streaming: true,
+      seq: 0,
+    })
+    const completedCloud = block({
+      id: "c-1",
+      kind: "notice",
+      text: "data_005 · Completed",
+      seq: 1,
+      cloudTool: {
+        type: "aigateway.tool",
+        tool_name: "data_005",
+        status: "completed",
+      },
+    })
+    const localTool = block({
+      id: "t-read",
+      kind: "tool",
+      text: "read",
+      seq: 2,
+      tool: { callId: "c1", name: "read", args: '{"path":"notes.md"}', pending: true },
+    })
+    const renderReal = (b: Block) => {
+      if (b.kind === "reasoning") return <Reasoning block={b} />
+      if (b.cloudTool) return <CloudToolNotice block={b} />
+      return paint(b)
+    }
+    render(
+      <TurnBlockList
+        running
+        mode="user"
+        blocks={[thought, completedCloud, localTool]}
+        renderBlock={renderReal}
+      />,
+    )
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByTestId("row-t-read")).toBeVisible()
+    expect(screen.queryByTestId("live-activity")).toBeNull()
+  })
 })

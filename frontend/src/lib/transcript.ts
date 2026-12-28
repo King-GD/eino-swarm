@@ -120,8 +120,6 @@ export interface Block {
   review?: ReviewOutcome
   /** Provider-executed tool metadata; never a local function call. */
   cloudTool?: Record<string, unknown>
-  /** Live unsegmented reasoning fragment sealed mid-stream by a cloud tool. */
-  cloudStreamPrefix?: boolean
   gatewayChildren?: Block[]
   /** One interrupted output, independent of the worker lifecycle. */
   generation?: GenerationInterruption

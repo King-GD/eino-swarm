@@ -24,7 +24,7 @@ export function applyCloudToolReceipt(manager: AgentState, ev: SwarmEvent) {
     entry.turnId === ev.turn_id && gatewayToolIdentity(entry.cloudTool) === invocation &&
     (content ? entry.cloudTool?.event_index === metadata.event_index : !gatewayAgentChannel(entry.cloudTool)))
   if (existing === -1) {
-    closeStreaming(manager, "reasoning", true)
+    closeStreaming(manager, "reasoning")
     append(manager, row)
   } else if (!content) {
     const prior = manager.blocks[existing]

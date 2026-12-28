@@ -93,12 +93,12 @@ export function TurnBlockList({
     [shared?.items, blocks],
   )
   const supersededThoughtIds = useMemo(() => findSupersededStreamingThoughts(turnBlocks), [turnBlocks])
-  const hasSupersededStreamingThought = supersededThoughtIds.size > 0
+  const continuedSupersededThinking = supersededThoughtIds.size > 0 && frame?.kind === "thinking"
   const hiddenPending = liveItem?.type === "work" && hasHiddenPendingTool(liveItem.blocks)
   const activeCloudTool = hasActiveCloudTool(turnBlocks)
   const pendingInteraction = hasPendingInteraction(turnBlocks)
   const inPlanningGap = planningTail || !frame || frame.kind === "planning"
-  const showLiveActivity = running && shared?.standaloneActivity !== false && Boolean(first) && !hasStreamingAnswer && !activeCloudTool && !pendingInteraction && (hiddenPending || inPlanningGap || hasSupersededStreamingThought)
+  const showLiveActivity = running && shared?.standaloneActivity !== false && Boolean(first) && !hasStreamingAnswer && !activeCloudTool && !pendingInteraction && (hiddenPending || inPlanningGap || continuedSupersededThinking)
   const renderTimelineBlock = (b: Block, elapsed?: ReactNode, revealHistory?: boolean) =>
     renderBlock(
       supersededThoughtIds.has(b.id) ? { ...b, streaming: false } : b,

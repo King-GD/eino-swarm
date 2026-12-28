@@ -3347,32 +3347,37 @@ loading the sheet, saving a project) is a toast portaled onto `document.body`
 Those pages used to paint the error at the top of their own scrollport.
 A live thought is a 10-line scrolling box (`frontend/src/lib/thought-scroll.ts`)
 that follows new tokens and fades at the top once earlier lines have left the
-viewport; the **Thinking** label uses `MarqueeText` so it sweeps rather than
-sitting frozen. Developer view and the Agents inspection surface start live
-thoughts open. In the main user view thoughts and tool details start collapsed;
-a click opens them, and streaming must preserve the user's disclosure choice.
+viewport; the **Thinking** label uses a static `Brain` icon and `MarqueeText`
+shimmer (no spinner). Both user view and developer/Agents inspection surfaces
+stream live thoughts open and smoothly collapse them (`ThoughtCollapse` WAAPI
+grid-row + opacity transition; instant under `prefers-reduced-motion: reduce`)
+once finished or superseded by a later local/cloud tool, pausing auto-collapse
+while the reader is scrolled up or hovering inside the thought body and
+resuming once the pointer leaves or the reader scrolls back to the bottom.
+Finished thoughts and tool details start collapsed; an explicit toggle click
+always wins, and streaming must preserve the user's disclosure choice.
 `ui.transcript_mode` (`user` default, `developer`) changes what the main
-transcript shows: user view folds consecutive reasoning, tool, and spawn
-blocks behind one `WorkFold` (`frontend/src/lib/work-fold.ts`). A group with
-one reasoning or visible tool block renders that block directly in
-`frontend/src/components/app/work-fold.tsx`, keeping its own disclosure and
-live behavior, with process content initially collapsed in user view.
-Pending registry calls retain the ticker because their own
-tool rows are hidden. Multi-row groups use `WorkFold`,
-whose live summary is a one-line `SwapLine` (`frontend/src/components/app/swap-line.tsx`).
-Answers split adjacent work groups. The user view closes each turn’s
-execution process at completion, keeping its final answer visible even
-within a multi-turn goal session.
-A new activity slides the previous line up; the current line is always
-`MarqueeText`, so overflow still scrolls left-to-right. The copy is the
-latest thought line (or **Thinking**), **Planning next moves** under a
-closed answer while the newest running turn is in the gap (not on the fold
-above that text, and not while the answer is still streaming), and **Editing** / **Reading** /
-**Exec** `{name}` for a pending tool. Earlier turns — even ones still
-marked running in the store — keep the collapsed thought / tool count.
-Developer view is the previous every-row log. `ask_user`, iteration-limit, errors and notices stay outside
-the fold. Find still opens a matching collapsed row. The Agents tab is
-already an inspection surface and is not folded. Its roster keeps running
+transcript shows: while a user-view turn is running, thoughts, local and cloud
+tools, sub-agent rows, and progress notices render inline on one chronological
+timeline without an outer collapsible activity header (`frontend/src/components/app/work-fold.tsx`).
+A single-work group and a multi-work group share the same `WorkFold` component
+ancestry so `Reasoning` stays mounted (preserving scroll position and reading
+protection) when the first local tool arrives after a lone live thought.
+A one-line `live-activity` `SwapLine` (`frontend/src/components/app/swap-line.tsx`)
+appears at the live tail only during planning gaps (**Planning next moves**
+under a closed answer or between tool rounds, never while an answer is
+streaming), for pending hidden registry tools whose own rows are omitted, or
+for continued unsegmented same-stream thinking after completed cloud tools
+(static `Brain` icon + **Thinking** / latest thought line, never duplicating a
+running tool's spinner). Answers split adjacent work groups. Once the turn
+finishes, the user view folds the turn's execution process under one
+elapsed-time `turn-process` disclosure, keeping its final answer visible even
+within a multi-turn goal session. Earlier standalone incomplete multi-row work
+groups keep the collapsed `WorkFold` thought / tool count.
+Developer view keeps every thought and tool row ungrouped. `ask_user`,
+iteration-limit, errors and notices stay outside the fold. Find still opens a
+matching collapsed row. The Agents tab is already an inspection surface and is
+not folded. Its roster keeps running
 workers above finished ones. Inside each group the order is last update,
 newest first, until the reader picks created time or the name on the row
 and flips direction (`frontend/src/lib/agent-roster-sort.ts`). A resume
