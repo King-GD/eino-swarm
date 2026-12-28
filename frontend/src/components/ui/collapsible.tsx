@@ -14,6 +14,8 @@ export function Disclosure({
   summaryClassName,
   failed,
   testId,
+  rootTestId,
+  rootSlot,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -23,9 +25,11 @@ export function Disclosure({
   summaryClassName?: string
   failed?: boolean
   testId?: string
+  rootTestId?: string
+  rootSlot?: string
 }) {
   return (
-    <div className={cn("group min-w-0", className)}>
+    <div data-testid={rootTestId} data-slot={rootSlot} className={cn("group min-w-0", className)}>
       {summary != null && <button
         type="button"
         data-testid={testId}

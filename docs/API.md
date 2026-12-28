@@ -568,10 +568,9 @@ chrome and directory density),
 `small` / `medium` / `large`; conversation body, `ui` matches chrome),
 `code_font` / `code_font_size`,
 `content_width` (`comfortable` / `full`), `transcript_mode` (`user` /
-`developer`; `user` folds thinking and tools
-behind a live ticker: **Thinking** / **Planning next moves** (under a
-closed answer, not above it) / **Editing**
-/ **Reading** / **Exec**), and
+`developer`; `user` shows live thoughts and tools inline while running, then
+folds completed turn process rows under elapsed time, whereas `developer` keeps
+every thought and tool row ungrouped), and
 `palette` (`zwai` / `fofa`; named color set, each with light and dark), and
 `theme` (`light` / `dark` / `system`; absent until a window records one).
 `locale` is also at the top level so

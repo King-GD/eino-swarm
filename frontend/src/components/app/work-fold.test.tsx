@@ -721,4 +721,73 @@ describe("TurnBlockList live ticker", () => {
     )
     expect(screen.getByText(/north/)).toBeVisible()
   })
+
+  it("preserves scroll and hover reading holds when a lone live thought gains its first local tool", () => {
+    const thought = block({
+      id: "r-first",
+      kind: "reasoning",
+      text: Array.from({ length: 16 }, (_, i) => `Reasoning line ${i + 1}`).join("\n"),
+      streaming: true,
+      seq: 0,
+    })
+    const localTool = block({
+      id: "t-first",
+      kind: "tool",
+      text: "read",
+      seq: 1,
+      tool: { callId: "c1", name: "read", args: '{"path":"notes.md"}', pending: true },
+    })
+    const renderReal = (b: Block) =>
+      b.kind === "reasoning" ? <Reasoning block={b} /> : paint(b)
+
+    // Scroll reading hold across single-work -> multi-work transition.
+    const { rerender, unmount } = render(
+      <TurnBlockList running mode="user" blocks={[thought]} renderBlock={renderReal} />,
+    )
+    expect(screen.getByTestId("single-work")).toBeVisible()
+    const scroller = screen.getByTestId("thought-scroll")
+    Object.defineProperty(scroller, "scrollHeight", { value: 480, configurable: true })
+    Object.defineProperty(scroller, "clientHeight", { value: 180, configurable: true })
+    scroller.scrollTop = 100
+    fireEvent.scroll(scroller)
+
+    rerender(
+      <TurnBlockList
+        running
+        mode="user"
+        blocks={[{ ...thought, streaming: false }, localTool]}
+        renderBlock={renderReal}
+      />,
+    )
+    expect(screen.queryByTestId("single-work")).toBeNull()
+    expect(screen.getByTestId("row-t-first")).toBeVisible()
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
+    // Exact same DOM scroller stays mounted with reader scroll position preserved.
+    expect(screen.getByTestId("thought-scroll")).toBe(scroller)
+    expect(screen.getByTestId("thought-scroll").scrollTop).toBe(100)
+
+    // Scrolling back to bottom releases the hold and collapses the finished thought.
+    scroller.scrollTop = 300
+    fireEvent.scroll(scroller)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    unmount()
+
+    // Hover reading hold across the same transition.
+    const hoverView = render(
+      <TurnBlockList running mode="user" blocks={[thought]} renderBlock={renderReal} />,
+    )
+    const body = screen.getByTestId("thought-scroll").parentElement!.parentElement!
+    fireEvent.pointerEnter(body)
+    hoverView.rerender(
+      <TurnBlockList
+        running
+        mode="user"
+        blocks={[{ ...thought, streaming: false }, localTool]}
+        renderBlock={renderReal}
+      />,
+    )
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
+    fireEvent.pointerLeave(body)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+  })
 })

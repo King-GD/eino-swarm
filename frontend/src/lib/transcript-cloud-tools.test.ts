@@ -185,4 +185,69 @@ describe("provider-executed tool events", () => {
       text: "Comparing returned records.\nDrafting final summary.",
     })
   })
+
+  it("preserves independent stored legacy thoughts separated by cloud tools on replay and after flush", () => {
+    const base: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 1, kind: "reasoning", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
+    const receipt = (id: string) => JSON.stringify({ type: "aigateway.tool", request_id: "req-1", id, tool_name: "tag_001", status: "completed" })
+
+    // Replay of stored seq > 0 thoughts without message_id: identical or prefix-sharing
+    // independent thoughts must never be dropped or truncated.
+    const replayed = reduceEvents(emptyTranscript(), [
+      { ...base, seq: 1, kind: "reasoning", text: "Check vendor advisory." },
+      { ...base, seq: 2, kind: "builtin_tool", text: receipt("c1") },
+      { ...base, seq: 3, kind: "reasoning", text: "Check vendor advisory." },
+      { ...base, seq: 4, kind: "builtin_tool", text: receipt("c2") },
+      { ...base, seq: 5, kind: "reasoning", text: "Check vendor advisory.\nVerify affected versions." },
+    ])
+    const replayedThoughts = replayed.agents[MANAGER_ID].blocks.filter((b) => b.kind === "reasoning")
+    expect(replayedThoughts.map((b) => [b.seq, b.text])).toEqual([
+      [1, "Check vendor advisory."],
+      [3, "Check vendor advisory."],
+      [5, "Check vendor advisory.\nVerify affected versions."],
+    ])
+
+    // Live unsegmented flush followed by another cloud tool and an independent identical thought:
+    // the first flush reconciles without duplicating, and clears the prefix marker so the later
+    // independent thought stays intact.
+    const afterFlushThenNew = reduceEvents(emptyTranscript(), [
+      { ...base, seq: 0, kind: "reasoning_delta", text: "Check vendor advisory." },
+      { ...base, seq: 1, kind: "builtin_tool", text: receipt("c1") },
+      { ...base, seq: 2, kind: "reasoning", text: "Check vendor advisory." },
+      { ...base, seq: 3, kind: "builtin_tool", text: receipt("c2") },
+      { ...base, seq: 4, kind: "reasoning", text: "Check vendor advisory." },
+    ])
+    const liveThoughts = afterFlushThenNew.agents[MANAGER_ID].blocks.filter((b) => b.kind === "reasoning")
+    expect(liveThoughts.map((b) => [b.seq, b.text])).toEqual([
+      [2, "Check vendor advisory."],
+      [4, "Check vendor advisory."],
+    ])
+  })
+
+  it("reconciles legacy answer streams across cloud-tool receipts without duplicating or stranding streaming blocks", () => {
+    const base: SwarmEvent = { thread_id: "th-1", turn_id: "tn-1", seq: 0, kind: "delta", agent_id: MANAGER_ID, created_at: "2026-01-01T00:00:00Z" }
+    const receipt = JSON.stringify({ type: "aigateway.tool", request_id: "req-1", id: "c1", tool_name: "tag_001", status: "completed" })
+
+    const completed = reduceEvents(emptyTranscript(), [
+      { ...base, seq: 0, kind: "delta", text: "Initial finding" },
+      { ...base, seq: 1, kind: "builtin_tool", text: receipt },
+      { ...base, seq: 2, kind: "agent_message", text: "Initial finding and final conclusion." },
+    ])
+    const answers = completed.agents[MANAGER_ID].blocks.filter((b) => b.kind === "answer")
+    expect(answers).toHaveLength(1)
+    expect(answers[0]).toMatchObject({
+      text: "Initial finding and final conclusion.",
+      streaming: false,
+      seq: 2,
+    })
+
+    // Terminal done also closes an open legacy answer across a cloud-tool receipt.
+    const interrupted = reduceEvents(emptyTranscript(), [
+      { ...base, seq: 0, kind: "delta", text: "Partial reply" },
+      { ...base, seq: 1, kind: "builtin_tool", text: receipt },
+      { ...base, seq: 2, kind: "done", text: "" },
+    ])
+    const interruptedAnswers = interrupted.agents[MANAGER_ID].blocks.filter((b) => b.kind === "answer")
+    expect(interruptedAnswers).toHaveLength(1)
+    expect(interruptedAnswers[0]).toMatchObject({ text: "Partial reply", streaming: false })
+  })
 })

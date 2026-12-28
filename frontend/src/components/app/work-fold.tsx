@@ -119,17 +119,13 @@ export function TurnBlockList({
       const message = block.kind === "user" || block.kind === "answer"
       return <div key={block.id} className="min-w-0" data-history-message={message ? block.id : undefined}>{renderTimelineBlock(block)}</div>
     }
-    const visible = item.blocks.filter(block => block.kind !== "tool" || hasToolRow(block.tool))
-    const single = visible.length === 1 ? visible[0] : undefined
-    if (single && (single.kind === "reasoning" || single.kind === "tool")) {
-      return <div key={single.id} data-testid="single-work" data-slot="single-work" className="relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border">{renderTimelineBlock(single)}</div>
-    }
     return (
       <WorkFold
         key={item.blocks[0]?.id ?? "work"}
         blocks={item.blocks}
         reveal={item.blocks.some((b) => revealIds.has(b.id))}
         inline={inline}
+        allowSingle
         searchOnly={inline && !opened}
         findQuery={findQuery}
         renderBlock={renderTimelineBlock}
@@ -264,6 +260,7 @@ export function WorkFold({
   blocks,
   reveal,
   inline = false,
+  allowSingle = false,
   searchOnly = false,
   findQuery = "",
   renderBlock,
@@ -271,6 +268,7 @@ export function WorkFold({
   blocks: Block[]
   reveal?: boolean
   inline?: boolean
+  allowSingle?: boolean
   searchOnly?: boolean
   findQuery?: string
   renderBlock: (b: Block, elapsed?: ReactNode, revealHistory?: boolean) => ReactNode
@@ -278,9 +276,15 @@ export function WorkFold({
   const t = useT()
   const threadId = useApp((s) => s.activeId)
   const ranges = useMemo(() => blocks.flatMap((b) => b.historyWork ? [b.historyWork] : []), [blocks])
+  const visible = useMemo(
+    () => blocks.filter((b) => b.kind !== "tool" || hasToolRow(b.tool)),
+    [blocks],
+  )
+  const single = allowSingle && ranges.length === 0 && visible.length === 1 && (visible[0].kind === "reasoning" || visible[0].kind === "tool")
+  const hideSummary = inline || single
   const stats = workFoldStats(blocks)
   const [localOpen, setLocalOpen] = useState(false)
-  const expanded = inline || localOpen || Boolean(reveal)
+  const expanded = hideSummary || localOpen || Boolean(reveal)
   const loadHistory = localOpen || (inline && !searchOnly)
   const { detail, retry } = useHistoryWork(threadId, ranges, loadHistory)
   const detailBlocks = useMemo(
@@ -288,8 +292,8 @@ export function WorkFold({
     [detail],
   )
   const historyMatch = useMemo(() => revealBlockIds(detailBlocks, findQuery)[0], [detailBlocks, findQuery])
-  const rows = ranges.length === 0 ? blocks : [
-    ...blocks.filter((b) => !b.historyWork),
+  const rows = ranges.length === 0 ? visible : [
+    ...visible.filter((b) => !b.historyWork),
     ...detailBlocks,
   ].sort((a, b) => a.seq - b.seq)
 
@@ -298,9 +302,13 @@ export function WorkFold({
       open={expanded}
       onOpenChange={setLocalOpen}
       failed={stats.failed}
-      className={inline ? undefined : "wb-thread-work"}
+      rootTestId={single ? "single-work" : undefined}
+      rootSlot={single ? "single-work" : undefined}
+      className={single
+        ? "relative min-w-0 pl-[var(--work-rail-pad,0px)] before:absolute before:inset-y-1 before:left-px before:border-l-[length:var(--work-rail,0px)] before:border-dashed before:border-border"
+        : (inline ? undefined : "wb-thread-work")}
       testId="work-fold"
-      summary={inline ? null :
+      summary={hideSummary ? null :
         <>
           <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 opacity-60 transition-transform", expanded && "rotate-90")} />
           <span className={cn("min-w-0 flex-1 truncate", chromeTypeClass)}>{foldLabel(stats, t)}</span>

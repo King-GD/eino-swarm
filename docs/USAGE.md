@@ -753,15 +753,20 @@ Lowering it stops the workers that took a slot last and leaves the earlier
 ones running. A stopped worker needs a free slot before it can resume.
 Workers already queued start when a slot opens.
 
-While the model is reasoning, developer view caps the block at ten lines and
-follows new tokens. Click the row to hide it while it is still running. After
-it finishes it collapses to **Thought**. Chat Completions accepts both
-`reasoning_content` and newer `reasoning` fields. No field-name setting is
-needed. **User view** (the default) shows a lone thought or tool call with its
-own disclosure. Multiple adjacent work rows fold into one live ticker. While
-the turn runs, prose can appear between work rows. Once it finishes, you can
-expand the elapsed-time row to read those intermediate replies. Switch to
-developer view in Settings → General or the app menu.
+While the model is reasoning, both user view and developer view stream the
+thought open in a ten-line viewport that follows new tokens. Click the row to
+hide it while it is still running. When the thought finishes or a later tool
+step appears, it collapses smoothly to **Thought** unless you have scrolled up
+or are hovering inside the thought body to read it (moving the pointer away or
+scrolling back to the bottom resumes auto-collapse; reduced motion switches
+immediately). Chat Completions accepts both `reasoning_content` and newer
+`reasoning` fields. No field-name setting is needed. **User view** (the
+default) shows live thoughts, local and cloud tools, and sub-agent progress
+directly on one chronological timeline without a separate outer activity header.
+While the turn runs, prose can appear between work rows. Once the turn finishes,
+the process rows fold under a single elapsed-time row that you can expand to
+read intermediate thoughts, tool calls, and replies. Switch to developer view
+in Settings → General or the app menu.
 
 A background worker can keep generating while the manager ends a scheduled
 check. Its growing thought or answer updates the same row, including after

@@ -115,7 +115,12 @@ export function replaceComplete(
     // open only the newly added tail below the cloud tools so order never flips.
     const stripped = stripCloudReasoningPrefix(blocks, ev, kind)
     if (stripped.afterCloud) {
+      clearCloudStreamPrefixes(blocks, stripped.prefixIndices)
       if (!stripped.text) {
+        const lastMatched = stripped.matchedIndices.at(-1)
+        if (lastMatched !== undefined && ev.seq > 0) {
+          blocks[lastMatched] = { ...blocks[lastMatched], seq: ev.seq }
+        }
         agent.blocks = blocks
         return
       }
@@ -136,6 +141,9 @@ export function replaceComplete(
     }
   } else {
     const stripped = stripCloudReasoningPrefix(blocks.slice(0, i), ev, kind)
+    if (stripped.afterCloud) {
+      clearCloudStreamPrefixes(blocks, stripped.prefixIndices)
+    }
     if (stripped.afterCloud && !stripped.text) {
       agent.blocks = blocks
       return
@@ -232,14 +240,24 @@ function paragraphBeforeTools(
   return -1
 }
 
+function clearCloudStreamPrefixes(blocks: Block[], indices: number[]) {
+  for (const idx of indices) {
+    if (blocks[idx]?.cloudStreamPrefix) {
+      blocks[idx] = { ...blocks[idx], cloudStreamPrefix: undefined }
+    }
+  }
+}
+
 function stripCloudReasoningPrefix(
   blocks: Block[],
   ev: SwarmEvent,
   kind: "reasoning" | "answer",
-): { afterCloud: boolean; text: string } {
+): { afterCloud: boolean; text: string; matchedIndices: number[]; prefixIndices: number[] } {
   const incoming = ev.text ?? ""
-  if (kind !== "reasoning") return { afterCloud: false, text: incoming }
-  const prior: string[] = []
+  if (kind !== "reasoning") {
+    return { afterCloud: false, text: incoming, matchedIndices: [], prefixIndices: [] }
+  }
+  const prior: { index: number; text: string }[] = []
   let sawCloudTool = false
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i]
@@ -248,32 +266,51 @@ function stripCloudReasoningPrefix(
       sawCloudTool = true
       continue
     }
-    if (b.kind === "reasoning" && !b.streaming) {
+    // Only unfinished live fragments sealed by applyCloudToolReceipt belong to
+    // the same cumulative stream. Independent stored thoughts (seq > 0) must
+    // never be stripped by text prefix matching.
+    if (b.kind === "reasoning" && !b.streaming && b.cloudStreamPrefix && b.seq === 0) {
       if (!sawCloudTool) break
-      prior.push(b.text)
+      prior.push({ index: i, text: b.text })
       continue
     }
     break
   }
-  if (!sawCloudTool || prior.length === 0) return { afterCloud: false, text: incoming }
-  prior.reverse()
-  let rest = incoming
-  let matched = false
-  for (const segment of prior) {
-    if (!segment || !rest.startsWith(segment)) {
-      return { afterCloud: true, text: matched ? rest : incoming }
-    }
-    rest = rest.slice(segment.length).replace(/^\n+/, "")
-    matched = true
+  if (!sawCloudTool || prior.length === 0) {
+    return { afterCloud: false, text: incoming, matchedIndices: [], prefixIndices: [] }
   }
-  return { afterCloud: true, text: rest }
+  prior.reverse()
+  const prefixIndices = prior.map((entry) => entry.index)
+  const matchedIndices: number[] = []
+  let rest = incoming
+  for (const segment of prior) {
+    if (!segment.text || !rest.startsWith(segment.text)) {
+      return {
+        afterCloud: true,
+        text: matchedIndices.length > 0 ? rest : incoming,
+        matchedIndices,
+        prefixIndices,
+      }
+    }
+    rest = rest.slice(segment.text.length).replace(/^\n+/, "")
+    matchedIndices.push(segment.index)
+  }
+  return { afterCloud: true, text: rest, matchedIndices, prefixIndices }
 }
 
-export function closeStreaming(agent: AgentState, kind: "reasoning" | "answer") {
+export function closeStreaming(
+  agent: AgentState,
+  kind: "reasoning" | "answer",
+  markCloudPrefix = false,
+) {
   const i = lastOpenIndex(agent.blocks, kind)
   if (i === -1) return
   const blocks = agent.blocks.slice()
-  blocks[i] = { ...blocks[i], streaming: false }
+  const cloudStreamPrefix =
+    markCloudPrefix && kind === "reasoning" && !blocks[i].messageId && blocks[i].seq === 0
+      ? true
+      : blocks[i].cloudStreamPrefix
+  blocks[i] = { ...blocks[i], streaming: false, cloudStreamPrefix }
   agent.blocks = blocks
 }
 
@@ -292,8 +329,14 @@ function lastOpenIndex(blocks: Block[], kind: BlockKind): number {
       continue
     }
     // A block of another kind closes the run: thinking then a tool call then
-    // more thinking is two separate thinking blocks, not one.
-    if (blocks[i].kind === "tool" || blocks[i].kind === "spawn" || blocks[i].kind === "question" || Boolean(blocks[i].cloudTool)) return -1
+    // more thinking is two separate thinking blocks, not one. Cloud-tool
+    // receipts only seal reasoning, so legacy answer streams still reconcile.
+    if (
+      blocks[i].kind === "tool" ||
+      blocks[i].kind === "spawn" ||
+      blocks[i].kind === "question" ||
+      (kind === "reasoning" && Boolean(blocks[i].cloudTool))
+    ) return -1
   }
   return -1
 }
