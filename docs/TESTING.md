@@ -596,6 +596,10 @@ until after a local answer and checks that a closed pending question is not
 replaced. `mobile/src/lib/use-side-chat.test.tsx` delivers a late history
 reply after the owner or thread changes. `internal/store/side_chat_test.go`
 refuses an append that races conversation deletion.
+`TestCancelledSideChatDoesNotPersistACompletedAnswer` holds the history write
+until the caller cancels and checks that the completed answer never enters
+saved history. `TestSideChatSaveFailureDoesNotReportSuccess` refuses the
+history write and checks that the request fails without storing the answer.
 Run it with a private port, data directory and output directory.
 
 ```bash

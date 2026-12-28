@@ -145,7 +145,7 @@ func TestPhoneSideChatHistoryRejectsMissingConversations(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		if err := e.Store().AppendSideChatExchange(thread.ID, store.SideChatExchange{
+		if err := e.Store().AppendSideChatExchange(t.Context(), thread.ID, store.SideChatExchange{
 			Question: strings.Repeat("q", 200), Answer: strings.Repeat("a", 200),
 		}); err != nil {
 			t.Fatal(err)

@@ -67,11 +67,21 @@ func (s *Store) SideChatHistory(threadID string) ([]SideChatExchange, error) {
 }
 
 // AppendSideChatExchange records a completed side answer on its conversation.
-func (s *Store) AppendSideChatExchange(threadID string, exchange SideChatExchange) error {
-	if _, err := s.GetThread(threadID); err != nil {
+// A cancelled caller must not leave that answer in history.
+func (s *Store) AppendSideChatExchange(ctx context.Context, threadID string, exchange SideChatExchange) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	if _, err := s.GetThreadContext(ctx, threadID); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		var thread Thread
 		if err := tx.Where("id = ?", threadID).Take(&thread).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {

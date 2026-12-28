@@ -142,11 +142,18 @@ func (e *Engine) askSideChat(ctx context.Context, threadID string, input SideCha
 	if err != nil {
 		return "", err
 	}
-	if saveErr := e.store.AppendSideChatExchange(threadID, store.SideChatExchange{
+	// Cancel after the model returns still revokes history publication.
+	if err := ctx.Err(); err != nil {
+		return "", context.Cause(ctx)
+	}
+	if saveErr := e.store.AppendSideChatExchange(ctx, threadID, store.SideChatExchange{
 		Question: question.question,
 		Answer:   answer,
 	}); saveErr != nil {
-		e.log.Warn("could not save side chat", "thread", threadID, "err", saveErr)
+		if ctx.Err() != nil {
+			return "", context.Cause(ctx)
+		}
+		return "", saveErr
 	}
 	return answer, nil
 }
