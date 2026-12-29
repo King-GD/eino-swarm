@@ -1,4 +1,4 @@
-import { $getRoot, $createParagraphNode, getNearestEditorFromDOMNode } from "lexical"
+import { draftText, setDraftText } from "@/test/lexical"
 import { act, fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -8,9 +8,6 @@ import { useApp } from "@/store/app"
 import { api } from "@/lib/api"
 import { formatQuotedMessage } from "@/lib/quote"
 import { composerElement, renderComposer } from "@/test/composer"
-
-// jsdom lacks caret geometry for Lexical scroll handling.
-Range.prototype.getBoundingClientRect ??= () => new DOMRect()
 
 beforeEach(() => useApp.setState({ meta: { product_mode: "local", model_policy: { mode: "local", configurable: true, ready: true, scope: "local" } } as Meta }))
 
@@ -795,7 +792,7 @@ describe("Composer slash commands", () => {
     renderComposer({ goal: "keep going", goalComplete: true, onResumeGoal })
     expect(screen.queryByTestId("goal-banner")).toBeNull()
     expect(screen.queryByRole("button", { name: "Start goal" })).toBeNull()
-    expect(screen.getByTestId("composer-input")).toBeEnabled()
+    expect(screen.getByTestId("composer-input")).toHaveAttribute("contenteditable", "true")
     expect(onResumeGoal).not.toHaveBeenCalled()
   })
 
@@ -846,14 +843,20 @@ describe("Composer slash commands", () => {
   })
 })
 
-function setDraftText(element: Element, text: string) {
-  const editor = getNearestEditorFromDOMNode(element)!
-  act(() => editor.update(() => {
-    const block = $createParagraphNode()
-    $getRoot().clear().append(block)
-    block.select().insertRawText(text)
-  }, { discrete: true, tag: "skip-scroll-into-view" }))
-}
-function draftText(element: Element | null) {
-  return getNearestEditorFromDOMNode(element!)!.getEditorState().read(() => $getRoot().getTextContent())
-}
+it("notifies on adding and removing the last quote but not on plain typing", async () => {
+  const onQuotesChange = vi.fn()
+  const view = renderComposer({ onQuotesChange })
+  const input = screen.getByTestId("composer-input")
+  setDraftText(input, "question")
+  expect(onQuotesChange).not.toHaveBeenCalled()
+  fireEvent(input, new CustomEvent("insert-quote", { detail: "A" }))
+  await waitFor(() => expect(onQuotesChange).toHaveBeenCalledTimes(1))
+  const quotes = onQuotesChange.mock.calls[0][0]
+  expect(quotes).toEqual([{ id: expect.any(String), text: "A", note: "question" }])
+  view.rerender(composerElement({ quotes, onQuotesChange }))
+  fireEvent.click(input.querySelector("button")!)
+  await waitFor(() => expect(onQuotesChange).toHaveBeenCalledTimes(2))
+  expect(onQuotesChange).toHaveBeenLastCalledWith([])
+  view.rerender(composerElement({ quotes: [], onQuotesChange }))
+  expect(draftText(input)).toBe("question")
+})

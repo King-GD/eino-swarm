@@ -1,3 +1,4 @@
+import { draftText, setDraftText } from "@/test/lexical"
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 
@@ -20,7 +21,7 @@ for (const running of [false, true]) {
       it(`submits the preceding objective by ${submit} with running=${running}, completed objective=${complete}`, async () => {
         const { goal, send, input } = renderComposer(running, complete)
         const objective = "Inspect the assigned operation.\n保留全部验证范围。"
-        fireEvent.change(input, { target: { value: `${objective} /goal` } })
+        setDraftText(input, `${objective} /goal`)
         expect(screen.getByRole("button", { name: "Send" })).toBeEnabled()
         expect(screen.queryByTestId("composer-command-hint")).not.toBeInTheDocument()
         await act(async () => {
@@ -30,7 +31,7 @@ for (const running of [false, true]) {
         expect(goal).toHaveBeenCalledTimes(1)
         expect(goal).toHaveBeenCalledWith(objective)
         expect(send).not.toHaveBeenCalled()
-        expect(input).toHaveValue("")
+        expect(draftText(input)).toBe("")
       })
     }
   }
@@ -39,9 +40,9 @@ for (const running of [false, true]) {
 it("can send the existing objective after choosing goal from the menu", async () => {
   const { goal, send, input } = renderComposer()
   const objective = "Review the current operation"
-  fireEvent.change(input, { target: { value: `${objective} /` } })
+  setDraftText(input, `${objective} /`)
   fireEvent.click(screen.getByTestId("slash-command-goal"))
-  expect(input).toHaveValue(`${objective} /goal `)
+  expect(draftText(input)).toBe(`${objective} /goal `)
   expect(screen.getByRole("button", { name: "Send" })).toBeEnabled()
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })) })
   expect(goal).toHaveBeenCalledTimes(1)
@@ -52,7 +53,7 @@ it("can send the existing objective after choosing goal from the menu", async ()
 for (const text of ["/goal", " /goal \n"]) {
   it(`keeps a genuinely empty goal disabled: ${JSON.stringify(text)}`, async () => {
     const { goal, send, input } = renderComposer()
-    fireEvent.change(input, { target: { value: text } })
+    setDraftText(input, text)
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
     await act(async () => { fireEvent.keyDown(input, { key: "Enter", keyCode: 13 }) })
     expect(goal).not.toHaveBeenCalled()
@@ -63,7 +64,7 @@ for (const text of ["/goal", " /goal \n"]) {
 for (const text of ["Inspect `/goal`", "Inspect /tmp/中文/goal", "Inspect ./中文/goal", 'Inspect "the /goal task"']) {
   it(`sends literal command evidence as an ordinary message: ${text}`, async () => {
     const { goal, send, input } = renderComposer()
-    fireEvent.change(input, { target: { value: text } })
+    setDraftText(input, text)
     expect(screen.queryByTestId("slash-menu")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled()
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })) })

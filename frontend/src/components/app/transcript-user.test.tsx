@@ -1,4 +1,4 @@
-import { $getRoot, $createParagraphNode, getNearestEditorFromDOMNode } from "lexical"
+import { draftText, setDraftText } from "@/test/lexical"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -481,16 +481,4 @@ function quotedTurn(): TranscriptState {
       },
     },
   }
-}
-
-function setDraftText(element: Element, text: string) {
-  const editor = getNearestEditorFromDOMNode(element)!
-  act(() => editor.update(() => {
-    const block = $createParagraphNode()
-    $getRoot().clear().append(block)
-    block.select().insertRawText(text)
-  }, { discrete: true, tag: "skip-scroll-into-view" }))
-}
-function draftText(element: Element | null) {
-  return getNearestEditorFromDOMNode(element!)!.getEditorState().read(() => $getRoot().getTextContent())
 }

@@ -299,6 +299,8 @@ export function Composer({
   // Swallow that echo so a leftover Enter cannot queue the live turn.
   // A paste is the user putting text back; it is not that echo.
   const echoRef = useRef("")
+  const [, syncEditor] = useState(0)
+  useLayoutEffect(() => { echoRef.current = "" }, [draftKey])
   useEffect(() => () => { if (!draftKey) revokePasteImages(pastedRef.current) }, [draftKey])
 
   // The box sits on the transcript. Without this pad the last line hides
@@ -341,13 +343,18 @@ export function Composer({
   const changeQuotes = (next: Quote[]) => durable.session ? durable.session.update({ quotes: next }) : onQuotesChange?.(next)
   const changeInline = (next: InlineDraft) => {
     if (!next.quotes.length && echoRef.current && next.text.trim() === echoRef.current) {
-      setText("")
+      // A rejected IME echo still mutated Lexical. Reconcile with the
+      // current controlled draft even when React already holds an empty string.
+      syncEditor(n => n + 1)
       return
     }
     if (!next.quotes.length) next.text = normalizeSlashPrefix(next.text)
     echoRef.current = ""
     if (durable.session) durable.session.update(next)
-    else { setText(next.text); changeQuotes(next.quotes) }
+    else {
+      setText(next.text)
+      if (quoted.length || next.quotes.length) changeQuotes(next.quotes)
+    }
   }
   const meterWindow = windowForSelection(models, provider, model)
   const selectedModel = displayedModel(models, provider, model)
@@ -420,6 +427,7 @@ export function Composer({
   }
 
   const menuKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) echoRef.current = ""
     if (slashOpen) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault()
@@ -710,7 +718,7 @@ export function Composer({
             </p>
           ) : null}
           <div className="grid min-w-0">
-          {!text && !quoted.length && <div aria-hidden="true" data-testid="lex-hint" className={cn(composerTextLayout,"col-start-1 row-start-1 pointer-events-none whitespace-pre-wrap wrap-break-word text-muted-foreground")}>{stopping ? t("composer.stopping") : readOnly ? t("sidebar.clientReadOnly") : awaitingAnswer ? t("composer.placeholderAsk") : running ? t("composer.placeholderRunning") : visibleSuggestion || t("composer.placeholder")}</div>}
+          {!text && !quoted.length && <div aria-hidden="true" data-testid="lex-hint" className={cn(composerTextLayout,"col-start-1 row-start-1 min-w-0 max-h-[200px] overflow-hidden pointer-events-none whitespace-pre-wrap wrap-anywhere text-muted-foreground")}>{stopping ? t("composer.stopping") : readOnly ? t("sidebar.clientReadOnly") : awaitingAnswer ? t("composer.placeholderAsk") : running ? t("composer.placeholderRunning") : visibleSuggestion || t("composer.placeholder")}</div>}
           <InlineEditor key={draftKey} value={{ text, quotes: quoted }}
             captureSpeech={speechInput.captureInline} focusRef={focusInline} disabled={disabled}
             prediction={visibleSuggestion} slashOpen={slashOpen} goal={goalCommand}

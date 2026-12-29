@@ -365,8 +365,12 @@ function Surface(props: Props) {
     const el = editor.getRootElement()
     if (!el) return
     if (!props.goal) el.removeAttribute("spellcheck")
+    // The main editor and hint share a CSS-sized row. A fixed pixel height
+    // would leave dead space or clip text when wrapping or font size changes.
     const resize = () => {
-      const capped = resizeComposerArea(el,{composing: composing.current, maxPx:props.editLabel?320:200})
+      const capped = props.editLabel
+        ? resizeComposerArea(el, { composing: composing.current, maxPx: 320 })
+        : el.scrollHeight > el.clientHeight + 1
       if (capped == null) return
       el.classList.toggle("thin-scrollbar", capped)
       el.classList.toggle("composer-scroll-fit", !capped)

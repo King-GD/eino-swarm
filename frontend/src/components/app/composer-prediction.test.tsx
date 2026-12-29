@@ -1,3 +1,4 @@
+import { draftText, setDraftText } from "@/test/lexical"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -68,16 +69,18 @@ describe("Composer next step", () => {
     const onSend = vi.fn()
     renderComposer(onSend)
     const input = screen.getByTestId("composer-input")
-    expect(input).toHaveAttribute("placeholder", suggestion)
+    expect(screen.getByTestId("lex-hint")).toBeVisible()
+    expect(screen.getByTestId("lex-hint").textContent).toBe(suggestion)
     expect(input).toHaveAttribute("data-prediction", "true")
     fireEvent.keyDown(input, { key: "Tab" })
-    expect(input).toHaveValue(suggestion)
+    expect(draftText(input)).toBe(suggestion)
     expect(onSend).not.toHaveBeenCalled()
-    fireEvent.change(input, { target: { value: "" } })
+    setDraftText(input, "")
     expect(input).toHaveAttribute("data-prediction", "true")
     fireEvent.keyDown(input, { key: "Escape" })
     expect(input).not.toHaveAttribute("data-prediction")
-    expect(input).toHaveAttribute("placeholder", "Describe what you want done. It will delegate as needed.")
+    expect(screen.getByTestId("lex-hint")).toBeVisible()
+    expect(screen.getByTestId("lex-hint").textContent).toBe("Describe what you want done. It will delegate as needed.")
   })
 
   it("hides the suggestion when the setting is off or the draft is not empty", () => {
@@ -88,6 +91,7 @@ describe("Composer next step", () => {
     renderComposer()
     const input = screen.getByTestId("composer-input")
     expect(input).not.toHaveAttribute("data-prediction")
-    expect(input).toHaveAttribute("placeholder", "Describe what you want done. It will delegate as needed.")
+    expect(screen.getByTestId("lex-hint")).toBeVisible()
+    expect(screen.getByTestId("lex-hint").textContent).toBe("Describe what you want done. It will delegate as needed.")
   })
 })

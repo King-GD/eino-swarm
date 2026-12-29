@@ -1,6 +1,6 @@
 import { createServer } from "node:http"
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, send, waitForIdle, waitForDraftSaved } from "./session"
+import { expectEditorText, composer, freshConversation, send, waitForIdle, waitForDraftSaved } from "./session"
 
 test.use({ permissions: ["microphone"], launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] } })
 
@@ -334,7 +334,7 @@ test(`speech ${recordingFormat} settings gate real recording, preserve edits and
     await settings.getByRole("button", { name: "Back to app" }).click()
     await expect(page.getByLabel("Start voice input")).toBeVisible()
     expect((await (await request.get("/api/settings")).json()).settings.speech.input.enabled).toBe(true)
-    await composer(page).fill("original draft")
+    await composer(page).fill("edited")
     await page.getByLabel("Start voice input").click()
     await expect(page.getByLabel("Finish and transcribe")).toBeVisible()
     await expect(page.getByTestId("voice-input-control").getByRole("status")).toHaveText("0:01")
@@ -373,10 +373,11 @@ test(`speech ${recordingFormat} settings gate real recording, preserve edits and
       expect(Buffer.from(captured.data, "base64").subarray(0, 4).toString()).toBe("RIFF")
       expect(decoded.channels).toBe(1)
     }
-    await composer(page).fill("edited during recognition")
+    await composer(page).press("Control+End")
+    await page.keyboard.insertText(" during recognition")
     await expect(page.getByLabel("Send", { exact: true })).toBeDisabled()
     release()
-    await expect(composer(page)).toHaveValue("edited during recognition recognized speech")
+    await expectEditorText(composer(page), "edited during recognition recognized speech")
     await waitForDraftSaved(page)
     await send(page, "Summarize the current state")
     await waitForIdle(page)

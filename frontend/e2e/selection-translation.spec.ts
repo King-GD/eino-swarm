@@ -1,5 +1,5 @@
 import { expect, test, type Route } from "@playwright/test"
-import { freshConversation, readEarlierTranscript, reloadOpenConversation, send, waitForIdle } from "./session"
+import { expectEditorText, freshConversation, readEarlierTranscript, reloadOpenConversation, send, waitForIdle } from "./session"
 
 async function replayTranslation(route: Route, text: string) {
   expect(route.request().headers().accept).toBe("text/event-stream")
@@ -180,7 +180,7 @@ test("English UI translates Chinese and explains English selections in context",
     expect(layout.unusedWidth).toBeLessThanOrEqual(8)
     expect(layout.hiddenHeight).toBeLessThanOrEqual(1)
     expect(requests).toHaveLength(cases.length)
-    await expect(page.getByTestId("composer-input")).toHaveValue("")
+    await expectEditorText(page.getByTestId("composer-input"), "")
     await expect(page.getByTestId("inline-quote-pill")).toHaveCount(0)
     await page.screenshot({ path: info.outputPath("selection-english-ui.png") })
     await menu.getByRole("menuitem", { name: "Add to chat" }).click()

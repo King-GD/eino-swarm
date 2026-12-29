@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { composer, freshConversation } from "./session"
+import { expectEditorText, composer, freshConversation } from "./session"
 
 test("a paste into an empty composer lands once", async ({ page, context }) => {
   await freshConversation(page)
@@ -11,8 +11,8 @@ test("a paste into an empty composer lands once", async ({ page, context }) => {
   await box.click()
   await page.evaluate(() => navigator.clipboard.writeText("alpha-paste"))
   await box.press("ControlOrMeta+v")
-  await expect(box).toHaveValue("alpha-paste")
+  await expectEditorText(box, "alpha-paste")
   await page.evaluate(() => navigator.clipboard.writeText("-more"))
   await box.press("ControlOrMeta+v")
-  await expect(box).toHaveValue("alpha-paste-more")
+  await expectEditorText(box, "alpha-paste-more")
 })

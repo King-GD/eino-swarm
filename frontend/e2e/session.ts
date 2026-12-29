@@ -97,17 +97,25 @@ export async function reloadOpenConversation(page: Page) {
 export const composer = (page: Page) => page.getByTestId("composer-input")
 export const statusBadge = (page: Page) => page.getByTestId("status-badge")
 
-/** Saved input stays visually quiet. Wait for the current scope's actual
- *  persistence acknowledgement, rather than treating absent UI as a save. */
-export async function waitForDraftSaved(page: Page) {
-  const text = await composer(page).evaluate(el => {
-    if (el instanceof HTMLTextAreaElement) return el.value
+/** Keep significant whitespace and real line breaks, excluding Lexical's caret spacer. */
+export function editorText(input: Locator) {
+  return input.evaluate(el => {
     const copy = el.cloneNode(true) as HTMLElement
     copy.querySelectorAll("[data-testid=inline-quote-pill]").forEach(atom => atom.replaceWith("\uFFFC"))
     copy.querySelectorAll("[data-lexical-managed-linebreak]").forEach(br => br.remove())
     copy.querySelectorAll("br").forEach(br => br.replaceWith("\n"))
     return copy.textContent
   })
+}
+
+export async function expectEditorText(input: Locator, text: string, options?: { timeout: number }) {
+  await expect.poll(() => editorText(input), options).toBe(text)
+}
+
+/** Saved input stays visually quiet. Wait for the current scope's actual
+ *  persistence acknowledgement, rather than treating absent UI as a save. */
+export async function waitForDraftSaved(page: Page) {
+  const text = await editorText(composer(page))
   const key = await page.evaluate(() => (window as Window & {
     __zwaiRecoveryAttribution?: { draft_key: string }
   }).__zwaiRecoveryAttribution?.draft_key)

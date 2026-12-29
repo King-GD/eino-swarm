@@ -1,3 +1,4 @@
+import { draftText, setDraftText } from "@/test/lexical"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -40,10 +41,10 @@ describe("Composer accepted sends", () => {
   it("retains the text when the send was refused", async () => {
     renderComposer({ onSend: vi.fn(async () => false) })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "retryable request" } })
+    setDraftText(input, "retryable request")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     await act(async () => {})
-    expect(input).toHaveValue("retryable request")
+    expect(draftText(input)).toBe("retryable request")
   })
 })
 

@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { formatQuotedMessage } from "../src/lib/quote-wire"
 import { liveWorkFold } from "./composer-plate"
-import { freshConversation as savedConversation, readEarlierTranscript, reloadOpenConversation, waitForDraftSaved } from "./session"
+import { expectEditorText, freshConversation as savedConversation, readEarlierTranscript, reloadOpenConversation, waitForDraftSaved } from "./session"
 
 async function freshConversation(page: Page) {
   await page.goto("/")
@@ -188,7 +188,7 @@ test("keeps an inline question on IME confirmation, failed send and reload", asy
   await box.fill("/go")
   await expect(page.locator("#slash-menu")).toBeVisible()
   await box.press("Escape")
-  await expect(box).toHaveValue("")
+  await expectEditorText(box, "")
   await page.getByTestId("user-message").getByText("quoted source").selectText()
   await page.getByRole("menuitem", {name:"Add to chat"}).click()
   await page.keyboard.insertText("追问")
@@ -483,7 +483,7 @@ test("a quotation with a workspace file preserves the full stored message", asyn
   await expect(message.getByRole("listitem")).toHaveText(["uploads/one.txt"])
   await message.hover()
   await page.getByRole("button", { name: "Edit message" }).last().click()
-  await expect(page.getByTestId("user-message-editor").getByRole("textbox")).toHaveValue(stored)
+  await expectEditorText(page.getByTestId("user-message-editor").getByRole("textbox"), stored)
 })
 
 test("keeps selection during draft loading until Add to chat is available", async ({ page }) => {
@@ -608,7 +608,7 @@ test("Add to chat is unavailable through upload, delivery and uncertain acknowle
   await expect(page.getByTestId("composer-draft-status")).toContainText("send status is unknown")
   await blocked()
   await page.getByRole("button", { name: /continue editing/ }).click()
-  await expect(box).toHaveValue("keep draft")
+  await expectEditorText(box, "keep draft")
   await expect(page.getByTestId("composer-attachments")).toContainText("keep.txt")
   const source = page.getByTestId("transcript").getByText("Request: source text", { exact: true })
   await source.scrollIntoViewIfNeeded()

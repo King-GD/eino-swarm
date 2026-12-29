@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test"
 
-import { composer, freshConversation, openSavedConversation, selectConversation, send, statusBadge, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, openSavedConversation, selectConversation, send, statusBadge, waitForIdle } from "./session"
 import { pinTheme } from "./theme"
 
 test("asks follow-up questions about selected task text without feeding the task", async ({ page }) => {
@@ -277,7 +277,7 @@ test("replaces the side quotation without changing either question", async ({ pa
     await expect(side.getByTestId("side-chat-quote")).toHaveText(text)
     if (text === "config/secret.key") await input.fill("side question")
     await expect(input).toHaveValue("side question")
-    await expect(composer(page)).toHaveValue("main draft")
+    await expectEditorText(composer(page), "main draft")
   }
   const edge = (await side.getByRole("separator", { name: "Resize side chat" }).boundingBox())!
   await page.mouse.move(edge.x + 1, edge.y + 10)
