@@ -1,4 +1,5 @@
 import { Code2, Ellipsis, FoldHorizontal, Moon, Sun, UnfoldHorizontal } from "lucide-react"
+import { useRef, useState } from "react"
 
 import { isDark } from "@/components/app/app-chrome"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -20,6 +21,8 @@ export function ChromeMenu({
   onToggleLocale: () => void
 }) {
   const t = useT()
+  const [renderContent, setRenderContent] = useState(true)
+  const handoff = useRef(false)
   const theme = useApp((s) => s.theme)
   const version = useApp((s) => s.meta?.version ?? "")
   const clients = useApp((s) => s.meta?.clients)
@@ -57,7 +60,13 @@ export function ChromeMenu({
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
+      {renderContent ? <DropdownMenuContent
+        onCloseAutoFocus={(event) => {
+          if (!handoff.current) return
+          event.preventDefault()
+          handoff.current = false
+          setRenderContent(true)
+        }}
         side="top"
         align="start"
         aria-label={t("sidebar.appMenu")}
@@ -93,7 +102,12 @@ export function ChromeMenu({
         {desktopShell() ? (
           <DropdownMenuItem
             className={itemClass}
-            onSelect={() => requestDesktopUpdateCheck()}
+            onSelect={() => {
+              // Returning focus to the menu trigger dismisses the nonmodal update notice.
+              handoff.current = true
+              setRenderContent(false)
+              requestDesktopUpdateCheck()
+            }}
           >
             {t("sidebar.checkUpdate")}
           </DropdownMenuItem>
@@ -118,7 +132,7 @@ export function ChromeMenu({
             ) : null}
           </div>
         ) : null}
-      </DropdownMenuContent>
+      </DropdownMenuContent> : null}
     </DropdownMenu>
   )
 }
