@@ -217,6 +217,9 @@ function AppShell() {
   const setLocale = useApp((s) => s.setLocale)
   const selectAgent = useApp((s) => s.selectAgent)
   const activeId = useApp((s) => s.activeId)
+  const quoteProject = useProjects(s => s.selectedId)
+  const quoteDraft = composerDraftSession(composerDraftKey(activeId, quoteProject))
+  const quoteReady = useSyncExternalStore(quoteDraft.subscribe, () => quoteDraft.getSnapshot().loaded)
   const canCorrectGraph = useApp((s) => canCorrectWorkRecords(s.meta))
   const openGraphCorrection = useCallback((source: GraphCorrectionSourceDraft) => {
     const { activeId: currentThread, meta } = useApp.getState()
@@ -562,7 +565,7 @@ function AppShell() {
         ) : null}
       </ShellColumns>
 
-      <SelectionMenu key={`${activeId ?? ""}:${side.owner ?? ""}`} threadId={activeId ?? undefined} onAdd={addQuote} onAsk={side.fromQuote}
+      <SelectionMenu key={`${quoteDraft.key}:${side.owner ?? ""}`} threadId={activeId ?? undefined} addDisabled={!quoteReady} onAdd={addQuote} onAsk={side.fromQuote}
         onGraphCorrection={canCorrectGraph && !loginWall ? openGraphCorrection : undefined} />
       <ConversationExportHost blocked={loginWall} />
       <GraphCorrectionHost threadId={loginWall ? undefined : activeId} onOpenGraph={() => showInspector("graph")} />

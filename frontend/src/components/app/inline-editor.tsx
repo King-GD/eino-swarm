@@ -10,7 +10,7 @@ import {
   $getAdjacentNode, $addUpdateTag, $createParagraphNode, $createTextNode, $createLineBreakNode, $getRoot, $getSelection,
   $isRangeSelection, $isTextNode, $isElementNode, DecoratorNode, HISTORY_PUSH_TAG,
   SKIP_SCROLL_INTO_VIEW_TAG, KEY_ENTER_COMMAND, KEY_BACKSPACE_COMMAND, KEY_DELETE_COMMAND,
-  KEY_ARROW_LEFT_COMMAND, KEY_ARROW_RIGHT_COMMAND, COMMAND_PRIORITY_HIGH, PASTE_COMMAND, type LexicalEditor, type NodeKey,
+  KEY_ARROW_LEFT_COMMAND, KEY_ARROW_RIGHT_COMMAND, COMMAND_PRIORITY_HIGH, PASTE_COMMAND, type LexicalEditor, type NodeKey, type RangeSelection,
 } from "lexical"
 import { atomOffset, insertAtom, removeAtom, type InlineDraft } from "@/lib/inline-draft"
 import { afterImeSettles, imeOwnsKey } from "@/lib/ime"
@@ -97,12 +97,27 @@ function readDraft() {
   return { draft, caret }
 }
 
-function erase(id: string) {
+function selectedAtom(selection: RangeSelection, backward: boolean) {
+  const [start, end] = selection.isBackward()
+    ? [selection.focus, selection.anchor] : [selection.anchor, selection.focus]
+  const target = $getAdjacentNode(start, selection.isCollapsed() && backward)
+  if (!(target instanceof Atom)) return
+  // Ranges containing text belong to Lexical's ordinary replacement.
+  if (selection.isCollapsed() || $getAdjacentNode(end, true)?.is(target)) return target
+}
+
+function erase(id: string, replacement = "") {
   const { draft } = readDraft()
   const index = draft.quotes.findIndex(q => q.id === id)
   if (index < 0) return
+  // Treat replacement text as the prefix of the orphaned question.
+  const note = draft.quotes[index].note ?? ""
+  if (replacement) draft.quotes[index].note = replacement + note
   const next = removeAtom(draft, index)
-  writeDraft(next, index ? atomOffset(next, index) : draft.text.length)
+  const caret = replacement && (!index || (replacement + note).trim())
+    ? next.text.length - note.length
+    : index ? atomOffset(next, index) : draft.text.length
+  writeDraft(next, caret)
 }
 
 type Props = {
@@ -209,8 +224,13 @@ function Surface(props: Props) {
         if (!("clipboardData" in event) || !event.clipboardData) return false
         event.preventDefault()
         const selection = $getSelection()
-        if (!latest.current.attach?.(event.clipboardData) && $isRangeSelection(selection))
-          selection.insertRawText(event.clipboardData.getData("text/plain"))
+        if (latest.current.attach?.(event.clipboardData) || !$isRangeSelection(selection)) return true
+        const text = event.clipboardData.getData("text/plain")
+        const target = !selection.isCollapsed() && selectedAtom(selection, false)
+        if (target) {
+          $addUpdateTag(HISTORY_PUSH_TAG)
+          erase(target.id, text)
+        } else selection.insertRawText(text)
         return true
       }, COMMAND_PRIORITY_HIGH),
       ...[KEY_ARROW_LEFT_COMMAND, KEY_ARROW_RIGHT_COMMAND].map((command, direction) =>
@@ -229,12 +249,8 @@ function Surface(props: Props) {
         editor.registerCommand(command, event => {
           const selection = $getSelection()
           if (!$isRangeSelection(selection) || imeOwnsKey(event, composing.current)) return false
-          const [start, end] = selection.isBackward()
-            ? [selection.focus, selection.anchor] : [selection.anchor, selection.focus]
-          const target = $getAdjacentNode(start, selection.isCollapsed() && direction === 0)
-          if (!(target instanceof Atom)) return false
-          // A range containing any selected text belongs to Lexical's ordinary delete.
-          if (!selection.isCollapsed() && !$getAdjacentNode(end, true)?.is(target)) return false
+          const target = selectedAtom(selection, direction === 0)
+          if (!target) return false
           event.preventDefault()
           $addUpdateTag(HISTORY_PUSH_TAG)
           erase(target.id)

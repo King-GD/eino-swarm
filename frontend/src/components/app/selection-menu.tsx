@@ -40,11 +40,13 @@ type SelectionTranslation = { status: "loading" | "done" | "error"; text: string
 
 export function SelectionMenu({
   threadId,
+  addDisabled,
   onAdd,
   onAsk,
   onGraphCorrection,
 }: {
   threadId?: string
+  addDisabled?: boolean
   onAdd: (text: string) => void
   onAsk?: (text: string, source?: SelectedMessageRef) => void
   onGraphCorrection?: (source: GraphCorrectionSourceDraft) => void
@@ -298,12 +300,12 @@ export function SelectionMenu({
       aria-label={t("selection.menu")}
       className="fixed z-50 flex max-h-[calc(100vh-1rem)] w-max max-w-[calc(100vw-1rem)] flex-col overflow-auto overscroll-contain rounded-xl border border-border bg-popover p-0.5 text-popover-foreground shadow-md"
     >
-      <div className="flex shrink-0 whitespace-nowrap">
+      <div className="flex shrink-0 whitespace-nowrap" onMouseDown={event => event.preventDefault()}>
         <Button
           role="menuitem"
           variant="ghost"
           size="sm"
-          onMouseDown={(event) => event.preventDefault()}
+          disabled={addDisabled}
           onClick={() => choose(onAdd)}
         >
           <MessageSquarePlus />

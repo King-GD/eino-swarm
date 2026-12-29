@@ -84,6 +84,14 @@ test("insert three quotes, move an orphaned question and undo once", async ({ pa
   const sent = page.getByTestId("user-message").last()
   await expect(sent).toContainText("总要求“config/secret.key12312“" + source[1] + "另一问“C第三问")
   await waitForIdle(page)
+  const labels = sent.locator(".inline-quote-label")
+  await labels.first().focus()
+  await expect(page.getByRole("tooltip")).toHaveCount(0)
+  await page.keyboard.press("Tab")
+  await expect(labels.nth(1)).toBeFocused()
+  await expect(page.getByRole("tooltip")).toHaveText(source[1])
+  await page.keyboard.press("Tab")
+  await expect(page.getByRole("tooltip")).toHaveCount(0)
   await sent.hover()
   await page.getByRole("button", {name: "Edit message"}).last().click()
   const edit = page.getByTestId("user-message-editor").getByRole("textbox")
@@ -238,12 +246,32 @@ test("selected middle atom keeps questions separate in composer and history", as
   }
   const check = async (editor: typeof box) => {
     await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
-    await editor.getByTestId("inline-quote-pill").nth(1).evaluate(el => {
+    const selectB = () => editor.getByTestId("inline-quote-pill").nth(1).evaluate(async el => {
       const range = document.createRange()
       range.selectNode(el.closest("[data-lexical-decorator]")!)
       window.getSelection()!.removeAllRanges()
       window.getSelection()!.addRange(range)
+      // Let Lexical observe the DOM range before dispatching the synthetic paste.
+      await new Promise<void>(resolve => document.addEventListener("selectionchange", () => resolve(), { once: true }))
+      return window.getSelection()!.getRangeAt(0).cloneContents().textContent
     })
+    const paste = () => editor.evaluate(el => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData("text/plain", "X")
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }))
+    })
+    await editor.press("Control+End")
+    await paste()
+    await expect(editor).toHaveText("R“A×qA“B×qB“C×qCX")
+    await page.keyboard.press("ControlOrMeta+z")
+    await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
+    expect(await selectB()).toBe("“B×")
+    await paste()
+    await expect(editor).toHaveText("RXqB“A×qA“C×qC")
+    await expect(editor).toContainText("R XqB", { useInnerText: true })
+    await page.keyboard.press("ControlOrMeta+z")
+    await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
+    expect(await selectB()).toBe("“B×")
     await page.keyboard.press("Backspace")
     await expect(editor).toHaveText("RqB“A×qA“C×qC")
     await expect(editor).toContainText("R qB", { useInnerText: true })
@@ -299,8 +327,20 @@ test("a tall quote preview can be scrolled to its final line", async ({ page }) 
   const content = "line\n".repeat(100) + "END"
   await composer(page).evaluate((el, detail) => el.dispatchEvent(new CustomEvent("insert-quote", { detail })), content)
   const pill = composer(page).getByTestId("inline-quote-pill")
-  await pill.hover()
+  const label = pill.locator(".inline-quote-label")
   const tip = page.getByRole("tooltip")
+  await composer(page).focus()
+  await page.keyboard.press("Tab")
+  await expect(label).toBeFocused({ timeout: 2500 })
+  await expect(tip).toHaveText(content)
+  await page.keyboard.press("PageDown")
+  await expect.poll(() => tip.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await page.keyboard.press("End")
+  await expect.poll(() => tip.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1)
+  await page.keyboard.press("Escape")
+  await expect(tip).toHaveCount(0)
+  await expect(label).toBeFocused()
+  await pill.hover()
   await expect(tip).toHaveText(content)
   const rect = (await tip.boundingBox())!
   await page.mouse.move(rect.x + 12, rect.y + rect.height / 2, { steps: 10 })
@@ -367,4 +407,33 @@ test("a quotation with a workspace file preserves the full stored message", asyn
   await message.hover()
   await page.getByRole("button", { name: "Edit message" }).last().click()
   await expect(page.getByTestId("user-message-editor").getByRole("textbox")).toHaveValue(stored)
+})
+
+test("keeps selection during draft loading until Add to chat is available", async ({ page }) => {
+  await savedConversation(page)
+  await send(page, "quote source")
+  await waitForIdle(page)
+  await composer(page).fill("original draft")
+  await waitForDraftSaved(page)
+  let resume!: () => void
+  const gate = new Promise<void>(resolve => { resume = resolve })
+  await page.route("**/api/composer/drafts/thread%3A*", async route => {
+    await gate
+    await route.continue()
+  }, { times: 1 })
+  await reloadOpenConversation(page)
+  await expect(composer(page)).toBeDisabled()
+  await page.getByTestId("transcript").getByText("Request: quote source", { exact: true }).selectText({ timeout: 5000 })
+  const add = page.getByRole("menuitem", { name: "Add to chat" })
+  try {
+    await expect(add).toBeDisabled({ timeout: 2500 })
+    const rect = (await add.boundingBox())!
+    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("Request: quote source")
+  } finally {
+    resume()
+  }
+  await expect(add).toBeEnabled()
+  await add.click()
+  await expect(composer(page)).toHaveText("“Request: quote source×original draft")
 })
