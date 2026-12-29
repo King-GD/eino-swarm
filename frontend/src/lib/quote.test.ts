@@ -8,7 +8,6 @@ import {
   annotationLabel,
   appendQuote,
   composerDraftFromStored,
-  splitFileNotice,
   displayQuotedText,
   editQuote,
   editQuoteNote,
@@ -224,22 +223,4 @@ describe("parseQuotedMessage", () => {
   it("does not derive a body offset from a legacy quote excerpt", () => {
     expect(quotedBodyOffset(SELECTED_TEXT_LABEL + ":\n<user_request>\nalpha\n</user_request>\n\nalpha")).toBeUndefined()
   })
-})
-
-it("keeps legacy suffixes verbatim unless ordered event paths identify them", () => {
-  const quotes = [{ text: "A", note: "why" }]
-  const uploads = ["uploads/one name.txt", "uploads/two.bin"]
-  const fileNotice = "\n\nAttached files:\n- uploads/one name.txt\n- uploads/two.bin"
-  const body = "literal" + fileNotice
-  const wire = formatQuotedMessage(quotes, body)
-  const full = wire + fileNotice
-  expect(parseQuotedMessage(full, uploads)).toEqual({ quotes, body, fileNotice })
-  expect(displayQuotedText(full, uploads)).toBe(displayQuotedText(wire) + fileNotice)
-  expect(parseQuotedMessage(full)).toEqual({ quotes: [], body: full })
-  expect(parseQuotedMessage(full, [...uploads].reverse())).toEqual({ quotes: [], body: full })
-  expect(parseQuotedMessage(full + "\nother", uploads).body).toBe(full + "\nother")
-  expect(splitFileNotice(body)).toEqual({ body, fileNotice: "" })
-  expect(splitFileNotice(fileNotice.trim(), uploads).body).toBe("")
-  expect(splitFileNotice(body + fileNotice, uploads)).toEqual({ body, fileNotice })
-  expect(composerDraftFromStored(full)).toEqual({ quotes: [], body: full })
 })

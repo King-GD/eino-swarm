@@ -455,15 +455,7 @@ previous quotation remains, the removed quotation's question moves to the
 overall request. Undo restores both. Side chat keeps one quotation separately
 from its required question. Selecting another replaces only the quotation.
 
-When you edit a pending interruption, its uploaded files stay with the draft
-even if you remove all quotations. Undo restores the quotation and question.
-An older message without a recorded attachment link opens as complete text
-when its file list cannot be separated safely. Typing an example file list
-in your request never attaches a file.
-
-Dictation inserts text in the question where you started recording. If you
-switch conversations or delete that quotation during recognition, copy the
-transcript from the notification after checking it.
+Dictation inserts text in the question where you started recording.
 Each `<selected_text>` can carry an immediately following
 `<selected_text_note>` alongside any overall `<user_request>`.
 On paired phones, **Add to chat** keeps the original inline quote editor.

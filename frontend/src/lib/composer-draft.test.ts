@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { ComposerDraftSession, type ComposerDraftRecord, type ComposerDraftTransport } from "./composer-draft"
 import { ApiError } from "./api"
-import { formatQuotedMessage } from "./quote"
 import { composerDelivery } from "./composer-delivery"
 
 function fixture(key = "thread:a") {
@@ -26,21 +25,6 @@ function fixture(key = "thread:a") {
 }
 
 describe("Durable composer snapshots", () => {
-  it.each([true, false])("decodes only a marked legacy steer body with upload provenance %s", async linked => {
-    const f = fixture()
-    const body = "R\n\nAttached files:\n- uploads/one.txt"
-    const wire = formatQuotedMessage([{ text: "A", note: "q" }], body)
-    Object.assign(f.stored(), linked ? { text: wire, uploads: ["uploads/one.txt"], wire_body: true }
-      : { text: wire + "\n\nAttached files:\n- uploads/one.txt" })
-    const session = new ComposerDraftSession("thread:a", f.transport)
-    await session.load()
-    const { draft } = session.getSnapshot()
-    expect(draft.text).toBe(linked ? body : f.stored().text)
-    expect(draft.quotes).toHaveLength(linked ? 1 : 0)
-    expect(formatQuotedMessage(draft.quotes, draft.text)).toBe(f.stored().text)
-    expect(draft.wire_body).toBeUndefined()
-  })
-
   it("restores the empty unmarked composer after a suggested message could not be saved", async () => {
     const f = fixture()
     const session = new ComposerDraftSession("thread:a", f.transport)
@@ -367,25 +351,6 @@ describe("Durable composer snapshots", () => {
     await session.flush()
     expect(session.getSnapshot().draft.text).toBe("new input during delete")
     expect(f.stored().text).toBe("new input during delete")
-  })
-
-  it.each([true, false])("persists uploaded paths across reload when queued removal returns %s", async removed => {
-    const f = fixture()
-    const session = new ComposerDraftSession("thread:a", f.transport)
-    const save = f.transport.save
-    f.transport.save = (draft, files) => save(draft.from_steer_seq === 9 ? { ...draft, uploads: ["uploads/one.txt"] } : draft, files)
-    const raw = formatQuotedMessage([{ text: "A", note: "question" }], "request")
-    const imported = session.importQueuedDraft(raw, async () => removed, { steerSeq: 9 })
-    if (removed) await imported
-    else await expect(imported).rejects.toThrow("could not be removed")
-    const reopened = new ComposerDraftSession("thread:a", f.transport)
-    await reopened.load()
-    const { draft } = reopened.getSnapshot()
-    expect(draft.state).toBe(removed ? "editing" : "uncertain")
-    expect(draft.files).toEqual([])
-    expect(draft.text).toBe("request")
-    expect(draft.uploads).toEqual(["uploads/one.txt"])
-    expect(formatQuotedMessage(draft.quotes, draft.text)).toBe(raw)
   })
 
   it("binds the original steer even when its removal is uncertain", async () => {

@@ -3435,11 +3435,7 @@ Selecting transcript text, a sub-agent's log, or terminal text offers **Add to c
 pill is a snapshot of that range: a live stream's auto-follow scroll and the
 text-node replacements of a streaming markdown block used to dismiss it.
 Selecting also unpins follow (`zwai:quote-selection`) so the live edge does
-not yank the highlight. The server keeps ordered upload paths on the turn and
-the corresponding user or steering event. The event text retains its file
-list for older clients. A recalled draft inherits the event paths by thread
-and sequence. Local draft files retain their bytes and an optional upload
-receipt across a rejected delivery. The first quotation activates a Lexical plain-text
+not yank the highlight. The first quotation activates a Lexical plain-text
 editor with atomic inline selections. The durable draft keeps the text before
 the first quotation as its request, and each following segment as the
 preceding quotation's note. Removing a later quotation moves its question

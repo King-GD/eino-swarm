@@ -65,7 +65,7 @@ func (e *Engine) commitRewind(threadID string, fromSeq int64, edit *store.Rewind
 	if edit == nil {
 		marker, drop, err = e.store.TruncateFromEventSeq(threadID, fromSeq)
 	} else {
-		edit.UserEvent = store.Event{Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: edit.Turn.UserText, Images: edit.Message.Images, Uploads: edit.Turn.Uploads}
+		edit.UserEvent = store.Event{Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: edit.Turn.UserText, Images: edit.Message.Images}
 		marker, drop, err = e.store.ReplaceFromEventSeq(fromSeq, edit)
 	}
 	if err == nil {

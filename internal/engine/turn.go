@@ -370,7 +370,7 @@ func (e *Engine) steerInput(threadID string, in UserInput, interpretSlash bool) 
 	if !rt.running || rt.reg != reg || rt.turnID != turnID {
 		return ErrIdle
 	}
-	if err := e.persistSteer(threadID, turnID, msg, text, refs, uploadPaths(files)); err != nil {
+	if err := e.persistSteer(threadID, turnID, msg, text, refs); err != nil {
 		return err
 	}
 	if !reg.SteerManagerMessage(msg) {
@@ -464,7 +464,7 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 					Kind: KindScheduleFired, AgentID: swarm.DefaultManagerID, Text: scheduleFiredNotice})
 			} else if strings.TrimSpace(turn.UserText) != "" || len(images) > 0 {
 				e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
-					Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: turn.UserText, Images: images, Uploads: turn.Uploads})
+					Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: turn.UserText, Images: images})
 			}
 		}
 		if turn.GraphReplayMode == "" {
@@ -486,7 +486,7 @@ func (rt *runtime) run(ctx context.Context, cancel context.CancelFunc, idle chan
 			Kind: KindScheduleFired, AgentID: swarm.DefaultManagerID, Text: scheduleFiredNotice})
 	} else if !rt.recordingPlanImplement() && !turn.UserEventStored {
 		e.record(store.Event{ThreadID: rt.threadID, TurnID: turn.ID,
-			Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: turn.UserText, Images: images, Uploads: turn.Uploads})
+			Kind: KindUser, AgentID: swarm.DefaultManagerID, Text: turn.UserText, Images: images})
 	}
 
 	acc := newAccumulator(e, rt.threadID, turn.ID, e.cfg.SwarmSnapshot().DeltaCoalesce())

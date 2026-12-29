@@ -15,7 +15,7 @@ export function ComposerDraftStatus({ session, snapshot, disabled = false, requi
   const uncertain = snapshot.draft.state === "uncertain"
   const showPlanning = requiresPlanning && snapshot.draft.state === "editing" && !snapshot.error && !snapshot.conflict
   if (!snapshot.error && !snapshot.conflict && !uncertain && !showPlanning) return null
-  const hasDraft = Boolean(snapshot.draft.planning_only || snapshot.draft.text || snapshot.draft.uploads?.length || snapshot.draft.quotes.length || snapshot.draft.files.length)
+  const hasDraft = Boolean(snapshot.draft.planning_only || snapshot.draft.text || snapshot.draft.quotes.length || snapshot.draft.files.length)
   return <div data-testid="composer-draft-status" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-muted-foreground" aria-live="polite">
     <p role="alert">
       {uncertain ? t("draft.uncertain") : snapshot.conflict ? t("draft.conflict") : showPlanning ? t("draft.planningOnly") : t("draft.failed")}

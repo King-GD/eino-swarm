@@ -40,7 +40,7 @@ export function UserMessage({
   onResend?: (text: string, seq: number, removeImageIds?: string[]) => void
 }) {
   const t = useT()
-  const quoted = parseQuotedMessage(block.text, block.uploads)
+  const quoted = parseQuotedMessage(block.text)
 
   return (
     <div className="mb-2 mt-6 flex w-full min-w-0 justify-end first:mt-0" data-turn-nav={block.turnId}>
@@ -64,7 +64,6 @@ export function UserMessage({
                     graphEvidenceBody(node, start === undefined ? undefined : threadId, block, start === undefined ? undefined : { text: quoted.body, start })
                   }} className="md inline-request wrap-anywhere [&_p]:whitespace-pre-wrap"><MemoMarkdown text={quoted.body} /></div> : null}
                   <SentQuotes quotes={quoted.quotes} />
-                  {quoted.fileNotice && <div className="whitespace-pre-wrap wrap-anywhere">{quoted.fileNotice.trim()}</div>}
                 </div>
               </div>
             ) : (
@@ -74,7 +73,7 @@ export function UserMessage({
               </div>
             )}
             <MessageMeta at={block.at} timeTestId="user-message-time" timeFirst>
-              {block.text ? <CopyButton text={displayQuotedText(block.text, block.uploads)} aria-label={t("transcript.copyMessage")} size="icon-2xs" className="text-muted-foreground" /> : null}
+              {block.text ? <CopyButton text={displayQuotedText(block.text)} aria-label={t("transcript.copyMessage")} size="icon-2xs" className="text-muted-foreground" /> : null}
               {onBeginEdit && block.seq > 0 ? <Button type="button" variant="ghost" size="icon-2xs" aria-label={t("transcript.editMessage")} title={t("transcript.editMessage")} className="text-muted-foreground" onClick={onBeginEdit}><Pencil className="size-3" /></Button> : null}
             </MessageMeta>
           </>

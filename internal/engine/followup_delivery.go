@@ -167,7 +167,7 @@ func (e *Engine) deliverSteer(threadID, expectedTurn, followupID string, in User
 			return DeliveryReceipt{}, err
 		}
 	}
-	event := store.Event{ThreadID: threadID, TurnID: expectedTurn, AgentID: swarm.DefaultManagerID, Role: "human", Kind: KindSteer, Text: text, Images: refs, Uploads: uploadPaths(files)}
+	event := store.Event{ThreadID: threadID, TurnID: expectedTurn, AgentID: swarm.DefaultManagerID, Role: "human", Kind: KindSteer, Text: text, Images: refs}
 	// Share the record lock with ordinary live events so a model request
 	// consuming this input cannot publish before the durable steer receipt.
 	e.recordMu.Lock()

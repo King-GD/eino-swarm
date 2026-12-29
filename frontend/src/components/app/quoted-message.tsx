@@ -11,24 +11,22 @@ export function SentQuotes({ quotes }: { quotes: QuotedItem[] }) {
 
 export function QuotedMessageBody({
   text,
-  uploads,
   className,
   align = "left",
   reveal,
 }: {
   text: string
-  uploads?: string[]
   className?: string
   align?: "left" | "right"
   reveal?: boolean
 }) {
-  const parsed = parseQuotedMessage(text, uploads)
+  const parsed = parseQuotedMessage(text)
   const body = parsed.body ? (
     <div className={cn("md wrap-anywhere [&_p]:whitespace-pre-wrap", !parsed.quotes.length && className)}>
       <MemoMarkdown text={parsed.body} />
     </div>
   ) : null
-  if (!parsed.quotes.length && !parsed.fileNotice) return body
+  if (!parsed.quotes.length) return body
   return (
     <div
       className={cn(
@@ -39,7 +37,6 @@ export function QuotedMessageBody({
     >
       {body}
       <div data-reveal-quotes={reveal} className="min-w-0 max-w-full"><SentQuotes quotes={parsed.quotes} /></div>
-      {parsed.fileNotice && <div className="whitespace-pre-wrap wrap-anywhere">{parsed.fileNotice.trim()}</div>}
     </div>
   )
 }

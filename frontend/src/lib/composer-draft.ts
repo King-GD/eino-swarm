@@ -11,7 +11,6 @@ export interface ComposerDraftFile {
   mime: string
   kind: "file" | "image"
   size: number
-  uploaded?: string
   last_modified: number
 }
 export interface ComposerSelection {
@@ -24,8 +23,6 @@ export interface ComposerDraftRecord {
   revision: number
   text: string
   quotes: Quote[]
-  uploads?: string[]
-  wire_body?: boolean
   files: ComposerDraftFile[]
   selection?: ComposerSelection
   state: ComposerDraftState
@@ -44,8 +41,6 @@ export function draftFile(file: File, kind: ComposerDraftFile["kind"]): LocalDra
 
 export interface LocalComposerDraft extends Omit<ComposerDraftRecord, "files"> { files: LocalDraftFile[] }
 export interface ComposerDraftSnapshot {
-  // A restored snapshot can deliberately repeat the last sent text.
-  restoredAt?: number
   draft: LocalComposerDraft
   loaded: boolean
   loading: boolean
@@ -59,7 +54,7 @@ type DraftFollowup = { id: string; seq: number }
 export interface ComposerDraftTransport {
   load: (key: string) => Promise<ComposerDraftRecord>
   file: (key: string, id: string) => Promise<Blob>
-  save: (record: ComposerDraftRecord & { from_followup?: DraftFollowup; from_steer_seq?: number; replace_draft?: boolean }, files: Map<string, File>) => Promise<ComposerDraftRecord>
+  save: (record: ComposerDraftRecord & { from_followup?: DraftFollowup; from_steer_seq?: number }, files: Map<string, File>) => Promise<ComposerDraftRecord>
   clear: (key: string, revision: number) => Promise<ComposerDraftRecord>
 }
 export interface DraftSend { revision: number; generation: number }
@@ -99,7 +94,6 @@ export class ComposerDraftSession {
   private listeners = new Set<() => void>()
   private generation = 0
   private savedGeneration = 0
-  private replaceRevision?: number
   private persisted = new Set<string>()
   private loading?: Promise<void>
   private writing?: Promise<void>
@@ -170,12 +164,6 @@ export class ComposerDraftSession {
 
   private async readStored(): Promise<LocalComposerDraft> {
     const stored = await this.client.load(this.key)
-    if (stored.wire_body && stored.uploads?.length && !stored.quotes.length) {
-      const { body, quotes } = composerDraftFromStored(stored.text)
-      stored.text = body
-      stored.quotes = quotes
-      delete stored.wire_body
-    }
     const files: LocalDraftFile[] = []
     try {
       for (const meta of stored.files) {
@@ -245,16 +233,13 @@ export class ComposerDraftSession {
             const ready = await this.retainBytes(file)
             files.set(file.id, new File([ready], draftPartName(ready.name), { type: ready.type, lastModified: ready.lastModified }))
           }
-          const record = recordOf(draft)
-          const replacing = draft.revision === this.replaceRevision
-          const saved = await this.client.save(replacing ? { ...record, replace_draft: true } : record, files)
-          this.replaceRevision = undefined
+          const saved = await this.client.save(recordOf(draft), files)
           this.savedGeneration = generation
           this.persisted = new Set(draft.files.map((file) => file.id))
           // A newer server revision can narrow an older editor's request.
           const local = this.snapshot.draft
           this.publish({
-            draft: { ...local, revision: saved.revision, uploads: saved.uploads, ...(saved.planning_only ? { planning_only: true } : {}) },
+            draft: { ...local, revision: saved.revision, ...(saved.planning_only ? { planning_only: true } : {}) },
             saved: this.savedGeneration === this.generation,
           })
         }
@@ -296,7 +281,7 @@ export class ComposerDraftSession {
       throw new Error("Check the conversation before retrying this draft.")
     }
     const cur = this.snapshot.draft
-    if (cur.planning_only || cur.uploads?.length || !emptyPredictionDraft(cur.text, cur.quotes.length, cur.files.length)) {
+    if (cur.planning_only || !emptyPredictionDraft(cur.text, cur.quotes.length, cur.files.length)) {
       throw new Error("Send or clear the current draft before using a suggestion.")
     }
     const prevGeneration = this.generation
@@ -330,7 +315,7 @@ export class ComposerDraftSession {
         await this.flush()
         await target.load()
         const existing = target.getSnapshot().draft
-        if (existing.text || existing.quotes.length || existing.uploads?.length || existing.files.length) throw new Error("The destination already has a draft. The original draft was kept.")
+        if (existing.text || existing.quotes.length || existing.files.length) throw new Error("The destination already has a draft. The original draft was kept.")
         const source = this.snapshot.draft
         target.update({ text: source.text, quotes: source.quotes, files: source.files.map((file) => ({
           ...file, previewUrl: file.kind === "image" ? URL.createObjectURL?.(file.file) : undefined,
@@ -341,22 +326,6 @@ export class ComposerDraftSession {
       } finally { releaseTarget() }
     })
   }
-  // Bind successful uploads to the original immutable files before delivery.
-  async recordUploads(sent: DraftSend, paths: string[]): Promise<DraftSend> {
-    const { draft } = this.snapshot
-    if (draft.state !== "sending" || draft.revision !== sent.revision || this.generation !== sent.generation)
-      throw new Error("The draft changed during upload.")
-    let index = 0
-    const files = draft.files.map(file => file.kind === "file" && !file.uploaded
-      ? { ...file, uploaded: paths[index++] } : file)
-    if (index !== paths.length || paths.some(path => !path)) throw new Error("Incomplete upload.")
-    this.update({ files })
-    const generation = this.generation
-    await this.flush()
-    if (generation !== this.generation) throw new Error("The draft changed during upload.")
-    return { revision: this.snapshot.draft.revision, generation }
-  }
-
   async markUncertain() { return this.using(async () => { this.update({ state: "uncertain" }); await this.flush() }) }
   // A definite pre-admission refusal can reopen only its own in-flight
   // draft. A late response cannot acknowledge or unlock a later send.
@@ -374,7 +343,7 @@ export class ComposerDraftSession {
       await this.load()
       await this.flush()
       const current = this.snapshot.draft
-      if (current.text || current.quotes.length || current.uploads?.length || current.files.length) throw new Error("Send or delete the current draft before editing a queued message. The queue was kept.")
+      if (current.text || current.quotes.length || current.files.length) throw new Error("Send or delete the current draft before editing a queued message. The queue was kept.")
       this.publish({ busy: true, saved: false, error: undefined })
       try {
         const parsed = composerDraftFromStored(raw)
@@ -390,7 +359,7 @@ export class ComposerDraftSession {
         this.generation++
         this.savedGeneration = this.generation
         this.persisted.clear()
-        this.publish({ draft: { ...saved, files: [] }, saved: true, restoredAt: this.generation })
+        this.publish({ draft: { ...saved, files: [] }, saved: true })
         if (!removed) {
           await this.markUncertain()
           throw removalError ?? new Error("The draft was saved, but the queued message could not be removed. Check the queue before sending this copy.")
@@ -409,8 +378,7 @@ export class ComposerDraftSession {
         this.generation++
         this.savedGeneration = this.generation
         this.persisted = new Set(stored.files.map((file) => file.id))
-        this.replaceRevision = undefined
-        this.publish({ draft: stored, saved: true, error: undefined, conflict: false, restoredAt: this.generation })
+        this.publish({ draft: stored, saved: true, error: undefined, conflict: false })
       } catch (error) { this.publish({ error: errorMessage(error) }); throw error }
     })
   }
@@ -419,9 +387,8 @@ export class ComposerDraftSession {
       try {
         const stored = await this.client.load(this.key)
         this.persisted = new Set(stored.files.map((file) => file.id))
-        this.replaceRevision = stored.revision
+        this.publish({ draft: { ...this.snapshot.draft, revision: stored.revision }, conflict: false })
         this.generation++
-        this.publish({ draft: { ...this.snapshot.draft, revision: stored.revision }, conflict: false, restoredAt: this.generation })
         await this.flush()
       } catch (error) { this.publish({ error: errorMessage(error) }); throw error }
     })

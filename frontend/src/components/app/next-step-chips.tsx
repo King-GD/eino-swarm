@@ -96,7 +96,7 @@ export function NextStepChips({ turnId }: { turnId: string }) {
     (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"),
   )
   const hasExistingDraft = Boolean(
-    draft && (draft.planning_only || draft.uploads?.length || !emptyPredictionDraft(draft.text, draft.quotes.length, draft.files.length)),
+    draft && (draft.planning_only || !emptyPredictionDraft(draft.text, draft.quotes.length, draft.files.length)),
   )
 
   const deliver = async (item: string) => {

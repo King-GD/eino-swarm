@@ -47,7 +47,6 @@ export function useComposerSpeech(input: {
   const controller = useRef<AbortController | undefined>(undefined)
   const captureInline = useRef<(() => (spoken: string) => boolean) | null>(null)
   const captured = useRef<{ original: string; caret: number; insert?: (text: string) => boolean }>({ original: "", caret: 0 })
-  const recognizing = useRef<AbortController | undefined>(undefined)
   const retryBlob = useRef<Blob | undefined>(undefined)
   const cancel = useCallback(() => {
     controller.current?.abort()
@@ -73,15 +72,7 @@ export function useComposerSpeech(input: {
     }
   }, [input.scope, busy])
 
-  useEffect(() => {
-    cancel()
-    return () => {
-      // A pending transcript may finish after navigation. Detach its editor,
-      // but keep the result available for manual review. Explicit cancel aborts.
-      if (controller.current && recognizing.current === controller.current) controller.current = undefined
-      cancel()
-    }
-  }, [input.scope, threadId, providerId, signature, ready, cancel])
+  useEffect(() => { cancel(); return cancel }, [input.scope, threadId, providerId, signature, ready, cancel])
   useEffect(() => {
     if (state === "idle") return
     const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel() } }
@@ -96,14 +87,11 @@ export function useComposerSpeech(input: {
     retryBlob.current = blob
     setState("transcribing")
     try {
-      recognizing.current = owner
       const spoken = await transcribeSpeech(blob, owner.signal, conversation)
-      if (owner.signal.aborted) return
-      const review = () => toastError(spoken, { title: t("speech.review") })
-      if (controller.current !== owner || latest.current.scope !== input.scope) { review(); return }
+      if (owner.signal.aborted || controller.current !== owner) return
       const insert = captured.current.insert
-      if (insert || !latest.current.textarea.current) {
-        if (!insert?.(spoken)) review()
+      if (insert) {
+        if (!insert(spoken)) toastError(spoken, { title: t("speech.review") })
         retryBlob.current = undefined
         setState("idle")
         return

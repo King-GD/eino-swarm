@@ -16,12 +16,12 @@ import (
 
 // persistSteer records the timeline row before the UI can retract it, tags
 // the inbox message with that seq, and stores the model-visible copy.
-func (e *Engine) persistSteer(threadID, turnID string, msg *schema.Message, text string, refs []store.ImageRef, uploads []string) error {
+func (e *Engine) persistSteer(threadID, turnID string, msg *schema.Message, text string, refs []store.ImageRef) error {
 	withMessageSource(msg, store.MessageSourceHuman)
 	ev := store.Event{
 		ThreadID: threadID, TurnID: turnID,
 		Kind: KindSteer, AgentID: swarm.DefaultManagerID, Text: text,
-		Images: refs, Uploads: uploads,
+		Images: refs,
 	}
 	e.recordMu.Lock()
 	defer e.recordMu.Unlock()

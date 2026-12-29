@@ -70,7 +70,7 @@ import {
 } from "@/lib/paste-image"
 import { lastFailedTurnError } from "@/lib/transcript"
 import type { GoalVerificationProgress } from "@/lib/goal-verification-progress"
-import { formatQuotedMessage, uploadNotice, type Quote } from "@/lib/quote"
+import { formatQuotedMessage, type Quote } from "@/lib/quote"
 import type { Attachment, Followup, ModelInfo, UsageSnapshot } from "@/lib/types"
 import { windowForSelection } from "@/lib/usage"
 import { displayedModel } from "@/lib/models"
@@ -232,17 +232,14 @@ export function Composer({
   const durable = useComposerDraft(draftKey)
   const [localText, setLocalText] = useState("")
   const [localFiles, setLocalFiles] = useState<LocalDraftFile[]>([])
-  const stored = durable.snapshot?.draft
-  const text = stored?.text ?? localText
-  const uploads = stored?.uploads ?? []
-  const fileNotice = uploadNotice(uploads)
+  const text = durable.snapshot?.draft.text ?? localText
   const attachments = durable.snapshot?.draft.files ?? localFiles
   const pending = attachments.filter((file) => file.kind === "file").map((file) => file.file)
   const pasted = attachments.filter((file) => file.kind === "image").map((file) => ({
     id: file.id, name: file.name, mime: file.mime, file: file.file, previewUrl: file.previewUrl || "",
   }))
   const setText = (next: SetStateAction<string>) => durable.session
-    ? durable.session.update({ text: (typeof next === "function" ? next(text) : next) }) : setLocalText(next)
+    ? durable.session.update({ text: typeof next === "function" ? next(text) : next }) : setLocalText(next)
   const addAttachments = (files: File[], workspaceOnly = false) => {
     if (durable.session) {
       if (workspaceOnly) durable.session.addFiles(files, "file")
@@ -278,7 +275,7 @@ export function Composer({
   // live.
   const suggestion =
     predictionsOn && !running && !awaitingAnswer && !disabled &&
-    emptyPredictionDraft(text, quoted.length, uploads.length + pending.length + pasted.length) &&
+    emptyPredictionDraft(text, quoted.length, pending.length + pasted.length) &&
     prediction && prediction.turnId !== dismissedPredictionTurn
       ? prediction
       : undefined
@@ -307,8 +304,8 @@ export function Composer({
   pastedRef.current = pasted
   // CJK IMEs write the committed string back after we clear the box.
   // Swallow that echo so a leftover Enter cannot queue the live turn.
+  // A paste is the user putting text back; it is not that echo.
   const echoRef = useRef("")
-  useLayoutEffect(() => { echoRef.current = "" }, [draftKey, durable.snapshot?.restoredAt])
   const pastedOverEcho = useRef(false)
   // Recovery waits until after this task. A microtask runs before the
   // browser inserts, so it used to write the paste and then the browser
@@ -424,7 +421,7 @@ export function Composer({
   // empty box is still a submit; whitespace and a half-typed /goal are not.
   const submittable = composerDraftSubmittable({
     text,
-    attachmentCount: pending.length + uploads.length,
+    attachmentCount: pending.length,
     quoteCount: quoted.length,
     imageCount: pasted.length,
     slashOpen,
@@ -529,7 +526,7 @@ export function Composer({
       return
     }
     if (slash?.id === "ocr") {
-      if (uploads.length || !attachments.length || attachments.length > MAX_PASTE_IMAGES || pending.some(file => !isPasteImage(file)) || quoted.length) {
+      if (!attachments.length || attachments.length > MAX_PASTE_IMAGES || pending.some(file => !isPasteImage(file)) || quoted.length) {
         setSlashRejected("ocr")
         return
       }
@@ -540,14 +537,14 @@ export function Composer({
         return
       }
       if (!slash.arg) return
-      if (uploads.length || pending.length || pasted.length || quoted.length) {
+      if (pending.length || pasted.length || quoted.length) {
         setSlashRejected("attachments")
         return
       }
     }
     if (unavailableEffort && !(slash?.id === "ocr" && !slash.arg) && !waitingForAnswer && (mode === "queue" || !activeTurnId)) return
     const payload = formatQuotedMessage(quoted, text)
-    if (!payload && !uploads.length && pending.length === 0 && pasted.length === 0) return
+    if (!payload && pending.length === 0 && pasted.length === 0) return
     if (echoRef.current && payload.trim() === echoRef.current) return
     submittingRef.current = true
     setSubmitting(true)
@@ -590,12 +587,9 @@ export function Composer({
           setUploading(true)
           uploaded = (await (threadId ? onUpload(uploadList, threadId) : onUpload(uploadList))) ?? []
           if (uploaded.length !== uploadList.length) throw new Error("The attachments were not completely uploaded. The draft was kept.")
-          if (session && receipt) receipt = await session.recordUploads(receipt, uploaded.map(a => a.rel_path))
         }
         const images = imageList.length > 0 ? await toSendImages(imageList) : undefined
-        const files = uploads.concat(session
-          ? session.getSnapshot().draft.files.flatMap(f => f.uploaded ? [f.uploaded] : [])
-          : uploaded.map(a => a.rel_path))
+        const files = uploaded.map((a) => a.rel_path).filter(Boolean)
         const result = onSend(payload, images, {
           ...delivery.options,
           deliveryMode: mode, expectedTurnId: mode === "queue" ? undefined : activeTurnId,
@@ -746,7 +740,6 @@ export function Composer({
             }
           >
           {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread || restoring} requiresPlanning={requiresPlanning} onReturnToPlanning={onSetPlan && (() => void onSetPlan(""))} /> : null}
-          {fileNotice && <div className="px-4 whitespace-pre-wrap wrap-anywhere">{fileNotice.trim()}</div>}
           {slashRejected ? (
             <p role="alert" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-destructive">
               {slashRejected === "ocr" ? ocrLabel(t.locale, "ocr_images_required") : t(slashRejected === "side" ? "sideChat.openUnavailable" : "draft.slashTextOnly")}

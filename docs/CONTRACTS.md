@@ -320,11 +320,6 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-033 Composer drafts are durable versioned snapshots
 
-- PC 主聊的正文、引用和原始文件分别保存。服务端按会话校验上传路径，按顺序写入本轮和用户消息或插话事件的 `uploads`。撤回插话时按会话与事件序号取关联，草稿保存后才请求撤回。新文件上传成功后，原始字节保留，草稿文件的 `uploaded` 记录本次上传回执，重试复用该路径。拒绝或未确认时保留草稿，已确认后按版本清除。事件正文仍含引擎生成的文件清单。只有事件关联与尾部清单完全一致时才分离展示，缺少来源的旧文本原样保留。证据见 `internal/store/draft_followup_test.go`、`internal/store/composer_draft_test.go`、`frontend/e2e/quotes.spec.ts`。
-- 冲突时选择保存当前输入按最新版本号整体替换草稿。当前输入没有关联时清除已存版本的关联，有关联时须与已存有序路径完全一致。普通续编保留原关联。明确撤回插话或选用已存版本后，即使正文与刚发出的消息相同，也能再次发送。证据见 `frontend/e2e/quotes.spec.ts` 和 `internal/store/draft_followup_test.go`。
-- 主聊草稿 GET/PUT 以 `X-Draft-Uploads: separate` 请求独立附件。旧客户端只看到按该版本关联生成的一份清单。只有同会话同版本、发送中且正文与旧版展示相符时，服务端才将旧版发送还原为正文和已上传路径。旧版编辑破坏自动清单且无法确定边界时返回冲突，保留已存版本。无关联的清单始终是正文。核验见 `internal/store/draft_followup_test.go` 与 `frontend/src/lib/composer-draft.test.ts`。
-- 行内追问和普通输入框内正反选同一段文字时，听写均在选区起点插入，保留原字。行内编辑时，听写绑定启动时的会话、引用标识和段内位置。识别结果返回时若已换会话、删除目标或改动目标段，保留结果供确认，不写入其他段落。附件和保存回执不进入编辑器撤销记录。证据见 `frontend/e2e/speech.spec.ts`。
-
 - 规划中的送出标记同时持久化 `planning_only`。明确拒绝后可继续编辑，丢失回执仍须先核对对话。重开、临时清空输入和旧窗口的保存均保留限制。客户端须在上传和投递前检查，退出规划后可返回规划或单独删除草稿。只有版本匹配的 DELETE 才能一起清除限制，服务端投递入口另行检查模式。证据见 `frontend/e2e/planning-draft.spec.ts`、`internal/store/composer_draft_test.go`、`internal/server/composer_draft_test.go` 和 `models/desktop/ComposerDraft.tla`。旧版本未记录的限制无法还原。
 
 - 从项目会话切换到新草稿时，原生恢复通知只指向这次选中的草稿。离开项目进入首页时，记忆面板对应共享技能库。

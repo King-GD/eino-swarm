@@ -6,8 +6,6 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { useApp } from "@/store/app"
 import type { Meta } from "@/lib/types"
 import { defaultSpeechSettings, type SpeechSnapshot } from "@/lib/speech-types"
-import { speechEn } from "@/lib/messages-speech"
-import { resetToasts, useToasts } from "@/store/toasts"
 import * as media from "@/lib/speech-media"
 import * as speechAPI from "@/lib/speech-api"
 import * as drafts from "@/lib/use-composer-draft"
@@ -25,7 +23,7 @@ function enabled() {
   act(() => useApp.setState({ meta: { speech: snapshot() } as Meta }))
   vi.spyOn(media, "speechRecordingSupported").mockReturnValue(true)
 }
-afterEach(() => { resetToasts(); media.speechPlayback.stop(); vi.restoreAllMocks() })
+afterEach(() => { media.speechPlayback.stop(); vi.restoreAllMocks() })
 
 describe("Composer speech", () => {
   it("hides unconfigured input and keeps the input and reading switches independent", () => {
@@ -74,7 +72,7 @@ describe("Composer speech", () => {
     expect(stop).toHaveBeenCalledOnce()
   })
 
-  it("retains a late transcript for review without inserting it after navigation", async () => {
+  it("cancels the old draft's request and ignores its late result after navigation", async () => {
     enabled()
     vi.spyOn(drafts, "useComposerDraft").mockReturnValue({ session: undefined, snapshot: undefined })
     vi.spyOn(media, "startSpeechRecording").mockResolvedValue({ stop: async () => new Blob(["audio"], { type: "audio/wav" }), cancel: vi.fn() })
@@ -87,12 +85,9 @@ describe("Composer speech", () => {
     await waitFor(() => expect(signal).toBeDefined())
     view.rerender(element({ draftKey: "thread:second" }))
     fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "second draft" } })
-    expect(signal.aborted).toBe(false)
+    expect(signal.aborted).toBe(true)
     await act(async () => { resolve("late words") })
     expect(screen.getByTestId("composer-input")).toHaveValue("second draft")
-    expect(useToasts.getState().toasts).toContainEqual(expect.objectContaining({
-      title: speechEn["speech.review"], message: "late words",
-    }))
   })
 
   it("uses Escape to discard recording without calling ASR", async () => {

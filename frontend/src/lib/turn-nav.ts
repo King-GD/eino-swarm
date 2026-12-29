@@ -32,7 +32,7 @@ export function turnNavItems(blocks: Block[]): TurnNavItem[] {
     if (b.kind !== "user") continue
     const text = b.text.trim()
     if (!text) continue
-    items.push({ id: b.turnId, text: plainUserText(b.text, b.uploads) })
+    items.push({ id: b.turnId, text: plainUserText(b.text) })
   }
   return items
 }
@@ -40,7 +40,6 @@ export function turnNavItems(blocks: Block[]): TurnNavItem[] {
 type TurnNavSource = {
   id: string
   user_text: string
-  uploads?: string[]
   goal_continue?: boolean
   schedule_continue?: boolean
 }
@@ -53,7 +52,7 @@ export function turnNavItemsFromTurns(turns: TurnNavSource[]): TurnNavItem[] {
   const items: TurnNavItem[] = []
   for (const t of turns) {
     if (!isHumanNavTurn(t)) continue
-    items.push({ id: t.id, text: plainUserText(t.user_text, t.uploads) })
+    items.push({ id: t.id, text: plainUserText(t.user_text) })
   }
   return items
 }

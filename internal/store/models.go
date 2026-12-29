@@ -187,15 +187,14 @@ type Turn struct {
 	// ProjectID freezes the workspace/evidence owner used by tagged workers.
 	// Keep the SQL column nullable and without a default so legacy writers
 	// omitting it can be distinguished from turns recording no project.
-	ProjectID string   `gorm:"size:64" json:"project_id,omitempty"`
-	ID        string   `gorm:"primaryKey;size:64" json:"id"`
-	ThreadID  string   `gorm:"index;index:idx_turn_thread_seq,priority:1;size:64" json:"thread_id"`
-	Seq       int64    `gorm:"index:idx_turn_thread_seq,priority:2" json:"seq"`
-	Status    string   `gorm:"size:32" json:"status"`
-	Uploads   []string `gorm:"serializer:json" json:"uploads,omitempty"`
-	UserText  string   `json:"user_text"`
-	Final     string   `json:"final"`
-	Error     string   `json:"error,omitempty"`
+	ProjectID string `gorm:"size:64" json:"project_id,omitempty"`
+	ID        string `gorm:"primaryKey;size:64" json:"id"`
+	ThreadID  string `gorm:"index;index:idx_turn_thread_seq,priority:1;size:64" json:"thread_id"`
+	Seq       int64  `gorm:"index:idx_turn_thread_seq,priority:2" json:"seq"`
+	Status    string `gorm:"size:32" json:"status"`
+	UserText  string `json:"user_text"`
+	Final     string `json:"final"`
+	Error     string `json:"error,omitempty"`
 	// Edits and retries reuse an already stored user event.
 	UserEventStored bool   `gorm:"-" json:"-"`
 	ProviderID      string `gorm:"size:64" json:"provider_id"`
@@ -301,7 +300,6 @@ type Event struct {
 	// segment and every legacy row; later batches increment it.
 	ReasoningSegment int        `json:"reasoning_segment,omitempty"`
 	Err              string     `json:"err,omitempty"`
-	Uploads          []string   `gorm:"serializer:json" json:"uploads,omitempty"`
 	Images           []ImageRef `gorm:"serializer:json" json:"images,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 	// RewindTurns identifies removed turns with events before the rewind cut.

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { formatQuotedMessage } from "../src/lib/quote-wire"
 import { liveWorkFold } from "./composer-plate"
-import { freshConversation as savedConversation, selectConversation, readEarlierTranscript, reloadOpenConversation, waitForDraftSaved } from "./session"
+import { freshConversation as savedConversation, readEarlierTranscript, reloadOpenConversation, waitForDraftSaved } from "./session"
 
 async function freshConversation(page: Page) {
   await page.goto("/")
@@ -294,126 +294,6 @@ test("slash keyboard after last quote removal", async ({ page }) => {
   await expect(box).toHaveText(command + " arg")
 })
 
-test("quoted steer retains uploaded path after retraction and editing", async ({ page, request }) => {
-  const { settings } = await (await request.get("/api/settings")).json()
-  const mode = settings.ui?.transcript_mode ?? "user"
-  const setMode = async (transcript_mode: string) => {
-    expect((await request.put("/api/settings", { data: { ui: { transcript_mode } } })).ok()).toBeTruthy()
-  }
-  await setMode("developer")
-  try {
-    await editQuotedSteer(page)
-  } finally {
-    await setMode(mode)
-  }
-})
-
-async function editQuotedSteer(page: Page) {
-  await savedConversation(page)
-  await send(page, "Look at this from two angles and merge the findings")
-  const box = composer(page)
-  await insertQuote(page, "context")
-  await page.keyboard.insertText("question")
-  await page.getByTestId("file-input").setInputFiles({ name:"one.txt", mimeType:"text/plain", buffer:Buffer.from("sample") })
-  await expect(page.getByText(/Waiting for/)).toBeVisible({ timeout:30000 })
-  await box.press("ControlOrMeta+Enter")
-  const queued = page.getByTestId("queued-steers")
-  await expect(queued).toContainText("uploads/one.txt")
-  await queued.getByTestId("queued-steer-edit").click()
-  await expect(queued).toHaveCount(0)
-  await expect(box).toBeFocused()
-  await page.keyboard.type(" edited")
-  await expect(box).toContainText("question edited")
-  const shell = page.locator("[data-composer-box]")
-  const saved = () => storedDraft(page)
-  await box.press("Control+Home")
-  await box.press("ArrowRight")
-  await box.press("Backspace")
-  await expect(box).toHaveText("question edited")
-  await expect(shell).toContainText("uploads/one.txt")
-  await expect.poll(saved).toMatchObject({ text: "question edited", quotes: [], uploads: ["uploads/one.txt"] })
-  await page.keyboard.press("ControlOrMeta+z")
-  await expect(box.getByTestId("inline-quote-pill")).toHaveCount(1)
-  const original = { text: "", quotes: [expect.objectContaining({ text: "context", note: "question edited" })], uploads: ["uploads/one.txt"] }
-  await expect.poll(saved).toMatchObject(original)
-  await page.getByTestId("file-input").setInputFiles({ name: "two.txt", mimeType: "text/plain", buffer: Buffer.from("second") })
-  const wire = formatQuotedMessage([{ text: "context", note: "question edited" }], "")
-  const files = ["uploads/one.txt", "uploads/two.txt"]
-  await page.route("**/deliver", route => route.fulfill({ status: 400, json: { error: "fixture refusal" } }), { times: 1 })
-  for (const refused of [true, false]) {
-    const sendAgain = page.waitForResponse(r => r.url().endsWith("/deliver") && r.request().method() === "POST")
-    await box.press("Enter")
-    const result = await sendAgain
-    expect(result.ok()).toBe(!refused)
-    expect(result.request().postDataJSON()).toMatchObject({ text: wire, files })
-    if (refused) {
-      await expect.poll(saved).toMatchObject({ ...original, files: [expect.objectContaining({ uploaded: files[1] })] })
-      await expect(box.getByTestId("inline-quote-pill")).toHaveCount(1)
-      await reloadOpenConversation(page)
-      await expect(shell).toContainText("uploads/one.txt")
-      await expect(shell).toContainText("two.txt")
-      await expect(box.getByTestId("inline-quote-pill")).toHaveCount(1)
-      await page.getByRole("button", { name: /continue editing/i }).click()
-    }
-  }
-  const message = page.getByTestId("user-message").last()
-  const check = async () => {
-    await expect(message).toContainText("uploads/two.txt", { timeout: 30000 })
-    await expect(message.getByTestId("inline-quote-pill")).toHaveCount(1)
-    await expect(message).not.toContainText("<selected_text>")
-    expect((await message.innerText()).match(/uploads\/\w+\.txt/g)).toEqual(["uploads/one.txt", "uploads/two.txt"])
-  }
-  await check()
-  await waitForIdle(page)
-  await reloadOpenConversation(page)
-  await readEarlierTranscript(page, message)
-  await check()
-  await message.hover()
-  await page.getByRole("button", { name: "Edit message" }).last().click()
-  const edit = page.getByTestId("user-message-editor").getByRole("textbox")
-  await page.route("**/api/threads/*/turns", route => route.fulfill({ status: 400, json: { error: "fixture refusal" } }), { times: 1 })
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await expect(edit.getByTestId("inline-quote-pill")).toHaveCount(1)
-    await expect(edit).toHaveText("“context×question edited")
-    const resend = page.waitForResponse(r => r.url().endsWith("/turns") && r.request().method() === "POST")
-    await edit.press("Enter")
-    const response = await resend
-    expect(response.status()).toBe(attempt === 0 ? 400 : 202)
-    expect(response.request().postDataJSON()).toMatchObject({ text: wire, files })
-  }
-  await waitForIdle(page)
-  await check()
-}
-
-test("rejected edit after last quote removal retains exactly one attachment notice", async ({ page }) => {
-  await savedConversation(page)
-  await insertQuote(page, "context")
-  await page.keyboard.insertText("question")
-  await page.getByTestId("file-input").setInputFiles({ name:"one.txt", mimeType:"text/plain", buffer:Buffer.from("sample") })
-  await composer(page).press("Enter")
-  const msg = page.getByTestId("user-message").last()
-  await expect(msg).toContainText("uploads/one.txt")
-  await waitForIdle(page)
-  await msg.hover()
-  await page.getByRole("button", { name:"Edit message" }).last().click()
-  const edit = page.getByTestId("user-message-editor").getByRole("textbox")
-  await edit.getByTestId("inline-quote-pill").hover()
-  await edit.getByRole("button").click()
-  const sent: unknown[] = []
-  await page.route("**/api/threads/*/turns", route => {
-    if (route.request().method() !== "POST") return route.continue()
-    sent.push(route.request().postDataJSON())
-    return route.fulfill({status:400, json:{error:"fixture refusal"}})
-  })
-  for (let n = 1; n <= 3; n++) {
-    await expect(edit).toBeFocused()
-    await edit.press("Enter")
-    await expect.poll(() => sent.length).toBe(n)
-    expect(sent[n - 1]).toMatchObject({ text: "question", files: ["uploads/one.txt"] })
-    await expect(edit).toHaveText("question")
-  }
-})
-
 test("a tall quote preview can be scrolled to its final line", async ({ page }) => {
   await savedConversation(page)
   const content = "line\n".repeat(100) + "END"
@@ -433,7 +313,7 @@ async function storedDraft(page: Page) {
     __zwaiRecoveryAttribution?: { draft_key: string }
   }).__zwaiRecoveryAttribution?.draft_key)
   if (!key) throw new Error("Missing active draft key")
-  return (await (await page.request.get("/api/composer/drafts/" + encodeURIComponent(key), { headers: { "X-Draft-Uploads": "separate" } })).json()).draft
+  return (await (await page.request.get("/api/composer/drafts/" + encodeURIComponent(key))).json()).draft
 }
 
 test("literal upload notice stays inside the request across draft reload and send", async ({ page }) => {
@@ -450,7 +330,6 @@ test("literal upload notice stays inside the request across draft reload and sen
   const draft = await storedDraft(page)
   expect(draft.text).toBe(body)
   expect(draft.files).toEqual([])
-  expect(draft.uploads ?? []).toEqual([])
   const send = page.waitForRequest(r => r.url().endsWith("/deliver") && r.method() === "POST")
   await box.press("Enter")
   const payload = (await send).postDataJSON()
@@ -463,64 +342,29 @@ test("literal upload notice stays inside the request across draft reload and sen
   await expect(message.getByTestId("inline-quote-pill")).toHaveCount(1)
 })
 
-for (const action of ["append file", "save current", "use saved"] as const) {
-  test("plain steer attachment ownership on " + action, async ({ page, request, context }) => {
-    const previous = (await (await request.get("/api/settings")).json()).settings.ui?.transcript_mode ?? "user"
-    const mode = (transcript_mode: string) => request.put("/api/settings", { data: { ui: { transcript_mode } } })
-    const attach = (name: string) => page.getByTestId("file-input").setInputFiles({
-      name, mimeType: "text/plain", buffer: Buffer.from(name),
-    })
-    await mode("developer")
-    try {
-      await savedConversation(page)
-      await send(page, "Look at this from two angles and merge the findings")
-      await expect(page.getByText(/Waiting for/)).toBeVisible()
-      await composer(page).fill("T")
-      await attach("A.txt")
-      await composer(page).press("ControlOrMeta+Enter")
-      const edit = page.getByTestId("queued-steer-edit")
-      await expect(edit).toBeVisible()
-      await expect.poll(() => storedDraft(page)).toMatchObject({ text: "", files: [] })
-      const target = action === "append file" ? page : await context.newPage()
-      const box = composer(target)
-      if (target !== page) {
-        const id = await page.locator('[data-testid="thread-row"][aria-current="true"]').getAttribute("data-id")
-        await target.goto("/")
-        await target.getByTestId("dest-chats").click()
-        await selectConversation(target, id!)
-        await expect(box).toBeEnabled()
-        await expect(box).toHaveValue("")
-      }
-      await edit.click()
-      await expect(composer(page)).toHaveValue("T")
-      await expect.poll(() => storedDraft(page)).toMatchObject({ uploads: ["uploads/A.txt"] })
-      const replace = action === "save current"
-      if (target === page) {
-        await attach("B.txt")
-        await expect.poll(async () => (await storedDraft(page)).files.length).toBe(1)
-      } else {
-        await box.fill("B")
-        await target.getByRole("button", { name: replace ? /Save this input/ : /Use the saved version/ }).click()
-        await expect(box).toBeEnabled()
-        await expect.poll(async () => (await storedDraft(target)).uploads ?? []).toEqual(replace ? [] : ["uploads/A.txt"])
-        await reloadOpenConversation(target)
-        await expect(box).toHaveValue(replace ? "B" : "T")
-      }
-      const shell = target.locator("[data-composer-box]")
-      if (replace) await expect(shell).not.toContainText("uploads/A.txt")
-      else await expect(shell).toContainText("uploads/A.txt")
-      const sends: { text: string; files?: string[] }[] = []
-      target.on("request", req => {
-        if (req.method() === "POST" && req.url().endsWith("/deliver")) sends.push(req.postDataJSON())
-      })
-      await box.press("Enter")
-      await expect.poll(() => sends.length).toBe(1)
-      await waitForIdle(target)
-      expect(sends).toHaveLength(1)
-      expect(sends[0].text).toBe(replace ? "B" : "T")
-      expect(sends[0].files ?? []).toEqual(replace ? [] : target === page ? ["uploads/A.txt", "uploads/B.txt"] : ["uploads/A.txt"])
-    } finally {
-      await mode(previous)
-    }
-  })
-}
+test("a quotation with a workspace file preserves the full stored message", async ({ page }) => {
+  await savedConversation(page)
+  await insertQuote(page, "A")
+  await page.keyboard.insertText("q")
+  await page.getByTestId("file-input").setInputFiles({ name: "one.txt", mimeType: "text/plain", buffer: Buffer.from("sample") })
+  const sent = page.waitForResponse(r => r.url().endsWith("/deliver") && r.request().method() === "POST")
+  await composer(page).press("Enter")
+  const response = await sent
+  expect(response.status()).toBe(202)
+  const text = formatQuotedMessage([{ text: "A", note: "q" }], "")
+  expect(response.request().postDataJSON()).toMatchObject({ text, files: ["uploads/one.txt"] })
+  const stored = text + "\n\nAttached files:\n- uploads/one.txt"
+  const history = await page.request.get(response.url().replace(/\/deliver$/, "/turns"))
+  expect((await history.json()).turns.at(-1).user_text).toBe(stored)
+  const message = page.getByTestId("user-message").last()
+  await expect(message).toContainText(text)
+  await expect(message.getByRole("listitem")).toHaveText(["uploads/one.txt"])
+  await waitForIdle(page)
+  await reloadOpenConversation(page)
+  await readEarlierTranscript(page, message)
+  await expect(message).toContainText(text)
+  await expect(message.getByRole("listitem")).toHaveText(["uploads/one.txt"])
+  await message.hover()
+  await page.getByRole("button", { name: "Edit message" }).last().click()
+  await expect(page.getByTestId("user-message-editor").getByRole("textbox")).toHaveValue(stored)
+})

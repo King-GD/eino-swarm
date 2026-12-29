@@ -398,7 +398,7 @@ test(`speech ${recordingFormat} settings gate real recording, preserve edits and
 }
 
 test.describe("inline speech", () => {
-  for (const action of ["insert", "switch", "remove", "forward", "backward", "edit"]) test("transcription after " + action, async ({ page, request, baseURL }) => {
+  for (const action of ["insert", "remove", "forward", "backward", "edit"]) test("transcription after " + action, async ({ page, request, baseURL }) => {
     const previous = (await (await request.get("/api/settings")).json()).settings.speech
     try {
       const input = { enabled: true, source: "custom", base_url: baseURL + "/v1", model: "fixture-asr", recording_format: "wav" }
@@ -433,10 +433,7 @@ test.describe("inline speech", () => {
       const pending = page.waitForRequest("**/api/audio/transcriptions**")
       await page.getByLabel("Finish and transcribe").click()
       await pending
-      if (action === "switch") {
-        await page.getByRole("button", { name: "New conversation", exact: true }).click()
-        await box.fill("other")
-      } else if (action === "edit") {
+      if (action === "edit") {
         await box.press("End")
         await page.keyboard.type("!")
       } else if (action === "remove") {
@@ -458,8 +455,7 @@ test.describe("inline speech", () => {
         await expect(box).toHaveText("R“A×qX")
       } else {
         await expect(page.getByRole("alert").filter({ hasText: "Transcript not inserted" })).toContainText("X")
-        if (action === "switch") await expect(box).toHaveValue("other")
-        else await expect(box).toHaveText(action === "edit" ? "R“A×q!" : "Rq")
+        await expect(box).toHaveText(action === "edit" ? "R“A×q!" : "Rq")
       }
     } finally {
       await request.put("/api/settings", { data: { speech: previous } })

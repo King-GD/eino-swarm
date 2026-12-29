@@ -594,7 +594,7 @@ export const useApp = create<AppState>((set, get, store) => ({
       }))
       try {
         const shown = shownComposerModel(get(), id)
-        await api.startTurn(id, text, images, cut?.uploads ?? opts.files, from, opts.historyReport || undefined, shown, opts.removeImageIds, planningOnly)
+        await api.startTurn(id, text, images, opts.files, from, opts.historyReport || undefined, shown, opts.removeImageIds, planningOnly)
         void get().refreshFollowups()
         void get().refreshThreads()
         return true

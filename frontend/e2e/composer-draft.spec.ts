@@ -269,15 +269,20 @@ for (const command of ["goal", "plan"] as const) {
     const sent = page.waitForResponse((response) => response.request().method() === "POST"
       && new URL(response.url()).pathname === `/api/threads/${id}/deliver`)
     await composer(page).press("Enter")
-    expect((await sent).status()).toBe(202)
+    const response = await sent
+    expect(response.status()).toBe(202)
+    const payload = response.request().postDataJSON()
+    expect(payload.files).toEqual(["uploads/command-bytes.bin"])
     await expect(page.locator("textarea[data-testid=composer-input]")).toHaveValue("")
     const message = page.getByTestId("user-message").last()
-    await expect(message.getByTestId("inline-quote-pill")).toContainText("context for the pending command")
-    await expect(message).toContainText("uploads/command-bytes.bin")
-    await expect(message).not.toContainText("<selected_text>")
+    expect(payload.text).toContain("context for the pending command")
+    await expect(message).toContainText(payload.text)
+    await expect(message.getByAltText("draft-photo.jpg")).toBeVisible()
+    await expect(message.locator(".md").getByRole("listitem")).toHaveText(["uploads/command-bytes.bin"])
     await expect(page.getByTestId("composer-attachments")).toHaveCount(0)
     const turns = (await (await request.get(`/api/threads/${id}/turns`)).json()).turns
     expect(turns).toHaveLength(2)
+    expect(turns[1].user_text).toBe(payload.text + "\n\nAttached files:\n- uploads/command-bytes.bin")
   })
 }
 

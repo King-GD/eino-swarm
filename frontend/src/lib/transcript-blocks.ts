@@ -16,7 +16,6 @@ export function block(ev: SwarmEvent, kind: BlockKind, text: string): Block {
     seq: ev.seq,
     at: ev.created_at,
     images: ev.images,
-    uploads: ev.uploads,
   }
 }
 

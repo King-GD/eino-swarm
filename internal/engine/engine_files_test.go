@@ -243,7 +243,7 @@ func TestStartTurnNamesThisTurnsUploadsNotLeftovers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartTurnInput: %v", err)
 	}
-	if len(turn.Uploads) != 1 || turn.Uploads[0] != current.RelPath || !strings.Contains(turn.UserText, current.RelPath) {
+	if !strings.Contains(turn.UserText, current.RelPath) {
 		t.Fatalf("this turn's upload must be named on the message: %q", turn.UserText)
 	}
 	if strings.Count(turn.UserText, current.RelPath) != 1 {
@@ -299,7 +299,7 @@ func TestAFileAloneStillStartsATurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a file with no caption still has to start a turn: %v", err)
 	}
-	if len(turn.Uploads) != 1 || turn.Uploads[0] != att.RelPath || !strings.Contains(turn.UserText, att.RelPath) {
+	if !strings.Contains(turn.UserText, att.RelPath) {
 		t.Fatalf("the message has to name the file: %q", turn.UserText)
 	}
 	waitForTurn(t, e, turn.ID)

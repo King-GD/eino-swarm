@@ -28,9 +28,8 @@ export function UserMessageEditor({
   onResend?: (text: string, seq: number, removeImageIds?: string[]) => void
 }) {
   const t = useT()
-  const quoted = parseQuotedMessage(block.text, block.uploads)
-  const fileNotice = quoted.fileNotice ?? ""
-  const editable = editDraft?.text ?? (fileNotice ? block.text.slice(0, -fileNotice.length) : block.text)
+  const quoted = parseQuotedMessage(block.text)
+  const editable = editDraft?.text ?? block.text
   const [items, setItems] = useState(() => composerDraftFromStored(editable).quotes)
   const [draft, setDraft] = useState(() => parseQuotedMessage(editable).body)
   const [removed, setRemoved] = useState<string[]>(() => editDraft?.removeImageIds ?? [])
@@ -68,7 +67,7 @@ export function UserMessageEditor({
 
   const submit = () => {
     const payload = items.length ? formatQuotedMessage(items, draft) : draft
-    if (!payload.trim() && !images?.length && !fileNotice) return
+    if (!payload.trim() && !images?.length) return
     onCancelEdit?.()
     if (removed.length) onResend?.(payload, block.seq, removed)
     else onResend?.(payload, block.seq)
@@ -127,7 +126,6 @@ export function UserMessageEditor({
           submit()
         }}
       />}
-      {quoted.fileNotice && <div className="whitespace-pre-wrap wrap-anywhere">{quoted.fileNotice.trim()}</div>}
       <div className="mt-2.5 flex justify-end gap-2">
         <Button
           type="button"
@@ -145,7 +143,7 @@ export function UserMessageEditor({
           disabled={
             !draft.trim() &&
             items.length === 0 &&
-            !images?.length && !fileNotice
+            !images?.length
           }
           onClick={submit}
         >

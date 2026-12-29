@@ -10,8 +10,6 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Desktop and Web insert quotations directly into the composer. Type a
   question after each selection, undo removals and edit quotations inline.
-  Pending interruptions retain their uploaded files through undo, retry and
-  draft handoff between older and newer clients on the updated server.
   Dictation follows the current question. Side chat shows its single
   quotation beside the question.
 

@@ -293,7 +293,6 @@ func (e *Engine) startTurnInput(threadID string, in UserInput) (*store.Turn, err
 		ProjectID:        th.ProjectID,
 		ThreadID:         threadID,
 		UserText:         text,
-		Uploads:          uploadPaths(files),
 		ProviderID:       prov.ID,
 		Model:            prov.Model,
 		ReasoningEffort:  effort,
