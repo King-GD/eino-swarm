@@ -36,6 +36,14 @@ function steer(turnId: string, text: string): Block {
 }
 
 describe("turnNavItems", () => {
+  it("uses the recorded upload paths for both navigation sources", () => {
+    const text = "<selected_text>\nA\n</selected_text>\n\n<user_request>\nrequest\n</user_request>\n\nAttached files:\n- uploads/x"
+    const uploads = ["uploads/x"]
+    expect(turnNavItems([{ ...user("t", text), uploads }])[0].text).toBe("request")
+    expect(turnNavItemsFromTurns([{ id: "t", user_text: text, uploads }])[0].text).toBe("request")
+    expect(turnNavItems([user("t", text)])[0].text).toBe(text)
+  })
+
   it("keeps user turns and drops steering", () => {
     const items = turnNavItems([
       user("tn_a", "first request"),

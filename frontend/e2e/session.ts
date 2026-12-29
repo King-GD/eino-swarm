@@ -100,7 +100,14 @@ export const statusBadge = (page: Page) => page.getByTestId("status-badge")
 /** Saved input stays visually quiet. Wait for the current scope's actual
  *  persistence acknowledgement, rather than treating absent UI as a save. */
 export async function waitForDraftSaved(page: Page) {
-  const text = await composer(page).inputValue()
+  const text = await composer(page).evaluate(el => {
+    if (el instanceof HTMLTextAreaElement) return el.value
+    const copy = el.cloneNode(true) as HTMLElement
+    copy.querySelectorAll("[data-testid=inline-quote-pill]").forEach(atom => atom.replaceWith("\uFFFC"))
+    copy.querySelectorAll("[data-lexical-managed-linebreak]").forEach(br => br.remove())
+    copy.querySelectorAll("br").forEach(br => br.replaceWith("\n"))
+    return copy.textContent
+  })
   const key = await page.evaluate(() => (window as Window & {
     __zwaiRecoveryAttribution?: { draft_key: string }
   }).__zwaiRecoveryAttribution?.draft_key)
@@ -113,7 +120,8 @@ export async function waitForDraftSaved(page: Page) {
     const response = await page.request.get(`/api/composer/drafts/${encodeURIComponent(key!)}`)
     if (!response.ok()) return false
     const { draft } = await response.json()
-    return draft.text === text && draft.revision === acknowledged.draft_revision
+    const content = draft.text + (draft.quotes ?? []).map((q: { note?: string }) => "\uFFFC" + (q.note ?? "")).join("")
+    return content === text && draft.revision === acknowledged.draft_revision
   }).toBe(true)
 }
 

@@ -443,7 +443,7 @@ const BlockView = memo(function TranscriptBlockView({
                 images={block.images}
                 className={block.text ? "mb-1" : undefined}
               />
-              {block.text ? <QuotedMessageBody text={block.text} reveal={reveal} /> : null}
+              {block.text ? <QuotedMessageBody text={block.text} uploads={block.uploads} reveal={reveal} /> : null}
             </div>
           </div>
         </div>

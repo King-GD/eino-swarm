@@ -8,6 +8,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop and Web insert quotations directly into the composer. Type a
+  question after each selection, undo removals and edit quotations inline.
+  Pending interruptions retain their uploaded files through undo, retry and
+  draft handoff between older and newer clients on the updated server.
+  Dictation follows the current question. Side chat shows its single
+  quotation beside the question.
+
 - Desktop, Web and paired phones show selection translations as they arrive.
   English selections start with the full Chinese translation, followed by
   an English explanation and a bilingual example when useful. Chinese in

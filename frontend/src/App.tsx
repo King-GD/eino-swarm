@@ -40,7 +40,7 @@ import { api } from "@/lib/api"
 import { attachExternalLinkHandler } from "@/lib/external-links"
 import { findShortcut } from "@/lib/find"
 import type { GraphCorrectionSourceDraft } from "@/lib/graph/corrections"
-import { appendQuote } from "@/lib/quote"
+
 import { composerDraftKey, composerDraftSession, type ComposerSelection } from "@/lib/composer-draft"
 import { installComposerRecoveryAttribution } from "@/lib/composer-recovery"
 import { liveWorkers } from "@/lib/transcript"
@@ -302,14 +302,9 @@ function AppShell() {
     useTerminal.getState().toggle(target)
   }, [])
 
-  const addQuote = useCallback(
-    (text: string, note?: string) => {
-      const draft = currentComposerDraft()
-      void draft.load().then(() => draft.update({ quotes: appendQuote(draft.getSnapshot().draft.quotes, text, undefined, note) })).catch(() => undefined)
-      focusComposer()
-    },
-    [focusComposer],
-  )
+  const addQuote = useCallback((text: string) => {
+    document.querySelector('[data-slot="composer-input"]')?.dispatchEvent(new CustomEvent("insert-quote", { detail: text }))
+  }, [])
 
   const citeWorkspaceFile = useCallback((path: string, location?: FileLocation, citeRoot?: string) => {
     if (!formatFileReference(path, location, citeRoot)) return

@@ -32,6 +32,20 @@ func (s *Server) deliverComposer(c *gin.Context) {
 		s.fail(c, err)
 		return
 	}
+	if rev, err := c.Cookie("draft_rev"); err == nil && req.FollowupID == "" {
+		http.SetCookie(c.Writer, &http.Cookie{Name: "draft_rev", Path: c.Request.URL.Path, MaxAge: -1, HttpOnly: true})
+		if revision, err := strconv.ParseInt(rev, 10, 64); err == nil {
+			draft, err := s.engine.Store().GetComposerDraft(c.Request.Context(), "thread:"+th.ID)
+			if err != nil {
+				s.fail(c, err)
+				return
+			}
+			if text, paths, ok := draft.LegacyDelivery(revision, in.Text); ok {
+				in.Text = text
+				in.Files = append(paths, in.Files...)
+			}
+		}
+	}
 	in.ExpectedFollowupSeq = req.Revision
 	receipt, err := s.engine.DeliverComposerInput(th.ID, req.Mode, req.ExpectedTurn, req.FollowupID, in)
 	if err != nil {

@@ -24,7 +24,7 @@ export function filesForSend(session: ComposerDraftSession | null | undefined, p
   const owned = session?.getSnapshot().draft.files
   if (!owned) return { uploadList: pending, imageList: pasted }
   return {
-    uploadList: owned.filter((file) => file.kind === "file").map((file) => file.file),
+    uploadList: owned.filter((file) => file.kind === "file" && !file.uploaded).map((file) => file.file),
     imageList: owned.filter((file) => file.kind === "image").map((file) => ({
       id: file.id, name: file.name, mime: file.mime, file: file.file, previewUrl: file.previewUrl || "",
     })),

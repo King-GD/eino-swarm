@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +37,7 @@ type DraftFile struct {
 	MIME         string `json:"mime"`
 	Kind         string `json:"kind"`
 	Size         int64  `json:"size"`
+	Uploaded     string `json:"uploaded,omitempty"`
 	LastModified int64  `json:"last_modified"`
 }
 
@@ -56,12 +58,17 @@ type ComposerSelection struct {
 
 // ComposerDraft is one versioned snapshot, independent of the HTTP port.
 type ComposerDraft struct {
+	ReplaceDraft bool               `gorm:"-" json:"replace_draft,omitempty"`
+	LegacyClient bool               `gorm:"-" json:"-"`
+	NoticeOffset *int               `json:"-"`
+	WireBody     bool               `json:"wire_body,omitempty"`
 	FromFollowup *DraftFollowup     `gorm:"-" json:"from_followup,omitempty"`
 	FromSteerSeq *int64             `gorm:"-" json:"from_steer_seq,omitempty"`
 	Key          string             `gorm:"column:draft_key;primaryKey;size:128" json:"key"`
 	Revision     int64              `json:"revision"`
 	Text         string             `json:"text"`
 	Quotes       []DraftQuote       `gorm:"serializer:json" json:"quotes"`
+	Uploads      []string           `gorm:"serializer:json" json:"uploads,omitempty"`
 	Files        []DraftFile        `gorm:"serializer:json" json:"files"`
 	Selection    *ComposerSelection `gorm:"serializer:json" json:"selection,omitempty"`
 	State        string             `json:"state"`
@@ -124,6 +131,36 @@ func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 		if old.Revision != in.Revision {
 			return ErrDraftConflict
 		}
+		// Existing uploads come only from the same thread's persisted steer.
+		// A client cannot introduce paths, including on a stale or legacy save.
+		requested := in.Uploads
+		in.Uploads = nil
+		in.WireBody = false
+		in.NoticeOffset = nil
+		if in.ReplaceDraft {
+			if in.LegacyClient || in.FromSteerSeq != nil || in.FromFollowup != nil || in.State != "editing" {
+				return ErrInvalidDraft
+			}
+			// A replacement may discard the previous version's links. Keep
+			// links only when the entire ordered set still belongs to it.
+			if len(requested) > 0 {
+				if !slices.Equal(requested, old.Uploads) {
+					return ErrDraftConflict
+				}
+				in.Uploads = old.Uploads
+			}
+			in.ReplaceDraft = false
+		} else if !clearing {
+			in.Uploads = old.Uploads
+			if len(old.Uploads) > 0 && (in.FromSteerSeq != nil || in.FromFollowup != nil) {
+				return ErrDraftConflict
+			}
+			if len(old.Uploads) > 0 && in.LegacyClient {
+				if err := in.acceptLegacy(old); err != nil {
+					return err
+				}
+			}
+		}
 		if in.FromSteerSeq != nil {
 			if err := bindDraftSteer(tx, &in); err != nil {
 				return err
@@ -149,6 +186,20 @@ func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 			ids = append(ids, file.ID)
 			data, added := uploads[file.ID]
 			prior, known := oldFiles[file.ID]
+			if file.Uploaded != "" && file.Uploaded != prior.Uploaded {
+				threadID, ok := strings.CutPrefix(in.Key, "thread:")
+				if !ok || !known || prior.Uploaded != "" || file.Kind != "file" || old.State != "sending" || in.State != "sending" {
+					return ErrInvalidDraft
+				}
+				var count int64
+				if err := tx.Model(&Attachment{}).Where("thread_id = ? AND rel_path = ? AND size = ?", threadID, file.Uploaded, file.Size).Count(&count).Error; err != nil {
+					return err
+				}
+				if count != 1 {
+					return ErrInvalidDraft
+				}
+				prior.Uploaded = file.Uploaded
+			}
 			if known {
 				if file != prior || added {
 					return fmt.Errorf("%w: an existing attachment is immutable", ErrInvalidDraft)
@@ -179,7 +230,7 @@ func (s *Store) saveComposerDraft(ctx context.Context, in ComposerDraft, uploads
 			}
 		} else {
 			result := tx.Model(&ComposerDraft{}).Where("draft_key = ? AND revision = ?", in.Key, old.Revision).
-				Select("revision", "text", "quotes", "files", "selection", "state", "planning_only", "updated_at").Updates(&in)
+				Select("revision", "text", "quotes", "files", "uploads", "wire_body", "notice_offset", "selection", "state", "planning_only", "updated_at").Updates(&in)
 			if result.Error != nil {
 				return result.Error
 			}
@@ -208,11 +259,13 @@ func bindDraftSteer(tx *gorm.DB, in *ComposerDraft) error {
 		return ErrInvalidDraft
 	}
 	var scope struct {
+		Text            string
+		Uploads         []string `gorm:"serializer:json"`
 		PlanModeAtStart *bool
 		PlanMode        bool
 	}
 	err := tx.Table("events").
-		Select("turns.plan_mode_at_start, threads.plan_mode").
+		Select("events.text, events.uploads, turns.plan_mode_at_start, threads.plan_mode").
 		Joins("JOIN turns ON turns.id = events.turn_id AND turns.thread_id = events.thread_id").
 		Joins("JOIN threads ON threads.id = events.thread_id").
 		Where("events.thread_id = ? AND events.seq = ? AND events.kind = 'steer'", threadID, *in.FromSteerSeq).
@@ -224,6 +277,23 @@ func bindDraftSteer(tx *gorm.DB, in *ComposerDraft) error {
 		return err
 	}
 	in.PlanningOnly = in.PlanningOnly || scope.PlanMode || scope.PlanModeAtStart == nil || *scope.PlanModeAtStart
+	in.Uploads = scope.Uploads
+	if in.LegacyClient && len(in.Uploads) > 0 {
+		if in.Text != scope.Text || len(in.Quotes) != 0 {
+			return ErrDraftFollowupChanged
+		}
+		notice := UploadNotice(scope.Uploads)
+		if scope.Text == notice {
+			in.Text = ""
+		} else {
+			body, ok := strings.CutSuffix(scope.Text, "\n\n"+notice)
+			if !ok {
+				return ErrDraftFollowupChanged
+			}
+			in.Text = body
+			in.WireBody = true
+		}
+	}
 	in.FromSteerSeq = nil
 	return nil
 }

@@ -14,7 +14,7 @@ import (
 var maxAttachedFiles = 32
 
 func withAttachedFiles(text string, files []store.Attachment) string {
-	notice := attachedFilesNotice(files)
+	notice := store.UploadNotice(uploadPaths(files))
 	if notice == "" {
 		return text
 	}
@@ -24,16 +24,12 @@ func withAttachedFiles(text string, files []store.Attachment) string {
 	return strings.TrimRight(text, "\n") + "\n\n" + notice
 }
 
-func attachedFilesNotice(files []store.Attachment) string {
-	if len(files) == 0 {
-		return ""
+func uploadPaths(files []store.Attachment) []string {
+	var paths []string
+	for _, file := range files {
+		paths = append(paths, file.RelPath)
 	}
-	var b strings.Builder
-	b.WriteString("Attached files:\n")
-	for _, f := range files {
-		fmt.Fprintf(&b, "- %s\n", f.RelPath)
-	}
-	return strings.TrimRight(b.String(), "\n")
+	return paths
 }
 
 func (e *Engine) resolveAttachedFiles(threadID string, paths []string) ([]store.Attachment, error) {

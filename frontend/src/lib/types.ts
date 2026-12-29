@@ -113,6 +113,7 @@ export interface SwarmEvent {
   err?: string
   /** Pasted vision inputs. Handles, not pixels — the bytes live under GET
    *  /input-images/:image_id. */
+  uploads?: string[]
   images?: ImageRef[]
   created_at: string
 }
@@ -355,6 +356,7 @@ export interface Turn {
   seq: number
   status: "running" | "done" | "error" | "cancelled" | string
   user_text: string
+  uploads?: string[]
   final: string
   error?: string
   provider_id: string

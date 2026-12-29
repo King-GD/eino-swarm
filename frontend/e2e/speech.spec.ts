@@ -396,3 +396,73 @@ test(`speech ${recordingFormat} settings gate real recording, preserve edits and
   }
 })
 }
+
+test.describe("inline speech", () => {
+  for (const action of ["insert", "switch", "remove", "forward", "backward", "edit"]) test("transcription after " + action, async ({ page, request, baseURL }) => {
+    const previous = (await (await request.get("/api/settings")).json()).settings.speech
+    try {
+      const input = { enabled: true, source: "custom", base_url: baseURL + "/v1", model: "fixture-asr", recording_format: "wav" }
+      expect((await request.put("/api/settings", { data: { speech: { input } } })).ok()).toBeTruthy()
+      await freshConversation(page)
+      const box = composer(page)
+      await box.evaluate(el => el.dispatchEvent(new CustomEvent("insert-quote", { detail: "A" })))
+      await expect(box.getByTestId("inline-quote-pill")).toBeVisible()
+      await page.keyboard.insertText("q")
+      await box.press("Control+Home")
+      await page.keyboard.insertText("R")
+      await box.press("Control+End")
+      const range = action === "forward" || action === "backward"
+      if (range) {
+        await page.keyboard.insertText("乙丙")
+        if (action === "forward") {
+          await box.press("ArrowLeft")
+          await box.press("ArrowLeft")
+        }
+        for (let i = 0; i < 2; i++) await box.press(action === "forward" ? "Shift+ArrowRight" : "Shift+ArrowLeft")
+        await expect.poll(() => page.evaluate(() => String(getSelection()))).toBe("乙丙")
+      }
+      let release!: () => void
+      const wait = new Promise<void>(resolve => { release = resolve })
+      await page.route("**/api/audio/transcriptions**", async route => {
+        await wait
+        await route.fulfill({ json: { text: "X" } })
+      })
+      await page.getByLabel("Start voice input").click()
+      await expect(page.getByLabel("Finish and transcribe")).toBeVisible()
+      await page.waitForTimeout(1100)
+      const pending = page.waitForRequest("**/api/audio/transcriptions**")
+      await page.getByLabel("Finish and transcribe").click()
+      await pending
+      if (action === "switch") {
+        await page.getByRole("button", { name: "New conversation", exact: true }).click()
+        await box.fill("other")
+      } else if (action === "edit") {
+        await box.press("End")
+        await page.keyboard.type("!")
+      } else if (action === "remove") {
+        await box.getByTestId("inline-quote-pill").hover()
+        await box.getByRole("button").click()
+      }
+      release()
+      if (range) {
+        await expect(box).toHaveText("R“A×qX乙丙")
+        await box.press("ControlOrMeta+z")
+        await expect(box).toHaveText("R“A×q乙丙")
+        await expect.poll(() => page.evaluate(() => String(getSelection()))).toBe("乙丙")
+      } else if (action === "insert") {
+        await expect(box).toHaveText("R“A×qX")
+        await waitForDraftSaved(page)
+        await box.press("ControlOrMeta+z")
+        await expect(box).toHaveText("R“A×q")
+        await page.keyboard.type("X")
+        await expect(box).toHaveText("R“A×qX")
+      } else {
+        await expect(page.getByRole("alert").filter({ hasText: "Transcript not inserted" })).toContainText("X")
+        if (action === "switch") await expect(box).toHaveValue("other")
+        else await expect(box).toHaveText(action === "edit" ? "R“A×q!" : "Rq")
+      }
+    } finally {
+      await request.put("/api/settings", { data: { speech: previous } })
+    }
+  })
+})

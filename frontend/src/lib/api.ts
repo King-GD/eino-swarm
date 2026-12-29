@@ -405,14 +405,14 @@ function fileQuery(location?: FileLocation, params = new URLSearchParams()): str
 
 export const api = {
   composerDraft: (key: string) => request<{ draft: ComposerDraftRecord }>(
-    `/api/composer/drafts/${encodeURIComponent(key)}`,
+    `/api/composer/drafts/${encodeURIComponent(key)}`, { headers: { "X-Draft-Uploads": "separate" } },
   ).then((r) => r.draft),
   saveComposerDraft: (draft: ComposerDraftRecord, files: Map<string, File>) => {
     const body = new FormData()
     body.append("snapshot", JSON.stringify(draft))
     files.forEach((file, id) => body.append(`file.${id}`, file))
     return request<{ draft: ComposerDraftRecord }>(`/api/composer/drafts/${encodeURIComponent(draft.key)}`, {
-      method: "PUT", body,
+      method: "PUT", body, headers: { "X-Draft-Uploads": "separate" },
     }).then((r) => r.draft)
   },
   composerDraftFile: async (key: string, id: string) => {

@@ -1,6 +1,6 @@
 import { MemoMarkdown } from "@/components/app/markdown"
 import { CopyButton } from "@/components/app/copy-button"
-import { QuotedMessageBody, QuotedMessageChip } from "@/components/app/quoted-message"
+import { QuotedMessageBody, SentQuotes } from "@/components/app/quoted-message"
 import { UserMessageEditor } from "@/components/app/user-message-editor"
 import { Button } from "@/components/ui/button"
 import { InputThumbs } from "@/components/app/input-thumbs"
@@ -21,8 +21,9 @@ function graphEvidenceBody(node: Element | null, threadId: string | undefined, b
 
 export function UserMessage({
   block,
-  reveal,
+
   threadId,
+  reveal,
   editing,
   editDraft,
   onBeginEdit,
@@ -39,7 +40,7 @@ export function UserMessage({
   onResend?: (text: string, seq: number, removeImageIds?: string[]) => void
 }) {
   const t = useT()
-  const quoted = parseQuotedMessage(block.text)
+  const quoted = parseQuotedMessage(block.text, block.uploads)
 
   return (
     <div className="mb-2 mt-6 flex w-full min-w-0 justify-end first:mt-0" data-turn-nav={block.turnId}>
@@ -55,17 +56,16 @@ export function UserMessage({
         ) : (
           <>
             {quoted.quotes.length > 0 ? (
-              <div data-testid="user-message" className="flex min-w-0 max-w-full flex-col items-end gap-1.5">
-                <QuotedMessageChip quotes={quoted.quotes} align="right" reveal={reveal} />
-                {quoted.body || (block.images && block.images.length > 0) ? (
-                  <div className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
-                    <InputThumbs threadId={threadId} images={block.images} className={quoted.body ? "mb-2" : undefined} />
-                    {quoted.body ? <div ref={(node) => {
-                      const start = quotedBodyOffset(block.text)
-                      graphEvidenceBody(node, start === undefined ? undefined : threadId, block, start === undefined ? undefined : { text: quoted.body, start })
-                    }} className="md wrap-anywhere [&_p]:whitespace-pre-wrap"><MemoMarkdown text={quoted.body} /></div> : null}
-                  </div>
-                ) : null}
+              <div data-testid="user-message" data-reveal-quotes={reveal} className="flex min-w-0 max-w-full flex-col items-end gap-1.5">
+                <div className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
+                  <InputThumbs threadId={threadId} images={block.images} className={quoted.body ? "mb-2" : undefined} />
+                  {quoted.body ? <div ref={(node) => {
+                    const start = quotedBodyOffset(block.text)
+                    graphEvidenceBody(node, start === undefined ? undefined : threadId, block, start === undefined ? undefined : { text: quoted.body, start })
+                  }} className="md inline-request wrap-anywhere [&_p]:whitespace-pre-wrap"><MemoMarkdown text={quoted.body} /></div> : null}
+                  <SentQuotes quotes={quoted.quotes} />
+                  {quoted.fileNotice && <div className="whitespace-pre-wrap wrap-anywhere">{quoted.fileNotice.trim()}</div>}
+                </div>
               </div>
             ) : (
               <div data-testid="user-message" className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
@@ -74,7 +74,7 @@ export function UserMessage({
               </div>
             )}
             <MessageMeta at={block.at} timeTestId="user-message-time" timeFirst>
-              {block.text ? <CopyButton text={displayQuotedText(block.text)} aria-label={t("transcript.copyMessage")} size="icon-2xs" className="text-muted-foreground" /> : null}
+              {block.text ? <CopyButton text={displayQuotedText(block.text, block.uploads)} aria-label={t("transcript.copyMessage")} size="icon-2xs" className="text-muted-foreground" /> : null}
               {onBeginEdit && block.seq > 0 ? <Button type="button" variant="ghost" size="icon-2xs" aria-label={t("transcript.editMessage")} title={t("transcript.editMessage")} className="text-muted-foreground" onClick={onBeginEdit}><Pencil className="size-3" /></Button> : null}
             </MessageMeta>
           </>

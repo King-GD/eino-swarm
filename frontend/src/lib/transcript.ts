@@ -153,6 +153,7 @@ export interface Block {
   seq: number
   at: string
   /** Pasted vision inputs on user / steer blocks. */
+  uploads?: string[]
   images?: ImageRef[]
   ocr?: OCRPage[]
   imageGeneration?: ImageGeneration

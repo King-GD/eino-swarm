@@ -1,6 +1,7 @@
 import { Pencil, Trash2 } from "lucide-react"
 
 import { InputThumbs } from "@/components/app/input-thumbs"
+import { splitFileNotice } from "@/lib/quote"
 import { QuotedMessageBody } from "@/components/app/quoted-message"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -60,7 +61,7 @@ export function QueuedSteers({
           onRetract={block.seq > 0 ? () => onRetract(block.seq) : undefined}
           onEdit={
             onEdit && block.seq > 0 && block.text.trim()
-              ? () => onEdit(block.text, block.seq)
+              ? () => onEdit(splitFileNotice(block.text, block.uploads).body, block.seq)
               : undefined
           }
         />
@@ -95,7 +96,7 @@ function QueuedSteerRow({
             images={block.images}
             className={block.text ? "mb-1" : undefined}
           />
-          {block.text ? <QuotedMessageBody text={block.text} reveal={reveal} /> : null}
+          {block.text ? <QuotedMessageBody text={block.text} uploads={block.uploads} reveal={reveal} /> : null}
         </div>
         {onEdit ? (
           <Button

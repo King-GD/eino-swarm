@@ -187,11 +187,12 @@ describe("Composer quotes", () => {
     const onQuotesChange = vi.fn()
     renderComposer({
       onSend,
+      prefillToken: 1,
+      prefill: "do this",
       quotes: [{ id: "q1", text: "alpha" }],
       onQuotesChange,
     })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "do this" } })
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSend).toHaveBeenCalledWith(
       formatQuotedMessage(["alpha"], "do this"),

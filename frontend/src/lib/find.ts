@@ -173,7 +173,7 @@ export function findShortcut(
 export function hiddenSearchText(block: Block): string {
   if (block.quiet) return ""
   if (block.kind === "user" || block.kind === "steer") {
-    return parseQuotedMessage(block.text).quotes.map(({ text, note }) => note ? `${text}\n${note}` : text).join("\n")
+    return parseQuotedMessage(block.text, block.uploads).quotes.map(({ text, note }) => note ? `${text}\n${note}` : text).join("\n")
   }
   if (block.kind === "reasoning") return block.text
   if (block.kind === "tool" && block.tool && hasToolRow(block.tool)) {

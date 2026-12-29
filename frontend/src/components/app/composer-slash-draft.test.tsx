@@ -17,7 +17,7 @@ it.each(["/side", "/side Explain the check /goal"])("opens %s locally before res
   render(<TooltipProvider><Composer running models={[]} onResolveThread={resolveThread}
     onModelChange={vi.fn()} reasoningLevels={[]} onReasoningChange={vi.fn()} onSend={send}
     onStop={vi.fn()} onUpload={vi.fn()} focusSignal={0} onOpenSideChat={openSideChat}
-    quotes={[{ id: "draft", text: "existing main quote" }]} onQuotesChange={onQuotesChange}
+    onQuotesChange={onQuotesChange}
   /></TooltipProvider>)
   const input = screen.getByTestId("composer-input")
   fireEvent.change(input, { target: { value: command } })
@@ -52,8 +52,8 @@ it("preserves the durable file and quote when moving the /side question into its
     onModelChange={vi.fn()} reasoningLevels={[]} onReasoningChange={vi.fn()} onSend={send}
     onStop={vi.fn()} onUpload={upload} focusSignal={0} onOpenSideChat={openSideChat}
   /></TooltipProvider>)
+  await waitFor(() => expect(screen.getByTestId("composer-input")).toBeEnabled())
   const input = screen.getByTestId("composer-input")
-  await waitFor(() => expect(input).toBeEnabled())
   fireEvent.keyDown(input, { key: "Enter" })
 
   expect(openSideChat.mock.calls).toEqual([["Which option did we choose?"]])
@@ -100,8 +100,8 @@ for (const command of ["goal", "plan"] as const) {
         onModelChange={vi.fn()} reasoningLevels={[]} onReasoningChange={vi.fn()}
         onSend={send} onSetGoal={action} onSetPlan={action} onStop={vi.fn()} onUpload={upload}
         focusSignal={0} /></TooltipProvider>)
+      await waitFor(() => expect(screen.getByTestId("composer-input")).toBeEnabled())
       const input = screen.getByTestId("composer-input")
-      await waitFor(() => expect(input).toBeEnabled())
       await act(async () => {
         fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
         await new Promise((done) => setTimeout(done, 0))
@@ -110,7 +110,8 @@ for (const command of ["goal", "plan"] as const) {
         send_calls: send.mock.calls.length, clear_calls: clear.mock.calls.length, draft: stored }).toEqual({
         action_calls: 0, upload_calls: 0, send_calls: 0, clear_calls: 0, draft: original,
       })
-      expect(input).toHaveValue(original.text)
+      if (extra === "quote") expect(input).toHaveTextContent(original.text)
+      else expect(input).toHaveValue(original.text)
       expect(screen.getByRole("alert")).toHaveTextContent(locale === "zh" ? "草稿已保留" : "Your draft was kept")
       expect(composerDraftSession(key).getSnapshot().draft).toMatchObject(original)
       view.unmount()

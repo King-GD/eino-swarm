@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { UserMessageEditor } from "./user-message-editor"
 import { Transcript } from "./transcript"
 import { useApp } from "@/store/app"
 import type { TranscriptState } from "@/lib/transcript"
@@ -12,6 +13,17 @@ describe("user message actions", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     Reflect.deleteProperty(document, "execCommand")
+  })
+
+  it("edits legacy text intact when a file list has no event association", () => {
+    const text = formatQuotedMessage([{ text: "A", note: "q" }], "R") + "\n\nAttached files:\n- uploads/example.txt"
+    const onResend = vi.fn()
+    render(<UserMessageEditor block={{
+      kind: "user", id: "m", turnId: "t", agentId: "manager", seq: 1, at: "", text,
+    }} onResend={onResend} />)
+    expect(screen.getByRole("textbox")).toHaveValue(text)
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(onResend).toHaveBeenCalledWith(text, 1)
   })
 
   it("offers copy and edit under the bubble", () => {
@@ -206,7 +218,7 @@ describe("user message actions", () => {
       />,
     )
     fireEvent.click(screen.getByRole("button", { name: "Edit message" }))
-    const box = screen.getByTestId("user-message-editor").querySelector("textarea")!
+    const box = screen.getByTestId("user-message-editor").querySelector("[data-edit-draft]")!
     fireEvent.compositionStart(box)
     fireEvent.keyDown(box, { key: "Escape", isComposing: true, keyCode: 229 })
     expect(screen.getByTestId("user-message-editor")).toBeInTheDocument()
@@ -240,10 +252,7 @@ describe("user message actions", () => {
       />,
     )
     const row = screen.getByTestId("user-message")
-    expect(row).toHaveTextContent("1 annotation")
     expect(row).toHaveTextContent("do this")
-    fireEvent.mouseEnter(screen.getByTestId("quoted-message"))
-    expect(row).toHaveTextContent("Selected text:")
     expect(row).toHaveTextContent("alpha beta")
     expect(row).not.toHaveTextContent("<selected_text>")
     expect(row).not.toHaveTextContent("<user_request>")
@@ -256,7 +265,6 @@ describe("user message actions", () => {
     useApp.setState({ activeId: "source-thread" })
     try {
       render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
-      fireEvent.click(screen.getByTestId("quoted-message-chip"))
       const range = document.createRange()
       range.selectNodeContents(screen.getByText("comment"))
       expect(readGraphTextSource(range, range.toString())).toBeUndefined()
@@ -277,7 +285,7 @@ describe("user message actions", () => {
     try {
       render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
       const message = screen.getByTestId("user-message")
-      expect(message.querySelector('[data-testid="quoted-message-chip"]')).toHaveTextContent("1 annotation")
+      expect(message.querySelector('[data-testid="inline-quote-pill"]')).toHaveTextContent("**literal**")
       expect(screen.getByRole("strong")).toHaveTextContent("check")
       expect(screen.getByRole("link", { name: "guide" })).toHaveAttribute("href", "https://example.com")
       expect(screen.getByRole("table")).toBeVisible()
@@ -318,12 +326,13 @@ describe("user message actions", () => {
       />,
     )
     fireEvent.click(screen.getByRole("button", { name: "Edit message" }))
-    const box = screen.getByTestId("user-message-editor").querySelector("textarea")
-    expect(box).toHaveValue("do this")
-    fireEvent.change(box!, { target: { value: "do that" } })
+    const box = screen.getByTestId("user-message-editor")
+    expect(box).toHaveTextContent("do this")
+    expect(box).toHaveTextContent("alpha beta")
+    expect(box).not.toHaveTextContent("<selected_text>")
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(onResendUser).toHaveBeenCalledWith(
-      formatQuotedMessage(["alpha beta"], "do that"),
+      formatQuotedMessage(["alpha beta"], "do this"),
       1,
     )
   })

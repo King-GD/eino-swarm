@@ -45,7 +45,9 @@ export function useComposerSpeech(input: {
   latest.current = input
   const recording = useRef<SpeechRecording | undefined>(undefined)
   const controller = useRef<AbortController | undefined>(undefined)
-  const captured = useRef({ original: "", caret: 0 })
+  const captureInline = useRef<(() => (spoken: string) => boolean) | null>(null)
+  const captured = useRef<{ original: string; caret: number; insert?: (text: string) => boolean }>({ original: "", caret: 0 })
+  const recognizing = useRef<AbortController | undefined>(undefined)
   const retryBlob = useRef<Blob | undefined>(undefined)
   const cancel = useCallback(() => {
     controller.current?.abort()
@@ -71,7 +73,15 @@ export function useComposerSpeech(input: {
     }
   }, [input.scope, busy])
 
-  useEffect(() => { cancel(); return cancel }, [input.scope, threadId, providerId, signature, ready, cancel])
+  useEffect(() => {
+    cancel()
+    return () => {
+      // A pending transcript may finish after navigation. Detach its editor,
+      // but keep the result available for manual review. Explicit cancel aborts.
+      if (controller.current && recognizing.current === controller.current) controller.current = undefined
+      cancel()
+    }
+  }, [input.scope, threadId, providerId, signature, ready, cancel])
   useEffect(() => {
     if (state === "idle") return
     const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel() } }
@@ -86,8 +96,18 @@ export function useComposerSpeech(input: {
     retryBlob.current = blob
     setState("transcribing")
     try {
+      recognizing.current = owner
       const spoken = await transcribeSpeech(blob, owner.signal, conversation)
-      if (owner.signal.aborted || controller.current !== owner) return
+      if (owner.signal.aborted) return
+      const review = () => toastError(spoken, { title: t("speech.review") })
+      if (controller.current !== owner || latest.current.scope !== input.scope) { review(); return }
+      const insert = captured.current.insert
+      if (insert || !latest.current.textarea.current) {
+        if (!insert?.(spoken)) review()
+        retryBlob.current = undefined
+        setState("idle")
+        return
+      }
       const next = insertSpeechText(latest.current.text, captured.current.original, captured.current.caret, spoken)
       latest.current.onText(next.text)
       requestAnimationFrame(() => {
@@ -123,7 +143,7 @@ export function useComposerSpeech(input: {
     if (!ready || input.disabled || !snapshot || state !== "idle") return
     const owner = new AbortController()
     controller.current = owner
-    captured.current = { original: latest.current.text, caret: latest.current.textarea.current?.selectionStart ?? latest.current.text.length }
+    captured.current = { insert: captureInline.current?.(), original: latest.current.text, caret: latest.current.textarea.current?.selectionStart ?? latest.current.text.length }
     setState("opening"); setSeconds(0); setLevel(0)
     try {
       const capture = await startSpeechRecording({
@@ -142,5 +162,5 @@ export function useComposerSpeech(input: {
       if (message) toastError(message, { title: t("speech.input") })
     }
   }
-  return { ready, state, seconds, level, busy: state !== "idle", disabled: input.disabled, toggle, cancel }
+  return { captureInline, ready, state, seconds, level, busy: state !== "idle", disabled: input.disabled, toggle, cancel }
 }

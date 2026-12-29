@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { InputThumbs } from "@/components/app/input-thumbs"
-import { QuoteSnippet } from "@/components/app/quoted-message"
+import { InlineEditor } from "./inline-editor"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { contentTypeClass } from "@/lib/chrome-type"
 import { resizeComposerArea } from "@/lib/composer-chrome"
 import { afterImeSettles, enterSendsMessage, imeOwnsKey } from "@/lib/ime"
-import { formatQuotedMessage, parseQuotedMessage } from "@/lib/quote"
+import { composerDraftFromStored, formatQuotedMessage, parseQuotedMessage } from "@/lib/quote"
 import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
@@ -28,12 +28,11 @@ export function UserMessageEditor({
   onResend?: (text: string, seq: number, removeImageIds?: string[]) => void
 }) {
   const t = useT()
-  const quoted = parseQuotedMessage(block.text)
-  const [draft, setDraft] = useState(() => {
-    const text = editDraft?.text ?? block.text
-    const next = parseQuotedMessage(text)
-    return next.quotes.length > 0 ? next.body : text
-  })
+  const quoted = parseQuotedMessage(block.text, block.uploads)
+  const fileNotice = quoted.fileNotice ?? ""
+  const editable = editDraft?.text ?? (fileNotice ? block.text.slice(0, -fileNotice.length) : block.text)
+  const [items, setItems] = useState(() => composerDraftFromStored(editable).quotes)
+  const [draft, setDraft] = useState(() => parseQuotedMessage(editable).body)
   const [removed, setRemoved] = useState<string[]>(() => editDraft?.removeImageIds ?? [])
   const [overflows, setOverflows] = useState(false)
   const images = block.images?.filter((image) => !removed.includes(image.id))
@@ -43,10 +42,10 @@ export function UserMessageEditor({
 
   useEffect(() => {
     setRemoved(editDraft?.removeImageIds ?? [])
-    const text = editDraft?.text ?? block.text
-    const next = parseQuotedMessage(text)
-    setDraft(next.quotes.length > 0 ? next.body : text)
-  }, [editDraft, block.text])
+    const next = composerDraftFromStored(editable)
+    setItems(next.quotes)
+    setDraft(next.body)
+  }, [editDraft, editable])
 
   useEffect(() => () => cancelIme.current?.(), [])
 
@@ -68,10 +67,8 @@ export function UserMessageEditor({
   }, [draft, resizeArea])
 
   const submit = () => {
-    const next = parseQuotedMessage(block.text)
-    const payload =
-      next.quotes.length > 0 ? formatQuotedMessage(next.quotes, draft) : draft
-    if (!payload.trim() && !images?.length) return
+    const payload = items.length ? formatQuotedMessage(items, draft) : draft
+    if (!payload.trim() && !images?.length && !fileNotice) return
     onCancelEdit?.()
     if (removed.length) onResend?.(payload, block.seq, removed)
     else onResend?.(payload, block.seq)
@@ -88,16 +85,12 @@ export function UserMessageEditor({
         onRemove={(id) => setRemoved((ids) => [...ids, id])}
         className={draft || quoted.quotes.length > 0 ? "mb-2" : undefined}
       />
-      {quoted.quotes.length > 0 ? (
-        <ul className="mb-2 flex flex-col gap-1.5">
-          {quoted.quotes.map((q, i) => (
-            <li key={`${i}-${q.text.slice(0, 24)}`}>
-              <QuoteSnippet index={i} text={q.text} note={q.note} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <Textarea
+      {quoted.quotes.length ? <InlineEditor value={{ text: draft, quotes: items }}
+        initialCaret={draft.length} editLabel={t("transcript.editMessage")}
+        className={cn(contentTypeClass, "min-h-[44px] max-h-[320px] overflow-y-auto")}
+        change={next => { setDraft(next.text); setItems(next.quotes) }}
+        send={submit} cancel={onCancelEdit}
+      /> : <Textarea
         ref={areaRef}
         autoFocus
         data-edit-draft="true"
@@ -133,7 +126,8 @@ export function UserMessageEditor({
           e.preventDefault()
           submit()
         }}
-      />
+      />}
+      {quoted.fileNotice && <div className="whitespace-pre-wrap wrap-anywhere">{quoted.fileNotice.trim()}</div>}
       <div className="mt-2.5 flex justify-end gap-2">
         <Button
           type="button"
@@ -150,8 +144,8 @@ export function UserMessageEditor({
           className="rounded-full px-4"
           disabled={
             !draft.trim() &&
-            quoted.quotes.length === 0 &&
-            !images?.length
+            items.length === 0 &&
+            !images?.length && !fileNotice
           }
           onClick={submit}
         >

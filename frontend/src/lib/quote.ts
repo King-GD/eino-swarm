@@ -1,16 +1,14 @@
-import { normalizeNote, normalizeSelectedText, parseQuotedMessage } from "./quote-wire"
+import { normalizeNote, normalizeSelectedText, parseQuotedMessage as parseWire, displayQuotedText as displayWire, type QuotedPayload } from "./quote-wire"
 
 export {
   SELECTED_TEXT_LABEL,
   SELECTED_TEXT_NOTE_TAG,
   SELECTED_TEXT_TAG,
   USER_REQUEST_TAG,
-  displayQuotedText,
   formatQuotedMessage,
   normalizeNote,
   normalizeQuoteItem,
   normalizeSelectedText,
-  parseQuotedMessage,
   quotedBodyOffset,
   type QuoteInput,
   type QuotedItem,
@@ -45,8 +43,7 @@ export function appendQuote(
 }
 
 /** A queued follow-up or unread steer, split the way the composer edits it.
- *  Cards hold the highlights and per-quote notes; the box holds the overall
- *  request. Sending tags them again, so the wire format does not leak into the draft. */
+ *  The upload paths are already in the workspace, not new local file bytes. */
 export function composerDraftFromStored(text: string): { quotes: Quote[]; body: string } {
   const parsed = parseQuotedMessage(text ?? "")
   return {
@@ -81,8 +78,8 @@ export function removeQuote(quotes: Quote[], id: string): Quote[] {
 
 /** What a label or jump tick should show: the human's request, not the
  *  wire tags. Falls back to per-quote prompts before raw highlights. */
-export function plainUserText(text: string): string {
-  const parsed = parseQuotedMessage(text)
+export function plainUserText(text: string, uploads?: string[]): string {
+  const parsed = parseQuotedMessage(text, uploads)
   if (parsed.quotes.length === 0) return text ?? ""
   if (parsed.body.trim()) return parsed.body
   const notes = parsed.quotes.map((q) => q.note?.trim()).filter(Boolean)
@@ -92,4 +89,26 @@ export function plainUserText(text: string): string {
 
 function quoteId(n: number): string {
   return `q${n}-${Date.now().toString(36)}`
+}
+
+// Only a server-recorded association can identify an engine suffix.
+export function uploadNotice(paths?: string[]) {
+  return paths?.length ? "Attached files:\n- " + paths.join("\n- ") : ""
+}
+
+export function splitFileNotice(text: string, uploads?: string[]) {
+  const notice = uploadNotice(uploads)
+  const suffix = text === notice ? notice : "\n\n" + notice
+  if (notice && text.endsWith(suffix)) return { body: text.slice(0, -suffix.length), fileNotice: suffix }
+  return { body: text, fileNotice: "" }
+}
+
+export function parseQuotedMessage(text: string, uploads?: string[]): QuotedPayload & { fileNotice?: string } {
+  const { body, fileNotice } = splitFileNotice(text, uploads)
+  return fileNotice ? { ...parseWire(body), fileNotice } : parseWire(body)
+}
+
+export function displayQuotedText(text: string, uploads?: string[]) {
+  const { body, fileNotice } = splitFileNotice(text, uploads)
+  return displayWire(body) + fileNotice
 }

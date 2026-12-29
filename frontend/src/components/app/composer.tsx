@@ -6,14 +6,16 @@ import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
 import { afterBrandLaunch } from "@/lib/brand-launch"
 import { LoaderCircle, ShieldCheck, Square } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type SetStateAction } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type SetStateAction } from "react"
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
 import { useComposerDraft } from "@/lib/use-composer-draft"
 import { composerDraftSession, draftFile, type LocalDraftFile } from "@/lib/composer-draft"
 import { composerDelivery, filesForSend } from "@/lib/composer-delivery"
 
 import { ComposerAttachments } from "@/components/app/composer-attachments"
-import { ComposerQuotes } from "@/components/app/composer-quotes"
+import { InlineEditor } from "./inline-editor"
+import type { InlineDraft } from "@/lib/inline-draft"
+import { useInlineDraft } from "./use-inline-draft"
 import { ComposerAddMenu } from "@/components/app/composer-add-menu"
 import { DeliveryMenu } from "@/components/app/delivery-menu"
 import { ModelPicker } from "@/components/app/model-picker"
@@ -68,7 +70,7 @@ import {
 } from "@/lib/paste-image"
 import { lastFailedTurnError } from "@/lib/transcript"
 import type { GoalVerificationProgress } from "@/lib/goal-verification-progress"
-import { formatQuotedMessage, type Quote } from "@/lib/quote"
+import { formatQuotedMessage, uploadNotice, type Quote } from "@/lib/quote"
 import type { Attachment, Followup, ModelInfo, UsageSnapshot } from "@/lib/types"
 import { windowForSelection } from "@/lib/usage"
 import { displayedModel } from "@/lib/models"
@@ -230,14 +232,17 @@ export function Composer({
   const durable = useComposerDraft(draftKey)
   const [localText, setLocalText] = useState("")
   const [localFiles, setLocalFiles] = useState<LocalDraftFile[]>([])
-  const text = durable.snapshot?.draft.text ?? localText
+  const stored = durable.snapshot?.draft
+  const text = stored?.text ?? localText
+  const uploads = stored?.uploads ?? []
+  const fileNotice = uploadNotice(uploads)
   const attachments = durable.snapshot?.draft.files ?? localFiles
   const pending = attachments.filter((file) => file.kind === "file").map((file) => file.file)
   const pasted = attachments.filter((file) => file.kind === "image").map((file) => ({
     id: file.id, name: file.name, mime: file.mime, file: file.file, previewUrl: file.previewUrl || "",
   }))
   const setText = (next: SetStateAction<string>) => durable.session
-    ? durable.session.update({ text: typeof next === "function" ? next(text) : next }) : setLocalText(next)
+    ? durable.session.update({ text: (typeof next === "function" ? next(text) : next) }) : setLocalText(next)
   const addAttachments = (files: File[], workspaceOnly = false) => {
     if (durable.session) {
       if (workspaceOnly) durable.session.addFiles(files, "file")
@@ -273,7 +278,7 @@ export function Composer({
   // live.
   const suggestion =
     predictionsOn && !running && !awaitingAnswer && !disabled &&
-    emptyPredictionDraft(text, quoted.length, pending.length + pasted.length) &&
+    emptyPredictionDraft(text, quoted.length, uploads.length + pending.length + pasted.length) &&
     prediction && prediction.turnId !== dismissedPredictionTurn
       ? prediction
       : undefined
@@ -287,6 +292,7 @@ export function Composer({
   const [slashIndex, setSlashIndex] = useState(0)
   const [draftOverflows, setDraftOverflows] = useState(false)
   const areaRef = useRef<HTMLTextAreaElement>(null)
+  const focusInline = useRef<(() => void) | null>(null)
   const suggestionMeasureRef = useRef<HTMLDivElement>(null)
   const speechInput = useComposerSpeech({ scope: draftKey, text, onText: setText, textarea: areaRef, disabled: Boolean(disabled) })
   const pinCaret = useRef<number | null>(null)
@@ -301,8 +307,8 @@ export function Composer({
   pastedRef.current = pasted
   // CJK IMEs write the committed string back after we clear the box.
   // Swallow that echo so a leftover Enter cannot queue the live turn.
-  // A paste is the user putting text back; it is not that echo.
   const echoRef = useRef("")
+  useLayoutEffect(() => { echoRef.current = "" }, [draftKey, durable.snapshot?.restoredAt])
   const pastedOverEcho = useRef(false)
   // Recovery waits until after this task. A microtask runs before the
   // browser inserts, so it used to write the paste and then the browser
@@ -375,10 +381,11 @@ export function Composer({
     el.setSelectionRange(pos, pos)
   }, [text])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (disabled) return
     // The desktop launch cover keeps the page inert, so focus once it closes.
     return afterBrandLaunch(() => {
+      if (focusInline.current) return focusInline.current()
       const el = areaRef.current
       if (!el) return
       el.focus()
@@ -388,12 +395,18 @@ export function Composer({
 
   useEffect(() => { setSlashRejected(undefined) }, [draftKey, text, pending.length, pasted.length, quoted.length])
   const changeQuotes = (next: Quote[]) => durable.session ? durable.session.update({ quotes: next }) : onQuotesChange?.(next)
+  const changeInline = (next: InlineDraft) => {
+    echoRef.current = ""
+    if (durable.session) durable.session.update(next)
+    else { setText(next.text); changeQuotes(next.quotes) }
+  }
+  const { inline, setInline, initialCaret, explicit } = useInlineDraft(areaRef, draftKey, changeInline)
   const meterWindow = windowForSelection(models, provider, model)
   const selectedModel = displayedModel(models, provider, model)
   const declaredEfforts = selectedModel?.reasoning_efforts
   const availableEfforts = declaredEfforts === undefined ? reasoningLevels : reasoningLevels.filter(level => declaredEfforts.includes(level))
   const unavailableEffort = declaredEfforts !== undefined && Boolean(reasoning && !availableEfforts.includes(reasoning))
-  const draft = slashDraft(text)
+  const draft = quoted.length ? undefined : slashDraft(text)
   const commands = localizedSlashCommands(t.locale, Boolean(onOpenSideChat))
   const slash = parseSlashSubmit(text, commands)
   // WebKit smart punctuation can change the flag and quotes in a verification command.
@@ -411,7 +424,7 @@ export function Composer({
   // empty box is still a submit; whitespace and a half-typed /goal are not.
   const submittable = composerDraftSubmittable({
     text,
-    attachmentCount: pending.length,
+    attachmentCount: pending.length + uploads.length,
     quoteCount: quoted.length,
     imageCount: pasted.length,
     slashOpen,
@@ -458,6 +471,51 @@ export function Composer({
     setText(next)
   }
 
+  const menuKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (slashOpen) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault()
+        setSlashIndex(i => nextSlashIndex(i, slashItems.length, e.key === "ArrowDown" ? 1 : -1))
+        return
+      }
+      if (e.key === "Escape") {
+        e.preventDefault()
+        e.stopPropagation()
+        setText(draft ? stripSlashToken(text, draft) : "")
+        return
+      }
+      if (e.key === "Tab") {
+        e.preventDefault()
+        const cmd = slashItems[Math.min(slashIndex, slashItems.length - 1)]
+        if (cmd) pickCommand(cmd)
+        return
+      }
+    }
+    if (
+      e.key === "Tab" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey &&
+      !composingRef.current
+    ) {
+      const insert = predictionToInsert(text, suggestionText)
+      if (insert) {
+        e.preventDefault()
+        setText(insert)
+        return
+      }
+    }
+    if (e.key === "Escape" && suggestion) {
+      e.preventDefault()
+      e.stopPropagation()
+      dismissPrediction(prediction?.turnId)
+      return
+    }
+    if (e.key === "Escape" && awaitingArg) {
+      e.preventDefault()
+      e.stopPropagation()
+      setText(clearSlashCommand(text))
+      return
+    }
+  }
+
   const submit = async (mode: DeliveryMode = "queue") => {
     if (submittingRef.current || requiresPlanning || disabled || speechInput.busy || modelSettingsPending) return
     if (slash?.id === "side") {
@@ -471,7 +529,7 @@ export function Composer({
       return
     }
     if (slash?.id === "ocr") {
-      if (!attachments.length || attachments.length > MAX_PASTE_IMAGES || pending.some(file => !isPasteImage(file)) || quoted.length) {
+      if (uploads.length || !attachments.length || attachments.length > MAX_PASTE_IMAGES || pending.some(file => !isPasteImage(file)) || quoted.length) {
         setSlashRejected("ocr")
         return
       }
@@ -482,14 +540,14 @@ export function Composer({
         return
       }
       if (!slash.arg) return
-      if (pending.length || pasted.length || quoted.length) {
+      if (uploads.length || pending.length || pasted.length || quoted.length) {
         setSlashRejected("attachments")
         return
       }
     }
     if (unavailableEffort && !(slash?.id === "ocr" && !slash.arg) && !waitingForAnswer && (mode === "queue" || !activeTurnId)) return
     const payload = formatQuotedMessage(quoted, text)
-    if (!payload && pending.length === 0 && pasted.length === 0) return
+    if (!payload && !uploads.length && pending.length === 0 && pasted.length === 0) return
     if (echoRef.current && payload.trim() === echoRef.current) return
     submittingRef.current = true
     setSubmitting(true)
@@ -532,9 +590,12 @@ export function Composer({
           setUploading(true)
           uploaded = (await (threadId ? onUpload(uploadList, threadId) : onUpload(uploadList))) ?? []
           if (uploaded.length !== uploadList.length) throw new Error("The attachments were not completely uploaded. The draft was kept.")
+          if (session && receipt) receipt = await session.recordUploads(receipt, uploaded.map(a => a.rel_path))
         }
         const images = imageList.length > 0 ? await toSendImages(imageList) : undefined
-        const files = uploaded.map((a) => a.rel_path).filter(Boolean)
+        const files = uploads.concat(session
+          ? session.getSnapshot().draft.files.flatMap(f => f.uploaded ? [f.uploaded] : [])
+          : uploaded.map(a => a.rel_path))
         const result = onSend(payload, images, {
           ...delivery.options,
           deliveryMode: mode, expectedTurnId: mode === "queue" ? undefined : activeTurnId,
@@ -544,6 +605,9 @@ export function Composer({
         accepted = result instanceof Promise ? await result : result
       }
       if (accepted === false) throw new Error("The send was not acknowledged. The draft was kept.")
+      setInline(false)
+      explicit.current = false
+      initialCaret.current = undefined
       echoRef.current = slash?.id === "ocr" ? "" : payload.trim()
       if (session && receipt) await session.completeSend(receipt)
       else { setText(""); changeQuotes([]); removeAttachments() }
@@ -682,6 +746,7 @@ export function Composer({
             }
           >
           {durable.session && durable.snapshot ? <ComposerDraftStatus session={durable.session} snapshot={durable.snapshot} disabled={readOnly || creatingThread || restoring} requiresPlanning={requiresPlanning} onReturnToPlanning={onSetPlan && (() => void onSetPlan(""))} /> : null}
+          {fileNotice && <div className="px-4 whitespace-pre-wrap wrap-anywhere">{fileNotice.trim()}</div>}
           {slashRejected ? (
             <p role="alert" className="pointer-events-auto px-4 py-1 text-(length:--chrome-font-size) text-destructive">
               {slashRejected === "ocr" ? ocrLabel(t.locale, "ocr_images_required") : t(slashRejected === "side" ? "sideChat.openUnavailable" : "draft.slashTextOnly")}
@@ -692,8 +757,6 @@ export function Composer({
               {t("composer.thinkingChoose")}
             </p>
           ) : null}
-          <ComposerQuotes quotes={quoted} onChange={changeQuotes}
-            onSubmit={() => { void submit(running ? "steer" : "queue") }} onFocusMain={() => areaRef.current?.focus()} />
           <CapabilityNotice />
           <ComposerAttachments files={attachments} uploading={uploading} disabled={disabled} onRemove={removeAttachments} />
           {awaitingArg ? (
@@ -715,7 +778,23 @@ export function Composer({
               {visibleSuggestion}
             </div>
           )}
-          <Textarea
+          {inline || quoted.length ? <InlineEditor key={draftKey} value={{ text, quotes: quoted }}
+            captureSpeech={speechInput.captureInline} focusRef={focusInline} initialCaret={initialCaret.current} disabled={disabled}
+            className={cn(composerTextLayout, "min-h-[44px] max-h-[200px] overflow-y-auto")}
+            change={next => {
+              setInline(true)
+              changeInline(next)
+            }}
+            attach={data => {
+              const files = filesFromClipboard(data)
+              if (files.length) addAttachments(files)
+              return files.length > 0
+            }}
+            menuKey={menuKey}
+            send={steer => void submit(steer && activeTurnId && !waitingForAnswer ? "steer" : "queue")}
+          /> : <Textarea
+            onPointerUp={() => { explicit.current = true }}
+            onKeyUp={event => { if (/^(Arrow|Home|End)/.test(event.key)) explicit.current = true }}
             ref={areaRef}
             value={text}
             rows={1}
@@ -739,7 +818,7 @@ export function Composer({
                     ? t("composer.placeholderAsk")
                     : running
                       ? t("composer.placeholderRunning")
-                      : suggestionText || (quoted.length > 0 ? t("composer.placeholderWithQuotes") : t("composer.placeholder"))
+                      : suggestionText || t("composer.placeholder")
             }
             className={cn(
               composerTextLayout,
@@ -805,54 +884,8 @@ export function Composer({
               // Keys the IME is using are not composer commands: an Esc that
               // cancels candidates must not clear the draft.
               if (imeOwnsKey(e.nativeEvent, composingRef.current)) return
-              if (slashOpen) {
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault()
-                  setSlashIndex((i) =>
-                    nextSlashIndex(
-                      i,
-                      slashItems.length,
-                      e.key === "ArrowDown" ? 1 : -1,
-                    ),
-                  )
-                  return
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setText(draft ? stripSlashToken(text, draft) : "")
-                  return
-                }
-                if (e.key === "Tab") {
-                  e.preventDefault()
-                  const cmd = slashItems[Math.min(slashIndex, slashItems.length - 1)]
-                  if (cmd) pickCommand(cmd)
-                  return
-                }
-              }
-              if (
-                e.key === "Tab" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey &&
-                !composingRef.current
-              ) {
-                const insert = predictionToInsert(text, suggestionText)
-                if (insert) {
-                  e.preventDefault()
-                  setText(insert)
-                  return
-                }
-              }
-              if (e.key === "Escape" && suggestion) {
-                e.preventDefault()
-                e.stopPropagation()
-                dismissPrediction(prediction?.turnId)
-                return
-              }
-              if (e.key === "Escape" && awaitingArg) {
-                e.preventDefault()
-                e.stopPropagation()
-                setText(clearSlashCommand(text))
-                return
-              }
+              menuKey(e)
+              if (e.defaultPrevented) return
               // Enter sends; Shift+Enter is a newline. An IME confirm —
               // keep leftover Latin as typed — is not a send, and must
               // not be preventDefault'd or the IME cannot commit.
@@ -860,7 +893,7 @@ export function Composer({
               e.preventDefault()
               void submit((e.metaKey || e.ctrlKey) && activeTurnId && !waitingForAnswer ? "steer" : "queue")
             }}
-          />
+          />}
 
           <div className="composer-toolbar flex flex-wrap items-center gap-1 px-2 pb-2">
             <input

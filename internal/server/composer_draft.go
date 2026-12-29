@@ -59,6 +59,9 @@ func (s *Server) getComposerDraft(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	if c.GetHeader("X-Draft-Uploads") != "separate" {
+		draft = draft.LegacyView()
+	}
 	c.JSON(http.StatusOK, gin.H{"draft": draft})
 }
 
@@ -92,6 +95,7 @@ func (s *Server) putComposerDraft(c *gin.Context) {
 		return
 	}
 	draft.Key = key
+	draft.LegacyClient = c.GetHeader("X-Draft-Uploads") != "separate"
 	uploads, err := readDraftUploads(draft, form.File)
 	if err != nil {
 		s.fail(c, err)
@@ -103,6 +107,15 @@ func (s *Server) putComposerDraft(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	if draft.LegacyClient && len(saved.Uploads) > 0 {
+		// Old clients cannot put the acknowledged revision into /deliver.
+		// Scope the receipt to this thread and never put paths in it.
+		if saved.State == "sending" {
+			path := "/api/threads/" + strings.TrimPrefix(key, "thread:") + "/deliver"
+			http.SetCookie(c.Writer, &http.Cookie{Name: "draft_rev", Value: strconv.FormatInt(saved.Revision, 10), Path: path, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		}
+		saved = saved.LegacyView()
+	}
 	c.JSON(http.StatusOK, gin.H{"draft": saved})
 }
 

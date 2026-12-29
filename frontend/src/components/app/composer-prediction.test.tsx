@@ -56,7 +56,8 @@ describe("Composer next step", () => {
     renderComposer(vi.fn(), [{ id: "quote", text: "retained" }])
     const input = screen.getByTestId("composer-input")
     fireEvent.keyDown(input, { key: "Tab" })
-    expect(input).toHaveValue("")
+    expect(input).toHaveTextContent("retained")
+    expect(input).not.toHaveTextContent(suggestion)
     expect(input).not.toHaveAttribute("data-prediction")
   })
 
