@@ -123,6 +123,17 @@ def run_round(folder, digest):
                 elapsed=time.monotonic() - start, failure=result.get("failure") or cleanup.get("failure"))
 
 
+def release_round(current, digest, special):
+    from native_macos_special import run_round as run_special
+    if not special.get("smoke"):
+        return run_special(current, special)
+    # Use the existing 60-second case and cleanup before allocating the campaign.
+    smoke = run_round(current.with_name(current.name + "-smoke"), digest)
+    if smoke["status"] != "passed":
+        return dict(status="cleanup" if smoke["status"] == "cleanup" else "runner", smoke=smoke)
+    return dict(run_special(current, special), smoke=smoke)
+
+
 def execute(job, folder, digest, *, special=None):
     rows = []
     start = time.monotonic()
@@ -135,8 +146,7 @@ def execute(job, folder, digest, *, special=None):
                     raise RuntimeError("display assertion exited")
                 current = folder / ("%03d" % number)
                 if special:
-                    from native_macos_special import run_round as run_special
-                    row = run_special(current, special)
+                    row = release_round(current, digest, special)
                 else:
                     row = run_round(current, digest)
                 rows.append(row)
@@ -148,6 +158,10 @@ def execute(job, folder, digest, *, special=None):
                 hold.terminate()
     passed = len(rows) == job["rounds"] and all(r["status"] == "passed" for r in rows)
     return dict(job, rows=rows, passed=passed, seconds=time.monotonic() - start)
+
+
+def special_one_shot(config):
+    return (config.get("special") or {}).get("smoke") is True
 
 
 def serve():
@@ -184,7 +198,7 @@ def serve():
                 publish(folder / "done.json", dict(job, passed=False, error=str(exc)))
                 raise
             publish(folder / "done.json", outcome)
-            if outcome["rows"][-1]["status"] == "cleanup":
+            if special_one_shot(config) or outcome["rows"][-1]["status"] == "cleanup":
                 return
             deadline = time.monotonic() + 600
         time.sleep(.5)

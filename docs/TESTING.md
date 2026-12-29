@@ -3505,6 +3505,14 @@ read the same configuration immediately after the test harness starts.
 
 ## Native desktop isolation (F-430 / C-031)
 
+Run `python3 -B -m unittest discover -s tools -p 'test_native_macos_ready.py'`
+for managed boot, login geometry, launch permissions, host pressure and
+smoke ordering. For real acceptance use the [managed session](NATIVE_TESTING_FAST_PATH.md#managed-mac-session)
+and a fresh native plan. Check the boot and connection observations, console
+and display readbacks, both capacity logs, smoke cleanup and the requested
+campaign receipts. Repeat with the identical plan to test offline replay.
+A changed adapter, reference image or archive needs a fresh evidence path.
+
 The headless recovery handshake allows three seconds for a real child to
 launch and send a ready frame. A mismatched PID must fail identity validation.
 Only the silent child should hit the 600 ms deadline. Both rejected children
@@ -4641,6 +4649,15 @@ prefetched auxiliary slots. CFNull is a separate
 `batch_missing`, never a fabricated NoValue/Unsupported error. Missing Role
 refuses; missing Children is a leaf; missing Button Title creates no Open
 candidate, preserving the existing explicit Unsupported/NoValue boundaries.
+
+Closing the path sheet can precede the new selection appearing in the panel.
+After a complete scan finds no filename and at most one Open, the helper may
+start up to two fresh observations within one second of starting the scan.
+It enumerates roots again and discards all previous button and graph identities.
+It never retries the pathname, confirmation or Press. The same 5000 visits,
+diagnostic cap and eight-second adapter deadline apply across all observations.
+A malformed graph or duplicate button stops immediately. Regress a delayed
+filename followed by a fresh unique, missing or duplicate Open.
 
 The scanner consumes auxiliary title/description/value text until it obtains a
 successful string containing the generated fixture basename. After that it

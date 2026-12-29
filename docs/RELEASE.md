@@ -770,7 +770,6 @@ Include each desktop platform selected for publication.
   "macos": {
     "vm_id": "<ci-macOS UUID>",
     "profile": "/private/access.json",
-    "session": "/private/session",
     "ax": "/private/native-macos-ax",
     "writer": "/private/recovery-identity-writer.test",
     "binding": "/private/writer-binding.json",
@@ -798,7 +797,15 @@ Include each desktop platform selected for publication.
 
 Use the [Mac access profile and AX preparation](NATIVE_TESTING_FAST_PATH.md)
 and [recovery identity writer](TESTING.md) built from that revision. The
-session adapter is optional for an already available authorized console.
+[managed Mac session](NATIVE_TESTING_FAST_PATH.md#managed-mac-session) is
+selected by the private profile directory. Omit `macos.session` for this
+path. A different explicit adapter keeps its existing behavior. Without
+either adapter an already running, unlocked guest is required. Enroll the
+host before freezing the plan. The adapter and reference image hashes are
+bound to the native receipt, alongside the package, profile, helper and
+writer. Keep them unchanged until publication. Keep the exported plan for
+`make release`; the publisher verifies the frozen bytes and replays the
+native evidence. A release without a plan does not trigger these VM steps.
 Choose one or more of `baseline renderer gpu exhaustion`. Each phase keeps
 its own scenario and cleanup budgets. Run sleep/wake, long soak, installer
 Finder icon, upgrade and other affected cases separately. Selection success

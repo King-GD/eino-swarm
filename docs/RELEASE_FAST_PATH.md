@@ -3,7 +3,13 @@
 本页是 [RELEASE.md](RELEASE.md) 的执行摘要，沿用 `F-430` / `C-010`，不新增发布入口、
 放宽门槛或承诺全流程几分钟完成。原生操作仍按[原生测试最短路径](NATIVE_TESTING_FAST_PATH.md)。
 
-Mac 候选冻结后可用 [批量冒烟](NATIVE_TESTING_FAST_PATH.md#mac-日常冒烟批量入口) 复用同一会话和安装包。保留原版本、源码和签名证据。专项和最终分发校验仍须独立完成。
+已配置的发布机在冻结候选后使用同一份 `NATIVE_PLAN`。按 [Mac 会话准备](NATIVE_TESTING_FAST_PATH.md#managed-mac-session)
+省略 `macos.session`，执行 `make release-native VERSION="$VERSION" PLATFORM=macos`。
+该入口在同一次连接内完成冒烟和计划所列专项。核对 Finder 图标和其他独立验收，按
+[发布合同](RELEASE.md#utm-desktop-gate) 登记原包回执，继续用该计划执行 `make release`。
+遇到超载先看 `capacity.jsonl`、`desktop-capacity.jsonl` 和运行期间的 `host-load-*.json`，无需重启测试机。
+
+单独做日常回归时，Mac 候选冻结后可用 [批量冒烟](NATIVE_TESTING_FAST_PATH.md#mac-日常冒烟批量入口) 复用同一会话和安装包。保留原版本、源码和签名证据。专项和最终分发校验仍须独立完成。
 
 ## 30 分钟发布目标
 

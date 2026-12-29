@@ -9,12 +9,14 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import tarfile
 import time
 import uuid
 import zipfile
 
 import native_macos_access as access
+import native_macos_ready as ready
 from native_macos_case import private_binary, save_json
 from release_host_lease import HostValidationLease
 
@@ -128,6 +130,17 @@ chmod 700 start.command)
     return stage_dir
 
 
+def open_terminal(ssh, directory):
+    if not re.fullmatch(r"/tmp/zwai-smoke\.[a-zA-Z0-9]{8}", directory):
+        raise ValueError("unexpected guest stage")
+    remote(ssh, f"""set -e
+cd {directory}
+for f in start.command bin/native-macos-ax package/zwai.app/Contents/MacOS/zwai; do
+    test -f "$f" && test ! -L "$f" && test -x "$f" || {{ echo "not executable: $f" >&2; exit 1; }}
+done
+/usr/bin/open -a /System/Applications/Utilities/Terminal.app {directory}/start.command""")
+
+
 def submit(ssh, directory, evidence, rounds, request=None):
     request = request or uuid.uuid4().hex
     save_json(evidence / "request.json", dict(request=request, directory=directory, rounds=rounds))
@@ -170,7 +183,7 @@ with runner.case_lock():
     sys.stdin.readline()
 """
     with subprocess.Popen(adapter, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          env=dict(os.environ, ZWAI_GUEST_STAGE=directory,
+                          env=dict(os.environ, ZWAI_GUEST_STAGE=directory, ZWAI_SESSION_TOOLS=str(ROOT / "tools"),
                                    ZWAI_SESSION_EVIDENCE=str(evidence or ""),
                                    ZWAI_SESSION_SSH=json.dumps(ssh))) as session:
         try:
@@ -248,17 +261,22 @@ def collect(ssh, directory, evidence, job):
 
 
 def audit(folder, job, digest):
-    from native_macos_queue import read, verdict
-    from native_macos_smoke import png_dimensions
+    from native_macos_queue import read
     done = read(folder / "done.json")
     if any(done.get(k) != v for k, v in job.items()):
         raise ValueError("wrong terminal identity")
+    return audit_smoke_rows(folder, job["rounds"], done, digest)
+
+
+def audit_smoke_rows(folder, rounds, done, digest, *, suffix=""):
+    from native_macos_queue import read, verdict
+    from native_macos_smoke import png_dimensions
     seen, turns, threads = set(), set(), set()
     rows = done.get("rows", [])
     for index, row in enumerate(rows, 1):
         if row["status"] != "passed":
             continue
-        case = folder / ("%03d" % index) / "case"
+        case = folder / ("%03d" % index + suffix) / "case"
         cleanup, smoke = read(case / "cleanup.json"), read(case / "smoke.json")
         trace = read(case / "smoke-trace.json")["turn"]
         workspace = read(case / "smoke-workspace.json")
@@ -279,10 +297,10 @@ def audit(folder, job, digest):
         seen.add(row["case_id"])
         turns.add(trace["id"])
         threads.add(trace["thread_id"])
-    return dict(accepted=len(seen), requested=job["rounds"], completed=len(rows),
+    return dict(accepted=len(seen), requested=rounds, completed=len(rows),
                 first_ready=sum(r["ready"] and r["attempts"] == 1
                                 and len(r.get("pressure", {}).get("load", [])) <= 1 for r in rows),
-                passed=done["passed"] is True and len(rows) == len(seen) == job["rounds"])
+                passed=done["passed"] is True and len(rows) == len(seen) == rounds)
 
 
 def reuse(ssh, evidence, previous, profile, expected, ax):
@@ -292,7 +310,7 @@ def reuse(ssh, evidence, previous, profile, expected, ax):
     config = read(previous / "candidate.json")
     directory = record["path"]
     if (not re.fullmatch(r"/tmp/zwai-smoke\.[a-zA-Z0-9]{8}", directory)
-            or config["asset_sha256"] != expected
+            or "special" in config or config["asset_sha256"] != expected
             or any(config[key] != profile[key] for key in ("vm_id", "uid", "mac", "interface"))):
         raise ValueError("candidate or guest changed")
     files = {"tools/native_macos_" + name: ROOT / ("tools/native_macos_" + name)
@@ -305,8 +323,6 @@ def reuse(ssh, evidence, previous, profile, expected, ax):
     remote(ssh, f"cd {directory} && shasum -a 256 -c - && codesign --verify --deep --strict package/zwai.app",
            ("\n".join(checks) + "\n").encode())
     save_json(evidence / "stage.json", record)
-    if special:
-        config["special"] = special["plan"]
     save_json(evidence / "candidate.json", config)
     return directory
 
@@ -317,24 +333,52 @@ def host_capacity():
     return os.getloadavg()[0], cores, 2 * cores
 
 
-def wait_capacity(ssh, evidence, timeout):
+def host_busy(cores):
+    # A new parallel build may saturate the host before its load average rises.
+    # Only read percentages. Keep command lines and other projects out of logs.
+    data = subprocess.check_output(["/bin/ps", "-A", "-o", "%cpu="], timeout=5,
+                                   env=dict(os.environ, LC_ALL="C"), text=True)
+    samples = [float(value) for value in data.split()]
+    if not samples or any(not 0 <= value <= 100 * cores for value in samples):
+        raise RuntimeError("Invalid host CPU inventory")
+    return sum(samples) / (100 * cores)
+
+
+def wait_capacity(ssh, evidence, timeout, *, stable=False, filename="capacity.jsonl", quiet=10):
     """Queue before desktop login; do not consume a case budget while overloaded."""
     deadline = time.monotonic() + timeout
-    with private_binary(evidence / "capacity.jsonl") as stream:
+    since = None
+    window = quiet if stable else 0
+    previous = None
+    with private_binary(evidence / filename) as stream:
         while True:
             values = remote(ssh, "/usr/sbin/sysctl -n hw.ncpu vm.loadavg").decode().split()
             host, cores, limit = host_capacity()
             count, guest = int(values[0]), float(values[2])
-            ready = 0 <= host <= limit and 0 <= guest <= 2 * count
+            adequate = 0 <= host <= limit and 0 <= guest <= 2 * count and count > 0
+            busy = host_busy(cores) if stable else None
+            now = time.monotonic()
+            if stable:
+                adequate = adequate and busy <= 2 / 3
+                if previous is not None and now - previous > 15:
+                    since = None
+                previous = now
+            if not adequate:
+                since = None
+                if stable:
+                    window = 90
+            elif since is None:
+                since = now
+            ready = adequate and now - since >= window
             stream.write((json.dumps(dict(time=time.time(), host=host, cores=cores,
-                                         guest=guest, vcpus=count, ready=ready)) + "\n").encode())
+                                         guest=guest, vcpus=count, busy=busy, ready=ready, window=window)) + "\n").encode())
             stream.flush()
             if ready:
                 return True
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return False
-            time.sleep(min(10, remaining))
+            time.sleep(min(5 if adequate else 10, remaining))
 
 
 def run(args):
@@ -352,23 +396,27 @@ def run(args):
                 ROOT, evidence, timeout=max(1, args.wait - delay)):
             phases["queue"] = time.monotonic() - start
             latch = Path.home() / ".zwai-native-leases" / (vm_id + ".pending")
-            if latch.exists():
+            if os.path.lexists(latch):
                 raise RuntimeError("unsettled native request; inspect " + str(latch))
             phase = "identity"
-            for attempt in range(3):
-                probe = evidence / ("identity-%d" % attempt)
-                probe.mkdir(mode=0o700)
-                try:
-                    ssh = connect(profile, probe)
-                    break
-                except RuntimeError as exc:
-                    save_json(probe / "blocked.json", dict(error=str(exc)))
-                    if attempt == 2:
-                        raise
-                    time.sleep(2 ** attempt)
+            managed = ready.managed_inputs(args.profile, args.session)
+            if managed and not args.reuse:
+                ssh = ready.prepare(sys.modules[__name__], profile, evidence)
+            else:
+                for attempt in range(3):
+                    probe = evidence / ("identity-%d" % attempt)
+                    probe.mkdir(mode=0o700)
+                    try:
+                        ssh = connect(profile, probe)
+                        break
+                    except RuntimeError as exc:
+                        save_json(probe / "blocked.json", dict(error=str(exc)))
+                        if attempt == 2:
+                            raise
+                        time.sleep(2 ** attempt)
             phases["identity"] = time.monotonic() - start - phases["queue"]
             phase = "capacity"
-            if not wait_capacity(ssh, evidence, args.wait):
+            if not wait_capacity(ssh, evidence, args.wait, stable=bool(managed)):
                 raise TimeoutError("overloaded host or guest; no GUI launched")
             phases["capacity_at"] = time.monotonic() - start
             phase = "candidate"
@@ -379,9 +427,12 @@ def run(args):
                 directory = stage(ssh, profile, evidence, args.asset, args.sha256, args.ax)
             phases["prepared_at"] = time.monotonic() - start
             phase = "desktop"
-            with desktop(ssh, directory, [str(args.session.resolve())] if args.session else None, evidence):
+            adapter = managed[0] if managed else args.session
+            with desktop(ssh, directory, [str(adapter.resolve())] if adapter else None, evidence):
+                if managed:
+                    ready.admit(sys.modules[__name__], ssh, profile, evidence, args.wait)
                 if not args.reuse:
-                    remote(ssh, f"/usr/bin/open -a /System/Applications/Utilities/Terminal.app {directory}/start.command")
+                    open_terminal(ssh, directory)
                 phase = "submit"
                 request = uuid.uuid4().hex
                 save_json(latch, dict(directory=directory, request=request, evidence=str(evidence)))
