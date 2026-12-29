@@ -10,7 +10,8 @@ import {
   $getAdjacentNode, $addUpdateTag, $createParagraphNode, $createTextNode, $createLineBreakNode, $getRoot, $getSelection,
   $isRangeSelection, $isTextNode, $isElementNode, DecoratorNode, HISTORY_PUSH_TAG,
   SKIP_SCROLL_INTO_VIEW_TAG, KEY_ENTER_COMMAND, KEY_BACKSPACE_COMMAND, KEY_DELETE_COMMAND,
-  KEY_ARROW_LEFT_COMMAND, KEY_ARROW_RIGHT_COMMAND, COMMAND_PRIORITY_HIGH, PASTE_COMMAND, type LexicalEditor, type NodeKey, type RangeSelection,
+  KEY_ARROW_LEFT_COMMAND, KEY_ARROW_RIGHT_COMMAND, COMMAND_PRIORITY_HIGH, COPY_COMMAND, CUT_COMMAND, PASTE_COMMAND,
+  type LexicalEditor, type NodeKey, type RangeSelection,
 } from "lexical"
 import { atomOffset, insertAtom, removeAtom, type InlineDraft } from "@/lib/inline-draft"
 import { afterImeSettles, imeOwnsKey } from "@/lib/ime"
@@ -220,12 +221,23 @@ function Surface(props: Props) {
         } else latest.current.send(event.ctrlKey || event.metaKey)
         return true
       }, COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(CUT_COMMAND, event => {
+        const selection = $getSelection()
+        if (!$isRangeSelection(selection) || selection.isCollapsed()) return false
+        const target = selectedAtom(selection, false)
+        if (!target) return false
+        if (!editor.dispatchCommand(COPY_COMMAND, event)) return false
+        // Lexical queues the clipboard write. Queue removal after it reads the range.
+        editor.update(() => erase(target.id), { tag: HISTORY_PUSH_TAG })
+        return true
+      }, COMMAND_PRIORITY_HIGH),
       editor.registerCommand(PASTE_COMMAND, event => {
         if (!("clipboardData" in event) || !event.clipboardData) return false
         event.preventDefault()
         const selection = $getSelection()
         if (latest.current.attach?.(event.clipboardData) || !$isRangeSelection(selection)) return true
         const text = event.clipboardData.getData("text/plain")
+        if (!text) return true
         const target = !selection.isCollapsed() && selectedAtom(selection, false)
         if (target) {
           $addUpdateTag(HISTORY_PUSH_TAG)

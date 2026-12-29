@@ -66,8 +66,8 @@ html.dark[data-palette=fofa] {
 .inline-quote-tip {
   position:fixed; z-index:100; max-width:min(360px, 92vw); max-height:42vh;
   white-space:pre-wrap; overflow:auto; overflow-wrap:anywhere; pointer-events:auto; overscroll-behavior:contain;
-  background:hsl(var(--popover)); color:hsl(var(--popover-foreground)); padding:10px;
-  border-radius:8px; box-shadow:0 4px 18px #0003;
+  background:hsl(var(--popover)); color:hsl(var(--popover-foreground)); padding:calc(var(--spacing) * 2.5);
+  border-radius:var(--radius-tooltip,var(--radius-lg)); box-shadow:var(--wb-overlay-shadow);
 }
 [data-slot=side-chat-stage] .inline-quote-pill { max-width:min(195px,76%); }
 .wb-user-message .inline-quote-pill { color:var(--e-q-sent-ink); }

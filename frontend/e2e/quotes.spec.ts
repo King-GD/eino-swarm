@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { formatQuotedMessage } from "../src/lib/quote-wire"
 import { liveWorkFold } from "./composer-plate"
@@ -231,7 +231,7 @@ async function insertQuote(page: Page, text: string) {
   await expect(composer(page).getByTestId("inline-quote-pill").filter({ hasText: text })).toBeVisible()
 }
 
-test("selected middle atom keeps questions separate in composer and history", async ({ page }) => {
+async function threeQuestions(page: Page) {
   await savedConversation(page)
   const box = composer(page)
   await box.fill("RqA")
@@ -244,17 +244,70 @@ test("selected middle atom keeps questions separate in composer and history", as
     await insertQuote(page, id)
     await page.keyboard.insertText("q" + id)
   }
-  const check = async (editor: typeof box) => {
-    await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
-    const selectB = () => editor.getByTestId("inline-quote-pill").nth(1).evaluate(async el => {
-      const range = document.createRange()
-      range.selectNode(el.closest("[data-lexical-decorator]")!)
-      window.getSelection()!.removeAllRanges()
-      window.getSelection()!.addRange(range)
-      // Let Lexical observe the DOM range before dispatching the synthetic paste.
-      await new Promise<void>(resolve => document.addEventListener("selectionchange", () => resolve(), { once: true }))
-      return window.getSelection()!.getRangeAt(0).cloneContents().textContent
+  return box
+}
+
+async function selectB(editor: Locator) {
+  return editor.getByTestId("inline-quote-pill").nth(1).evaluate(async el => {
+    const range = document.createRange()
+    range.selectNode(el.closest("[data-lexical-decorator]")!)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    // Let Lexical observe the DOM range before dispatching the clipboard event.
+    await new Promise<void>(resolve => document.addEventListener("selectionchange", () => resolve(), { once: true }))
+    return window.getSelection()!.getRangeAt(0).cloneContents().textContent
+  })
+}
+
+for (const history of [false, true]) {
+  test(`cutting B preserves its question and clipboard in ${history ? "history" : "composer"}`, async ({ page }) => {
+    const box = await threeQuestions(page)
+    let editor = box
+    if (history) {
+      await box.press("Enter")
+      await expect(page.getByTestId("user-message").last()).toContainText("qC")
+      await waitForIdle(page)
+      await page.getByTestId("user-message").last().hover()
+      await page.getByRole("button", { name: "Edit message" }).last().click()
+      editor = page.getByTestId("user-message-editor").getByRole("textbox")
+    }
+    const cut = () => editor.evaluate(el => {
+      const clipboardData = new DataTransfer()
+      el.dispatchEvent(new ClipboardEvent("cut", { clipboardData, bubbles: true, cancelable: true }))
+      return clipboardData.getData("text/plain")
     })
+    await editor.press("Control+End")
+    await editor.evaluate(async el => {
+      const end = el.querySelector("p")!.lastChild!.firstChild!
+      const start = end.textContent!.length - 1
+      window.getSelection()!.setBaseAndExtent(end, start, end, start + 1)
+      await new Promise<void>(resolve => document.addEventListener("selectionchange", () => resolve(), { once: true }))
+    })
+    expect(await cut()).toBe("C")
+    await expect(editor).toHaveText("R“A×qA“B×qB“C×q")
+    await page.keyboard.press("ControlOrMeta+z")
+    await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
+    for (const undo of [true, false]) {
+      expect(await selectB(editor)).toBe("“B×")
+      expect(await cut()).toBe("B")
+      await expect(editor).toHaveText("RqB“A×qA“C×qC", { timeout: 3000 })
+      if (undo) {
+        await page.keyboard.press("ControlOrMeta+z")
+        await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
+      }
+    }
+    const sent = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith(history ? "/turns" : "/deliver"))
+    await editor.press("Enter")
+    expect((await sent).postDataJSON().text).toBe(formatQuotedMessage([
+      { text: "A", note: "qA" }, { text: "C", note: "qC" },
+    ], "R\nqB"))
+  })
+}
+
+test("selected middle atom keeps questions separate in composer and history", async ({ page }) => {
+  const box = await threeQuestions(page)
+  const check = async (editor: typeof box, history = false) => {
+    await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
     const paste = () => editor.evaluate(el => {
       const clipboardData = new DataTransfer()
       clipboardData.setData("text/plain", "X")
@@ -265,13 +318,23 @@ test("selected middle atom keeps questions separate in composer and history", as
     await expect(editor).toHaveText("R“A×qA“B×qB“C×qCX")
     await page.keyboard.press("ControlOrMeta+z")
     await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
-    expect(await selectB()).toBe("“B×")
+    expect(await selectB(editor)).toBe("“B×")
+    if (history) {
+      // An image-only paste has no attachment handler here. Keep the range for X.
+      await editor.evaluate(el => {
+        const clipboardData = new DataTransfer()
+        clipboardData.items.add(new File(["image"], "test.png", { type: "image/png" }))
+        el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }))
+      })
+      await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
+      expect(await page.evaluate(() => window.getSelection()!.getRangeAt(0).cloneContents().textContent)).toBe("“B×")
+    }
     await paste()
     await expect(editor).toHaveText("RXqB“A×qA“C×qC")
     await expect(editor).toContainText("R XqB", { useInnerText: true })
     await page.keyboard.press("ControlOrMeta+z")
     await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
-    expect(await selectB()).toBe("“B×")
+    expect(await selectB(editor)).toBe("“B×")
     await page.keyboard.press("Backspace")
     await expect(editor).toHaveText("RqB“A×qA“C×qC")
     await expect(editor).toContainText("R qB", { useInnerText: true })
@@ -285,7 +348,7 @@ test("selected middle atom keeps questions separate in composer and history", as
   await page.getByTestId("user-message").last().hover()
   await page.getByRole("button", { name: "Edit message" }).last().click()
   const edit = page.getByTestId("user-message-editor").getByRole("textbox")
-  await check(edit)
+  await check(edit, true)
   await edit.press("Control+Home")
   for (const [i, chunk] of ["R", "qA", "qB", "qC"].entries()) {
     if (i) await edit.press("ArrowRight")
