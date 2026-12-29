@@ -11,9 +11,10 @@ import {
   $isRangeSelection, $isTextNode, $isElementNode, DecoratorNode, HISTORY_PUSH_TAG,
   SKIP_SCROLL_INTO_VIEW_TAG, KEY_ENTER_COMMAND, KEY_BACKSPACE_COMMAND, KEY_DELETE_COMMAND,
   KEY_ARROW_LEFT_COMMAND, KEY_ARROW_RIGHT_COMMAND, COMMAND_PRIORITY_HIGH, COPY_COMMAND, CUT_COMMAND, PASTE_COMMAND,
-  type LexicalEditor, type NodeKey, type RangeSelection,
+  CONTROLLED_TEXT_INSERTION_COMMAND, REMOVE_TEXT_COMMAND, DELETE_CHARACTER_COMMAND,
+  type LexicalEditor, type NodeKey,
 } from "lexical"
-import { atomOffset, insertAtom, removeAtom, type InlineDraft } from "@/lib/inline-draft"
+import { atomOffset, insertAtom, replaceQuoteRange, type InlineDraft } from "@/lib/inline-draft"
 import { afterImeSettles, imeOwnsKey } from "@/lib/ime"
 import { useT } from "@/lib/use-t"
 import { InlineQuote } from "./inline-quote"
@@ -71,11 +72,16 @@ function writeDraft(draft: InlineDraft, caret?: number) {
 function readDraft() {
   const draft: InlineDraft = { text: "", quotes: [] }
   const selection = $getSelection()
-  // Match textarea.selectionStart for either selection direction.
-  const anchor = $isRangeSelection(selection)
-    ? (selection.isBackward() ? selection.focus : selection.anchor) : undefined
+  const range = $isRangeSelection(selection) ? selection : undefined
   let position = 0
-  let caret: number | undefined
+  let anchor: number | undefined
+  let focus: number | undefined
+  function locate(key: string, child?: number) {
+    if (range?.anchor.key === key && (child == null || range.anchor.offset === child))
+      anchor = position + (child == null ? range.anchor.offset : 0)
+    if (range?.focus.key === key && (child == null || range.focus.offset === child))
+      focus = position + (child == null ? range.focus.offset : 0)
+  }
   function append(text: string) {
     const last = draft.quotes.at(-1)
     if (last) last.note = (last.note ?? "") + text
@@ -86,39 +92,49 @@ function readDraft() {
     if (i) append("\n")
     if (!$isElementNode(block)) continue
     for (const [j, node] of block.getChildren().entries()) {
-      if (anchor?.key === block.getKey() && anchor.offset === j) caret = position
-      if (anchor?.key === node.getKey()) caret = position + anchor.offset
+      locate(block.getKey(), j)
+      locate(node.getKey())
       if (node instanceof Atom) {
         draft.quotes.push({ id: node.id, text: node.text })
         position++
       } else append(node.getTextContent())
     }
-    if (anchor?.key === block.getKey() && anchor.offset === block.getChildrenSize()) caret = position
+    locate(block.getKey(), block.getChildrenSize())
   }
-  return { draft, caret }
+  return range?.isBackward() ? { draft, caret: focus, end: anchor } : { draft, caret: anchor, end: focus }
 }
 
-function selectedAtom(selection: RangeSelection, backward: boolean) {
-  const [start, end] = selection.isBackward()
-    ? [selection.focus, selection.anchor] : [selection.anchor, selection.focus]
-  const target = $getAdjacentNode(start, selection.isCollapsed() && backward)
-  if (!(target instanceof Atom)) return
-  // Ranges containing text belong to Lexical's ordinary replacement.
-  if (selection.isCollapsed() || $getAdjacentNode(end, true)?.is(target)) return target
+// Snapshot both boundaries before Lexical merges text around removed decorators.
+function quoteEdit(replacement = "", backward?: boolean) {
+  const selection = $getSelection()
+  if (!$isRangeSelection(selection)) return
+  if (selection.isCollapsed()) {
+    if (backward == null) return
+    const target = $getAdjacentNode(selection.anchor, backward)
+    if (target instanceof Atom) return () => erase(target.id)
+    return
+  }
+  const { draft, caret, end } = readDraft()
+  if (caret == null || end == null) return
+  const edit = replaceQuoteRange(draft, caret, end, replacement)
+  if (edit) return () => writeDraft(edit.draft, edit.caret)
 }
 
-function erase(id: string, replacement = "") {
+function applyQuoteEdit(replacement = "", backward?: boolean) {
+  const apply = quoteEdit(replacement, backward)
+  if (!apply) return false
+  $addUpdateTag(HISTORY_PUSH_TAG)
+  apply()
+  return true
+}
+
+function erase(id: string) {
   const { draft } = readDraft()
   const index = draft.quotes.findIndex(q => q.id === id)
   if (index < 0) return
-  // Treat replacement text as the prefix of the orphaned question.
-  const note = draft.quotes[index].note ?? ""
-  if (replacement) draft.quotes[index].note = replacement + note
-  const next = removeAtom(draft, index)
-  const caret = replacement && (!index || (replacement + note).trim())
-    ? next.text.length - note.length
-    : index ? atomOffset(next, index) : draft.text.length
-  writeDraft(next, caret)
+  const start = atomOffset(draft, index)
+  const edit = replaceQuoteRange(draft, start, start + 1, "")
+  if (edit) writeDraft(edit.draft, edit.caret)
 }
 
 type Props = {
@@ -217,18 +233,22 @@ function Surface(props: Props) {
         event.preventDefault()
         if (event.shiftKey) {
           const selection = $getSelection()
-          if ($isRangeSelection(selection)) selection.insertLineBreak()
+          if ($isRangeSelection(selection) && !applyQuoteEdit("\n")) selection.insertLineBreak()
         } else latest.current.send(event.ctrlKey || event.metaKey)
         return true
       }, COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(CONTROLLED_TEXT_INSERTION_COMMAND, value => {
+        const text = typeof value === "string" ? value : value.dataTransfer?.getData("text/plain") ?? value.data
+        return text ? applyQuoteEdit(text) : false
+      }, COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(REMOVE_TEXT_COMMAND, () => applyQuoteEdit(), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(DELETE_CHARACTER_COMMAND, () => applyQuoteEdit(), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(CUT_COMMAND, event => {
-        const selection = $getSelection()
-        if (!$isRangeSelection(selection) || selection.isCollapsed()) return false
-        const target = selectedAtom(selection, false)
-        if (!target) return false
+        const apply = quoteEdit()
+        if (!apply) return false
         if (!editor.dispatchCommand(COPY_COMMAND, event)) return false
         // Lexical queues the clipboard write. Queue removal after it reads the range.
-        editor.update(() => erase(target.id), { tag: HISTORY_PUSH_TAG })
+        editor.update(apply, { tag: HISTORY_PUSH_TAG })
         return true
       }, COMMAND_PRIORITY_HIGH),
       editor.registerCommand(PASTE_COMMAND, event => {
@@ -238,11 +258,7 @@ function Surface(props: Props) {
         if (latest.current.attach?.(event.clipboardData) || !$isRangeSelection(selection)) return true
         const text = event.clipboardData.getData("text/plain")
         if (!text) return true
-        const target = !selection.isCollapsed() && selectedAtom(selection, false)
-        if (target) {
-          $addUpdateTag(HISTORY_PUSH_TAG)
-          erase(target.id, text)
-        } else selection.insertRawText(text)
+        if (!applyQuoteEdit(text)) selection.insertRawText(text)
         return true
       }, COMMAND_PRIORITY_HIGH),
       ...[KEY_ARROW_LEFT_COMMAND, KEY_ARROW_RIGHT_COMMAND].map((command, direction) =>
@@ -261,11 +277,8 @@ function Surface(props: Props) {
         editor.registerCommand(command, event => {
           const selection = $getSelection()
           if (!$isRangeSelection(selection) || imeOwnsKey(event, composing.current)) return false
-          const target = selectedAtom(selection, direction === 0)
-          if (!target) return false
+          if (!applyQuoteEdit("", direction === 0)) return false
           event.preventDefault()
-          $addUpdateTag(HISTORY_PUSH_TAG)
-          erase(target.id)
           return true
         }, COMMAND_PRIORITY_HIGH)),
     ]

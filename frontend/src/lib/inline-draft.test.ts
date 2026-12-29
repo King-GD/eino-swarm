@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { atomOffset, insertAtom, removeAtom } from "./inline-draft"
+import { atomOffset, insertAtom, removeAtom, replaceQuoteRange } from "./inline-draft"
 import { formatQuotedMessage, parseQuotedMessage } from "./quote-wire"
 
 const draft = { text: "总要求", quotes: [
@@ -20,6 +20,21 @@ describe("inline quotation boundaries", () => {
     expect(parseQuotedMessage(formatQuotedMessage(next.quotes, next.text))).toEqual({
       body: text, quotes: next.quotes.map(q => ({text: q.text, note: q.note})),
     })
+  })
+  it.each([
+    [8, 11, "X", "总要求\nX一问", ["1231", "第三问"]],
+    [8, 13, "", "总要求", ["1231", "第三问"]],
+    [8, 15, "", "总要求\n三问", ["1231"]],
+    [1, 11, "X", "总X一问", ["第三问"]],
+    [0, 17, "X", "X", []],
+  ] as const)("replaces [%i,%i) without reassigning questions", (from, to, value, text, notes) => {
+    const edit = replaceQuoteRange(draft, from, to, value)!
+    expect(edit.draft.text).toBe(text)
+    expect(edit.draft.quotes.map(q => q.note)).toEqual(notes)
+    if (value) expect(edit.caret).toBe(text.indexOf(value) + 1)
+  })
+  it("leaves a range ending before the next atom to the editor", () => {
+    expect(replaceQuoteRange(draft, 4, 9, "X")).toBeUndefined()
   })
   it("splits at the caret, keeping adjacent quotes and draft whitespace", () => {
     const next = insertAtom(draft, "D", atomOffset(draft, 1))

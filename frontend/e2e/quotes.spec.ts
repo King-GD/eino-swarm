@@ -259,18 +259,20 @@ async function selectB(editor: Locator) {
   })
 }
 
+async function questionEditor(page: Page, history: boolean) {
+  const box = await threeQuestions(page)
+  if (!history) return box
+  await box.press("Enter")
+  await expect(page.getByTestId("user-message").last()).toContainText("qC")
+  await waitForIdle(page)
+  await page.getByTestId("user-message").last().hover()
+  await page.getByRole("button", { name: "Edit message" }).last().click()
+  return page.getByTestId("user-message-editor").getByRole("textbox")
+}
+
 for (const history of [false, true]) {
   test(`cutting B preserves its question and clipboard in ${history ? "history" : "composer"}`, async ({ page }) => {
-    const box = await threeQuestions(page)
-    let editor = box
-    if (history) {
-      await box.press("Enter")
-      await expect(page.getByTestId("user-message").last()).toContainText("qC")
-      await waitForIdle(page)
-      await page.getByTestId("user-message").last().hover()
-      await page.getByRole("button", { name: "Edit message" }).last().click()
-      editor = page.getByTestId("user-message-editor").getByRole("textbox")
-    }
+    const editor = await questionEditor(page, history)
     const cut = () => editor.evaluate(el => {
       const clipboardData = new DataTransfer()
       el.dispatchEvent(new ClipboardEvent("cut", { clipboardData, bubbles: true, cancelable: true }))
@@ -316,6 +318,11 @@ test("selected middle atom keeps questions separate in composer and history", as
     await editor.press("Control+End")
     await paste()
     await expect(editor).toHaveText("R“A×qA“B×qB“C×qCX")
+    await page.keyboard.press("ControlOrMeta+z")
+    await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
+    expect(await selectB(editor)).toBe("“B×")
+    await page.keyboard.type("X")
+    await expect(editor).toHaveText("RXqB“A×qA“C×qC")
     await page.keyboard.press("ControlOrMeta+z")
     await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
     expect(await selectB(editor)).toBe("“B×")
@@ -396,6 +403,13 @@ test("a tall quote preview can be scrolled to its final line", async ({ page }) 
   await page.keyboard.press("Tab")
   await expect(label).toBeFocused({ timeout: 2500 })
   await expect(tip).toHaveText(content)
+  await page.setViewportSize({ width: 1080, height: 800 })
+  await expect.poll(() => pill.evaluate(el => {
+    const anchor = el.getBoundingClientRect()
+    const rect = document.querySelector(".inline-quote-tip")?.getBoundingClientRect()
+    return !rect || Math.abs(rect.left - anchor.left) < 2
+  }), { timeout: 3000 }).toBe(true)
+  await expect(tip).toHaveAttribute("data-state", "open")
   await page.keyboard.press("PageDown")
   await expect.poll(() => tip.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
   await page.keyboard.press("End")
@@ -499,4 +513,133 @@ test("keeps selection during draft loading until Add to chat is available", asyn
   await expect(add).toBeEnabled()
   await add.click()
   await expect(composer(page)).toHaveText("“Request: quote source×original draft")
+})
+
+for (const history of [false, true]) {
+  test(`cross-range edits preserve the unselected question in ${history ? "history" : "composer"}`, async ({ page }) => {
+    const editor = await questionEditor(page, history)
+    await editor.press("Control+End")
+    for (const op of ["Backspace", "Delete", "cut", "type", "paste", "multi", "send"]) {
+      const multi = op === "multi"
+      const range = await editor.evaluate(async (el, { multi, backward }) => {
+        const atoms = el.querySelectorAll("[data-lexical-decorator]")
+        const start = atoms[1].previousSibling!.firstChild!
+        const end = atoms[multi ? 2 : 1]
+        const parent = end.parentNode!
+        const offset = Array.from(parent.childNodes).indexOf(end) + 1
+        const sel = window.getSelection()!
+        if (backward) sel.setBaseAndExtent(parent, offset, start, 1)
+        else sel.setBaseAndExtent(start, 1, parent, offset)
+        await new Promise<void>(resolve => document.addEventListener("selectionchange", () => resolve(), { once: true }))
+        return sel.getRangeAt(0).cloneContents().textContent
+      }, { multi, backward: ["Delete", "paste", "multi"].includes(op) })
+      expect(range).toBe(multi ? "A“B×qB“C×" : "A“B×")
+      if (history && op === "paste") {
+        await editor.evaluate(el => {
+          const clipboardData = new DataTransfer()
+          clipboardData.items.add(new File(["image"], "test.png", { type: "image/png" }))
+          el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }))
+        })
+        await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
+        expect(await page.evaluate(() => window.getSelection()!.getRangeAt(0).cloneContents().textContent)).toBe(range)
+      }
+      const replace = op === "type" || op === "paste"
+      if (op === "cut" || op === "paste") {
+        const copied = await editor.evaluate((el, type) => {
+          const clipboardData = new DataTransfer()
+          if (type === "paste") clipboardData.setData("text/plain", "X")
+          el.dispatchEvent(new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }))
+          return clipboardData.getData("text/plain")
+        }, op)
+        if (op === "cut") expect(copied).toBe("AB")
+      } else if (op === "type") await page.keyboard.type("X")
+      else await page.keyboard.press(op === "Delete" ? "Delete" : "Backspace")
+      await expect(editor).toHaveText(multi ? "RqC“A×q" : replace ? "RXqB“A×q“C×qC" : "RqB“A×q“C×qC", { timeout: 3000 })
+      if (op === "send") break
+      await page.keyboard.press("ControlOrMeta+z")
+      await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
+    }
+    const sent = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith(history ? "/turns" : "/deliver"))
+    await editor.press("Enter")
+    expect((await sent).postDataJSON().text).toBe(formatQuotedMessage([
+      { text: "A", note: "q" }, { text: "C", note: "qC" },
+    ], "R\nqB"))
+  })
+}
+
+test("Add to chat is unavailable through upload, delivery and uncertain acknowledgement", async ({ page }) => {
+  await savedConversation(page)
+  await send(page, "source text")
+  await waitForIdle(page)
+  const box = composer(page)
+  await box.fill("keep draft")
+  await page.getByTestId("file-input").setInputFiles({ name: "keep.txt", mimeType: "text/plain", buffer: Buffer.from("keep") })
+  await waitForDraftSaved(page)
+  let upload!: () => void, deliver!: () => void
+  const first = new Promise<void>(done => { upload = done })
+  const second = new Promise<void>(done => { deliver = done })
+  await page.route("**/api/threads/*/files", async route => { await first; await route.continue() })
+  await page.route("**/deliver", async route => {
+    await second
+    await route.fulfill({ status: 503, json: { error: "test refusal" } })
+  })
+  const add = page.getByRole("menuitem", { name: "Add to chat" })
+  const blocked = async () => {
+    await page.getByTestId("transcript").getByText("source text", { exact: true }).first().selectText({ timeout: 5000 })
+    await expect(add).toBeDisabled({ timeout: 3000 })
+    const rect = (await add.boundingBox())!
+    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("source text")
+    await page.keyboard.press("Escape")
+  }
+  try {
+    const uploading = page.waitForRequest("**/api/threads/*/files")
+    await box.press("Enter")
+    await uploading
+    await blocked()
+    const sending = page.waitForRequest("**/deliver")
+    upload()
+    await sending
+    await blocked()
+  } finally {
+    upload()
+    deliver()
+  }
+  await expect(page.getByTestId("composer-draft-status")).toContainText("send status is unknown")
+  await blocked()
+  await page.getByRole("button", { name: /continue editing/ }).click()
+  await expect(box).toHaveValue("keep draft")
+  await expect(page.getByTestId("composer-attachments")).toContainText("keep.txt")
+  const source = page.getByTestId("transcript").getByText("Request: source text", { exact: true })
+  await source.scrollIntoViewIfNeeded()
+  await source.click({ clickCount: 3, position: { x: 8, y: 8 } })
+  await expect(add).toBeEnabled()
+  await add.click()
+  await expect(box).toContainText("source text")
+  await expect(box).toContainText("keep draft")
+})
+
+test("a sent quote preview follows its anchor when the transcript scrolls", async ({ page }) => {
+  await savedConversation(page)
+  await insertQuote(page, "a long source ".repeat(12))
+  await page.keyboard.insertText("question\n".repeat(60))
+  await composer(page).press("Enter")
+  await waitForIdle(page)
+  const label = page.getByTestId("user-message").last().locator(".inline-quote-label")
+  await readEarlierTranscript(page, label)
+  await label.evaluate(el => el.scrollIntoView({ block: "center" }))
+  await label.focus()
+  await expect(page.getByRole("tooltip")).toHaveAttribute("data-state", "open")
+  const transcript = page.getByTestId("transcript")
+  const top = await transcript.evaluate(el => {
+    const initial = el.scrollTop
+    el.scrollBy(0, initial > 80 ? -64 : 64)
+    return initial
+  })
+  await expect.poll(() => transcript.evaluate(el => el.scrollTop)).not.toBe(top)
+  await expect.poll(() => label.evaluate(el => {
+    const anchor = el.parentElement!.getBoundingClientRect()
+    const rect = document.querySelector(".inline-quote-tip")?.getBoundingClientRect()
+    return !rect || Math.min(Math.abs(rect.bottom - anchor.top), Math.abs(rect.top - anchor.bottom)) < 2
+  })).toBe(true)
 })

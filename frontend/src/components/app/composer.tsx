@@ -104,6 +104,7 @@ export function Composer({
   onSend,
   onResolveThread,
   draftKey,
+  onEditableDraft,
   onStop,
   stopping,
   onUpload,
@@ -168,6 +169,7 @@ export function Composer({
   onSend: (text: string, images?: SendImage[], opts?: DeliveryOptions & { files?: string[]; threadId?: string }) => void | boolean | Promise<boolean>
   onResolveThread?: () => Promise<string | undefined>
   draftKey?: string
+  onEditableDraft?: (key?: string) => void
   onStop: () => void
   stopping?: boolean
   onUpload: (files: File[], threadId?: string) => Promise<Attachment[]>
@@ -268,6 +270,10 @@ export function Composer({
   const submittingRef = useRef(false)
   const requiresPlanning = Boolean(durable.snapshot?.draft.planning_only && !planMode)
   const disabled = readOnly || creatingThread || restoring || submitting || Boolean(durable.snapshot && (!durable.snapshot.loaded || durable.snapshot.busy || durable.snapshot.conflict || durable.snapshot.draft.state !== "editing"))
+  useLayoutEffect(() => {
+    onEditableDraft?.(disabled ? undefined : draftKey)
+    return () => onEditableDraft?.(undefined)
+  }, [disabled, draftKey, onEditableDraft])
   const quoted = durable.snapshot?.draft.quotes ?? quotes ?? []
   // The eligible prediction object, gated on everything that makes a ghost
   // suggestion inappropriate right now. Tab-insert and the chip row below the

@@ -218,8 +218,8 @@ function AppShell() {
   const selectAgent = useApp((s) => s.selectAgent)
   const activeId = useApp((s) => s.activeId)
   const quoteProject = useProjects(s => s.selectedId)
-  const quoteDraft = composerDraftSession(composerDraftKey(activeId, quoteProject))
-  const quoteReady = useSyncExternalStore(quoteDraft.subscribe, () => quoteDraft.getSnapshot().loaded)
+  const quoteKey = composerDraftKey(activeId, quoteProject)
+  const [editableDraft, setEditableDraft] = useState<string>()
   const canCorrectGraph = useApp((s) => canCorrectWorkRecords(s.meta))
   const openGraphCorrection = useCallback((source: GraphCorrectionSourceDraft) => {
     const { activeId: currentThread, meta } = useApp.getState()
@@ -523,6 +523,7 @@ function AppShell() {
               prefill={prefill}
               prefillToken={prefillToken}
               focusSignal={focusSignal}
+              onEditableDraft={setEditableDraft}
               onEditFollowup={(id, text, seq) => editWaitingInput(text, seq, id)}
               onEditProviders={() => openSettings("models")}
               onOpenSideChat={side.fromComposer}
@@ -565,7 +566,7 @@ function AppShell() {
         ) : null}
       </ShellColumns>
 
-      <SelectionMenu key={`${quoteDraft.key}:${side.owner ?? ""}`} threadId={activeId ?? undefined} addDisabled={!quoteReady} onAdd={addQuote} onAsk={side.fromQuote}
+      <SelectionMenu key={`${quoteKey}:${side.owner ?? ""}`} threadId={activeId ?? undefined} addDisabled={editableDraft !== quoteKey} onAdd={addQuote} onAsk={side.fromQuote}
         onGraphCorrection={canCorrectGraph && !loginWall ? openGraphCorrection : undefined} />
       <ConversationExportHost blocked={loginWall} />
       <GraphCorrectionHost threadId={loginWall ? undefined : activeId} onOpenGraph={() => showInspector("graph")} />
@@ -814,6 +815,7 @@ function AppComposer({
   prefill,
   prefillToken,
   focusSignal,
+  onEditableDraft,
   onEditFollowup,
   onEditProviders,
   onOpenSideChat,
@@ -821,6 +823,7 @@ function AppComposer({
   prefill: string
   prefillToken: number
   focusSignal: number
+  onEditableDraft: (key?: string) => void
   onEditFollowup: (id: string, text: string, seq: number) => void
   onEditProviders: () => void
   onOpenSideChat: (question: string) => boolean
@@ -904,6 +907,7 @@ function AppComposer({
   return (
     <Composer
       draftKey={draftKey}
+      onEditableDraft={onEditableDraft}
       onResolveThread={async () => activeId ?? await newThread(projectId, draftKey)}
       running={running}
       compressing={compressing}

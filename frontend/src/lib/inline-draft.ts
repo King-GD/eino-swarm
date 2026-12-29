@@ -39,3 +39,38 @@ export function removeAtom(draft: InlineDraft, index: number): InlineDraft {
 export function atomOffset(draft: InlineDraft, index: number) {
   return draft.quotes.slice(0, index).reduce((n, q) => n + 1 + (q.note?.length ?? 0), draft.text.length)
 }
+
+// A range that crosses quotes consumes all intervening notes. Only the suffix
+// after the last selected atom can survive without its original owner.
+export function replaceQuoteRange(draft: InlineDraft, start: number, end: number, replacement: string) {
+  let offset = draft.text.length
+  let first = -1
+  let last = -1
+  let suffix = ""
+  for (const [i, quote] of draft.quotes.entries()) {
+    if (offset >= end) break
+    const note = quote.note ?? ""
+    if (offset >= start) {
+      if (first < 0) first = i
+      last = i
+      suffix = note.slice(end - offset - 1)
+    }
+    offset += 1 + note.length
+  }
+  if (first < 0) return
+  const quotes = draft.quotes.slice()
+  let text = draft.text
+  if (first === 0) text = text.slice(0, start)
+  else {
+    const prev = quotes[first - 1]
+    const keep = start - atomOffset(draft, first - 1) - 1
+    quotes[first - 1] = { ...prev, note: prev.note?.slice(0, keep) }
+  }
+  const note = replacement + suffix
+  quotes.splice(first, last - first + 1, { ...quotes[last], note })
+  const next = removeAtom({ text, quotes }, first)
+  const caret = replacement && (!first || note.trim())
+    ? next.text.length - suffix.length
+    : first ? atomOffset(next, first) : text.length
+  return { draft: next, caret }
+}
