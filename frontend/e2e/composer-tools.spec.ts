@@ -336,6 +336,10 @@ test("desktop mouse and keyboard navigate the nested tools pane and resize into 
   await expect(menu.getByRole("menuitem", { name: "Details for Read file" })).toBeFocused()
   await expect(page.getByRole("tooltip")).toContainText("Read a text file")
   await page.keyboard.press("Escape")
+  await expect(page.getByRole("tooltip")).toBeHidden()
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole("menuitem", { name: "Details for Read file" })).toBeFocused()
+  await page.keyboard.press("Escape")
   await expect(menu).toBeHidden({ timeout: 2_000 })
   await expect(tool).toBeFocused()
 

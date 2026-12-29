@@ -2,7 +2,7 @@ import { Command as CommandPrimitive } from "cmdk"
 import { Search } from "lucide-react"
 import * as React from "react"
 
-import { Dialog, DialogContent } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 
 const Command = React.forwardRef<
@@ -21,15 +21,17 @@ const Command = React.forwardRef<
 Command.displayName = CommandPrimitive.displayName
 
 function CommandDialog({
+  title,
   children,
   shouldFilter,
   filter,
   ...props
-}: React.ComponentProps<typeof Dialog> &
+}: React.ComponentProps<typeof Dialog> & { title: string } &
   Pick<React.ComponentProps<typeof Command>, "shouldFilter" | "filter">) {
   return (
     <Dialog {...props}>
-      <DialogContent className="top-[22%] w-[calc(100%-2rem)] max-w-4xl translate-y-0 grid-cols-1 overflow-hidden p-0">
+      <DialogContent aria-describedby={undefined} className="top-[22%] w-[calc(100%-2rem)] max-w-4xl translate-y-0 grid-cols-1 overflow-hidden p-0">
+        <DialogTitle className="sr-only">{title}</DialogTitle>
         <Command
           shouldFilter={shouldFilter}
           filter={filter}

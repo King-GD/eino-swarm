@@ -124,6 +124,36 @@ describe("MemoMarkdown", () => {
     expect(screen.getByTestId("markdown-code").textContent).toContain('"type":"bar"')
   })
 
+  it("allows a retry after denial and keeps keyboard focus on the same copy button", async () => {
+    const writeText = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    render(<MemoMarkdown text={"```text\nfirst"} />)
+    const button = screen.getByRole("button", { name: "Copy code" })
+    button.focus()
+    fireEvent.click(button)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Select and copy manually")
+    expect(button).toHaveFocus()
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toHaveAttribute("title", "Copied"))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(writeText.mock.calls).toEqual([["first"], ["first"]])
+  })
+
+  it("ignores a pending double click and a stale receipt after the source changes", async () => {
+    let finish!: () => void
+    const writeText = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    const { rerender } = render(<MemoMarkdown text={"```text\nfirst"} />)
+    const button = screen.getByRole("button", { name: "Copy code" })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(writeText).toHaveBeenCalledTimes(1)
+    rerender(<MemoMarkdown text={"```text\nsecond"} />)
+    await act(async () => finish())
+    expect(button).toHaveAttribute("title", "Copy code")
+    expect(button).not.toHaveAttribute("aria-busy")
+  })
+
   it("does not show an earlier success after a newer copy failed", async () => {
     let finish!: () => void
     const writeText = vi.fn().mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
@@ -231,6 +261,38 @@ describe("MemoMarkdown", () => {
     expect(screen.getByTestId("markdown-math")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Copy formula" }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(" a + b "))
+  })
+
+  it("offers untrimmed TeX on denial and clears it when the formula changes", async () => {
+    const tex = " \\frac{a}{\\sqrt{b}} "
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"))
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    const { rerender } = render(<MemoMarkdown text={`$$\n${tex}\n$$`} />)
+    const button = await screen.findByRole("button", { name: "Copy formula" })
+    expect(screen.queryByRole("textbox", { name: "Text to copy" })).toBeNull()
+    fireEvent.click(button)
+    await screen.findByRole("alert")
+    expect(writeText).toHaveBeenCalledWith(tex)
+    const source = screen.getByRole("textbox", { name: "Text to copy" })
+    expect(source).toHaveAttribute("readonly")
+    expect(source).toHaveValue(writeText.mock.calls[0][0])
+    rerender(<MemoMarkdown text={"$$\nx + y\n$$"} />)
+    expect(screen.queryByRole("textbox", { name: "Text to copy" })).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("does not repeat visible formula source if rendering and copying both fail", async ({ onTestFinished }) => {
+    const { default: katex } = await import("katex")
+    const renderMath = vi.spyOn(katex, "renderToString").mockImplementation(() => { throw new Error("render failed") })
+    onTestFinished(() => { renderMath.mockRestore() })
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"))
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    render(<MemoMarkdown text={"$$\nx + y\n$$"} />)
+    const source = await screen.findByText("x + y")
+    expect(source.tagName).toBe("CODE")
+    fireEvent.click(screen.getByRole("button", { name: "Copy formula" }))
+    await screen.findByRole("alert")
+    expect(screen.getAllByText("x + y")).toEqual([source])
   })
 
   it("does not treat a dollar path as math", () => {

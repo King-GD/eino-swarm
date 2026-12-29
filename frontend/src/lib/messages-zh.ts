@@ -495,6 +495,8 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.processMinutesSeconds": "用时 {m} 分 {s} 秒",
   "transcript.workedFor": "工作了",
   "transcript.stoppedAfter": "停止于",
+  "transcript.copySource": "待复制原文",
+  "transcript.copyFailed": "复制失败，请手动选择并复制。",
   "transcript.copy": "复制",
   "transcript.copied": "已复制",
   "transcript.copyMessage": "复制消息",

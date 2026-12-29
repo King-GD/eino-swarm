@@ -1,3 +1,4 @@
+import { DismissableLayerBranch } from "@radix-ui/react-dismissable-layer"
 import { AlertCircle, X } from "lucide-react"
 import { createPortal } from "react-dom"
 
@@ -14,17 +15,18 @@ export function ToastStack() {
   if (toasts.length === 0) return null
 
   return createPortal(
-    <div
+    <DismissableLayerBranch
       className="pointer-events-none toast-layer fixed inset-x-0 top-4 flex justify-center px-4"
       role="region"
+      aria-live="polite"
       aria-label={t("toast.region")}
     >
-      <div className="flex w-full max-w-lg flex-col gap-2">
+      <div className="flex w-full max-w-lg flex-col gap-2 [@media(max-height:40rem)]:max-h-[calc(100dvh-2rem)] [@media(max-height:40rem)]:overflow-y-auto overscroll-contain">
         {toasts.map((toast) => (
           <ToastCard key={toast.id} toast={toast} />
         ))}
       </div>
-    </div>,
+    </DismissableLayerBranch>,
     document.body,
   )
 }
@@ -35,7 +37,7 @@ function ToastCard({ toast }: { toast: AppToast }) {
   return (
     <div
       role="alert"
-      className="pointer-events-auto flex items-start gap-2 rounded-[var(--radius-surface,var(--radius-lg))] border border-[var(--toast-border,hsl(var(--destructive)/0.4))] bg-[var(--toast-bg,hsl(var(--popover)/0.95))] px-3 py-2 text-sm text-[var(--toast-ink,hsl(var(--destructive)))] shadow-lg backdrop-blur-md motion-safe:animate-rise-in"
+      className="pointer-events-auto flex shrink-0 items-start gap-2 rounded-[var(--radius-surface,var(--radius-lg))] border border-[var(--toast-border,hsl(var(--destructive)/0.4))] bg-[var(--toast-bg,hsl(var(--popover)/0.95))] px-3 py-2 text-sm text-[var(--toast-ink,hsl(var(--destructive)))] shadow-lg backdrop-blur-md motion-safe:animate-rise-in"
     >
       <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
       <div className="min-w-0 flex-1">
@@ -52,6 +54,7 @@ function ToastCard({ toast }: { toast: AppToast }) {
         variant="ghost"
         className="-mt-0.5 shrink-0 text-muted-foreground hover:text-foreground"
         aria-label={t("toast.dismiss")}
+        onMouseDown={(event) => event.preventDefault()}
         onClick={() => dismiss(toast.id)}
       >
         <X />

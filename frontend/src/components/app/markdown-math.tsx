@@ -33,8 +33,8 @@ export function MarkdownMath({
   if (display) {
     return (
       <div className="md-math" data-testid="markdown-math">
-        <div className="mb-1 flex justify-end" data-find-ignore="">
-          <MarkdownCopy text={tex} kind="formula" />
+        <div className="mb-1 flex flex-wrap justify-end gap-y-1 [&>[role=alert]]:basis-full" data-find-ignore="">
+          <MarkdownCopy text={tex} kind="formula" showTextOnFailure={!!html} />
         </div>
         {html ? (
           <div

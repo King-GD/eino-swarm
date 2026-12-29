@@ -32,6 +32,10 @@ const buttonVariants = cva(
     },
     compoundVariants: [
       {
+        size: ["icon", "icon-sm", "icon-xs", "icon-2xs"],
+        class: "min-h-[24px] min-w-[24px]",
+      },
+      {
         // Icon actions may drop the hover slab; row-shaped ghost buttons keep it.
         variant: "ghost",
         size: ["icon", "icon-sm", "icon-xs", "icon-2xs"],

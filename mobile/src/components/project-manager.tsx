@@ -1,6 +1,6 @@
 import { InstructionReview } from "../../../frontend/src/components/app/instruction-review"
 import { useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
+import { Sheet, SheetTitle } from "@/components/ui/sheet"
 import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input, Textarea } from "@/components/ui/input"
@@ -34,24 +34,11 @@ export function ProjectManager({ link, projects, onSaved, onClose }: {
   const mounted = useRef(true)
   const close = useRef(onClose)
   close.current = onClose
-  const dialog = useRef<HTMLElement>(null)
 
   useEffect(() => {
     mounted.current = true
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    dialog.current?.querySelector<HTMLButtonElement>("button")?.focus()
     const removeBack = installAndroidBack(() => { close.current(); return true })
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.stopPropagation(); close.current() }
-      if (event.key !== "Tab") return
-      const controls = Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)') ?? [])
-      const first = controls[0], last = controls.at(-1)
-      if (!dialog.current?.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first)?.focus() }
-      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
-    }
-    window.addEventListener("keydown", key)
-    return () => { mounted.current = false; generation.current++; removeBack(); window.removeEventListener("keydown", key); if (previous?.isConnected) previous.focus() }
+    return () => { mounted.current = false; generation.current++; removeBack() }
   }, [link])
 
   async function edit(id: string) {
@@ -105,11 +92,10 @@ export function ProjectManager({ link, projects, onSaved, onClose }: {
   }
   const busy = loading || saving
   const dirty = draft && original && JSON.stringify(draft) !== JSON.stringify(original)
-  return createPortal(<div className="fixed inset-0 z-50 flex flex-col justify-end">
-    <div className="absolute inset-0 bg-foreground/40" onClick={onClose} />
-    <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="project-manager-title" className="relative flex max-h-[90%] min-w-0 flex-col rounded-t-2xl border border-border bg-background pb-[env(safe-area-inset-bottom)]">
+  return (
+    <Sheet onClose={onClose} className="relative flex max-h-[90%] min-w-0 flex-col rounded-t-2xl border border-border bg-background pb-[env(safe-area-inset-bottom)]">
       <header className="flex shrink-0 items-center justify-between px-4 py-2">
-        <h2 id="project-manager-title" className="text-lg font-semibold">{t("projects.manage")}</h2>
+        <SheetTitle className="text-lg font-semibold">{t("projects.manage")}</SheetTitle>
         <Button type="button" variant="ghost" aria-label={t("home.close")} onClick={onClose}><X className="size-5" aria-hidden /></Button>
       </header>
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 pb-5">
@@ -142,6 +128,6 @@ export function ProjectManager({ link, projects, onSaved, onClose }: {
           {!draft && error && !unsupported ? <Button type="button" disabled={busy} onClick={() => void edit(selected)}>{t("scan.retry")}</Button> : null}
         </>}
       </div>
-    </section>
-  </div>, document.body)
+    </Sheet>
+  )
 }

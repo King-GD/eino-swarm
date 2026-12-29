@@ -113,6 +113,7 @@ export function Palette({
 
   return (
     <CommandDialog
+      title={t("palette.placeholder")}
       open={open}
       onOpenChange={onOpenChange}
       filter={(value, search, keywords = []) => {

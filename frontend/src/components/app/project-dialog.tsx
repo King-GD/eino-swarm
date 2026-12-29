@@ -102,7 +102,6 @@ function ProjectForm({ open, project: initial, memoryAvailable, onOpenChange, on
             <Input
               id="project-name"
               disabled={saving}
-              autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -165,10 +164,11 @@ function ProjectForm({ open, project: initial, memoryAvailable, onOpenChange, on
         </div>
 
         <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
             {t("project.cancel")}
           </Button>
           <Button
+            type="button"
             disabled={saving || choosingWorkdir || name.trim() === ""}
             onClick={() => void submit()}
           >

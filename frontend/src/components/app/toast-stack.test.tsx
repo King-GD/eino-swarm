@@ -29,6 +29,17 @@ describe("ToastStack", () => {
     expect(useToasts.getState().toasts).toEqual([])
   })
 
+  it("replaces repeated failures without moving focus out of the form", () => {
+    render(<><input aria-label="Project" /><ToastStack /></>)
+    const input = screen.getByRole("textbox")
+    input.focus()
+    for (const message of ["First", "Retry"]) {
+      act(() => { useToasts.getState().push({ id: "save", kind: "error", message }) })
+    }
+    expect(screen.getByRole("alert")).toHaveTextContent("Retry")
+    expect(input).toHaveFocus()
+  })
+
   it("still shows the body when the toast has no title", () => {
     render(<ToastStack />)
     act(() => {

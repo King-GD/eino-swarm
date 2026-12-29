@@ -8,6 +8,21 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Web icon buttons default to a minimum 24 px target. Phone buttons and
+  single-line inputs default to 44 px at the standard text scale. Disabled
+  phone fields now dim like buttons.
+
+- Web project fields now share their input styles. The round send button
+  stays dimmed while disabled. Message copy controls have a minimum 24 px
+  target on the web, and failed copies can be retried without leaving a
+  stale success or error on web and phone responses.
+
+- Settings pages now support keyboard scrolling from the focused panel and
+  use a more visible scrollbar thumb in both themes.
+
+- Workbench controls and FOFA button hover states now share an interaction
+  foreground token without changing either palette’s colors.
+
 - On enrolled Macs, the release runner now starts the pinned UTM guest,
   waits for desktop login and stable capacity, checks the guest resolution,
   and runs smoke and recovery in one connection. It verifies cleanup and
@@ -21,6 +36,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Center the existing introduction in the side chat empty state while keeping the title in the panel header.
 
 ### Added
+
+- [Component usage and examples](docs/COMPONENTS.md) for desktop, Web and
+  phone, including the differences between client APIs.
 
 - The phone's PC tabs show each computer's completed unread task count.
   PCs with unread results move to the front without switching the current

@@ -1,5 +1,5 @@
+import { Sheet, SheetTitle } from "@/components/ui/sheet"
 import { useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
 
 import { installError, useAppUpdate } from "@/components/app-update-provider"
 import { Button } from "@/components/ui/button"
@@ -61,84 +61,71 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
   }
 
   // Home scrolls inside overflow-hidden. A fixed sheet kept there gets clipped.
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col justify-end">
-      <button
-        type="button"
-        className="absolute inset-0 bg-foreground/40"
-        aria-label={t("home.close")}
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="version-check-title"
-        aria-busy={checking || Boolean(download)}
-        className="relative z-10 rounded-t-2xl border border-border bg-background px-5 pb-[env(safe-area-inset-bottom)] pt-4"
-      >
-        <h2 id="version-check-title" className="text-lg font-semibold tracking-tight">
-          {t("update.check")}
-        </h2>
-        {statusText ? (
-          <p className="mt-2 text-sm" role="status">
-            {statusText}
-          </p>
-        ) : null}
-        {failed ? (
-          <p className="mt-2 text-sm text-destructive" role="alert">
-            {failed}
-          </p>
-        ) : null}
-        {checking || (progress && progress.percent == null) ? (
-          <div
-            role="progressbar"
-            aria-label={statusText || t("update.checking")}
-            className="mt-3 h-1 overflow-hidden rounded-full bg-muted"
-          >
-            <div className="h-full w-1/3 animate-pulse bg-primary" />
-          </div>
-        ) : null}
-        {progress?.percent != null ? (
-          <div
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress.percent}
-            aria-label={progress.text}
-            className="mt-3 h-1 overflow-hidden rounded-full bg-muted"
-          >
-            <div className="h-full bg-primary" style={{ width: `${progress.percent}%` }} />
-          </div>
-        ) : null}
-        <div className="mt-4 flex justify-end gap-2 pb-4">
-          {offer ? (
-            <>
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={Boolean(download)}
-                aria-label={t("update.later")}
-                onClick={onClose}
-              >
-                {t("update.later")}
-              </Button>
-              <Button
-                type="button"
-                disabled={Boolean(download)}
-                aria-label={t("update.upgrade")}
-                onClick={onUpgrade}
-              >
-                {t("update.upgrade")}
-              </Button>
-            </>
-          ) : (
-            <Button type="button" variant="outline" aria-label={t("home.close")} onClick={onClose}>
-              {t("home.close")}
-            </Button>
-          )}
+  return (
+    <Sheet onClose={onClose} aria-busy={checking || Boolean(download)}
+      className="relative z-10 max-h-[85%] overflow-y-auto rounded-t-2xl border border-border bg-background px-5 pb-[env(safe-area-inset-bottom)] pt-4"
+    >
+      <SheetTitle className="text-lg font-semibold tracking-tight">
+        {t("update.check")}
+      </SheetTitle>
+      {statusText ? (
+        <p className="mt-2 text-sm" role="status">
+          {statusText}
+        </p>
+      ) : null}
+      {failed ? (
+        <p className="mt-2 text-sm text-destructive" role="alert">
+          {failed}
+        </p>
+      ) : null}
+      {checking || (progress && progress.percent == null) ? (
+        <div
+          role="progressbar"
+          aria-label={statusText || t("update.checking")}
+          className="mt-3 h-1 overflow-hidden rounded-full bg-muted"
+        >
+          <div className="h-full w-1/3 animate-pulse bg-primary" />
         </div>
+      ) : null}
+      {progress?.percent != null ? (
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress.percent}
+          aria-label={progress.text}
+          className="mt-3 h-1 overflow-hidden rounded-full bg-muted"
+        >
+          <div className="h-full bg-primary" style={{ width: `${progress.percent}%` }} />
+        </div>
+      ) : null}
+      <div className="mt-4 flex justify-end gap-2 pb-4">
+        {offer ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={Boolean(download)}
+              aria-label={t("update.later")}
+              onClick={onClose}
+            >
+              {t("update.later")}
+            </Button>
+            <Button
+              type="button"
+              disabled={Boolean(download)}
+              aria-label={t("update.upgrade")}
+              onClick={onUpgrade}
+            >
+              {t("update.upgrade")}
+            </Button>
+          </>
+        ) : (
+          <Button type="button" variant="outline" aria-label={t("home.close")} onClick={onClose}>
+            {t("home.close")}
+          </Button>
+        )}
       </div>
-    </div>,
-    document.body,
+    </Sheet>
   )
 }

@@ -1,6 +1,7 @@
 import * as TooltipPrimitive from "@radix-ui/react-tooltip"
 import * as React from "react"
 
+import { useSurface } from "./surface"
 import { cn } from "@/lib/cn"
 import { glassSurface } from "../../lib/glass"
 
@@ -26,6 +27,7 @@ const TooltipContent = React.forwardRef<
   <TooltipPrimitive.Portal>
     <TooltipPrimitive.Content
       ref={ref}
+      data-surface={useSurface()}
       sideOffset={sideOffset}
       className={cn(
         "z-50 max-w-[var(--tooltip-max-width,none)] overflow-hidden p-[var(--tooltip-pad,0.375rem_0.625rem)] text-[length:var(--tooltip-font-size,var(--text-xs))]",

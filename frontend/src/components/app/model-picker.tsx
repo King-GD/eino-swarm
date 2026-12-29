@@ -1,3 +1,4 @@
+import { DismissableLayer } from "@radix-ui/react-dismissable-layer"
 import { refreshCapabilities } from "@/lib/refresh-capabilities"
 import { policyConfigurable } from "@/lib/model-policy"
 import { FocusScope } from "@radix-ui/react-focus-scope"
@@ -100,7 +101,7 @@ export function ModelPicker({
       setOpen(false)
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setOpen(false); restoreTrigger() }
+      if (!event.defaultPrevented && !event.isComposing && event.key === "Escape") { setOpen(false); restoreTrigger() }
     }
     const onFocus = (event: FocusEvent) => {
       const target = event.target as Node
@@ -225,9 +226,16 @@ export function ModelPicker({
             onPointerDown={(event) => event.stopPropagation()}
           >
             {dialogMenu ? (
-              <FocusScope loop trapped>
-                {command}
-              </FocusScope>
+              <DismissableLayer
+                asChild
+                onEscapeKeyDown={(event) => {
+                  event.preventDefault()
+                  setOpen(false)
+                  restoreTrigger()
+                }}
+              >
+                <FocusScope loop trapped>{command}</FocusScope>
+              </DismissableLayer>
             ) : (
               command
             )}
@@ -238,7 +246,7 @@ export function ModelPicker({
 
   return (
     <div ref={wrapRef} className="relative min-w-0 max-w-full flex-[0_1_auto]" onKeyDown={(event) => {
-      if (!open || event.key !== "Escape") return
+      if (!open || event.defaultPrevented || event.nativeEvent.isComposing || event.key !== "Escape") return
       event.stopPropagation()
       setOpen(false)
       wrapRef.current?.querySelector("button")?.focus()

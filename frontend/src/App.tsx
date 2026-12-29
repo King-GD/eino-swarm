@@ -381,7 +381,7 @@ function AppShell() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Let the active dialog handle keys before any shell action can navigate away.
-      if (document.querySelector('[role="dialog"][data-state="open"]')) return
+      if (document.querySelector('[data-state="open"]:is([role="dialog"],[role="menu"],[role="listbox"])')) return
       if (e.key === "Escape" && e.target instanceof Element && e.target.closest("#side-chat")) return
       const dialogOpen =
         paletteOpen ||
