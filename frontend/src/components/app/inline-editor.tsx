@@ -11,7 +11,7 @@ import {
   $isRangeSelection, $isTextNode, $isElementNode, DecoratorNode, HISTORY_PUSH_TAG,
   SKIP_SCROLL_INTO_VIEW_TAG, KEY_ENTER_COMMAND, KEY_BACKSPACE_COMMAND, KEY_DELETE_COMMAND,
   KEY_ARROW_LEFT_COMMAND, KEY_ARROW_RIGHT_COMMAND, COMMAND_PRIORITY_HIGH, COPY_COMMAND, CUT_COMMAND, PASTE_COMMAND,
-  CONTROLLED_TEXT_INSERTION_COMMAND, REMOVE_TEXT_COMMAND, DELETE_CHARACTER_COMMAND,
+  CONTROLLED_TEXT_INSERTION_COMMAND, REMOVE_TEXT_COMMAND, DELETE_CHARACTER_COMMAND, DELETE_WORD_COMMAND, DELETE_LINE_COMMAND,
   type LexicalEditor, type NodeKey,
 } from "lexical"
 import { atomOffset, insertAtom, replaceQuoteRange, type InlineDraft } from "@/lib/inline-draft"
@@ -101,7 +101,7 @@ function readDraft() {
     }
     locate(block.getKey(), block.getChildrenSize())
   }
-  return range?.isBackward() ? { draft, caret: focus, end: anchor } : { draft, caret: anchor, end: focus }
+  return range?.isBackward() ? { draft, caret: focus, end: anchor, size: position } : { draft, caret: anchor, end: focus, size: position }
 }
 
 // Snapshot both boundaries before Lexical merges text around removed decorators.
@@ -125,6 +125,30 @@ function applyQuoteEdit(replacement = "", backward?: boolean) {
   if (!apply) return false
   $addUpdateTag(HISTORY_PUSH_TAG)
   apply()
+  return true
+}
+
+function deleteByRange(unit: "word" | "line", backward: boolean) {
+  const selection = $getSelection()
+  if (!$isRangeSelection(selection)) return false
+  if (!selection.isCollapsed()) return applyQuoteEdit()
+
+  // Let Lexical measure and delete the native range, including soft wraps.
+  // Repair ownership in the same update only if that range consumed an atom.
+  const before = readDraft()
+  if (!before.draft.quotes.length || before.caret == null) return false
+  if (unit === "word") selection.deleteWord(backward)
+  else selection.deleteLine(backward)
+  const after = readDraft()
+  if (after.draft.quotes.length < before.draft.quotes.length) {
+    const removed = before.size - after.size
+    const start = backward ? before.caret - removed : before.caret
+    const edit = replaceQuoteRange(before.draft, start, start + removed, "")
+    if (edit) {
+      $addUpdateTag(HISTORY_PUSH_TAG)
+      writeDraft(edit.draft, edit.caret)
+    }
+  }
   return true
 }
 
@@ -242,7 +266,9 @@ function Surface(props: Props) {
         return text ? applyQuoteEdit(text) : false
       }, COMMAND_PRIORITY_HIGH),
       editor.registerCommand(REMOVE_TEXT_COMMAND, () => applyQuoteEdit(), COMMAND_PRIORITY_HIGH),
-      editor.registerCommand(DELETE_CHARACTER_COMMAND, () => applyQuoteEdit(), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(DELETE_CHARACTER_COMMAND, backward => applyQuoteEdit("", backward), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(DELETE_WORD_COMMAND, backward => deleteByRange("word", backward), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(DELETE_LINE_COMMAND, backward => deleteByRange("line", backward), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(CUT_COMMAND, event => {
         const apply = quoteEdit()
         if (!apply) return false

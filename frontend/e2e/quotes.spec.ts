@@ -643,3 +643,68 @@ test("a sent quote preview follows its anchor when the transcript scrolls", asyn
     return !rect || Math.min(Math.abs(rect.bottom - anchor.top), Math.abs(rect.top - anchor.bottom)) < 2
   })).toBe(true)
 })
+
+for (const history of [false, true]) {
+  test(`deletion shortcuts preserve question ownership in ${history ? "history" : "composer"}`, async ({ page }) => {
+    const editor = await questionEditor(page, history)
+    const mac = await page.evaluate(() => navigator.platform.includes("Mac"))
+    const word = mac ? "Alt+Backspace" : "Control+Backspace"
+    const undo = async () => {
+      await page.keyboard.press(mac ? "Meta+z" : "Control+z")
+      await expect(editor).toHaveText("R“A×qA“B×qB“C×qC")
+    }
+    async function remove(key: string, scope: "B" | "cross" | "before" | "after" | "text", reverse = false, lineResult?: string) {
+      await editor.press("Control+End")
+      const selected = await editor.evaluate(async (el, { scope, reverse }) => {
+        const b = el.querySelectorAll("[data-lexical-decorator]")[1]
+        const parent = b.parentNode!
+        const index = Array.from(parent.childNodes).indexOf(b)
+        const qa = b.previousSibling!.firstChild!
+        const qb = b.nextSibling!.firstChild!
+        const sel = window.getSelection()!
+        if (scope === "after") sel.collapse(qb, 0)
+        else if (scope === "before") sel.collapse(qa, 2)
+        else if (scope === "text") sel.setBaseAndExtent(qb, reverse ? 2 : 0, qb, reverse ? 0 : 2)
+        else {
+          const start = scope === "cross" ? qa : parent
+          const offset = scope === "cross" ? 1 : index
+          if (reverse) sel.setBaseAndExtent(parent, index + 1, start, offset)
+          else sel.setBaseAndExtent(start, offset, parent, index + 1)
+        }
+        await new Promise<void>(resolve => document.addEventListener("selectionchange", () => resolve(), { once: true }))
+        return sel.getRangeAt(0).cloneContents().textContent
+      }, { scope, reverse })
+      expect(selected).toBe({ B: "“B×", cross: "A“B×", before: "", after: "", text: "qB" }[scope])
+      await page.keyboard.press(key)
+      const expected = scope === "text" ? "R“A×qA“B×“C×qC" : scope === "cross" ? "RqB“A×q“C×qC" : "RqB“A×qA“C×qC"
+      await expect(editor, key + " " + scope).toHaveText(lineResult ?? expected, { timeout: 2500 })
+    }
+    for (const key of mac ? [word, "Meta+Backspace"] : [word]) {
+      for (const scope of ["B", "cross", "text"] as const) {
+        for (const reverse of [false, true]) {
+          await remove(key, scope, reverse)
+          await undo()
+        }
+      }
+    }
+    for (const key of [word, "Backspace", ...(mac ? ["Control+h"] : [])]) {
+      await remove(key, "after")
+      await undo()
+    }
+    for (const key of [mac ? "Alt+Delete" : "Control+Delete", "Delete", ...(mac ? ["Control+d"] : [])]) {
+      await remove(key, "before")
+      await undo()
+    }
+    if (mac) {
+      // Deleting to the start of the line consumes the entire prefix through B.
+      await remove("Meta+Backspace", "after", false, "qB“C×qC")
+      await undo()
+    }
+    await remove(word, history ? "cross" : "B", true)
+    const sent = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith(history ? "/turns" : "/deliver"))
+    await editor.press("Enter")
+    expect((await sent).postDataJSON().text).toBe(formatQuotedMessage([
+      { text: "A", note: history ? "q" : "qA" }, { text: "C", note: "qC" },
+    ], "R\nqB"))
+  })
+}
