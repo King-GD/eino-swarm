@@ -1,3 +1,5 @@
+import { insertSpeechText } from "@/lib/speech-text"
+import { resizeComposerArea } from "@/lib/composer-chrome"
 import { useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from "react"
 import { useLexicalEditable } from "@lexical/react/useLexicalEditable"
 import { LexicalComposer } from "@lexical/react/LexicalComposer"
@@ -7,7 +9,7 @@ import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin"
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin"
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary"
 import {
-  $getAdjacentNode, $addUpdateTag, $createParagraphNode, $createTextNode, $createLineBreakNode, $getRoot, $getSelection,
+  $createRangeSelectionFromDom, $setSelection, CLEAR_HISTORY_COMMAND, $getAdjacentNode, $addUpdateTag, $createParagraphNode, $createTextNode, $createLineBreakNode, $getRoot, $getSelection,
   $isRangeSelection, $isTextNode, $isElementNode, DecoratorNode, HISTORY_PUSH_TAG,
   SKIP_SCROLL_INTO_VIEW_TAG, KEY_ENTER_COMMAND, KEY_BACKSPACE_COMMAND, KEY_DELETE_COMMAND,
   KEY_ARROW_LEFT_COMMAND, KEY_ARROW_RIGHT_COMMAND, COMMAND_PRIORITY_HIGH, COPY_COMMAND, CUT_COMMAND, PASTE_COMMAND,
@@ -166,6 +168,9 @@ type Props = {
   change: (value: InlineDraft) => void
   send: (steer: boolean) => void
   disabled?: boolean
+  prediction?: string
+  goal?: boolean
+  slashOpen?: boolean
   initialCaret?: number
   focusRef?: Ref<() => void>
   captureSpeech?: Ref<() => (spoken: string) => boolean>
@@ -197,26 +202,34 @@ function Surface(props: Props) {
   const latest = useRef(props)
   const composing = useRef(false)
   const settle = useRef<() => void>(undefined)
+  const explicit = useRef(false)
+  type Recording = {id?: string; invalid?: boolean; tail?: string}
+  const migration = useRef<Recording>({})
   const caret = useRef(props.initialCaret)
   useImperativeHandle(props.captureSpeech, () => () => {
     const initial = editor.getEditorState().read(readDraft)
     const at = initial.caret ?? caret.current ?? atomOffset(initial.draft, initial.draft.quotes.length)
     const index = initial.draft.quotes.findIndex((_, i) => atomOffset(initial.draft, i) >= at)
     const before = index === -1 ? initial.draft.quotes.length : index
-    const target = initial.draft.quotes[before - 1]
+    const move: Recording = {}
+    migration.current = move
+    if (!initial.draft.quotes.length && at === initial.draft.text.length && initial.caret === initial.end)
+      move.tail = initial.draft.text
+    let target = initial.draft.quotes[before - 1]
     const offset = before ? at - atomOffset(initial.draft, before - 1) - 1 : at
     return (spoken: string) => {
-      if (!editor.getRootElement() || !editor.isEditable()) return false
+      if (move.invalid || move !== migration.current || !editor.getRootElement() || !editor.isEditable()) return false
       const { draft } = editor.getEditorState().read(readDraft)
+      if (move.id) target = {id: move.id, text:"", note:initial.draft.text}
       const i = target ? draft.quotes.findIndex(q => q.id === target.id) : -1
       if (target && i < 0) return false
       const text = target ? draft.quotes[i].note ?? "" : draft.text
-      if (text !== (target ? target.note ?? "" : initial.draft.text)) return false
-      const value = spoken.trim()
-      const next = text.slice(0, offset) + value + text.slice(offset)
+      const original = target ? target.note ?? "" : initial.draft.text
+      if (text !== original && (move.tail !== text || draft.quotes.length !== (move.id ? 1 : 0))) return false
+      const {text: next, caret: end} = insertSpeechText(text, original, offset, spoken)
       if (target) draft.quotes[i].note = next
       else draft.text = next
-      const pos = (target ? atomOffset(draft, i) + 1 : 0) + offset + value.length
+      const pos = (target ? atomOffset(draft, i) + 1 : 0) + end
       editor.update(() => writeDraft(draft, pos), { tag: HISTORY_PUSH_TAG, discrete: true })
       return true
     }
@@ -230,8 +243,11 @@ function Surface(props: Props) {
       const prev = current.quotes[i]
       return prev.id !== q.id || prev.text !== q.text || (prev.note ?? "") !== (q.note ?? "")
     })) {
+      migration.current.invalid = true
       const pos = !quotes.length && document.activeElement === editor.getRootElement() ? text.length : undefined
-      editor.update(() => writeDraft(props.value, pos), { tag: "external" })
+      if (!text && !quotes.length) explicit.current = false
+      editor.update(() => writeDraft(props.value, pos), { tag: "external", discrete:true })
+      if (!text && !quotes.length) editor.dispatchCommand(CLEAR_HISTORY_COMMAND,undefined)
     }
   })
   useLayoutEffect(() => {
@@ -239,16 +255,41 @@ function Surface(props: Props) {
     const insert = (event: Event) => {
       if (!editor.isEditable()) return
       editor.update(() => {
-        const { draft } = readDraft()
-        const at = caret.current ?? atomOffset(draft, draft.quotes.length)
-        writeDraft(insertAtom(draft, (event as CustomEvent<string>).detail, at), at + 1)
+        const dom = window.getSelection()
+        if (dom && root.contains(dom.anchorNode)) {
+          const live = $createRangeSelectionFromDom(dom, editor)
+          if (live) $setSelection(live)
+        }
+        const { draft, caret: liveAt } = readDraft()
+        const prepend = !draft.quotes.length && !explicit.current
+        const at = prepend ? 0 : liveAt ?? caret.current ?? atomOffset(draft, draft.quotes.length)
+        const next = insertAtom(draft, (event as CustomEvent<string>).detail, at)
+        if (prepend && !migration.current.id) migration.current.id = next.quotes[0]?.id
+        explicit.current = true
+        writeDraft(next, prepend ? draft.text.length+1 : at+1)
       }, { tag: [HISTORY_PUSH_TAG, SKIP_SCROLL_INTO_VIEW_TAG] })
       root.focus({ preventScroll: true })
     }
+    function checkInput() {
+      const move = migration.current
+      if (move.tail == null) return
+      const dom = window.getSelection()
+      if (!dom?.isCollapsed) move.invalid = true
+      const before = editor.getEditorState().read(readDraft)
+      if (before.caret != null && (before.caret !== before.size || before.end !== before.caret))
+        move.invalid = true
+    }
+    root.addEventListener("beforeinput",checkInput,true)
     root.addEventListener("insert-quote", insert)
     const off = [
       editor.registerUpdateListener(({ editorState, dirtyElements, dirtyLeaves, tags }) => {
         const state = editorState.read(readDraft)
+        const move = migration.current
+        if (move.tail != null && !move.invalid && (dirtyElements.size || dirtyLeaves.size)) {
+          const segment = move.id ? state.draft.quotes.find(q=>q.id===move.id)?.note ?? "" : state.draft.text
+          if (!segment.startsWith(move.tail)) move.invalid = true
+          else move.tail = segment
+        }
         if (state.caret != null) caret.current = state.caret
         if (!tags.has("external") && (dirtyElements.size || dirtyLeaves.size)) latest.current.change(state.draft)
       }),
@@ -284,6 +325,7 @@ function Surface(props: Props) {
         if (latest.current.attach?.(event.clipboardData) || !$isRangeSelection(selection)) return true
         const text = event.clipboardData.getData("text/plain")
         if (!text) return true
+        checkInput()
         if (!applyQuoteEdit(text)) selection.insertRawText(text)
         return true
       }, COMMAND_PRIORITY_HIGH),
@@ -314,17 +356,43 @@ function Surface(props: Props) {
     }
     return () => {
       settle.current?.()
+      root.removeEventListener("beforeinput",checkInput,true)
       root.removeEventListener("insert-quote", insert)
       off.forEach(fn => fn())
     }
   }, [editor])
+  useLayoutEffect(() => {
+    const el = editor.getRootElement()
+    if (!el) return
+    if (!props.goal) el.removeAttribute("spellcheck")
+    const resize = () => {
+      const capped = resizeComposerArea(el,{composing: composing.current, maxPx:props.editLabel?320:200})
+      if (capped == null) return
+      el.classList.toggle("thin-scrollbar", capped)
+      el.classList.toggle("composer-scroll-fit", !capped)
+    }
+    resize()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(resize)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [editor, props.value,props.editLabel,props.goal])
   return <PlainTextPlugin ErrorBoundary={LexicalErrorBoundary} placeholder={null}
     contentEditable={<ContentEditable
-      className={"inline-editor " + props.className}
+      className={"inline-editor bg-transparent " + props.className}
       role="textbox" aria-multiline aria-label={props.editLabel ?? t("composer.placeholder")} aria-disabled={props.disabled}
       data-edit-draft={props.editLabel ? "true" : undefined}
       data-slot={props.editLabel ? undefined : "composer-input"}
       data-testid={props.editLabel ? undefined : "composer-input"}
+      data-empty={!props.value.text && !props.value.quotes.length ? "true" : undefined}
+      data-prediction={props.prediction ? "true" : undefined}
+      data-slash-open={props.slashOpen || undefined}
+      data-goal-draft={props.goal || undefined}
+      spellCheck={props.goal ? false : undefined}
+      aria-expanded={props.slashOpen}
+      aria-controls={props.slashOpen ? "slash-menu" : undefined}
+      onPointerUp={()=>{explicit.current=true}}
+      onKeyUp={e=>{if (/^(Arrow|Home|End)/.test(e.key)) explicit.current=true}}
       onKeyDownCapture={event => {
         if (imeOwnsKey(event.nativeEvent, composing.current)) return
         props.menuKey?.(event)

@@ -1,3 +1,4 @@
+import { $getRoot, $createParagraphNode, getNearestEditorFromDOMNode } from "lexical"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -21,7 +22,7 @@ describe("user message actions", () => {
     render(<UserMessageEditor block={{
       kind: "user", id: "m", turnId: "t", agentId: "manager", seq: 1, at: "", text,
     }} onResend={onResend} />)
-    expect(screen.getByRole("textbox")).toHaveValue(text)
+    expect(draftText(screen.getByRole("textbox"))).toBe(text)
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(onResend).toHaveBeenCalledWith(text, 1)
   })
@@ -90,7 +91,7 @@ describe("user message actions", () => {
       render(<Transcript state={twoTurns()} loaded onSelectAgent={() => {}} onResendUser={onResendUser} />)
       fireEvent.click(screen.getAllByRole("button", { name: "Edit message" })[0])
       const editor = screen.getByTestId("user-message-editor")
-      fireEvent.change(editor.querySelector("textarea")!, { target: { value: "Changed" } })
+      setDraftText(editor.querySelector<HTMLElement>('[role="textbox"]')!, "Changed")
       act(() => useApp.setState({ threads: [{ ...thread, plan_mode: false }] }))
       fireEvent.click(screen.getByRole("button", { name: "Send" }))
       expect(onResendUser).toHaveBeenCalledExactlyOnceWith("Changed", 1, undefined, true)
@@ -111,11 +112,11 @@ describe("user message actions", () => {
     )
     fireEvent.click(screen.getAllByRole("button", { name: "Edit message" })[1])
     const editor = screen.getByTestId("user-message-editor")
-    const box = editor.querySelector("textarea")
+    const box = editor.querySelector<HTMLElement>('[role="textbox"]')
     expect(box).not.toBeNull()
-    expect(box).toHaveValue("beta")
+    expect(draftText(box)).toBe("beta")
     expect(screen.queryByTestId("composer-input")).toBeNull()
-    fireEvent.change(box!, { target: { value: "beta edited" } })
+    setDraftText(box!, "beta edited")
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(onResendUser).toHaveBeenCalledTimes(1)
     expect(onResendUser).toHaveBeenCalledWith("beta edited", 2)
@@ -368,17 +369,17 @@ describe("user message actions", () => {
     expect(editor).toHaveClass("w-full")
     expect(editor.parentElement).toHaveClass("w-full", "max-w-[85%]", "items-end")
 
-    const box = editor.querySelector("textarea")!
+    const box = editor.querySelector<HTMLElement>('[role="textbox"]')!
     let measured = 148
     Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => measured })
 
-    fireEvent.change(box, { target: { value: "line 1\nline 2\nline 3\nline 4\nline 5" } })
+    setDraftText(box, "line 1\nline 2\nline 3\nline 4\nline 5")
     expect(box.style.height).toBe("148px")
     expect(box).toHaveClass("composer-scroll-fit")
     expect(box).not.toHaveClass("thin-scrollbar")
 
     measured = 480
-    fireEvent.change(box, { target: { value: "very long draft\n".repeat(30) } })
+    setDraftText(box, "very long draft\n".repeat(30))
     expect(box.style.height).toBe("320px")
     expect(box).toHaveClass("thin-scrollbar")
   })
@@ -480,4 +481,16 @@ function quotedTurn(): TranscriptState {
       },
     },
   }
+}
+
+function setDraftText(element: Element, text: string) {
+  const editor = getNearestEditorFromDOMNode(element)!
+  act(() => editor.update(() => {
+    const block = $createParagraphNode()
+    $getRoot().clear().append(block)
+    block.select().insertRawText(text)
+  }, { discrete: true, tag: "skip-scroll-into-view" }))
+}
+function draftText(element: Element | null) {
+  return getNearestEditorFromDOMNode(element!)!.getEditorState().read(() => $getRoot().getTextContent())
 }

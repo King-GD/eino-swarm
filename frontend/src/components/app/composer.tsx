@@ -6,7 +6,7 @@ import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
 import { afterBrandLaunch } from "@/lib/brand-launch"
 import { LoaderCircle, ShieldCheck, Square } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type SetStateAction } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type SetStateAction } from "react"
 import { ComposerDraftStatus } from "@/components/app/composer-draft-status"
 import { useComposerDraft } from "@/lib/use-composer-draft"
 import { composerDraftSession, draftFile, type LocalDraftFile } from "@/lib/composer-draft"
@@ -15,7 +15,6 @@ import { composerDelivery, filesForSend } from "@/lib/composer-delivery"
 import { ComposerAttachments } from "@/components/app/composer-attachments"
 import { InlineEditor } from "./inline-editor"
 import type { InlineDraft } from "@/lib/inline-draft"
-import { useInlineDraft } from "./use-inline-draft"
 import { ComposerAddMenu } from "@/components/app/composer-add-menu"
 import { DeliveryMenu } from "@/components/app/delivery-menu"
 import { ModelPicker } from "@/components/app/model-picker"
@@ -27,7 +26,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ThinkingPicker } from "./thinking-picker"
 import { ComposerSendButton } from "./composer-send"
-import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
   TooltipContent,
@@ -37,12 +35,11 @@ import {
   composerCornerActions,
   composerDraftSubmittable,
 } from "@/lib/composer-actions"
-import { clearComposerPad, resizeComposerArea, syncComposerPad } from "@/lib/composer-chrome"
+import { clearComposerPad, syncComposerPad } from "@/lib/composer-chrome"
 import {
   filesFromDataTransfer,
   isFileDrag,
 } from "@/lib/composer-drop"
-import { afterImeSettles, enterSendsMessage, imeOwnsKey } from "@/lib/ime"
 import {
   clearSlashCommand,
   commandNeedsArgument,
@@ -61,8 +58,6 @@ import {
   MAX_PASTE_IMAGES,
   MAX_PASTE_IMAGE_BYTES,
   filesFromClipboard,
-  plainTextFromClipboard,
-  recoverDroppedPaste,
   revokePasteImages,
   toSendImages,
   type PasteImage,
@@ -293,38 +288,17 @@ export function Composer({
     setComposerMenu((current) => (next ? which : current === which ? null : current))
   }
   const [slashIndex, setSlashIndex] = useState(0)
-  const [draftOverflows, setDraftOverflows] = useState(false)
-  const areaRef = useRef<HTMLTextAreaElement>(null)
   const focusInline = useRef<(() => void) | null>(null)
-  const suggestionMeasureRef = useRef<HTMLDivElement>(null)
-  const speechInput = useComposerSpeech({ scope: draftKey, text, onText: setText, textarea: areaRef, disabled: Boolean(disabled) })
+  const speechInput = useComposerSpeech({ scope: draftKey, disabled: Boolean(disabled) })
   const pinCaret = useRef<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const dockRef = useRef<HTMLDivElement>(null)
-  // WebKit fires compositionend, then the Enter that confirmed leftover
-  // Latin, with isComposing already false. Stay "composing" until that
-  // keydown has run, or leftover English becomes a send.
-  const composingRef = useRef(false)
-  const cancelImeSettle = useRef<(() => void) | null>(null)
   const pastedRef = useRef<PasteImage[]>([])
   pastedRef.current = pasted
   // CJK IMEs write the committed string back after we clear the box.
   // Swallow that echo so a leftover Enter cannot queue the live turn.
   // A paste is the user putting text back; it is not that echo.
   const echoRef = useRef("")
-  const pastedOverEcho = useRef(false)
-  // Recovery waits until after this task. A microtask runs before the
-  // browser inserts, so it used to write the paste and then the browser
-  // wrote it again.
-  const pasteRecover = useRef<number | null>(null)
-
-  useEffect(() => () => cancelImeSettle.current?.(), [])
-  useEffect(
-    () => () => {
-      if (pasteRecover.current != null) window.clearTimeout(pasteRecover.current)
-    },
-    [],
-  )
   useEffect(() => () => { if (!draftKey) revokePasteImages(pastedRef.current) }, [draftKey])
 
   // The box sits on the transcript. Without this pad the last line hides
@@ -353,57 +327,28 @@ export function Composer({
     removeAttachments()
   }, [prefillToken, prefill])
 
-  // Grow with the text, but stop before the composer eats the conversation.
-  // IME preedit fires onChange; measuring with height:auto there jumps the
-  // candidate window and feels like a stuck key.
-  const resizeArea = useCallback(() => {
-    const capped = resizeComposerArea(areaRef.current, {
-      composing: composingRef.current,
-      suggestionHeight: suggestionMeasureRef.current?.getBoundingClientRect().height,
-    })
-    if (capped != null) setDraftOverflows(capped)
-  }, [])
   useLayoutEffect(() => {
-    resizeArea()
-    const measure = suggestionMeasureRef.current
-    if (!measure || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(resizeArea)
-    observer.observe(measure)
-    return () => observer.disconnect()
-  }, [text, visibleSuggestion, resizeArea])
-
-  // Menu click blurs the textarea. Pin the caret after `/goal ` lands so
-  // the pick is a completion, not a vanished slash.
-  useLayoutEffect(() => {
-    const pos = pinCaret.current
-    if (pos == null) return
-    pinCaret.current = null
-    const el = areaRef.current
-    if (!el) return
-    el.focus()
-    el.setSelectionRange(pos, pos)
+    if (pinCaret.current != null) {
+      pinCaret.current = null
+      focusInline.current?.()
+    }
   }, [text])
-
   useLayoutEffect(() => {
-    if (disabled) return
-    // The desktop launch cover keeps the page inert, so focus once it closes.
-    return afterBrandLaunch(() => {
-      if (focusInline.current) return focusInline.current()
-      const el = areaRef.current
-      if (!el) return
-      el.focus()
-      el.setSelectionRange(el.value.length, el.value.length)
-    })
-  }, [focusSignal, disabled])
+    if (!disabled) return afterBrandLaunch(() => focusInline.current?.())
+  }, [focusSignal, disabled, draftKey])
 
   useEffect(() => { setSlashRejected(undefined) }, [draftKey, text, pending.length, pasted.length, quoted.length])
   const changeQuotes = (next: Quote[]) => durable.session ? durable.session.update({ quotes: next }) : onQuotesChange?.(next)
   const changeInline = (next: InlineDraft) => {
+    if (!next.quotes.length && echoRef.current && next.text.trim() === echoRef.current) {
+      setText("")
+      return
+    }
+    if (!next.quotes.length) next.text = normalizeSlashPrefix(next.text)
     echoRef.current = ""
     if (durable.session) durable.session.update(next)
     else { setText(next.text); changeQuotes(next.quotes) }
   }
-  const { inline, setInline, initialCaret, explicit } = useInlineDraft(areaRef, draftKey, changeInline)
   const meterWindow = windowForSelection(models, provider, model)
   const selectedModel = displayedModel(models, provider, model)
   const declaredEfforts = selectedModel?.reasoning_efforts
@@ -495,8 +440,7 @@ export function Composer({
       }
     }
     if (
-      e.key === "Tab" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey &&
-      !composingRef.current
+      e.key === "Tab" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !!visibleSuggestion
     ) {
       const insert = predictionToInsert(text, suggestionText)
       if (insert) {
@@ -605,9 +549,6 @@ export function Composer({
         accepted = result instanceof Promise ? await result : result
       }
       if (accepted === false) throw new Error("The send was not acknowledged. The draft was kept.")
-      setInline(false)
-      explicit.current = false
-      initialCaret.current = undefined
       echoRef.current = slash?.id === "ocr" ? "" : payload.trim()
       if (session && receipt) await session.completeSend(receipt)
       else { setText(""); changeQuotes([]); removeAttachments() }
@@ -768,131 +709,22 @@ export function Composer({
                 : t(awaitingArg === "image" ? "composer.placeholderImage" : "composer.placeholderPlan")}
             </p>
           ) : null}
-          {visibleSuggestion && (
-            <div
-              ref={suggestionMeasureRef}
-              aria-hidden="true"
-              className={cn(composerTextLayout, "invisible pointer-events-none absolute inset-x-0 bottom-0 whitespace-pre-wrap wrap-break-word")}
-            >
-              {visibleSuggestion}
-            </div>
-          )}
-          {inline || quoted.length ? <InlineEditor key={draftKey} value={{ text, quotes: quoted }}
-            captureSpeech={speechInput.captureInline} focusRef={focusInline} initialCaret={initialCaret.current} disabled={disabled}
-            className={cn(composerTextLayout, "min-h-[44px] max-h-[200px] overflow-y-auto")}
-            change={next => {
-              setInline(true)
-              changeInline(next)
-            }}
+          <div className="grid min-w-0">
+          {!text && !quoted.length && <div aria-hidden="true" data-testid="lex-hint" className={cn(composerTextLayout,"col-start-1 row-start-1 pointer-events-none whitespace-pre-wrap wrap-break-word text-muted-foreground")}>{stopping ? t("composer.stopping") : readOnly ? t("sidebar.clientReadOnly") : awaitingAnswer ? t("composer.placeholderAsk") : running ? t("composer.placeholderRunning") : visibleSuggestion || t("composer.placeholder")}</div>}
+          <InlineEditor key={draftKey} value={{ text, quotes: quoted }}
+            captureSpeech={speechInput.captureInline} focusRef={focusInline} disabled={disabled}
+            prediction={visibleSuggestion} slashOpen={slashOpen} goal={goalCommand}
+            className={cn(composerTextLayout, "min-w-0 col-start-1 row-start-1 min-h-[44px] max-h-[200px] overflow-y-auto")}
+            change={changeInline}
             attach={data => {
               const files = filesFromClipboard(data)
               if (files.length) addAttachments(files)
+              if (!files.length && data.getData("text/plain")) echoRef.current = ""
               return files.length > 0
             }}
             menuKey={menuKey}
             send={steer => void submit(steer && activeTurnId && !waitingForAnswer ? "steer" : "queue")}
-          /> : <Textarea
-            onPointerUp={() => { explicit.current = true }}
-            onKeyUp={event => { if (/^(Arrow|Home|End)/.test(event.key)) explicit.current = true }}
-            ref={areaRef}
-            value={text}
-            rows={1}
-            disabled={disabled}
-            spellCheck={goalCommand ? false : undefined}
-            aria-busy={creatingThread || undefined}
-            data-testid="composer-input" data-slot="composer-input"
-            data-prediction={suggestion ? "true" : undefined}
-            title={suggestion ? t("composer.predictionHint") : undefined}
-            data-slash-open={slashOpen ? "true" : undefined}
-            data-goal-draft={awaitingArg === "goal" ? "true" : undefined}
-            data-plan-draft={awaitingArg === "plan" ? "true" : undefined}
-            aria-expanded={slashOpen}
-            aria-controls={slashOpen ? "slash-menu" : undefined}
-            placeholder={
-              stopping
-                ? t("composer.stopping")
-                : readOnly
-                  ? t("sidebar.clientReadOnly")
-                  : awaitingAnswer
-                    ? t("composer.placeholderAsk")
-                    : running
-                      ? t("composer.placeholderRunning")
-                      : suggestionText || t("composer.placeholder")
-            }
-            className={cn(
-              composerTextLayout,
-              "max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0",
-              // Creating the thread takes one round trip; dimming the draft for
-              // it reads as a flash. Every other disabled state stays visible.
-              creatingThread && "disabled:opacity-100 disabled:cursor-progress",
-              draftOverflows ? "thin-scrollbar" : "composer-scroll-fit",
-            )}
-            onChange={(e) => {
-              const next = normalizeSlashPrefix(e.target.value)
-              const pasted = pastedOverEcho.current
-              pastedOverEcho.current = false
-              if (!pasted && echoRef.current && next.trim() === echoRef.current) {
-                setText("")
-                return
-              }
-              echoRef.current = ""
-              setText(next)
-            }}
-            onPaste={(e) => {
-              const files = filesFromClipboard(e.clipboardData)
-              if (files.length > 0) {
-                e.preventDefault()
-                addAttachments(files)
-                return
-              }
-              const incoming = plainTextFromClipboard(e.clipboardData)
-              if (!incoming) return
-              pastedOverEcho.current = true
-              const el = e.currentTarget
-              const before = el.value
-              const start = el.selectionStart ?? before.length
-              const end = el.selectionEnd ?? before.length
-              if (pasteRecover.current != null) window.clearTimeout(pasteRecover.current)
-              pasteRecover.current = window.setTimeout(() => {
-                pasteRecover.current = null
-                // onChange already accepted a paste the browser inserted.
-                // Recovering after that writes the same text a second time.
-                if (!pastedOverEcho.current) return
-                pastedOverEcho.current = false
-                const recovered = recoverDroppedPaste(before, start, end, el.value, incoming)
-                if (!recovered) return
-                echoRef.current = ""
-                const next = normalizeSlashPrefix(recovered.text)
-                pinCaret.current = next.length === recovered.text.length ? recovered.caret : next.length
-                setText(next)
-              }, 0)
-            }}
-            onCompositionStart={() => {
-              cancelImeSettle.current?.()
-              composingRef.current = true
-            }}
-            onCompositionEnd={() => {
-              cancelImeSettle.current?.()
-              cancelImeSettle.current = afterImeSettles(() => {
-                composingRef.current = false
-                cancelImeSettle.current = null
-                resizeArea()
-              })
-            }}
-            onKeyDown={(e) => {
-              // Keys the IME is using are not composer commands: an Esc that
-              // cancels candidates must not clear the draft.
-              if (imeOwnsKey(e.nativeEvent, composingRef.current)) return
-              menuKey(e)
-              if (e.defaultPrevented) return
-              // Enter sends; Shift+Enter is a newline. An IME confirm —
-              // keep leftover Latin as typed — is not a send, and must
-              // not be preventDefault'd or the IME cannot commit.
-              if (!enterSendsMessage(e.nativeEvent, composingRef.current)) return
-              e.preventDefault()
-              void submit((e.metaKey || e.ctrlKey) && activeTurnId && !waitingForAnswer ? "steer" : "queue")
-            }}
-          />}
+          /></div>
 
           <div className="composer-toolbar flex flex-wrap items-center gap-1 px-2 pb-2">
             <input
