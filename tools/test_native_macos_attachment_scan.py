@@ -71,6 +71,17 @@ static AXError fixtureCopy(AXUIElementRef element,CFStringRef key,CFTypeRef *out
 }
 static AXError fixtureBatch(AXUIElementRef element,CFArrayRef attributes,AXCopyMultipleAttributeOptions options,CFArrayRef *output){
     queries++;batches++;NSString *name=(__bridge NSString*)element;
+    if([fixtureMode hasPrefix:@"delayed-"] && [name isEqual:@"root"]){
+        if(batches==1) nodes[@"file"][@"AXTitle"]=@"previous selection";
+        else {
+            nodes[@"file"][@"AXTitle"]=@"input.bin";
+            if([fixtureMode isEqual:@"delayed-duplicate"]){
+                nodes[@"other"]=[@{@"AXRole":@"AXButton",@"AXChildren":@[]} mutableCopy];nodes[@"other"][@"AXTitle"]=@"Open";
+                nodes[@"root"][@"AXChildren"]=@[@"file",@"open",@"other"];
+            }
+            if([fixtureMode isEqual:@"delayed-no-open"])nodes[@"root"][@"AXChildren"]=@[@"file"];
+        }
+    }
     [batchArguments addObject:@{@"node":name,@"attributes":(__bridge NSArray*)attributes,@"options":@(options)}];
     *output=NULL;
     if([fixtureMode isEqual:@"batch-top-error"])return kAXErrorCannotComplete;
@@ -304,6 +315,17 @@ class ActualFilePanelScanner(unittest.TestCase):
             with self.subTest(mode=mode):
                 code,row=self.sample(mode);self.assertEqual(code,0,row);self.assertEqual(row['presses'],1)
                 self.assertEqual(row['reads']['open:AXTitle'],1)
+
+    def test_delayed_filename_needs_fresh_unique_open_in_the_same_snapshot(self):
+        code,row=self.sample('delayed-name')
+        self.assertEqual(code,0,row)
+        self.assertEqual(row['presses'],1)
+        self.assertEqual(row['batch_queries'],6)
+        for mode in ('delayed-duplicate','delayed-no-open'):
+            with self.subTest(mode=mode):
+                code,row=self.sample(mode)
+                self.assertEqual(code,2,row)
+                self.assertEqual(row['presses'],0)
 
     def test_missing_filename_never_presses_open(self):
         code,row=self.sample('missing');self.assertEqual(code,2);self.assertEqual(row['presses'],0)
