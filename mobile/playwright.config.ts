@@ -17,7 +17,7 @@ export default defineConfig({
     storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: "zwai.phone.mode", value: "local" }] }] },
     permissions: ["camera"],
     launchOptions: {
-      args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+      args: ["--disable-audio-output", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
     },
   },
   projects: [

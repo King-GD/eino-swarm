@@ -55,6 +55,7 @@ def bind(files, cfg, version, source, platform):
         paths += list(TOOLS.glob("native_macos*.*"))
         paths += [Path(cfg[k]) for k in ("profile", "ax", "writer", "binding")]
         paths.append(Path(cfg["ax"] + ".json"))
+        paths += pool.ready.managed_inputs(cfg["profile"], cfg.get("session"))
         if cfg.get("session"):
             paths.append(Path(cfg["session"]))
     return dict(
@@ -103,7 +104,8 @@ def replay(folder, cfg, platform, request):
     job = json.loads((folder / "job.json").read_bytes())
     spec = json.loads((folder / "candidate.json").read_bytes())["special"]
     if (
-        job["request"] != request
+        bool(pool.ready.managed_inputs(cfg["profile"], cfg.get("session"))) != spec.get("smoke", False)
+        or job["request"] != request
         or job["rounds"] != cfg["rounds"]
         or spec["phases"] != worker.harness.normalize_selection(cfg["phases"])
     ):

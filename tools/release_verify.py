@@ -55,7 +55,7 @@ def commands(root, version, evidence):
         ("frontend-build", ("make", "frontend"), root, (root / "frontend/dist",)),
         ("format", ("make", "fmt-check"), root, ()),
         ("vet", ("go", "vet", "./..."), root, ()),
-        ("go-race", ("go", "test", "-race", "-cover", "-timeout", "25m", "./..."), root, ()),
+        ("go-race", ("go", "test", "-p=2", "-race", "-cover", "-timeout", "25m", "./..."), root, ()),
         ("frontend-lint", ("npm", "run", "lint"), root / "frontend", ()),
         ("frontend-unit", ("npm", "test", "--", "--maxWorkers=2"), root / "frontend", ()),
         ("mobile-lint", ("npm", "run", "lint"), root / "mobile", ()),

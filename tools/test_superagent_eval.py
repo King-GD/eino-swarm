@@ -294,7 +294,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                   {"kind":"tool_result","agent_id":"manager","tool_call_id":"r1","text":receipt},
                   {"kind":"tool_call","agent_id":"manager","tool_call_id":"w1","text":'write({"file_path":"decision.json","content":"{}"})'}]
         return self.reply({"turn":{"id":"tn","thread_id":"th","status":"done","final":"wrote decision"},"events":events,"llm_calls":[{"agent_id":"manager","total_tokens":10}]})
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+# The fixture only needs a numeric address. HTTPServer.server_bind also
+# performs a blocking reverse lookup before publishing the engine lease.
+import socketserver
+class LoopbackServer(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+server = LoopbackServer(("127.0.0.1", 0), Handler)
 (data / "engine.json").write_text(json.dumps({"pid":os.getpid(),"url":"http://127.0.0.1:"+str(server.server_port)}))
 server.serve_forever()
 '''

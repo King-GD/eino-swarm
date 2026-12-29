@@ -100,6 +100,14 @@ def audit(folder, job, spec, digest):
     proof = read(folder / "identity/recovery-identity.json")
     if proof["source_sha"] != spec["source"] or proof["version"] != spec["version"]:
         raise ValueError("Mac recovery proof identity differs")
+    if spec.get("smoke"):
+        from native_macos_pool import audit_smoke_rows
+        rows = [row["smoke"] for row in done["rows"]]
+        summary = audit_smoke_rows(folder, job["rounds"], dict(done, rows=rows),
+                                   proof["original_core_sha256"], suffix="-smoke")
+        if not summary["passed"]:
+            raise ValueError("Mac smoke incomplete")
+        seen.update(row["case_id"] for row in rows)
     for i, row in enumerate(done["rows"], 1):
         directory = folder / ("%03d" % i)
         manifest = read(directory / "campaign.json")
@@ -138,6 +146,9 @@ elif test -f results/{request}/progress.json; then
 fi"""
     index = 0
     while time.monotonic() < deadline:
+        stamp = time.time_ns()
+        runner.save_json(folder / ("host-load-%d.json" % stamp),
+                         dict(request=request, time_ns=stamp, load=os.getloadavg(), cores=os.cpu_count()))
         try:
             raw = pool.remote(ssh, script)
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
@@ -179,21 +190,31 @@ def run(folder, cfg, files, version, source, run_id, arm):
     spec = dict(asset=asset.name, source=source, version=version, phases=phases, rounds=cfg["rounds"],
                 seconds=240+sum(420 if p=="exhaustion" else 240 for p in phases))
     special = dict(plan=spec, writer=Path(cfg["writer"]), binding=Path(cfg["binding"]))
-    with HostValidationLease(pool.ROOT, folder, timeout=600):
-        ssh = pool.connect(profile, folder)
-        if not pool.wait_capacity(ssh, folder, 600):
+    managed = pool.ready.managed_inputs(cfg["profile"], cfg.get("session"))
+    if managed:
+        spec.update(smoke=True, seconds=spec["seconds"] + 100)
+    wait = 3600 if managed else 600
+    with HostValidationLease(pool.ROOT, folder, timeout=wait):
+        ssh = pool.ready.prepare(pool, profile, folder) if managed else pool.connect(profile, folder)
+        if not pool.wait_capacity(ssh, folder, wait, stable=bool(managed)):
             raise TimeoutError("Host or guest overloaded")
         stage = pool.stage(ssh, profile, folder, asset, digest, ax, special=special)
-        session = [cfg["session"]] if cfg.get("session") else None
+        adapter = managed[0] if managed else cfg.get("session")
+        session = [str(adapter)] if adapter else None
         with pool.desktop(ssh, stage, session, folder):
+            if managed:
+                pool.ready.admit(pool, ssh, profile, folder, wait)
             if pool.remote(ssh, "stat -f %u /dev/console") != str(profile["uid"]).encode():
                 raise RuntimeError("No matching interactive Mac session")
-            pool.remote(ssh, f"/usr/bin/open -a /System/Applications/Utilities/Terminal.app {stage}/start.command")
+            pool.open_terminal(ssh, stage)
             arm()
             job = pool.submit(ssh, stage, folder, cfg["rounds"], run_id)
             observe(pool, ssh, stage, folder, job, spec["seconds"])
         received = pool.collect(ssh, stage, folder, job)
-        return audit(received, job, spec, digest)
+        result = audit(received, job, spec, digest)
+        if managed:
+            pool.ready.retire(pool, ssh, folder, stage, job)
+        return result
 
 
 if __name__ == "__main__":

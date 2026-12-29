@@ -10,6 +10,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Soften final answers and brighten unselected sidebar labels in FOFA One dark mode.
 
+- On enrolled Macs, the release runner now starts the pinned UTM guest,
+  waits for desktop login and stable capacity, checks the guest resolution,
+  and runs smoke and recovery in one connection. It verifies cleanup and
+  replays the evidence against the same ZIP and session inputs.
+
 - Desktop, Web and paired phones show selection translations as they arrive.
   English selections start with the full Chinese translation, followed by
   an English explanation and a bilingual example when useful. Chinese in
@@ -85,6 +90,13 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   files. (#4181, #4197)
 
 ### Fixed
+
+- Cancelling a side question after the model finishes no longer saves that
+  answer into the conversation history. A failed history write is reported
+  instead of returning an unsaved answer as success.
+
+- DuckDB previews on desktop and Web wait for the rewrite check before
+  showing tables from a file that changed during the read.
 
 - The selected phone PC tab stays visible when unread results reorder the
   tabs after a swipe and selection. A connected PC also shows its unread

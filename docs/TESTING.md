@@ -596,6 +596,10 @@ until after a local answer and checks that a closed pending question is not
 replaced. `mobile/src/lib/use-side-chat.test.tsx` delivers a late history
 reply after the owner or thread changes. `internal/store/side_chat_test.go`
 refuses an append that races conversation deletion.
+`TestCancelledSideChatDoesNotPersistACompletedAnswer` holds the history write
+until the caller cancels and checks that the completed answer never enters
+saved history. `TestSideChatSaveFailureDoesNotReportSuccess` refuses the
+history write and checks that the request fails without storing the answer.
 Run it with a private port, data directory and output directory.
 
 ```bash
@@ -3501,6 +3505,14 @@ read the same configuration immediately after the test harness starts.
 
 ## Native desktop isolation (F-430 / C-031)
 
+Run `python3 -B -m unittest discover -s tools -p 'test_native_macos_ready.py'`
+for managed boot, login geometry, launch permissions, host pressure and
+smoke ordering. For real acceptance use the [managed session](NATIVE_TESTING_FAST_PATH.md#managed-mac-session)
+and a fresh native plan. Check the boot and connection observations, console
+and display readbacks, both capacity logs, smoke cleanup and the requested
+campaign receipts. Repeat with the identical plan to test offline replay.
+A changed adapter, reference image or archive needs a fresh evidence path.
+
 The headless recovery handshake allows three seconds for a real child to
 launch and send a ready frame. A mismatched PID must fail identity validation.
 Only the silent child should hit the 600 ms deadline. Both rejected children
@@ -4637,6 +4649,15 @@ prefetched auxiliary slots. CFNull is a separate
 `batch_missing`, never a fabricated NoValue/Unsupported error. Missing Role
 refuses; missing Children is a leaf; missing Button Title creates no Open
 candidate, preserving the existing explicit Unsupported/NoValue boundaries.
+
+Closing the path sheet can precede the new selection appearing in the panel.
+After a complete scan finds no filename and at most one Open, the helper may
+start up to two fresh observations within one second of starting the scan.
+It enumerates roots again and discards all previous button and graph identities.
+It never retries the pathname, confirmation or Press. The same 5000 visits,
+diagnostic cap and eight-second adapter deadline apply across all observations.
+A malformed graph or duplicate button stops immediately. Regress a delayed
+filename followed by a fresh unique, missing or duplicate Open.
 
 The scanner consumes auxiliary title/description/value text until it obtains a
 successful string containing the generated fixture basename. After that it
@@ -6491,7 +6512,7 @@ Fix SHAs must be ancestors of the integration checkout's main candidate. These
 accounting checks do not replace application tests or platform acceptance.
 
 ```bash
-make test        # go test -race -cover -timeout 25m ./...  +  front-end unit tests + mobile unit tests
+make test        # go test -p=2 -race -cover -timeout 25m ./...  +  front-end unit tests + mobile unit tests
 make e2e         # Playwright, on the scripted offline provider
 make check       # go vet + both of the above
 ```
@@ -6621,7 +6642,7 @@ without a newline count. Files with 900–1000 lines warn. Over 1000 fails.
 
 | layer | what it covers | command |
 |---|---|---|
-| Go unit tests | config, store, memory, provider, tools, engine, search, server, CLI, TUI, and the swarm library | `go test -race -cover -timeout 25m ./...` |
+| Go unit tests | config, store, memory, provider, tools, engine, search, server, CLI, TUI, and the swarm library | `go test -p=2 -race -cover -timeout 25m ./...` |
 | HTTP tests | every endpoint, SSE replay and resume, the tail log page (`GET /log`, including the live-edge roster sidecar), one worker's log (`GET /agents/:agent/log`), upload path traversal, restart recovery (leftover turns, in-flight sub-agents, and the follow-up queue continue; in-flight tools are closed), PTY terminals (`GET /terminal`, same-origin / loopback Origin, DNS-rebind Host refused, project cwd), phone pairing status/token/offer (`/api/remote/*`, token never echoed), conversation search (`GET /api/search` finds a body the title does not contain; embeddings stay off until a model is pinned), SPA freeze (a Vite rebuild of `dist/` cannot steal hashed JS from a live window; a missing `/assets/*` file is 404 text, not the HTML shell) | `go test ./internal/server/` |
 | Front-end unit tests | the event reducer that turns the stream into blocks, the store's conversation targeting, quoting selected transcript text into the composer (count chip at rest, hover to read/edit/drop; tagged `<selected_text>` / `<user_request>` on send; Copy message without the wire tags; the Add to chat snapshot surviving a live stream), clipboard image paste, copying transcript text when the Clipboard API refuses (copy event plant, not a silent execCommand true), file drop onto the composer, find-in-conversation matching (count vs a paint window so a live turn does not freeze), http(s) links leaving the window, sidebar drag order (title drag after 8px, first click still opens), the search control's screen-reader name and the build number staying out of the list column, Scheduled inbox / wake banner / notice Run now and cancel / live waits sort first and show prompt / Swarm schedule caps, chrome i18n (`en`/`zh` key parity, locale persist through settings), appearance tokens (`font` / `ui_font_size` / `font_size` / `content_width` / `transcript_mode` / `palette`, directory density), tail-first history pages (`thread-log` / `thread-history` / `use-history-window` / `use-turn-jump`), dismissible settings toasts, ⌘K palette body search (`thread-search` / `palette.test`, stale hits cleared while the next query is in flight), semantic-search settings (off until a model is named) | `cd frontend && npm test` |
 | End-to-end | a real browser against a real server: conversation, streaming, sub-agents, files, settings (including the per-note memory cap), theme, chrome language, font and conversation width, directory rows tracking UI size, scheduled inbox / wake banner, Phone settings without a pairing QR (Bound phones paints a reported model) | `cd frontend && npm run e2e` |
@@ -8759,7 +8780,7 @@ compare package/test elapsed times and retain failures as well as successes.
 Historical full-suite measurements above are not a current before/after pair.
 
 ```bash
-go test -race -cover -timeout 25m ./...       # everything
+go test -p=2 -race -cover -timeout 25m ./...       # everything
 go test -race ./internal/engine/              # one package
 go test -race -run TestSteer ./internal/engine/
 go test ./internal/server/ -coverprofile=/tmp/c.out && go tool cover -html=/tmp/c.out
@@ -10556,7 +10577,10 @@ The packaged iOS case uses `ios-transcript-images.swift`,
 `AppUITests/BindFlowTests/testPCAttachedImagesLoadOnlyAfterTappingView`.
 
 Workspace media regressions use the real desktop HTTP download handler and
-decodable AAC M4A, H.264 MP4 and PCM WAV fixtures. The phone Range reader tests
+decodable AAC M4A, H.264 MP4 and PCM WAV fixtures.
+Both Playwright suites use Chromium's silent output sink so the host audio
+device cannot stall the playback clock. M4A playback must advance past
+half a second. Decoding one buffer alone cannot pass this check. The phone Range reader tests
 the two-byte probe, bounded chunks, seeks above 32 MiB, file replacement and
 cancellation. Paired browser cases open the same fixtures through Outputs and
 observe playback time and decoded video frames. The packaged mobile scenarios
@@ -11165,6 +11189,7 @@ open with a same-size fixture retaining its modification time, change catalog
 order and check the next page by schema and table name. Cover replacement
 with an empty catalog, shortened tables, concurrent checkpoint changes,
 bounded retries and worker termination while the grid is still displayed.
+Hold the post-read header check and confirm a rewritten catalog is not shown.
 Verify table totals and query totals across pages, including empty results,
 a quoted identifier, a CTE and WHERE shorthand. Put the sole NULL on the
 second page and check the full-result percentage on both pages. Reject

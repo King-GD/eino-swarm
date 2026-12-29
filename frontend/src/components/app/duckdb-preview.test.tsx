@@ -125,6 +125,32 @@ it.each(["error", "success"])("discards a concurrent rewrite after query %s and 
   }
 })
 
+it("does not publish a catalog from a rewritten file", async () => {
+  let releaseAfter!: () => void
+  const heldAfter = new Promise<void>((resolve) => { releaseAfter = resolve })
+  let reads = 0
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    reads += 1
+    if (reads === 2) await heldAfter
+    const bytes = new Uint8Array(12288)
+    bytes[8192] = reads === 1 ? 1 : 2
+    return new Response(bytes, { status: 206, headers: {
+      "Content-Range": "bytes 0-12287/45056", "Content-Length": String(bytes.length),
+    } })
+  }))
+  const page = vi.fn().mockResolvedValue(result)
+  vi.mocked(openDatabase)
+    .mockResolvedValueOnce({ tables: [{ schema: "main", name: "stale" }], limited: false, page })
+    .mockResolvedValueOnce({ tables, limited: false, page })
+  render(<DuckDBPreview source="/download" t={(key) => en[key]} />)
+  await vi.waitFor(() => expect(reads).toBe(2))
+  expect(screen.queryByRole("combobox")).toBeNull()
+  expect(screen.queryByRole("option", { name: "main.stale" })).toBeNull()
+  releaseAfter()
+  expect(await screen.findByText("current")).toBeVisible()
+  expect(screen.getByRole("combobox")).toHaveDisplayValue("main.one")
+})
+
 it("bounds retries during writes and allows a later manual retry", async () => {
   serveCheckpoints(1, 2, 2, 3, 3, 3)
   const page = vi.fn().mockResolvedValue(result)

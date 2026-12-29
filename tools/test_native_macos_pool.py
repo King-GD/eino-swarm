@@ -45,6 +45,25 @@ class PoolTest(unittest.TestCase):
             self.assertEqual(content.extractfile("candidate.zip").read(), asset.read_bytes())
             self.assertIn("tools/native_macos_resilience_case.py", content.getnames())
 
+    def test_reuse_is_only_for_the_same_smoke_candidate(self):
+        previous = self.root / "previous"
+        previous.mkdir()
+        stage = dict(path="/tmp/zwai-smoke.12345678", sha256="input")
+        profile = dict(uid=501, interface="en0", vm_id=str(uuid.uuid4()), mac="guest")
+        config = dict(profile, asset_sha256="expected", binary="binary")
+        ax = self.root / "ax"
+        ax.write_bytes(b"ax")
+        (self.root / "ax.json").write_bytes(b"{}")
+        pool.save_json(previous / "stage.json", stage)
+        pool.save_json(previous / "candidate.json", config)
+        with patch.object(pool, "remote") as remote:
+            self.assertEqual(pool.reuse([], self.root, previous, profile, "expected", ax), stage["path"])
+            self.assertEqual(json.loads((self.root / "candidate.json").read_bytes()), config)
+            pool.save_json(previous / "candidate.json", dict(config, special={"smoke": True}))
+            with self.assertRaises(ValueError):
+                pool.reuse([], self.root, previous, profile, "expected", ax)
+            remote.assert_called_once()
+
     def test_wait_reconnect_only(self):
         done = dict(self.job, rows=[], passed=False)
         with patch.object(pool, "remote", side_effect=[
@@ -106,7 +125,7 @@ class PoolTest(unittest.TestCase):
                 ctx.enter_context(patch.object(pool, name))
             def prepare(*_):
                 pool.save_json(args.evidence / "candidate.json", dict(binary="hash"))
-                return "/tmp/test"
+                return "/tmp/zwai-smoke.test0001"
             ctx.enter_context(patch.object(pool, "stage", side_effect=prepare))
             ctx.enter_context(patch.object(pool, "submit", return_value=self.job))
             wait = ctx.enter_context(patch.object(pool, "wait_job"))

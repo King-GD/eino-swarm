@@ -761,13 +761,27 @@ int main(int argc, const char **argv) { @autoreleasepool {
         chooseTrace(@"panel.collect.before", nil);
         NSMutableArray *opens = [NSMutableArray array];
         BOOL filenameFound = NO, complete = YES; NSUInteger visits = 0, unknownReads = 0; NSString *scanFailure = nil;
-        NSMutableArray *roots = [NSMutableArray array];
-        complete = filePanelRoots(app, roots, &visits, &scanFailure);
-        CFMutableSetRef seen = CFSetCreateMutable(kCFAllocatorDefault, 0, &kCFTypeSetCallBacks);
-        if (complete) for (NSUInteger rootIndex = 0; rootIndex < roots.count; rootIndex++)
-            if (!scanFilePanel((__bridge AXUIElementRef)roots[rootIndex], value.lastPathComponent, opens,
-                               &filenameFound, seen, &visits, 0, @[@(rootIndex)], &unknownReads, &scanFailure)) { complete = NO; break; }
-        CFRelease(seen);
+        // The path sheet can close before the file panel publishes its new rows.
+        // Reobserve only a complete, unambiguous graph with no witness. Never
+        // repeat input or carry a button across snapshots. Visits and diagnostics
+        // share the original limits, inside the adapter's eight-second budget.
+        NSTimeInterval observeUntil = NSProcessInfo.processInfo.systemUptime + 1.0;
+        for (NSUInteger snapshot = 0; snapshot < 3; snapshot++) {
+            if (snapshot) {
+                [NSThread sleepForTimeInterval:0.1 * snapshot];
+                if (NSProcessInfo.processInfo.systemUptime >= observeUntil) break;
+                chooseTrace(@"panel.collect.refresh", @{@"snapshot":@(snapshot), @"visits":@(visits)});
+                [opens removeAllObjects];
+            }
+            NSMutableArray *roots = [NSMutableArray array];
+            complete = filePanelRoots(app, roots, &visits, &scanFailure);
+            CFMutableSetRef seen = CFSetCreateMutable(kCFAllocatorDefault, 0, &kCFTypeSetCallBacks);
+            if (complete) for (NSUInteger rootIndex = 0; rootIndex < roots.count; rootIndex++)
+                if (!scanFilePanel((__bridge AXUIElementRef)roots[rootIndex], value.lastPathComponent, opens,
+                                   &filenameFound, seen, &visits, 0, @[@(rootIndex)], &unknownReads, &scanFailure)) { complete = NO; break; }
+            CFRelease(seen);
+            if (!complete || filenameFound || opens.count > 1) break;
+        }
         chooseTrace(@"panel.collect.after", nil);
         if (unknownReads) {
             fprintf(stderr, "ZWAI_PANEL_UNKNOWN_SUMMARY {\"unknown_reads\":%lu,\"retained_unknown_reads\":%lu}\n",

@@ -3232,7 +3232,9 @@ creates no turn, event, queued follow-up or answer to a main-task prompt.
 A successful answer is stored on that conversation and returned by
 `GET /api/threads/:id/side-chat`. Closing the panel or switching conversations
 does not delete it. The client can cancel the in-flight request without
-stopping the main task.
+stopping the main task. A cancelled request does not store its answer, even
+if the model had already finished. If the history write fails, the request
+fails and the answer is not stored.
 
 Invalid input returns `400 invalid_side_chat`, an oversized body returns
 `413 invalid_side_chat`, and an unknown thread returns `404`. During startup
