@@ -370,4 +370,78 @@ describe("Transcript follow lifecycle (tools, errors, retries, reopen, cloud del
     expect(root.scrollTop).toBeGreaterThanOrEqual(1400)
     expect(screen.queryByTestId("jump-to-latest")).toBeNull()
   })
+
+  it.each(["inspect-failed", "read-before-failure"] as const)(
+    "collapses a continued turn on completion without keeping prior failure inspection held (%s)",
+    async (origin) => {
+      const initial = reduceEvents(emptyTranscript(), origin === "inspect-failed"
+        ? [
+            { thread_id: "t", turn_id: "t1", agent_id: "manager", seq: 1, kind: "user_message", text: "Q", created_at: "2026-12-30T00:00:01Z" },
+            { thread_id: "t", turn_id: "t1", agent_id: "manager", seq: 2, kind: "reasoning", text: "prior check", created_at: "2026-12-30T00:00:02Z" },
+            { thread_id: "t", turn_id: "t1", agent_id: "manager", seq: 3, kind: "error", err: "request failed", text: "", created_at: "2026-12-30T00:00:03Z" },
+          ]
+        : [
+            { thread_id: "t", turn_id: "t1", agent_id: "manager", seq: 1, kind: "user_message", text: "Q", created_at: "2026-12-30T00:00:01Z" },
+            { thread_id: "t", turn_id: "t1", agent_id: "manager", seq: 0, kind: "reasoning_delta", text: "prior check", created_at: "2026-12-30T00:00:02Z" },
+          ])
+      const { root, emit } = await streamView(initial, { scrollHeight: 1600 })
+      if (origin === "inspect-failed") {
+        fireEvent.click(screen.getByTestId("turn-process"))
+        expect(screen.getByTestId("thought-toggle")).toBeVisible()
+      } else {
+        fireEvent.wheel(root, { deltaY: -120 })
+        await paint()
+        emit([
+          { kind: "reasoning", text: "prior check" },
+          { kind: "error", err: "request failed", text: "" },
+        ])
+        await paint()
+        expect(screen.getByTestId("thought-scroll")).toBeVisible()
+      }
+
+      emit([
+        { kind: "failure_continued", text: "" },
+        { kind: "agent_message", message_id: "m1", text: "progress report" },
+        { kind: "tool_call", tool_call_id: "tc1", text: 'read({"file_path":"notes.txt"})' },
+      ])
+      await paint()
+      expect(screen.getByText("progress report")).toBeVisible()
+
+      emit([
+        { kind: "tool_result", tool_call_id: "tc1", text: "notes" },
+        { kind: "agent_message", message_id: "m2", text: "final report" },
+        { kind: "done", text: "final report" },
+      ])
+      await paint()
+      const process = screen.getByTestId("turn-process")
+      expect(process).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByTestId("thought-toggle")).toBeNull()
+      expect(screen.queryByText("progress report")).toBeNull()
+      expect(screen.getByText("final report")).toBeVisible()
+
+      fireEvent.click(process)
+      expect(process).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByText("progress report")).toBeVisible()
+    },
+  )
+
+  it("collapses a live turn on completion after closing Find instead of holding it open", async () => {
+    const running = reduceEvents(emptyTranscript(), [
+      { thread_id: "t", turn_id: "t1", agent_id: "manager", seq: 1, kind: "user_message", text: "Q", created_at: "2026-12-30T00:00:01Z" },
+      { thread_id: "t", turn_id: "t1", agent_id: "manager", seq: 2, kind: "reasoning", text: "checking detail", created_at: "2026-12-30T00:00:02Z" },
+      { thread_id: "t", turn_id: "t1", agent_id: "manager", seq: 3, kind: "agent_message", message_id: "m1", text: "progress note", created_at: "2026-12-30T00:00:03Z" },
+    ])
+    const view = render(<Transcript state={running} loaded findQuery="" findIndex={0} onSelectAgent={() => {}} />)
+    await paint()
+    view.rerender(<Transcript state={running} loaded findQuery="progress note" findIndex={0} onSelectAgent={() => {}} />)
+    await paint()
+    const done = reduceEvents(running, [
+      { thread_id: "t", turn_id: "t1", agent_id: "manager", seq: 4, kind: "done", text: "progress note", created_at: "2026-12-30T00:00:04Z" },
+    ])
+    view.rerender(<Transcript state={done} loaded findQuery="" findIndex={0} onSelectAgent={() => {}} />)
+    await paint()
+    const process = screen.getByTestId("turn-process")
+    expect(process).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("thought-toggle")).toBeNull()
+  })
 })

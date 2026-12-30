@@ -21,6 +21,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -254,13 +255,34 @@ export function Transcript({
     answerId: collapseProcess ? answerId : undefined,
     answerStreaming: collapseProcess ? answerStreaming : undefined,
   })
+  const chromeUnpin = useRef(false)
+  const unpinChrome = useCallback(() => {
+    chromeUnpin.current = true
+    unpin()
+  }, [unpin])
   const unpinIfScrollable = useCallback(() => {
     const el = scrollerRef.current
     if (el && el.scrollHeight > el.clientHeight) unpin()
   }, [unpin])
   const heldTurns = useRef(new Set<string>())
-  if (pinned) heldTurns.current.clear()
-  else if (liveTurn) heldTurns.current.add(liveTurn)
+  const lastPinned = useRef(pinned)
+  const lastLiveTurn = useRef(liveTurn)
+  // Only hold a turn that was already live when the reader scrolled or expanded
+  // a live thought off the live edge; Find/TurnNav/historical fold opens or a
+  // turn resuming after unpin (e.g. failure_continued) must collapse on done.
+  if (pinned) {
+    heldTurns.current.clear()
+    chromeUnpin.current = false
+  } else if (lastPinned.current && liveTurn && !chromeUnpin.current) {
+    heldTurns.current.add(liveTurn)
+  } else if (liveTurn && lastLiveTurn.current !== liveTurn) {
+    heldTurns.current.delete(liveTurn)
+  }
+  useLayoutEffect(() => {
+    lastPinned.current = pinned
+    lastLiveTurn.current = liveTurn
+    chromeUnpin.current = false
+  }, [pinned, liveTurn])
   const historyHasMore = useApp((s) => s.historyHasMore)
   const historyLoading = useApp((s) => s.historyLoading)
   const loadOlder = useApp((s) => s.loadOlder)
@@ -284,7 +306,7 @@ export function Transcript({
     pinned,
     growthKey: `${blockCount}:${historyLoading}`,
     threadId,
-    unpin,
+    unpin: unpinChrome,
     loadUntilTurn,
     startId: navItems[0]?.id,
   })
@@ -293,7 +315,7 @@ export function Transcript({
     continueFailed: async (turnId) => (await onContinueFailed?.(turnId)) !== false,
   })
 
-  useTranscriptFind({ scrollerRef, loaded, threadId, query: findQuery, index: findIndex, onCount: onFindCount, unpin })
+  useTranscriptFind({ scrollerRef, loaded, threadId, query: findQuery, index: findIndex, onCount: onFindCount, unpin: unpinChrome })
 
   if (!loaded) {
     return (
@@ -354,7 +376,7 @@ export function Transcript({
               setOpen: (open: boolean) => {
                 // Opening is a reading gesture. Release the live edge before
                 // the rows mount, including historical details that load later.
-                if (open) unpin()
+                if (open) unpinChrome()
                 setProcessOpen((choices) => ({ ...choices, [choice]: open }))
               },
             } : undefined
@@ -383,7 +405,7 @@ export function Transcript({
                     collapseProcess={collapseProcess}
                     threadId={threadId}
                     reveal={revealHistory || revealIds.has(b.id)}
-                    onReadAnswer={unpin}
+                    onReadAnswer={unpinChrome}
                     onReadThought={unpinIfScrollable}
                     finalAnswer={b.id === finalAnswerId}
                     completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
