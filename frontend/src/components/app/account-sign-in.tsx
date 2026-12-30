@@ -22,8 +22,11 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
   const [failed, setFailed] = useState(false)
   const login = unavailable ? undefined : status?.login
   const state = login?.state ?? "signed_out"
-  const active = inFlight.includes(state)
-  const canAct = !!status?.login_available && !unavailable && !busy && state !== "signing_out"
+  // Keep the desktop gate in place until account metadata opens the workspace.
+  const finishing = welcome && state === "authorized"
+  const showCancel = inFlight.includes(state) || finishing
+  const waiting = welcome && showCancel
+  const canAct = !!status?.login_available && !unavailable && !busy && state !== "signing_out" && !finishing
   const failure = welcome && login?.error_code === "browser_unavailable"
     ? "welcome.browserUnavailable"
     : login?.error_code ? loginErrorMessage[login.error_code] : undefined
@@ -31,10 +34,8 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
     setFailed(false)
     void connection.perform(action).catch(() => setFailed(true))
   }
-  // The desktop welcome announces these two states in its heading.
-  const waiting = state === "authorization_pending"
-  const starting = state === "starting"
-  const showState = state !== "signed_out" && state !== "authorized" && !(welcome && (waiting || starting))
+  const showState = state !== "signed_out" && state !== "authorized" &&
+    (!waiting || state === "account_pending" || state === "account_rejected")
   // Hide an unavailable account entry in the compact banner.
   if (compact && status && !status.login_available) return null
 
@@ -51,9 +52,9 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
       {failed ? <p role="alert" className="text-(length:--chrome-font-size) text-destructive">{t("desktopAccount.actionFailed")}</p> : null}
     </>
   )
-  const actions = state === "authorized" ? null : (
+  const actions = !welcome && state === "authorized" ? null : (
     <div className={welcome ? "flex max-w-full flex-wrap justify-center gap-3" : "flex flex-wrap gap-2"}>
-      {active ? (
+      {showCancel ? (
         <Button
           type="button" variant="outline" size={welcome ? "default" : "sm"}
           className={welcome ? "h-11 rounded-lg px-5 font-semibold" : undefined}
@@ -71,28 +72,26 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
           {t(welcome ? "banner.signIn" : "accountModels.signIn")}
         </Button>
       )}
-      {welcome && active ? <LoginVerificationLink login={login} reopen /> : null}
+      {waiting ? <LoginVerificationLink login={login} reopen /> : null}
     </div>
   )
   if (welcome) {
-    const loading = starting || waiting || state === "authorized"
-    const heading = waiting ? "welcome.waiting" : starting ? loginStateMessage.starting : "welcome.title"
     return (
       <div className="grid h-full grid-cols-1 grid-rows-[1fr_auto_1fr]" data-testid="account-sign-in">
         <div className="row-start-2 flex min-w-0 flex-col items-center gap-5">
-          {loading ? <Loader2 aria-hidden className="size-9 motion-safe:animate-spin" /> : null}
+          {waiting ? <Loader2 aria-hidden className="size-9 motion-safe:animate-spin" /> : null}
           <h2
             id="login-required-title" aria-live="polite"
-            className={loading ? "text-2xl font-semibold" : "text-[2.5rem] leading-tight font-bold tracking-tight"}
+            className={waiting ? "text-2xl font-semibold" : "text-[2.5rem] leading-tight font-bold tracking-tight"}
           >
-            {t(heading)}
+            {t(waiting ? "welcome.waiting" : "welcome.title")}
           </h2>
           <p className="mb-2 text-[1.08rem] text-muted-foreground">
-            {t(state === "authorized" ? "desktopAccount.loading" : "welcome.browser")}
+            {t("welcome.browser")}
           </p>
           {actions}
         </div>
-        <div className="row-start-3 flex min-w-0 flex-col gap-3 pt-5">{feedback}</div>
+        <div className="row-start-3 flex min-h-0 min-w-0 flex-col gap-3 pt-5">{feedback}</div>
       </div>
     )
   }

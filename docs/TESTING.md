@@ -1608,9 +1608,12 @@ Frontend unit tests cover the pure rules (`account-models.test.ts`), the
 welcome gate and banner (`welcome-gate.test.tsx`, `configured-banner.test.tsx`),
 the Models card, the sync hook and the settings-persist omit-keeps behaviour.
 `welcome-gate.test.tsx` checks that the FOFA desktop gate on the zwai palette
-reopens the pending request without displaying a code or URL, including on
-browser failure. It checks cancellation without a link, removal of stale
-links on status read failure, and the original Web and alternate palette entries.
+keeps one waiting screen from startup through authorization, including
+administrator approval and rejection messages. Check that
+cancel works during startup, reopening stays disabled until a link is ready,
+and both controls are disabled during the handoff to the workspace. Tests
+also cover reopening the same request, browser failure without a visible code
+or URL, status read failure, and the original Web and alternate palette entries.
 `frontend/e2e/account-welcome.spec.ts` rewrites only `/api/meta` (and answers
 the settings write by echoing stored settings) so the offline server shows a
 first run without touching the shared data directory: "Not now" is remembered

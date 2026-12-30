@@ -255,9 +255,10 @@ project wins.
 
 A new install requires gateway sign-in. On the FOFA desktop welcome screen
 with the zwai palette, choose **Sign in** and finish in your browser.
-If it did not open, choose **Reopen browser** when available to continue
-the same request. **Cancel sign-in** ends the request. The app opens the
-workspace automatically after sign-in.
+**Reopen browser** becomes available when the sign-in link is ready.
+Use it to continue the same request if the browser did not open. You can
+choose **Cancel sign-in** even while the link is being prepared. After
+sign-in, both buttons are disabled and the workspace opens automatically.
 
 An ordinary gateway account shows model settings and permits personal
 providers; a managed third-party account hides all
