@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { freshConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
+import { expectEditorText, freshConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
 import { expectTheme, followSystemTheme } from "./theme"
 
 const builtin = [
@@ -434,7 +434,7 @@ test("all eight switches synchronize both ways with full tool settings, includin
     await page.screenshot({ path: info.outputPath("tools-settings-mcp-en.png"), animations: "disabled" })
     await dialog.getByRole("button", { name: "Back to app", exact: true }).click()
     await expect(dialog).toBeHidden()
-    await expect(page.getByTestId("composer-input")).toHaveValue("keep this draft")
+    await expectEditorText(page.getByTestId("composer-input"), "keep this draft")
 
     // Verify the reverse direction after a reload and direct server read.
     const restored = await (await request.get("/api/settings")).json()

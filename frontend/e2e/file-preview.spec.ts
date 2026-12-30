@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { zipStore } from "../src/lib/documents/zip-store"
 import { previewAudioBytes } from "./fixtures/preview-audio"
-import { freshConversation, openConversationList, openFiles, openSidePanel, send, waitForIdle } from "./session"
+import { expectEditorText, freshConversation, openConversationList, openFiles, openSidePanel, send, waitForIdle } from "./session"
 import { restoreServerThemeAfterEach } from "./theme"
 
 // The Markdown preview case switches to dark through the app menu.
@@ -721,7 +721,7 @@ test("opens multiple files in the right-panel workbench beside the composer, tog
   const composerInput = page.getByTestId("composer-input")
   await expect(composerInput).toBeVisible()
   await composerInput.fill("Reviewing side by side")
-  await expect(composerInput).toHaveValue("Reviewing side by side")
+  await expectEditorText(composerInput, "Reviewing side by side")
 
   // Toggle split tree closed and back open; verify first.md is pinned, then open second.ts as a second tab.
   await page.getByTestId("workbench-toggle-tree").click()
@@ -738,7 +738,7 @@ test("opens multiple files in the right-panel workbench beside the composer, tog
 
   // Cite @path appends the relative path to the composer while keeping the file open.
   await preview.getByRole("button", { name: "Cite @path in message", exact: true }).click()
-  await expect(composerInput).toHaveValue("Reviewing side by side @uploads/second.ts ")
+  await expectEditorText(composerInput, "Reviewing side by side @uploads/second.ts ")
   await expect(page.getByTestId("workbench-tab")).toHaveCount(2)
 
   // Expand to full-screen dialog and press Escape: focus returns inside the inline workbench
@@ -924,7 +924,7 @@ test("keeps the composer usable at the saved and dragged side panel limit", asyn
   const composer = page.getByTestId("composer-input")
   await composer.click()
   await composer.fill("Both sidebars can stay open")
-  await expect(composer).toHaveValue("Both sidebars can stay open")
+  await expectEditorText(composer, "Both sidebars can stay open")
 })
 
 for (const hideBy of ["switching to Agents", "closing the inspector"] as const) {

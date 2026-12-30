@@ -1,0 +1,73 @@
+:root {
+  --e-q-ink: hsl(217 72% 48%);
+  --e-q-mark: hsl(217 78% 52%);
+  --e-q-hover: hsl(217 70% 50% / 0.08);
+  --e-q-sent-ink: hsl(217 65% 42%);
+}
+html.dark {
+  --e-q-ink: hsl(214 76% 73%);
+  --e-q-mark: hsl(214 82% 68%);
+  --e-q-hover: hsl(214 60% 62% / 0.14);
+  --e-q-sent-ink: hsl(214 78% 76%);
+}
+html[data-palette=fofa] {
+  --e-q-ink: hsl(196 72% 34%);
+  --e-q-mark: hsl(186 80% 36%);
+  --e-q-hover: hsl(196 65% 45% / 0.09);
+  --e-q-sent-ink: hsl(194 74% 30%);
+}
+html.dark[data-palette=fofa] {
+  --e-q-ink: hsl(192 56% 70%);
+  --e-q-mark: hsl(184 74% 58%);
+  --e-q-hover: hsl(192 50% 58% / 0.13);
+  --e-q-sent-ink: hsl(190 60% 74%);
+}
+.inline-quote-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  max-width: min(265px, 72%);
+  height: 1.5em;
+  padding: 0 0.2em;
+  margin: 0 0.35em 0 0;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--e-q-ink);
+  font-size: 0.96em;
+  line-height: 1.5em;
+  vertical-align: -0.22em;
+  user-select: none;
+  cursor: pointer;
+}
+.inline-quote-pill:hover {
+  background: var(--e-q-hover);
+}
+.inline-quote-mark {
+  color: var(--e-q-mark);
+  font-weight: 700;
+  font-size: 1.2em;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.inline-quote-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.inline-quote-del {
+  position:absolute; right:0; top:0; height:100%; width:1.2em;
+  background:hsl(var(--card)); opacity:0; pointer-events:none;
+}
+.inline-quote-pill:hover .inline-quote-del, .inline-quote-del:focus-visible { opacity:1; pointer-events:auto; }
+[data-slot=side-chat-stage] .inline-quote-pill { max-width:min(195px,76%); }
+.wb-user-message .inline-quote-pill { color:var(--e-q-sent-ink); }
+.inline-editor { outline:none; white-space:pre-wrap; overflow-wrap:anywhere; }
+.inline-editor p { margin:0; }
+[data-reveal-quotes=true] .inline-quote-pill { height:auto; max-width:100%; }
+[data-reveal-quotes=true] .inline-quote-label { white-space:pre-wrap; overflow-wrap:anywhere; }
+.inline-request:has(> p:only-child), .inline-request > p:only-child { display:inline; }
+.inline-request:has(> p:only-child) { margin-inline-end:.35em; }

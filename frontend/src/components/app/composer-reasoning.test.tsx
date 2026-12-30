@@ -1,3 +1,4 @@
+import { draftText, setDraftText } from "@/test/lexical"
 import { fireEvent, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
@@ -32,11 +33,11 @@ describe("Composer model reasoning capabilities", () => {
     const onReasoningChange = vi.fn()
     renderComposer({ models, reasoning: "none", onSend, onReasoningChange })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "keep this draft" } })
+    setDraftText(input, "keep this draft")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(screen.getByText("Thinking off (unavailable)")).toBeVisible()
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
-    expect(input).toHaveValue("keep this draft")
+    expect(draftText(input)).toBe("keep this draft")
     expect(onSend).not.toHaveBeenCalled()
     expect(onReasoningChange).not.toHaveBeenCalled()
 

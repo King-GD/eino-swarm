@@ -1,3 +1,4 @@
+import { draftText } from "@/test/lexical"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
@@ -319,7 +320,7 @@ describe("project file citations", () => {
       useProjects.setState({ projects: [{ ...project, workdir: "/replacement", resolved_workdir: "/replacement" }] })
     })
     await user.click(screen.getByRole("button", { name: "Cite @path in message" }))
-    await waitFor(() => expect(screen.getByTestId("composer-input")).toHaveValue("@/old-workspace/report.md "))
+    await waitFor(() => expect(draftText(screen.getByTestId("composer-input"))).toBe("@/old-workspace/report.md "))
   })
 
   it("reveals a previewed task file in the task workspace even while FilesTab is viewing the project folder", async () => {

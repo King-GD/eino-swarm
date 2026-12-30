@@ -1,3 +1,4 @@
+import { draftText, setDraftText } from "@/test/lexical"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -26,25 +27,24 @@ describe("Composer accepted sends", () => {
     const sent = deferred<boolean>()
     const onQuotesChange = vi.fn()
     const onSend = vi.fn(() => sent.promise)
-    renderComposer({ onSend, quotes: [{ id: "q1", text: "quoted context" }], onQuotesChange })
+    renderComposer({ onSend, prefillToken: 1, prefill: "unfinished request", quotes: [{ id: "q1", text: "quoted context" }], onQuotesChange })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "unfinished request" } })
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSend).toHaveBeenCalledOnce()
-    expect(input).toHaveValue("unfinished request")
+    await waitFor(() => expect(input).toHaveTextContent("unfinished request"))
     expect(onQuotesChange).not.toHaveBeenCalled()
     await act(async () => { sent.resolve(true); await sent.promise })
-    await waitFor(() => expect(input).toHaveValue(""))
+    await waitFor(() => expect(input).not.toHaveTextContent("unfinished request"))
     expect(onQuotesChange).toHaveBeenCalledWith([])
   })
 
   it("retains the text when the send was refused", async () => {
     renderComposer({ onSend: vi.fn(async () => false) })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "retryable request" } })
+    setDraftText(input, "retryable request")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     await act(async () => {})
-    expect(input).toHaveValue("retryable request")
+    expect(draftText(input)).toBe("retryable request")
   })
 })
 

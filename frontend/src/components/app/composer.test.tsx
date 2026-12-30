@@ -1,3 +1,4 @@
+import { draftText, setDraftText } from "@/test/lexical"
 import { act, fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -25,8 +26,10 @@ describe("Composer locked", () => {
   it("ignores the keyboard and the pointer when a foreign session is open", () => {
     renderComposer({ disabled: true })
     const input = screen.getByTestId("composer-input")
-    expect(input).toBeDisabled()
-    expect(input).toHaveAttribute("placeholder", "Read only. This does not send or resume.")
+    expect(input).toHaveAttribute("contenteditable","false")
+    expect(input).toHaveAttribute("aria-disabled","true")
+    expect(screen.getByTestId("lex-hint").textContent).toBe("Read only. This does not send or resume.")
+    expect(screen.getByTestId("lex-hint")).toBeVisible()
     expect(screen.getByTestId("composer-dock").className).toContain("pointer-events-none")
   })
 })
@@ -121,10 +124,8 @@ describe("Composer follow-up queue", () => {
       ],
     })
     expect(screen.getByTestId("followup-queue")).toHaveTextContent("1 Queued")
-    expect(screen.getByTestId("composer-input")).toHaveAttribute(
-      "placeholder",
-      "Working… Enter queues, ⌘Enter steers",
-    )
+    expect(screen.getByTestId("lex-hint").textContent).toBe("Working… Enter queues, ⌘Enter steers")
+    expect(screen.getByTestId("lex-hint")).toBeVisible()
   })
 
   it("names live compression above the box so a queued follow-up is not a freeze", () => {
@@ -147,13 +148,13 @@ describe("Composer corner button while a turn is running", () => {
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull()
 
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "draft" } })
+    setDraftText(input, "draft")
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(onSend).toHaveBeenCalledWith("draft", undefined, { deliveryMode: "queue" })
     expect(onStop).not.toHaveBeenCalled()
 
-    fireEvent.change(input, { target: { value: "" } })
+    setDraftText(input, "")
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull()
   })
@@ -162,9 +163,7 @@ describe("Composer corner button while a turn is running", () => {
   // click while the box looks empty would try to send nothing.
   it("keeps Stop when the running draft is only whitespace", () => {
     renderComposer({ running: true })
-    fireEvent.change(screen.getByTestId("composer-input"), {
-      target: { value: "   \n" },
-    })
+    setDraftText(screen.getByTestId("composer-input"), "   \n")
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull()
   })
@@ -187,11 +186,12 @@ describe("Composer quotes", () => {
     const onQuotesChange = vi.fn()
     renderComposer({
       onSend,
+      prefillToken: 1,
+      prefill: "do this",
       quotes: [{ id: "q1", text: "alpha" }],
       onQuotesChange,
     })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "do this" } })
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSend).toHaveBeenCalledWith(
       formatQuotedMessage(["alpha"], "do this"),
@@ -296,7 +296,7 @@ describe("Composer pasted images", () => {
     stubObjectURLs()
     const view = renderComposer()
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "half typed" } })
+    setDraftText(input, "half typed")
     pasteInto(input, png)
     fireEvent.change(screen.getByTestId("file-input"), {
       target: { files: [new File(["x"], "note.txt", { type: "text/plain" })] },
@@ -304,7 +304,7 @@ describe("Composer pasted images", () => {
     expect(screen.getByTestId("composer-images")).toBeInTheDocument()
     expect(screen.getByTestId("composer-attachments")).toBeInTheDocument()
     view.rerender(composerElement({ prefill: "pulled back", prefillToken: 1 }))
-    expect(screen.getByTestId("composer-input")).toHaveValue("pulled back")
+    expect(draftText(screen.getByTestId("composer-input"))).toBe("pulled back")
     expect(screen.queryByTestId("composer-images")).toBeNull()
     expect(screen.queryByTestId("composer-attachments")).toBeNull()
   })
@@ -327,9 +327,7 @@ describe("Composer pasted images", () => {
     const onUpload = vi.fn(async (): Promise<Attachment[]> => [])
     renderComposer({ onSend, onUpload })
     pasteInto(screen.getByTestId("composer-input"), png)
-    fireEvent.change(screen.getByTestId("composer-input"), {
-      target: { value: "what is this" },
-    })
+    setDraftText(screen.getByTestId("composer-input"), "what is this")
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
     expect(onUpload).not.toHaveBeenCalled()
@@ -562,9 +560,7 @@ describe("Composer context meter", () => {
 describe("Composer slash commands", () => {
   it("lists built-in commands when the box is just a slash", () => {
     renderComposer()
-    fireEvent.change(screen.getByTestId("composer-input"), {
-      target: { value: "/" },
-    })
+    setDraftText(screen.getByTestId("composer-input"), "/")
     expect(screen.getByTestId("slash-menu")).toBeTruthy()
     expect(screen.getByTestId("slash-command-goal")).toBeTruthy()
     expect(screen.getByTestId("slash-command-plan")).toBeTruthy()
@@ -574,17 +570,15 @@ describe("Composer slash commands", () => {
   it("lists commands when the Slash key landed as a CJK punctuation comma", () => {
     renderComposer()
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "、" } })
-    expect(input).toHaveValue("/")
+    setDraftText(input, "、")
+    expect(draftText(input)).toBe("/")
     expect(screen.getByTestId("slash-menu")).toBeTruthy()
     expect(screen.getByTestId("slash-command-goal")).toBeTruthy()
   })
 
   it("lists commands when a slash is typed after existing text", () => {
     renderComposer()
-    fireEvent.change(screen.getByTestId("composer-input"), {
-      target: { value: "hello /" },
-    })
+    setDraftText(screen.getByTestId("composer-input"), "hello /")
     expect(screen.getByTestId("slash-menu")).toBeTruthy()
     expect(screen.getByTestId("slash-command-goal")).toBeTruthy()
   })
@@ -592,9 +586,9 @@ describe("Composer slash commands", () => {
   it("keeps the preceding text when Escape dismisses an inline slash", () => {
     renderComposer()
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "hello /go" } })
+    setDraftText(input, "hello /go")
     fireEvent.keyDown(input, { key: "Escape" })
-    expect(input).toHaveValue("hello ")
+    expect(draftText(input)).toBe("hello ")
     expect(screen.queryByTestId("slash-menu")).toBeNull()
   })
 
@@ -621,17 +615,13 @@ describe("Composer slash commands", () => {
         },
       },
     })
-    fireEvent.change(screen.getByTestId("composer-input"), {
-      target: { value: "/" },
-    })
+    setDraftText(screen.getByTestId("composer-input"), "/")
     expect(screen.getByTestId("slash-command-compact").textContent).toMatch(/10%/)
   })
 
   it("filters as the name is typed", () => {
     renderComposer()
-    fireEvent.change(screen.getByTestId("composer-input"), {
-      target: { value: "/comp" },
-    })
+    setDraftText(screen.getByTestId("composer-input"), "/comp")
     expect(screen.getByTestId("slash-command-compact")).toBeTruthy()
     expect(screen.queryByTestId("slash-command-goal")).toBeNull()
   })
@@ -641,7 +631,7 @@ describe("Composer slash commands", () => {
     const onCompact = vi.fn()
     renderComposer({ onSend, onCompact })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "/" } })
+    setDraftText(input, "/")
     fireEvent.click(screen.getByTestId("slash-command-compact"))
     expect(onCompact).toHaveBeenCalledTimes(1)
     expect(onSend).not.toHaveBeenCalled()
@@ -653,11 +643,11 @@ describe("Composer slash commands", () => {
     const onSetGoal = vi.fn()
     renderComposer({ onSend, onSetGoal })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "/" } })
+    setDraftText(input, "/")
     expect(input).not.toHaveAttribute("spellcheck")
     fireEvent.click(screen.getByTestId("slash-command-goal"))
     expect(screen.queryByTestId("slash-menu")).toBeNull()
-    expect(input).toHaveValue("/goal ")
+    expect(draftText(input)).toBe("/goal ")
     expect(input).toHaveFocus()
     expect(input).toHaveAttribute("spellcheck", "false")
     expect(input).toHaveAttribute("data-goal-draft", "true")
@@ -665,7 +655,7 @@ describe("Composer slash commands", () => {
       /Standing objective/,
     )
     const goal = `--verify ${JSON.stringify("printf '%s' 'a—b'")} Check the output.`
-    fireEvent.change(input, { target: { value: `/goal ${goal}` } })
+    setDraftText(input, `/goal ${goal}`)
     expect(input).toHaveAttribute("spellcheck", "false")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSetGoal).toHaveBeenCalledWith(goal)
@@ -678,11 +668,11 @@ describe("Composer slash commands", () => {
     const onSetGoal = vi.fn()
     renderComposer({ onSend, onSetGoal })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "hello /" } })
+    setDraftText(input, "hello /")
     fireEvent.click(screen.getByTestId("slash-command-goal"))
     expect(onSetGoal).not.toHaveBeenCalled()
     expect(onSend).not.toHaveBeenCalled()
-    expect(input).toHaveValue("hello /goal ")
+    expect(draftText(input)).toBe("hello /goal ")
     expect(screen.queryByTestId("slash-menu")).toBeNull()
   })
 
@@ -691,11 +681,11 @@ describe("Composer slash commands", () => {
     const onCompact = vi.fn()
     renderComposer({ onSend, onCompact })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "hello /" } })
+    setDraftText(input, "hello /")
     fireEvent.click(screen.getByTestId("slash-command-compact"))
     expect(onCompact).toHaveBeenCalledTimes(1)
     expect(onSend).not.toHaveBeenCalled()
-    expect(input).toHaveValue("hello")
+    expect(draftText(input)).toBe("hello")
   })
 
   it("submits /goal with an argument in one go", () => {
@@ -703,7 +693,7 @@ describe("Composer slash commands", () => {
     const onSetGoal = vi.fn()
     renderComposer({ onSend, onSetGoal })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "/goal keep going" } })
+    setDraftText(input, "/goal keep going")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSetGoal).toHaveBeenCalledWith("keep going")
     expect(onSend).not.toHaveBeenCalled()
@@ -714,7 +704,7 @@ describe("Composer slash commands", () => {
     const onSetGoal = vi.fn()
     renderComposer({ onSend, onSetGoal })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "/goal持续推进" } })
+    setDraftText(input, "/goal持续推进")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSetGoal).toHaveBeenCalledWith("持续推进")
     expect(onSend).not.toHaveBeenCalled()
@@ -725,7 +715,7 @@ describe("Composer slash commands", () => {
     const onSetGoal = vi.fn()
     renderComposer({ onSend, onSetGoal })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "／goal keep going" } })
+    setDraftText(input, "／goal keep going")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSetGoal).toHaveBeenCalledWith("keep going")
     expect(onSend).not.toHaveBeenCalled()
@@ -736,7 +726,7 @@ describe("Composer slash commands", () => {
     const onSetGoal = vi.fn()
     renderComposer({ running: true, onSend, onSetGoal })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "/goal keep going" } })
+    setDraftText(input, "/goal keep going")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSetGoal).toHaveBeenCalledWith("keep going")
     expect(onSend).not.toHaveBeenCalled()
@@ -745,12 +735,12 @@ describe("Composer slash commands", () => {
   it("keeps Send next to Stop after picking goal during a live turn", () => {
     renderComposer({ running: true })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "/" } })
+    setDraftText(input, "/")
     fireEvent.click(screen.getByTestId("slash-command-goal"))
-    expect(input).toHaveValue("/goal ")
+    expect(draftText(input)).toBe("/goal ")
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
-    fireEvent.change(input, { target: { value: "/goal keep going" } })
+    setDraftText(input, "/goal keep going")
     expect(screen.getByRole("button", { name: "Send" })).not.toBeDisabled()
     // The argument is a submit. Stop has to leave, same as any other draft.
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
@@ -760,10 +750,10 @@ describe("Composer slash commands", () => {
     const onSetGoal = vi.fn()
     renderComposer({ onSetGoal })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "/goal " } })
+    setDraftText(input, "/goal ")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSetGoal).not.toHaveBeenCalled()
-    expect(input).toHaveValue("/goal ")
+    expect(draftText(input)).toBe("/goal ")
   })
 
   it("shows the standing objective and can clear it", () => {
@@ -802,7 +792,7 @@ describe("Composer slash commands", () => {
     renderComposer({ goal: "keep going", goalComplete: true, onResumeGoal })
     expect(screen.queryByTestId("goal-banner")).toBeNull()
     expect(screen.queryByRole("button", { name: "Start goal" })).toBeNull()
-    expect(screen.getByTestId("composer-input")).toBeEnabled()
+    expect(screen.getByTestId("composer-input")).toHaveAttribute("contenteditable", "true")
     expect(onResumeGoal).not.toHaveBeenCalled()
   })
 
@@ -811,13 +801,13 @@ describe("Composer slash commands", () => {
     const onSetPlan = vi.fn()
     renderComposer({ onSend, onSetPlan })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "/" } })
+    setDraftText(input, "/")
     fireEvent.click(screen.getByTestId("slash-command-plan"))
-    expect(input).toHaveValue("/plan ")
+    expect(draftText(input)).toBe("/plan ")
     expect(screen.getByTestId("composer-command-hint").textContent).toMatch(
       /What should we plan/,
     )
-    fireEvent.change(input, { target: { value: "/plan inspect then change" } })
+    setDraftText(input, "/plan inspect then change")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSetPlan).toHaveBeenCalledWith("inspect then change")
     expect(onSend).not.toHaveBeenCalled()
@@ -828,7 +818,7 @@ describe("Composer slash commands", () => {
     const onSetPlan = vi.fn()
     renderComposer({ onSend, onSetPlan })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "/plan inspect then change" } })
+    setDraftText(input, "/plan inspect then change")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSetPlan).toHaveBeenCalledWith("inspect then change")
     expect(onSend).not.toHaveBeenCalled()
@@ -836,10 +826,8 @@ describe("Composer slash commands", () => {
 
   it("uses the ask placeholder while a question is waiting", () => {
     renderComposer({ awaitingAnswer: true })
-    expect(screen.getByTestId("composer-input")).toHaveAttribute(
-      "placeholder",
-      "Type an answer, or pick a choice above",
-    )
+    expect(screen.getByTestId("lex-hint").textContent).toBe("Type an answer, or pick a choice above")
+    expect(screen.getByTestId("lex-hint")).toBeVisible()
   })
 
   it("shows a planning banner and can implement", () => {
@@ -853,4 +841,22 @@ describe("Composer slash commands", () => {
     fireEvent.click(screen.getByTestId("plan-implement"))
     expect(onImplementPlan).toHaveBeenCalled()
   })
+})
+
+it("notifies on adding and removing the last quote but not on plain typing", async () => {
+  const onQuotesChange = vi.fn()
+  const view = renderComposer({ onQuotesChange })
+  const input = screen.getByTestId("composer-input")
+  setDraftText(input, "question")
+  expect(onQuotesChange).not.toHaveBeenCalled()
+  fireEvent(input, new CustomEvent("insert-quote", { detail: "A" }))
+  await waitFor(() => expect(onQuotesChange).toHaveBeenCalledTimes(1))
+  const quotes = onQuotesChange.mock.calls[0][0]
+  expect(quotes).toEqual([{ id: expect.any(String), text: "A", note: "question" }])
+  view.rerender(composerElement({ quotes, onQuotesChange }))
+  fireEvent.click(input.querySelector("button")!)
+  await waitFor(() => expect(onQuotesChange).toHaveBeenCalledTimes(2))
+  expect(onQuotesChange).toHaveBeenLastCalledWith([])
+  view.rerender(composerElement({ quotes: [], onQuotesChange }))
+  expect(draftText(input)).toBe("question")
 })

@@ -3435,15 +3435,17 @@ Selecting transcript text, a sub-agent's log, or terminal text offers **Add to c
 pill is a snapshot of that range: a live stream's auto-follow scroll and the
 text-node replacements of a streaming markdown block used to dismiss it.
 Selecting also unpins follow (`zwai:quote-selection`) so the live edge does
-not yank the highlight. The snippet is stored as a composer annotation —
-a count chip at rest; hover (or focus) to read, edit or drop, not a dump
-of the quote into the textarea —
-and tagged onto the next send as `<selected_text>` / `<user_request>` so the
+not yank the highlight. The first quotation activates a Lexical plain-text
+editor with atomic inline selections. The durable draft keeps the text before
+the first quotation as its request, and each following segment as the
+preceding quotation's note. Removing a later quotation moves its question
+into the request, so the preceding note stays intact. The request is sent
+last after the quotations as `<selected_text>` / `<user_request>` so the
 model can tell a highlight from the instruction (`frontend/src/lib/quote.ts`,
 `frontend/src/lib/selection.ts`). When spoken output is enabled and ready, the
 same menu reads the settled selection through the shared player.
 An annotation comment stays paired with its selected text and serializes as the
-immediately following `<selected_text_note>` block. Quote chips and comments
+immediately following `<selected_text_note>` block. Inline quotations and comments
 are display-only references for graph evidence; the rendered overall request
 body remains the selectable evidence source. The shared parser consumes these
 blocks in order so literal reserved tags remain escaped and recoverable.

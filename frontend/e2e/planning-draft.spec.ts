@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, reloadOpenConversation, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, reloadOpenConversation, waitForIdle } from "./session"
 
 test("a refused planning message still requires planning after a reload", async ({ page, request }) => {
   await freshConversation(page)
@@ -31,7 +31,7 @@ test("a refused planning message still requires planning after a reload", async 
   await page.unroute(endpoint)
   await reloadOpenConversation(page)
   await expect(banner).toHaveCount(0)
-  await expect(input).toHaveValue(text)
+  await expectEditorText(input, text)
   await expect(input).toBeEnabled()
 
   const retries: number[] = []
@@ -53,7 +53,7 @@ test("a refused planning message still requires planning after a reload", async 
   await status.getByRole("button", { name: "Return to planning" }).click()
   await expect(banner).toBeVisible()
   await expect(status).toHaveCount(0)
-  await expect(input).toHaveValue(text)
+  await expectEditorText(input, text)
   const admitted = response()
   await input.press("Enter")
   const sent = await admitted

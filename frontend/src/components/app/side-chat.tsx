@@ -1,3 +1,4 @@
+import { InlineQuote } from "./inline-quote"
 import { Eye, Square, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
@@ -26,6 +27,7 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const [draftOverflows, setDraftOverflows] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
+  const quoteRef = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLFormElement>(null)
   const log = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
@@ -34,7 +36,7 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
 
   const focus = session?.focus
   useEffect(() => {
-    if (focus) input.current?.focus()
+    if (focus) input.current?.focus({ preventScroll: true })
   }, [focus])
   const count = session?.exchanges.length
   const preview = session?.preview
@@ -51,13 +53,15 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
 
   const hasSession = Boolean(session)
   const resizeArea = useCallback(() => {
+    const quote = quoteRef.current?.firstElementChild
+    if (input.current) input.current.style.textIndent = quote ? (quote.getBoundingClientRect().width + 6) + "px" : ""
     const capped = resizeComposerArea(input.current, { composing: composing.current })
     if (capped != null) setDraftOverflows(capped)
   }, [])
   useLayoutEffect(() => {
     if (!hasSession) return
     resizeArea()
-  }, [hasSession, visibleDraft, resizeArea])
+  }, [hasSession, visibleDraft, session?.quote, resizeArea])
 
   useLayoutEffect(() => {
     const el = input.current
@@ -99,7 +103,7 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
   const ask = () => {
     if (!canSend) return
     setModelMenuOpen(false)
-    input.current?.focus()
+    input.current?.focus({ preventScroll: true })
     void useSideChat.getState().ask()
   }
 
@@ -165,52 +169,47 @@ export function SideChat({ threadId, onClose }: { threadId: string; onClose: () 
               data-menu-open={modelMenuOpen ? "model" : undefined}
               className="relative rounded-[var(--composer-radius,1rem)] border border-[var(--composer-border,hsl(var(--border)))] bg-card bg-[image:var(--composer-rim,none)] [background-clip:var(--composer-clip,border-box)] [background-origin:border-box] shadow-sm transition-shadow [--tw-shadow-color:var(--composer-shadow)] focus-within:border-[var(--composer-border,hsl(var(--ring)))] focus-within:shadow-md data-[menu-open]:border-[var(--composer-border,hsl(var(--ring)))] data-[menu-open]:shadow-md"
             >
-              {session.quote ? (
-                <div data-slot="side-chat-quote" className="px-3 pt-2.5">
-                  <div className="flex items-start gap-2 rounded-lg border border-border/80 bg-muted/60 px-2.5 py-1.5">
-                    <span aria-hidden="true" className="w-0.5 shrink-0 self-stretch rounded-full bg-primary" />
-                    <blockquote data-testid="side-chat-quote" className="thin-scrollbar max-h-24 min-w-0 flex-1 overflow-auto wrap-anywhere whitespace-pre-wrap text-xs leading-5 text-muted-foreground">
-                      {session.quote}
-                    </blockquote>
-                    <Button type="button" variant="ghost" size="icon-2xs" aria-label={t("sideChat.removeQuote")} onClick={useSideChat.getState().clearQuote}>
-                      <X />
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-              <Textarea
-                ref={input}
-                value={visibleDraft}
-                rows={1}
-                aria-label={t("sideChat.question")}
-                aria-invalid={tooLong || undefined}
-                aria-describedby={tooLong ? "side-chat-question-length" : undefined}
-                placeholder={t("sideChat.placeholder")}
-                maxLength={SIDE_CHAT_QUESTION_BYTES}
-                readOnly={pending}
-                className={cn(
-                  contentTypeClass,
-                  "px-4 py-3 max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0",
-                  draftOverflows ? "thin-scrollbar" : "composer-scroll-fit",
-                )}
-                onChange={(event) => useSideChat.getState().edit(event.target.value)}
-                onCompositionStart={() => {
-                  settle.current?.()
-                  composing.current = true
-                }}
-                onCompositionEnd={() => {
-                  settle.current?.()
-                  settle.current = afterImeSettles(() => {
-                    composing.current = false
-                    resizeArea()
-                  })
-                }}
-                onKeyDown={(event) => {
-                  if (!enterSendsMessage(event.nativeEvent, composing.current)) return
-                  event.preventDefault()
-                  ask()
-                }}
-              />
+              <div className="relative overflow-hidden">
+                {session.quote && <div ref={quoteRef} className={cn(contentTypeClass, "absolute left-4 top-3 w-[calc(100%-2rem)] pointer-events-none [&>span]:pointer-events-auto")}>
+                  <InlineQuote side text={session.quote} remove={useSideChat.getState().clearQuote} />
+                </div>}
+                <Textarea
+                  ref={input}
+                  value={visibleDraft}
+                  onScroll={event => {
+                    if (quoteRef.current) quoteRef.current.style.transform = "translateY(-" + event.currentTarget.scrollTop + "px)"
+                  }}
+                  rows={1}
+                  aria-label={t("sideChat.question")}
+                  aria-invalid={tooLong || undefined}
+                  aria-describedby={tooLong ? "side-chat-question-length" : undefined}
+                  placeholder={t("sideChat.placeholder")}
+                  maxLength={SIDE_CHAT_QUESTION_BYTES}
+                  readOnly={pending}
+                  className={cn(
+                    contentTypeClass,
+                    "px-4 py-3 max-h-[200px] min-h-[44px] overflow-y-auto rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0",
+                    draftOverflows ? "thin-scrollbar" : "composer-scroll-fit",
+                  )}
+                  onChange={(event) => useSideChat.getState().edit(event.target.value)}
+                  onCompositionStart={() => {
+                    settle.current?.()
+                    composing.current = true
+                  }}
+                  onCompositionEnd={() => {
+                    settle.current?.()
+                    settle.current = afterImeSettles(() => {
+                      composing.current = false
+                      resizeArea()
+                    })
+                  }}
+                  onKeyDown={(event) => {
+                    if (!enterSendsMessage(event.nativeEvent, composing.current)) return
+                    event.preventDefault()
+                    ask()
+                  }}
+                />
+              </div>
               {tooLong ? (
                 <p id="side-chat-question-length" className="px-4 pb-1 text-(length:--chrome-font-size) text-destructive">
                   {t("sideChat.questionTooLong")}

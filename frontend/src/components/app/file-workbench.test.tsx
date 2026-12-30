@@ -491,7 +491,7 @@ describe("Right-panel multi-tab file workbench", () => {
     const onCiteFile = vi.fn()
     render(
       <WorkspaceFilePreview workbench={{ wide: true, visible: true }} onCiteFile={onCiteFile}>
-        <textarea data-testid="composer-input" />
+        <div contentEditable role="textbox" data-testid="composer-input" />
         <RightPanel
           tab="files"
           onTabChange={vi.fn()}

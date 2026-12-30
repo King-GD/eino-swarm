@@ -23,6 +23,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 - Workbench controls and FOFA button hover states now share an interaction
   foreground token without changing either palette’s colors.
 
+- Desktop and Web insert quotations directly into the composer. Type a
+  question after each selection, undo removals and edit quotations inline.
+  Dictation follows the current question. Side chat shows its single
+  quotation beside the question.
 - Soften final answers and brighten unselected sidebar labels in FOFA One dark mode.
 
 - On enrolled Macs, the release runner now starts the pinned UTM guest,

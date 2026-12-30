@@ -1,6 +1,6 @@
 import { MemoMarkdown } from "@/components/app/markdown"
 import { CopyButton } from "@/components/app/copy-button"
-import { QuotedMessageBody, QuotedMessageChip } from "@/components/app/quoted-message"
+import { QuotedMessageBody, SentQuotes } from "@/components/app/quoted-message"
 import { UserMessageEditor } from "@/components/app/user-message-editor"
 import { Button } from "@/components/ui/button"
 import { InputThumbs } from "@/components/app/input-thumbs"
@@ -21,8 +21,9 @@ function graphEvidenceBody(node: Element | null, threadId: string | undefined, b
 
 export function UserMessage({
   block,
-  reveal,
+
   threadId,
+  reveal,
   editing,
   editDraft,
   onBeginEdit,
@@ -55,17 +56,15 @@ export function UserMessage({
         ) : (
           <>
             {quoted.quotes.length > 0 ? (
-              <div data-testid="user-message" className="flex min-w-0 max-w-full flex-col items-end gap-1.5">
-                <QuotedMessageChip quotes={quoted.quotes} align="right" reveal={reveal} />
-                {quoted.body || (block.images && block.images.length > 0) ? (
-                  <div className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
-                    <InputThumbs threadId={threadId} images={block.images} className={quoted.body ? "mb-2" : undefined} />
-                    {quoted.body ? <div ref={(node) => {
-                      const start = quotedBodyOffset(block.text)
-                      graphEvidenceBody(node, start === undefined ? undefined : threadId, block, start === undefined ? undefined : { text: quoted.body, start })
-                    }} className="md wrap-anywhere [&_p]:whitespace-pre-wrap"><MemoMarkdown text={quoted.body} /></div> : null}
-                  </div>
-                ) : null}
+              <div data-testid="user-message" data-reveal-quotes={reveal} className="flex min-w-0 max-w-full flex-col items-end gap-1.5">
+                <div className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
+                  <InputThumbs threadId={threadId} images={block.images} className={quoted.body ? "mb-2" : undefined} />
+                  {quoted.body ? <div ref={(node) => {
+                    const start = quotedBodyOffset(block.text)
+                    graphEvidenceBody(node, start === undefined ? undefined : threadId, block, start === undefined ? undefined : { text: quoted.body, start })
+                  }} className="md inline-request wrap-anywhere [&_p]:whitespace-pre-wrap"><MemoMarkdown text={quoted.body} /></div> : null}
+                  <SentQuotes quotes={quoted.quotes} />
+                </div>
               </div>
             ) : (
               <div data-testid="user-message" className={cn(contentTypeClass, "wb-user-message min-w-0 max-w-full rounded-2xl rounded-br-md px-4 py-2.5")}>
