@@ -415,8 +415,11 @@
       linear-gradient(96deg, hsl(var(--brand-to)) 0%, hsl(var(--brand-from)) 99%);
     --background: 222 77% 7%;
     --foreground: 0 0% 100%;
-    /* Answers use FOFA's blue-gray body text; headings stay pure white. */
+    /* Keep shared Markdown and sidebar icon colours independent of reading text. */
     --content-foreground: 210 31% 74%;
+    --final-answer-body: rgb(166 182 201);
+    --final-answer-emphasis: rgb(215 221 229);
+    --sidebar-label-rgb: 210 219 229;
     --link: 180 96% 48%;
     /* FOFA keeps cyan for shapes; cyan *text* on light stays the darker link. */
     --accent-text: 180 96% 48%;

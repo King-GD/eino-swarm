@@ -92,6 +92,18 @@ html[data-palette=fofa] { --wb-search-icon: hsl(var(--primary)); }
 .wb-nav-content { padding-top: 4px; --sidebar-list-px: 8px; }
 .wb-nav-content .sidebar-section-label { text-transform: none; letter-spacing: 0; }
 .wb-nav-content [aria-current=true] { background: hsl(var(--sidebar-accent)); }
+/* Colour text spans only. Icons inherit currentColor from their controls. */
+html[data-palette=fofa].dark [data-workspace-sidebar] {
+  & .wb-new-chat:not(:hover,:active) > span,
+  & .wb-rail-button:not([aria-current],:hover,:active) > .wb-nav-label,
+  & .sidebar-row:not([aria-current]) > button > .truncate {
+    color: rgb(var(--sidebar-label-rgb));
+  }
+  & .sidebar-section-label > span { color: rgb(var(--sidebar-label-rgb) / .72); }
+  & [data-sidebar-project-toggle] > .truncate + span,
+  & button.sidebar-row:not(:hover) > .truncate,
+  & [data-sidebar-thread-scroll] p { color: rgb(var(--sidebar-label-rgb) / .66); }
+}
 @media (hover: hover) {
   .wb-nav-content .sidebar-row[aria-current=true]:hover {
     background: color-mix(in srgb, hsl(var(--sidebar-accent)) 94%, hsl(var(--foreground)));
@@ -326,6 +338,14 @@ html[data-palette=fofa]:not(.dark) .wb-user-message {
 .wb-wait-row:hover, .wb-wait-row:focus-visible { background: var(--wb-wash); color: var(--wb-ink); }
 .wb-thread-scroll:has(.wb-chat-turn[data-live] .wb-wait-progress[data-pending=true]) .wb-heartbeat { display: none; }
 [data-final-answer] .md { color: hsl(var(--foreground)); }
+html[data-palette=fofa].dark [data-final-answer] .md {
+  & > :is(p,ul,ol,.md-table) { color: var(--final-answer-body); }
+  & :is(h1,h2,h3,h4,h5,h6,strong) { color: var(--final-answer-emphasis); }
+  /* Lists can contain whole figures with currentColor controls. */
+  & :is(li > figure,li > .md-math,[data-slot=workspace-file-link]:not(:hover)):not(blockquote *) {
+    color: hsl(var(--foreground));
+  }
+}
 [data-final-answer] .md :is(h1,h2,h3) { line-height: 1.35; margin-block: 1.2em .45em; }
 [data-final-answer] .md h1 { font-size: 1.4em; }
 [data-final-answer] .md h2 { font-size: 1.25em; }
