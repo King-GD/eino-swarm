@@ -1,5 +1,5 @@
 import { expect, test, type Page, type APIRequestContext } from "@playwright/test"
-import { composer, freshConversation, reloadOpenConversation, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, reloadOpenConversation, waitForIdle } from "./session"
 
 async function queuedWhilePlanning(page: Page, request: APIRequestContext) {
   await freshConversation(page)
@@ -29,10 +29,10 @@ async function queuedWhilePlanning(page: Page, request: APIRequestContext) {
 test("pulling a planning request into the composer keeps its restriction after a reload", async ({ page, request }) => {
   const { base, text, edit, draft, input } = await queuedWhilePlanning(page, request)
   await edit.click()
-  await expect(input).toHaveValue(text)
+  await expectEditorText(input, text)
   await expect(page.getByTestId("followup-queue")).toHaveCount(0)
   await reloadOpenConversation(page)
-  await expect(input).toHaveValue(text)
+  await expectEditorText(input, text)
   await expect(input).toBeEnabled()
   const status = page.getByTestId("composer-draft-status")
   const attempts: number[] = []
@@ -74,9 +74,9 @@ for (const stage of ["save", "remove"] as const) {
     expect((await (await request.get(queue)).json()).followups).toMatchObject([{ text: next }])
     await expect(page.getByTestId("followup-queue")).toContainText(next)
     if (stage === "save") {
-      await expect(input).toHaveValue("")
+      await expectEditorText(input, "")
     } else {
-      await expect(input).toHaveValue(text)
+      await expectEditorText(input, text)
       await expect(input).toBeDisabled()
       await expect(page.getByTestId("composer-draft-status")).toContainText("send status is unknown")
     }

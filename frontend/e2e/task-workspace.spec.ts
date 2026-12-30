@@ -1,3 +1,4 @@
+import { expectEditorText } from "./session"
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, test } from "@playwright/test"
@@ -87,7 +88,7 @@ test("cites the selected project file after the project's workdir changes", asyn
     const cite = preview.getByRole("button", { name: "Cite @path in message", exact: true })
     const composer = page.getByTestId("composer-input")
     await cite.click()
-    await expect(composer).toHaveValue(citation)
+    await expectEditorText(composer, citation)
 
     // Renaming at the same time gives the browser a visible catalog refresh witness.
     const renamed = `${name} updated`
@@ -97,7 +98,7 @@ test("cites the selected project file after the project's workdir changes", asyn
     expect(replacementView.file_view.root).not.toBe(originalView.file_view.root)
     await expect(preview.getByRole("heading", { name: "Selected document" })).toBeVisible()
     await cite.click()
-    await expect(composer).toHaveValue(`${citation}${citation}`, { timeout: 3_000 })
+    await expectEditorText(composer, `${citation}${citation}`, { timeout: 3_000 })
   } finally {
     await expect(await request.delete(projectURL)).toBeOK()
   }

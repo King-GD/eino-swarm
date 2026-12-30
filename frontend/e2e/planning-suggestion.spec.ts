@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, send, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, send, waitForIdle } from "./session"
 
 test("a next step clicked in planning keeps its scope through the shared draft save", async ({ page, request }) => {
   await freshConversation(page)
@@ -37,7 +37,7 @@ test("a next step clicked in planning keeps its scope through the shared draft s
   expect((await response.json()).code).toBe("plan_changed")
   const turns = async () => (await (await request.get(base + "/turns")).json()).turns
   expect(await turns()).toHaveLength(1)
-  await expect(composer(page)).toHaveValue(text!)
+  await expectEditorText(composer(page), text!)
   await expect.poll(async () => (await (await request.get(path)).json()).draft)
     .toMatchObject({ text, state: "editing", planning_only: true })
   await expect(chip).toBeDisabled()

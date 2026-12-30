@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, waitForIdle } from "./session"
 
 test("editing unread planning input keeps its scope when the turn stops", async ({ page, request }) => {
   await freshConversation(page)
@@ -33,7 +33,7 @@ test("editing unread planning input keeps its scope when the turn stops", async 
   await banner.getByRole("button", { name: "Leave planning" }).click()
   await expect(banner).toHaveCount(0)
   const input = composer(page)
-  await expect(input).toHaveValue(text)
+  await expectEditorText(input, text)
   await expect(input).toBeEnabled()
   const status = page.getByTestId("composer-draft-status")
   const attempts: number[] = []

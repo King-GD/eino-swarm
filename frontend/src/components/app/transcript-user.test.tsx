@@ -1,6 +1,8 @@
+import { draftText, setDraftText } from "@/test/lexical"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { UserMessageEditor } from "./user-message-editor"
 import { Transcript } from "./transcript"
 import { useApp } from "@/store/app"
 import type { TranscriptState } from "@/lib/transcript"
@@ -12,6 +14,17 @@ describe("user message actions", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     Reflect.deleteProperty(document, "execCommand")
+  })
+
+  it("edits legacy text intact when a file list has no event association", () => {
+    const text = formatQuotedMessage([{ text: "A", note: "q" }], "R") + "\n\nAttached files:\n- uploads/example.txt"
+    const onResend = vi.fn()
+    render(<UserMessageEditor block={{
+      kind: "user", id: "m", turnId: "t", agentId: "manager", seq: 1, at: "", text,
+    }} onResend={onResend} />)
+    expect(draftText(screen.getByRole("textbox"))).toBe(text)
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(onResend).toHaveBeenCalledWith(text, 1)
   })
 
   it("offers copy and edit under the bubble", () => {
@@ -78,7 +91,7 @@ describe("user message actions", () => {
       render(<Transcript state={twoTurns()} loaded onSelectAgent={() => {}} onResendUser={onResendUser} />)
       fireEvent.click(screen.getAllByRole("button", { name: "Edit message" })[0])
       const editor = screen.getByTestId("user-message-editor")
-      fireEvent.change(editor.querySelector("textarea")!, { target: { value: "Changed" } })
+      setDraftText(editor.querySelector<HTMLElement>('[role="textbox"]')!, "Changed")
       act(() => useApp.setState({ threads: [{ ...thread, plan_mode: false }] }))
       fireEvent.click(screen.getByRole("button", { name: "Send" }))
       expect(onResendUser).toHaveBeenCalledExactlyOnceWith("Changed", 1, undefined, true)
@@ -99,11 +112,11 @@ describe("user message actions", () => {
     )
     fireEvent.click(screen.getAllByRole("button", { name: "Edit message" })[1])
     const editor = screen.getByTestId("user-message-editor")
-    const box = editor.querySelector("textarea")
+    const box = editor.querySelector<HTMLElement>('[role="textbox"]')
     expect(box).not.toBeNull()
-    expect(box).toHaveValue("beta")
+    expect(draftText(box)).toBe("beta")
     expect(screen.queryByTestId("composer-input")).toBeNull()
-    fireEvent.change(box!, { target: { value: "beta edited" } })
+    setDraftText(box!, "beta edited")
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(onResendUser).toHaveBeenCalledTimes(1)
     expect(onResendUser).toHaveBeenCalledWith("beta edited", 2)
@@ -206,7 +219,7 @@ describe("user message actions", () => {
       />,
     )
     fireEvent.click(screen.getByRole("button", { name: "Edit message" }))
-    const box = screen.getByTestId("user-message-editor").querySelector("textarea")!
+    const box = screen.getByTestId("user-message-editor").querySelector("[data-edit-draft]")!
     fireEvent.compositionStart(box)
     fireEvent.keyDown(box, { key: "Escape", isComposing: true, keyCode: 229 })
     expect(screen.getByTestId("user-message-editor")).toBeInTheDocument()
@@ -240,10 +253,7 @@ describe("user message actions", () => {
       />,
     )
     const row = screen.getByTestId("user-message")
-    expect(row).toHaveTextContent("1 annotation")
     expect(row).toHaveTextContent("do this")
-    fireEvent.mouseEnter(screen.getByTestId("quoted-message"))
-    expect(row).toHaveTextContent("Selected text:")
     expect(row).toHaveTextContent("alpha beta")
     expect(row).not.toHaveTextContent("<selected_text>")
     expect(row).not.toHaveTextContent("<user_request>")
@@ -256,7 +266,6 @@ describe("user message actions", () => {
     useApp.setState({ activeId: "source-thread" })
     try {
       render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
-      fireEvent.click(screen.getByTestId("quoted-message-chip"))
       const range = document.createRange()
       range.selectNodeContents(screen.getByText("comment"))
       expect(readGraphTextSource(range, range.toString())).toBeUndefined()
@@ -277,7 +286,7 @@ describe("user message actions", () => {
     try {
       render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
       const message = screen.getByTestId("user-message")
-      expect(message.querySelector('[data-testid="quoted-message-chip"]')).toHaveTextContent("1 annotation")
+      expect(message.querySelector('[data-testid="inline-quote-pill"]')).toHaveTextContent("**literal**")
       expect(screen.getByRole("strong")).toHaveTextContent("check")
       expect(screen.getByRole("link", { name: "guide" })).toHaveAttribute("href", "https://example.com")
       expect(screen.getByRole("table")).toBeVisible()
@@ -318,12 +327,13 @@ describe("user message actions", () => {
       />,
     )
     fireEvent.click(screen.getByRole("button", { name: "Edit message" }))
-    const box = screen.getByTestId("user-message-editor").querySelector("textarea")
-    expect(box).toHaveValue("do this")
-    fireEvent.change(box!, { target: { value: "do that" } })
+    const box = screen.getByTestId("user-message-editor")
+    expect(box).toHaveTextContent("do this")
+    expect(box).toHaveTextContent("alpha beta")
+    expect(box).not.toHaveTextContent("<selected_text>")
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(onResendUser).toHaveBeenCalledWith(
-      formatQuotedMessage(["alpha beta"], "do that"),
+      formatQuotedMessage(["alpha beta"], "do this"),
       1,
     )
   })
@@ -359,17 +369,17 @@ describe("user message actions", () => {
     expect(editor).toHaveClass("w-full")
     expect(editor.parentElement).toHaveClass("w-full", "max-w-[85%]", "items-end")
 
-    const box = editor.querySelector("textarea")!
+    const box = editor.querySelector<HTMLElement>('[role="textbox"]')!
     let measured = 148
     Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => measured })
 
-    fireEvent.change(box, { target: { value: "line 1\nline 2\nline 3\nline 4\nline 5" } })
+    setDraftText(box, "line 1\nline 2\nline 3\nline 4\nline 5")
     expect(box.style.height).toBe("148px")
     expect(box).toHaveClass("composer-scroll-fit")
     expect(box).not.toHaveClass("thin-scrollbar")
 
     measured = 480
-    fireEvent.change(box, { target: { value: "very long draft\n".repeat(30) } })
+    setDraftText(box, "very long draft\n".repeat(30))
     expect(box.style.height).toBe("320px")
     expect(box).toHaveClass("thin-scrollbar")
   })

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { composer, waitForDraftSaved } from "./session"
+import { editorText, expectEditorText, composer, waitForDraftSaved } from "./session"
 
 const draft = "Saved before desktop launch"
 
@@ -17,7 +17,7 @@ async function coldLaunchWithDraft(page: Page) {
   await page.goto("/?shell=desktop&pid=9100", { waitUntil: "domcontentloaded" })
   const cover = page.locator(".fofa-one-launch")
   await expect(cover).toBeVisible()
-  await expect(input).toHaveValue(draft)
+  await expectEditorText(input, draft)
   // The cover is modal: the restored composer is inert behind it.
   expect(await cover.evaluate(element => element.matches(":modal"))).toBe(true)
   await expect(input).not.toBeFocused()
@@ -29,7 +29,7 @@ async function coldLaunchWithDraft(page: Page) {
 // leave one behind for later specs that expect an empty home composer.
 test.afterEach(async ({ page }) => {
   const input = composer(page)
-  if (!(await input.count()) || (await input.inputValue()) === "") return
+  if (!(await input.count()) || (await editorText(input)) === "") return
   const key = await page.evaluate(() => (window as Window & {
     __zwaiRecoveryAttribution?: { draft_key: string }
   }).__zwaiRecoveryAttribution?.draft_key)
@@ -51,13 +51,13 @@ for (const key of ["Enter", "Space", "Escape"]) {
     await expect(cover).toHaveCount(0, { timeout: 750 })
     await page.keyboard.down(key) // auto-repeat
     await page.keyboard.up(key)
-    await expect(input).toHaveValue(draft)
+    await expectEditorText(input, draft)
     await expect(input).toBeFocused()
     expect(sends()).toBe(0)
 
     await page.keyboard.press("End")
     await page.keyboard.type(" edited")
-    await expect(input).toHaveValue(`${draft} edited`)
+    await expectEditorText(input, `${draft} edited`)
     await page.keyboard.press("Enter")
     await expect(page.getByTestId("user-message").first()).toContainText(`${draft} edited`)
     expect(sends()).toBe(1)
@@ -70,7 +70,7 @@ for (const chord of ["Alt+Enter", "ControlOrMeta+Enter", "Alt+Space"]) {
 
     await page.keyboard.press(chord)
     await expect(cover).toHaveCount(0, { timeout: 750 })
-    await expect(input).toHaveValue(draft)
+    await expectEditorText(input, draft)
     await expect(page.getByTestId("user-message")).toHaveCount(0)
     expect(sends()).toBe(0)
   })
@@ -88,7 +88,7 @@ test("Alt+Enter with Alt released first skips startup without sending the saved 
   await page.keyboard.down("Enter") // auto-repeat
   await page.keyboard.down("Enter")
   await page.keyboard.up("Enter")
-  await expect(input).toHaveValue(draft)
+  await expectEditorText(input, draft)
   await expect(input).toBeFocused()
   await expect(page.getByTestId("user-message")).toHaveCount(0)
   expect(sends()).toBe(0)
@@ -104,10 +104,10 @@ test("typing, edits, and committed text cannot reach the draft while covered", a
   // insertText is what an IME commit or a dictation delivers.
   await page.keyboard.insertText("候选")
   await expect(cover).toBeVisible()
-  await expect(input).toHaveValue(draft)
+  await expectEditorText(input, draft)
   await page.keyboard.press("Escape")
   await expect(cover).toHaveCount(0, { timeout: 750 })
-  await expect(input).toHaveValue(draft)
+  await expectEditorText(input, draft)
   expect(sends()).toBe(0)
 })
 
@@ -119,7 +119,7 @@ test("an app shortcut waits for the cover instead of acting behind it", async ({
   await expect(page.getByPlaceholder("Search conversations, or type a command…")).toHaveCount(0)
   await page.keyboard.press("Escape")
   await expect(cover).toHaveCount(0, { timeout: 750 })
-  await expect(input).toHaveValue(draft)
+  await expectEditorText(input, draft)
 })
 
 test("a click over a control skips the cover without reaching the control", async ({ page }) => {
@@ -130,7 +130,7 @@ test("a click over a control skips the cover without reaching the control", asyn
 
   await page.mouse.click(point!.x + point!.width / 2, point!.y + point!.height / 2)
   await expect(cover).toHaveCount(0, { timeout: 750 })
-  await expect(input).toHaveValue(draft)
+  await expectEditorText(input, draft)
   expect(sends()).toBe(0)
 
   await send.click()

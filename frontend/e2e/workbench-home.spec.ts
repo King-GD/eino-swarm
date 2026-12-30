@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 
-import { waitForDraftSaved } from "./session"
+import { editorText, waitForDraftSaved } from "./session"
 import { pinTheme } from "./theme"
 
 /** The title can appear while the home draft is still marked as sending.
@@ -233,7 +233,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: info.outputPath(`home-${theme}.png`), animations: "disabled" })
     expect(earthRequests).toEqual([expect.stringContaining(`fofa-earth-${theme}-`)])
     await stage.locator(".wb-idea").first().click()
-    await expect(page.getByTestId("composer-input")).not.toHaveValue("")
+    await expect.poll(() => editorText(page.getByTestId("composer-input"))).not.toBe("")
     await waitForDraftSaved(page)
     await page.getByTestId("composer-input").fill("")
     await waitForDraftSaved(page)
@@ -423,7 +423,7 @@ test("FOFA home earth keeps a stable size while typing multiline text, attaching
     expect(Math.abs(shortCombined.earthBox.y - shortEmpty.earthBox.y)).toBeLessThan(1)
   } finally {
     // Always leave the shared new:home draft clean if an assertion fails mid-test.
-    if ((await input.inputValue()) !== "") {
+    if ((await editorText(input)) !== "") {
       const p = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok()).catch(() => undefined)
       await input.fill("")
       await p
@@ -895,7 +895,7 @@ test("FOFA home composer keeps the shared content font size across typing, submi
     expect((await readMetrics()).fontSize).toBe("13px")
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" })
-    if ((await input.inputValue().catch(() => "")) !== "") {
+    if ((await editorText(input).catch(() => "")) !== "") {
       const p = page.waitForResponse(r => r.url().includes("/api/composer/drafts/") && r.request().method() === "PUT" && r.ok()).catch(() => undefined)
       await input.fill("").catch(() => undefined)
       await p

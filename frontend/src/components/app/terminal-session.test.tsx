@@ -249,9 +249,8 @@ describe("TerminalSessionView quoting", () => {
     fireEvent.mouseDown(add)
     fireEvent.mouseUp(add)
     fireEvent.click(add)
-    fireEvent.keyDown(screen.getByTestId("selection-note-input"), { key: "Enter" })
     expect(onAdd).toHaveBeenCalledTimes(1)
-    expect(onAdd).toHaveBeenCalledWith(expected("first selected output"), "")
+    expect(onAdd).toHaveBeenCalledWith(expected("first selected output"))
     expect(terminal.write).toHaveBeenCalledWith("ongoing shell output")
     expect(terminal.clearSelection).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole("menuitem", { name: "Add to chat" })).not.toBeInTheDocument()
@@ -297,9 +296,8 @@ describe("TerminalSessionView quoting", () => {
     fireEvent.scroll(terminalScreen)
     fireEvent(document, new Event("selectionchange"))
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    fireEvent.keyDown(screen.getByTestId("selection-note-input"), { key: "Enter" })
     expect(onAdd).toHaveBeenCalledTimes(1)
-    expect(onAdd).toHaveBeenCalledWith(expected("original selected output"), "")
+    expect(onAdd).toHaveBeenCalledWith(expected("original selected output"))
   })
 
   it("drops a hidden terminal selection and dismisses its menu", () => {
@@ -336,7 +334,6 @@ describe("TerminalSessionView quoting", () => {
     rerender(view(false))
     expect(first.dispose).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    fireEvent.keyDown(screen.getByTestId("selection-note-input"), { key: "Enter" })
     expect(onAdd).toHaveBeenCalledTimes(1)
     expect(onAdd).toHaveBeenCalledWith([
       "Source: integrated terminal",
@@ -345,7 +342,7 @@ describe("TerminalSessionView quoting", () => {
       "",
       'Session: "term_second"',
       'Project: "pj_second"',
-    ].join("\n"), "")
+    ].join("\n"))
     expect(current.clearSelection).toHaveBeenCalledTimes(1)
   })
 
