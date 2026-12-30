@@ -98,9 +98,10 @@ it("does not publish a late save acknowledgement after the editor closes",async(
 it("keeps keyboard focus inside the project dialog after a control disappears",()=>{
  const {link}=fixture()
  render(<><button>Background</button><ProjectManager link={link} projects={[]} onSaved={()=>{}} onClose={()=>{}} /></>)
- screen.getByRole("button",{name:"Background"}).focus()
- fireEvent.keyDown(window,{key:"Tab"})
+ const background=screen.getByText("Background")
+ expect(background.closest('[aria-hidden="true"]')).not.toBeNull()
+ background.focus()
  expect(screen.getByRole("button",{name:"关闭"})).toHaveFocus()
- fireEvent.keyDown(window,{key:"Tab",shiftKey:true})
+ fireEvent.keyDown(document.activeElement!,{key:"Tab",shiftKey:true})
  expect(screen.getByRole("button",{name:"新建项目"})).toHaveFocus()
 })

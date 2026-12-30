@@ -199,7 +199,9 @@ describe("Project dialog", () => {
     expect(alert).toHaveTextContent("Couldn't save the project")
     expect(alert).toHaveTextContent("store locked")
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Dismiss" }))
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(onOpenChange).not.toHaveBeenCalledWith(false)
     expect(screen.queryByRole("alert")).toBeNull()
   })
 

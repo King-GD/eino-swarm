@@ -37,6 +37,7 @@ const DialogContent = React.forwardRef<
   }
 >(({ className, children, hideClose = false, overlayClassName, side, container, ...props }, ref) => {
   const surface = useSurface()
+  const opener = React.useRef<HTMLElement | null>(null)
   return (
     <DialogPortal container={container}>
       <DialogOverlay className={overlayClassName} />
@@ -52,6 +53,27 @@ const DialogContent = React.forwardRef<
           className,
         )}
         {...props}
+        onOpenAutoFocus={(event) => {
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+          props.onOpenAutoFocus?.(event)
+        }}
+        onCloseAutoFocus={(event) => {
+          props.onCloseAutoFocus?.(event)
+          if (event.defaultPrevented) return
+          // Controlled dialogs may have no DialogTrigger. Give Radix and
+          // explicit focus handoffs priority, including a still-open child.
+          const target = opener.current
+          queueMicrotask(() => {
+            if (document.activeElement !== document.body) return
+            const scope = document.querySelector('[role="dialog"][data-state="open"]:not([aria-hidden])') ?? document
+            if (target && target !== document.body && scope.contains(target)) target.focus({ preventScroll: true })
+            if (document.activeElement === document.body && target && !target.isConnected) {
+              const buttons = scope.querySelectorAll<HTMLButtonElement>('button:enabled:not([tabindex="-1"])')
+              Array.from(buttons).find(button => button.getClientRects().length && !button.closest('[aria-hidden="true"], [inert]'))
+                ?.focus({ preventScroll: true })
+            }
+          })
+        }}
       >
         {children}
         {hideClose ? null : (

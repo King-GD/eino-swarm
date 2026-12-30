@@ -270,6 +270,20 @@ describe("ProviderSheet", () => {
     restore()
   })
 
+  it("dismisses only the pending removal on the first Escape", () => {
+    setLocale("en")
+    const close = vi.fn()
+    const change = vi.fn()
+    render(<ProviderSheet providers={[draft()]} onChange={change} onClose={close} />)
+    fireEvent.click(screen.getByRole("button", { name: t("chat.removeName", { name: "Desk" }) }))
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    expect(close).not.toHaveBeenCalled()
+    expect(change).not.toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: t("chat.removeConfirm") })).toBeNull()
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it("lets Android Back cancel a pending removal", () => {
     setLocale("en")
     const base = vi.fn(() => true)

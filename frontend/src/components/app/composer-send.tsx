@@ -25,34 +25,19 @@ export function ComposerSendButton({
   const fofa = useApp((s) => s.palette === "fofa")
   const accessibleLabel = label ?? t("composer.send")
   const hint = title ?? t("composer.sendHint")
-  if (fofa) {
-    return (
-      <Button
-        type={type}
-        size="icon"
-        variant="ghost"
-        className="wb-submit"
-        data-empty-draft={emptyDraft || undefined}
-        disabled={disabled}
-        onClick={onSend}
-        aria-label={accessibleLabel}
-        title={hint}
-      >
-        <span className="wb-submit-icon" aria-hidden="true" />
-      </Button>
-    )
-  }
   return (
     <Button
       type={type}
       size="icon"
-      className="size-8 rounded-[var(--send-radius,9999px)] motion-safe:animate-pop-in"
+      variant={fofa ? "ghost" : "default"}
+      className={fofa ? "wb-submit" : "size-8 rounded-[var(--send-radius,9999px)] motion-safe:animate-pop-in motion-safe:[animation-fill-mode:backwards]"}
+      data-empty-draft={(fofa && emptyDraft) || undefined}
       disabled={disabled}
       onClick={onSend}
       aria-label={accessibleLabel}
       title={hint}
     >
-      <ArrowUp />
+      {fofa ? <span className="wb-submit-icon" aria-hidden="true" /> : <ArrowUp />}
     </Button>
   )
 }

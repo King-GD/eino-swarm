@@ -572,6 +572,18 @@
   }
 }
 
+/* Keep the native thumb distinct from the card and the keyboard outline
+   inside the clipped sheet, including in forced colors. */
+[data-settings-workbench] .thin-scrollbar[role="tabpanel"] {
+  scrollbar-color: hsl(var(--muted-foreground)) transparent;
+  &::-webkit-scrollbar-thumb {
+    @apply bg-muted-foreground;
+  }
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+}
+
 @utility composer-scroll-fit {
   /* Same empty composer, without overflow:hidden. That value is what made
      WKWebView ignore paste until the box already had text. */

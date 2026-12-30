@@ -1,5 +1,14 @@
 # Testing
 
+For send and copy controls, compare regular and reduced motion after the
+animation settles. Type with an IME, clear the draft, then check the main
+and side chat buttons in both palettes. Check the button rectangle and
+hit-test the edges inside the message row. Deny both clipboard paths,
+select the original text, then retry with the keyboard or touch. Confirm
+one write per attempt and no stale feedback after switching messages.
+Exercise the project name and instruction fields through a refused save
+and retry. Phone direct and paired replies use the system theme.
+
 For desktop release trials, follow the [UTM plan](RELEASE.md#utm-desktop-gate).
 Run `python3 -B -m unittest test_release_native test_release_windows test_native_macos_pool test_native_macos_queue test_native_macos_resilience test_native_macos_input_evidence` in `tools`.
 Check unknown requests, digest changes, missing or reused case evidence,
@@ -6650,6 +6659,20 @@ without a newline count. Files with 900–1000 lines warn. Over 1000 fails.
 | Phone E2E | scan screen opens a live viewfinder (frame, sweeping beam, fake-camera preview) and paste of the same `pairlink:v1` URI; a saved ticket shows host chips and Connecting, not Scan QR; Add a PC is a menu sheet; New chat and a project row open the start screen, and on a 320px-wide viewport the project row and the message box stay inside it; sub-agent header counts running workers only, finished history stays grouped and opens a separate activity log without painting worker answers as manager answers; Check for updates shows fetching, then current, an install question, or the stubbed feed error | `cd mobile && npm run e2e` |
 | Work graph | `internal/graph` and `internal/store/graph_*` (catalog, merge, evidence, to-dos), `update_graph`/`read_graph` and the voluntary write and independent answer regressions in `internal/engine`, graph HTTP/SSE and phone RPC, the desktop and phone panels, `models/graph/GraphStore.tla`, and the graph evals | see [Work graph](#work-graph) and [Graph evals](#graph-evals) |
 | Phone simulators | packaged iOS/Android apps bind via paste of that URI, list the seed thread, New chat, Start; native iOS Menu shows the version without Android's update action | see `mobile/README.md` (not in `make check`) |
+
+In Settings → Tools, filter the built-in list to two and then 80 matching
+tools in an isolated fixture. With persistent and overlay scrollbars, check
+that only overflowing content scrolls. Tab to the page, use End and Home,
+then wheel to the last switch. Check the inset focus indicator, selection,
+and the conversation position after Escape. Repeat in both palettes, light
+and dark, with UI and content sizes set independently.
+
+Run `cd frontend && npm test -- src/styles/workbench-selectors.test.ts` to check
+the workbench interaction foreground mapping. In both light and dark modes,
+override `--accent-text` on FOFA’s `html` element. Answer copy hover and the
+model picker focus outline should follow it while `--brand-to` stays unchanged.
+Remove the override and check that both colors return. On zwai, the outline
+uses `--foreground` and copy hover keeps its `--accent-foreground` fallback.
 
 PC palette verification (`F-410`): `cd frontend && npm test -- src/components/app/palette.test.tsx`
 covers command filtering by aliases and visible localized labels, Enter,

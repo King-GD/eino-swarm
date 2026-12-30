@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test"
 
 import { liveWorkFold, showDeveloperLog, userMessageGap } from "./composer-plate"
 import { expectEditorText, composer, expandTurnProcess, filterFiles, freshConversation, openFiles, reloadOpenConversation, send, statusBadge, waitForIdle } from "./session"
+import { pinTheme } from "./theme"
 
 test.afterEach(async ({ request }) => {
   await request.put("/api/settings", { data: { ui: { transcript_mode: "user" } } })
@@ -621,6 +622,50 @@ test("copies the turn id from Trace without a duplicate in the title bar", async
   // The timeline must still show the researcher's actual numbered identity.
   await page.getByTestId("trace-log-toggle").click()
   await expect(page.getByTestId("trace-log").getByText(/^researcher-\d+$/, { exact: true }).first()).toBeVisible()
+})
+
+test("Trace keeps the entire turn id selectable after copy is denied at minimum panel width", async ({ page }) => {
+  await pinTheme(page, "light", { font: "mono", ui_font_size: "large", code_font_size: "large" })
+  await page.addInitScript(() => localStorage.setItem("zwai.panel.width", "280"))
+  await freshConversation(page)
+  await send(page, "Compare the two approaches")
+  await waitForIdle(page)
+  const panel = page.getByTestId("side-panel")
+  await panel.getByRole("tab", { name: "Trace" }).click()
+  await expect(panel).toHaveCSS("width", "280px")
+  const id = panel.getByText(/^tn_/).first()
+  const original = await id.innerText()
+  expect(original).toMatch(/^tn_.+/)
+  const copy = panel.getByRole("button", { name: "Copy", exact: true })
+  await page.evaluate(() => {
+    document.execCommand = () => false
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text: string) => {
+          if (!sessionStorage.getItem("attempted")) {
+            sessionStorage.setItem("attempted", "1")
+            throw new Error("denied")
+          }
+          sessionStorage.setItem("written", text)
+        },
+      },
+    })
+  })
+  await copy.press("Enter")
+  await expect(panel.getByRole("alert")).toContainText("Select and copy manually")
+  await expect(copy).toBeFocused()
+  const box = (await id.boundingBox())!
+  expect(box.width).toBeGreaterThan(0)
+  expect(await id.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.mouse.move(box.x + 0.1, box.y + 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height - 2, { steps: 12 })
+  await page.mouse.up()
+  expect(await page.evaluate(() => String(getSelection()))).toBe(original)
+  await copy.press("Space")
+  await expect(copy).toBeFocused()
+  await expect(panel.getByRole("alert")).toHaveCount(0)
+  expect(await page.evaluate(() => sessionStorage.getItem("written"))).toBe(original)
 })
 
 test("Enter that confirmed the IME does not send the draft", async ({ page }) => {

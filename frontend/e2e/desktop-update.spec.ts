@@ -497,3 +497,49 @@ test("Windows observes an accepted restart after reload and explains recovery wh
   await expect(composer).toBeFocused()
   expect(installs).toBe(1)
 })
+
+for (const input of ["mouse", "keyboard"]) {
+  test(`App menu hands focus to the update notice by ${input}`, async ({ page }) => {
+    let checks = 0
+    let reply: Route | undefined
+    await page.route("**/api/update**", async (route) => {
+      if (new URL(route.request().url()).searchParams.has("fresh")) {
+        checks++
+        reply = route
+      } else {
+        await route.fulfill({ json: { status: "current" } })
+      }
+    })
+    await page.goto("/?shell=desktop")
+    await expect(page.getByRole("textbox")).toBeFocused()
+    const menu = page.getByRole("button", { name: "App menu", exact: true })
+    const notice = page.getByTestId("desktop-update-popover")
+    if (input === "mouse") {
+      await manualCheck(page)
+    } else {
+      await menu.press("Enter")
+      await expect(page.getByRole("menuitem").first()).toBeFocused()
+      await page.keyboard.press("End")
+      await expect(page.getByRole("menuitem", { name: "Check for updates" })).toBeFocused()
+      await page.keyboard.press("Enter")
+    }
+    await expect.poll(() => checks).toBe(1)
+    await expect(page.locator('[role="menu"]')).toHaveCount(0)
+    await expect(notice).toBeFocused()
+    await expect(notice.getByRole("status")).toHaveText("Checking the latest version")
+    await reply!.fulfill({ json: input === "mouse" ? { status: "current" } : offer })
+    await expect(notice.getByRole("status")).toHaveText(input === "mouse" ? "This is the latest version" : "Update v9.9.9")
+    await page.keyboard.press("Escape")
+    await expect(notice).toHaveCount(0)
+    await menu.press("Enter")
+    await expect(page.getByRole("menu")).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(menu).toBeFocused()
+    await menu.click()
+    await expect(page.getByRole("menu")).toBeVisible()
+    await page.getByRole("menu").evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+    await page.mouse.click(900, 100)
+    await expect(page.getByRole("menu")).toHaveCount(0)
+    expect(checks).toBe(1)
+  })
+}

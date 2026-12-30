@@ -94,7 +94,7 @@ it("allows Close and Escape while a save is pending, without claiming cancellati
   expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled()
   expect(screen.getByLabelText("Sub-agent lifetime (seconds)")).toBeDisabled()
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }))
-  fireEvent.keyDown(window, { key: "Escape" }); expect(close).toHaveBeenCalledTimes(2)
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" }); expect(close).toHaveBeenCalledTimes(2)
   expect(screen.queryByText(/cancelled/i)).not.toBeInTheDocument()
   view.unmount(); await act(async () => { resolve(ok()); await pending })
   expect(rpc).toHaveBeenCalledTimes(2)

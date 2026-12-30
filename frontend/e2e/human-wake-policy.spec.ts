@@ -164,7 +164,7 @@ test("a human prohibition prevents a wait card and the manager reports the refus
     await page.getByRole("button", { name: "App menu" }).click()
     const developerView = page.getByRole("menuitem", { name: "Switch to developer view", exact: true })
     if (await developerView.isVisible()) await developerView.click()
-    else await page.getByRole("button", { name: "Close menu", exact: true }).click()
+    else await page.keyboard.press("Escape")
     await page.getByTestId("transcript").getByRole("button", { name: /^schedule_wake/ }).last().click()
     await expect(page.getByTestId("transcript")).toContainText("thread_wake_prohibited")
     await expect(page.getByTestId("transcript")).toContainText(`"source_seq":${source.seq}`)

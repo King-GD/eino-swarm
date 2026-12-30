@@ -55,8 +55,10 @@ import { errorMessage, toastError, useToasts } from "@/store/toasts"
  *  `<select>` Radix adds inside the form positioned in this scrollport;
  *  otherwise one below the fold overflows the fixed sheet and scrolls the
  *  rail with Back to app off screen. */
-const settingsScrollTab =
-  "thin-scrollbar relative flex min-h-0 flex-1 flex-col overflow-auto pb-1"
+const settingsScrollTab = cn(
+  "thin-scrollbar relative flex min-h-0 flex-1 flex-col overflow-auto overscroll-contain pb-1",
+  "text-(length:--chrome-font-size) text-card-foreground",
+)
 
 /** How long "Saved" stays after a write lands. A failure or an unsaved
  *  draft keeps its notice until the next edit answers it. */
@@ -609,7 +611,7 @@ export function SettingsDialog({
               </div>
             </aside>
 
-            <div className="settings-main flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+            <div className="settings-main flex min-h-0 min-w-0 flex-1 flex-col bg-card">
               {!settings ? (
                 <div className="flex flex-1 items-center justify-center text-muted-foreground">
                   <Loader2 className="size-5 animate-spin" />
@@ -622,6 +624,7 @@ export function SettingsDialog({
                 <div
                   key={page}
                   id="workbench-settings-panel"
+                  tabIndex={0}
                   aria-label={nav.find(s => s.id === page)?.label}
                   role="tabpanel"
                   data-state="active"

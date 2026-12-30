@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
@@ -42,6 +43,25 @@ const models: ModelInfo[] = [
 ]
 
 describe("ModelPicker", () => {
+  it("keeps a containing dialog open when Escape cancels the model list", async () => {
+    const close = vi.fn()
+    const change = vi.fn()
+    render(
+      <Dialog open onOpenChange={close}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Models</DialogTitle>
+          <ModelPicker models={models} providerId="a" model="alpha" onChange={change} />
+        </DialogContent>
+      </Dialog>,
+    )
+    const trigger = screen.getByLabelText("Model")
+    fireEvent.click(trigger)
+    fireEvent.keyDown(await screen.findByLabelText("Search models"), { key: "Escape" })
+    expect(close).not.toHaveBeenCalled()
+    expect(change).not.toHaveBeenCalled()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+  })
+
   it("groups by provider, searches, and lets the user pick another", () => {
     const onChange = vi.fn()
     render(
