@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 import { openFiles, reloadOpenConversation } from "./session"
-import { expectTheme, restoreServerThemeAfterEach } from "./theme"
+import { expectTheme, followSystemTheme, restoreServerThemeAfterEach } from "./theme"
 
 // The both-themes case switches the saved theme through the app menu.
 restoreServerThemeAfterEach()
@@ -190,6 +190,8 @@ test("keeps optional Mermaid image metadata as source without fetching its resou
 })
 
 test("renders an assistant Mermaid answer from named SSE and preserves it through history replay", async ({ page }, info) => {
+  await followSystemTheme(page, { palette: "fofa" })
+  await page.emulateMedia({ colorScheme: "dark" })
   const graph = 'flowchart LR\n  Request["Request"] --> Response["Response"]'
   const answer = ["The request flow:", "", "```mermaid", graph, "```"].join("\n")
   const created = await page.request.post("/api/threads", { data: { title: info.title } })
@@ -225,8 +227,22 @@ test("renders an assistant Mermaid answer from named SSE and preserves it throug
   released = true
   release()
   const message = page.getByTestId("assistant-message").filter({ hasText: "The request flow:" })
-  expect((await decodedDiagram(message.getByTestId("markdown-mermaid"))).text).toContain("Response")
+  const figure = message.getByTestId("markdown-mermaid")
+  const checkAnswer = async (body: string, controls: string) => {
+    expect((await decodedDiagram(figure)).text).toContain("Response")
+    await expect(message).toHaveAttribute("data-final-answer", "true")
+    await page.mouse.move(0, 0)
+    await expect(message.locator(".md > p")).toHaveCSS("color", body)
+    for (const name of ["Zoom in", "Zoom out"]) {
+      const icon = figure.getByRole("button", { name, exact: true }).locator("svg")
+      await expect(icon).toHaveCSS("stroke", controls)
+    }
+  }
+  await checkAnswer("rgb(166, 182, 201)", "rgb(255, 255, 255)")
   expect(historyReads).toBe(beforeLive)
   await reloadOpenConversation(page)
-  expect((await decodedDiagram(page.getByTestId("assistant-message").filter({ hasText: "The request flow:" }).getByTestId("markdown-mermaid"))).text).toContain("Response")
+  await checkAnswer("rgb(166, 182, 201)", "rgb(255, 255, 255)")
+  await page.emulateMedia({ colorScheme: "light" })
+  await expectTheme(page, "light")
+  await checkAnswer("rgb(32, 35, 60)", "rgb(32, 35, 60)")
 })
