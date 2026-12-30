@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Soften final answers and brighten unselected sidebar labels in FOFA One dark mode.
+
 - On enrolled Macs, the release runner now starts the pinned UTM guest,
   waits for desktop login and stable capacity, checks the guest resolution,
   and runs smoke and recovery in one connection. It verifies cleanup and
