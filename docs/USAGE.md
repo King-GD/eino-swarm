@@ -445,15 +445,17 @@ asks before it deletes. Cancel leaves it. A chip on the composer that has not
 been sent yet drops immediately.
 
 Select text in the transcript, a sub-agent's log, or the terminal and **Add
-to chat**. It works while a turn is streaming. On desktop, the selection bar
-turns into a compact floating pill above the highlight so you can add an
-optional per-quote comment (`Enter` commits, `Shift+Enter` adds a line, `Esc`
-cancels). While composing with an input method, `Esc` dismisses candidates
-without discarding the comment. Resizing the desktop window or switching
-providers in the same conversation keeps the unfinished comment. Find in
-conversation expands matching quotations and comments while you search.
-On desktop, added snippets stay collapsed into a count chip. Open the chip to
-read the snippets or, before sending, edit a comment or remove a quote.
+to chat**. It works while a turn is streaming. On desktop, the selection
+appears inline at the cursor. Without a chosen cursor position, the first
+quotation precedes an existing draft. Text before the first quotation is the
+overall request. Write a question after each quotation. Shift+Enter adds a
+line and Enter sends the whole message. Hover over a truncated quotation
+to read it. Backspace or the hover button removes one quotation. When a
+previous quotation remains, the removed quotation's question moves to the
+overall request. Undo restores both. Side chat keeps one quotation separately
+from its required question. Selecting another replaces only the quotation.
+
+Dictation inserts text in the question where you started recording.
 Each `<selected_text>` can carry an immediately following
 `<selected_text_note>` alongside any overall `<user_request>`.
 On paired phones, **Add to chat** keeps the original inline quote editor.

@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react"
-import { createPortal } from "react-dom"
+import { useEffect, useRef, useState } from "react"
+import { Sheet, SheetTitle } from "@/components/ui/sheet"
 
 import { Button } from "@/components/ui/button"
 import { installAndroidBack } from "@/lib/android-back"
@@ -14,42 +14,19 @@ function ConfirmHostUpdate({ label, current, version, onCancel, onConfirm }: {
   onCancel: () => void
   onConfirm: () => void
 }) {
-  const title = useId()
-  const dialog = useRef<HTMLElement>(null)
   const close = useRef(onCancel)
   close.current = onCancel
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const buttons = dialog.current?.querySelectorAll("button")
-    const cancel = buttons?.[0], confirm = buttons?.[1]
-    cancel?.focus()
-    const removeBack = installAndroidBack(() => { close.current(); return true })
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation()
-        close.current()
-      } else if (event.key === "Tab") {
-        event.preventDefault()
-        const next = document.activeElement === cancel ? confirm : cancel
-        next?.focus()
-      }
-    }
-    window.addEventListener("keydown", key)
-    return () => { removeBack(); window.removeEventListener("keydown", key); if (previous?.isConnected) previous.focus() }
-  }, [])
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col justify-end">
-      <div className="absolute inset-0 bg-foreground/40" aria-hidden onClick={onCancel} />
-      <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby={title} className="relative z-10 rounded-t-2xl border border-border bg-background px-5 pt-4 pb-[env(safe-area-inset-bottom)]">
-        <h2 id={title} className="wrap-break-word text-lg font-semibold">{t("hostUpdate.confirmTitle", { host: label })}</h2>
-        <p className="mt-2 break-words text-sm">{t("hostUpdate.versions", { current, version })}</p>
-        <p className="mt-2 text-sm text-muted-foreground">{t("hostUpdate.confirmDetail")}</p>
-        <div className="mt-4 flex flex-wrap justify-end gap-2 pb-4">
-          <Button type="button" variant="ghost" onClick={onCancel}>{t("hostUpdate.cancel")}</Button>
-          <Button type="button" onClick={onConfirm}>{t("hostUpdate.confirmAction")}</Button>
-        </div>
-      </section>
-    </div>, document.body,
+  useEffect(() => installAndroidBack(() => { close.current(); return true }), [])
+  return (
+    <Sheet onClose={onCancel} className="relative max-h-[85%] overflow-y-auto rounded-t-2xl border border-border bg-background px-5 pt-4 pb-[env(safe-area-inset-bottom)]">
+      <SheetTitle className="wrap-break-word text-lg font-semibold">{t("hostUpdate.confirmTitle", { host: label })}</SheetTitle>
+      <p className="mt-2 break-words text-sm">{t("hostUpdate.versions", { current, version })}</p>
+      <p className="mt-2 text-sm text-muted-foreground">{t("hostUpdate.confirmDetail")}</p>
+      <div className="mt-4 flex flex-wrap justify-end gap-2 pb-4">
+        <Button type="button" variant="ghost" onClick={onCancel}>{t("hostUpdate.cancel")}</Button>
+        <Button type="button" onClick={onConfirm}>{t("hostUpdate.confirmAction")}</Button>
+      </div>
+    </Sheet>
   )
 }
 

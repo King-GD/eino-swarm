@@ -504,6 +504,8 @@ export const en = {
   "transcript.processMinutesSeconds": "Took {m}m {s}s",
   "transcript.workedFor": "Worked for",
   "transcript.stoppedAfter": "Stopped after",
+  "transcript.copySource": "Text to copy",
+  "transcript.copyFailed": "Copy failed. Select and copy manually.",
   "transcript.copy": "Copy",
   "transcript.copied": "Copied",
   "transcript.copyMessage": "Copy message",

@@ -40,7 +40,7 @@ import { api } from "@/lib/api"
 import { attachExternalLinkHandler } from "@/lib/external-links"
 import { findShortcut } from "@/lib/find"
 import type { GraphCorrectionSourceDraft } from "@/lib/graph/corrections"
-import { appendQuote } from "@/lib/quote"
+
 import { composerDraftKey, composerDraftSession, type ComposerSelection } from "@/lib/composer-draft"
 import { installComposerRecoveryAttribution } from "@/lib/composer-recovery"
 import { liveWorkers } from "@/lib/transcript"
@@ -217,6 +217,9 @@ function AppShell() {
   const setLocale = useApp((s) => s.setLocale)
   const selectAgent = useApp((s) => s.selectAgent)
   const activeId = useApp((s) => s.activeId)
+  const quoteProject = useProjects(s => s.selectedId)
+  const quoteKey = composerDraftKey(activeId, quoteProject)
+  const [editableDraft, setEditableDraft] = useState<string>()
   const canCorrectGraph = useApp((s) => canCorrectWorkRecords(s.meta))
   const openGraphCorrection = useCallback((source: GraphCorrectionSourceDraft) => {
     const { activeId: currentThread, meta } = useApp.getState()
@@ -302,14 +305,9 @@ function AppShell() {
     useTerminal.getState().toggle(target)
   }, [])
 
-  const addQuote = useCallback(
-    (text: string, note?: string) => {
-      const draft = currentComposerDraft()
-      void draft.load().then(() => draft.update({ quotes: appendQuote(draft.getSnapshot().draft.quotes, text, undefined, note) })).catch(() => undefined)
-      focusComposer()
-    },
-    [focusComposer],
-  )
+  const addQuote = useCallback((text: string) => {
+    document.querySelector('[data-slot="composer-input"]')?.dispatchEvent(new CustomEvent("insert-quote", { detail: text }))
+  }, [])
 
   const citeWorkspaceFile = useCallback((path: string, location?: FileLocation, citeRoot?: string) => {
     if (!formatFileReference(path, location, citeRoot)) return
@@ -381,7 +379,7 @@ function AppShell() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Let the active dialog handle keys before any shell action can navigate away.
-      if (document.querySelector('[role="dialog"][data-state="open"]')) return
+      if (document.querySelector('[data-state="open"]:is([role="dialog"],[role="menu"],[role="listbox"])')) return
       if (e.key === "Escape" && e.target instanceof Element && e.target.closest("#side-chat")) return
       const dialogOpen =
         paletteOpen ||
@@ -525,6 +523,7 @@ function AppShell() {
               prefill={prefill}
               prefillToken={prefillToken}
               focusSignal={focusSignal}
+              onEditableDraft={setEditableDraft}
               onEditFollowup={(id, text, seq) => editWaitingInput(text, seq, id)}
               onEditProviders={() => openSettings("models")}
               onOpenSideChat={side.fromComposer}
@@ -567,7 +566,7 @@ function AppShell() {
         ) : null}
       </ShellColumns>
 
-      <SelectionMenu key={`${activeId ?? ""}:${side.owner ?? ""}`} threadId={activeId ?? undefined} onAdd={addQuote} onAsk={side.fromQuote}
+      <SelectionMenu key={`${quoteKey}:${side.owner ?? ""}`} threadId={activeId ?? undefined} addDisabled={editableDraft !== quoteKey} onAdd={addQuote} onAsk={side.fromQuote}
         onGraphCorrection={canCorrectGraph && !loginWall ? openGraphCorrection : undefined} />
       <ConversationExportHost blocked={loginWall} />
       <GraphCorrectionHost threadId={loginWall ? undefined : activeId} onOpenGraph={() => showInspector("graph")} />
@@ -816,6 +815,7 @@ function AppComposer({
   prefill,
   prefillToken,
   focusSignal,
+  onEditableDraft,
   onEditFollowup,
   onEditProviders,
   onOpenSideChat,
@@ -823,6 +823,7 @@ function AppComposer({
   prefill: string
   prefillToken: number
   focusSignal: number
+  onEditableDraft: (key?: string) => void
   onEditFollowup: (id: string, text: string, seq: number) => void
   onEditProviders: () => void
   onOpenSideChat: (question: string) => boolean
@@ -906,6 +907,7 @@ function AppComposer({
   return (
     <Composer
       draftKey={draftKey}
+      onEditableDraft={onEditableDraft}
       onResolveThread={async () => activeId ?? await newThread(projectId, draftKey)}
       running={running}
       compressing={compressing}

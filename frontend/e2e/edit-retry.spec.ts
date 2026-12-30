@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { join } from "node:path"
 import { expect, test } from "@playwright/test"
-import { freshConversation, readEarlierTranscript, reloadOpenConversation, send, waitForIdle } from "./session"
+import { expectEditorText, freshConversation, readEarlierTranscript, reloadOpenConversation, send, waitForIdle } from "./session"
 
 test("a rejected history edit keeps both the recorded conversation and the unsent edit", async ({ page }) => {
   await freshConversation(page)
@@ -55,7 +55,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     await editor.getByRole("button", { name: "Send", exact: true }).click()
     expect((await refusal).ok()).toBe(false)
     await expect(page.getByText(later, { exact: true })).toBeVisible()
-    await expect(draft).toHaveValue(edited)
+    await expectEditorText(draft, edited)
   } finally {
     reject(false)
   }

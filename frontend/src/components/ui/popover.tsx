@@ -37,7 +37,7 @@ const PopoverContent = React.forwardRef<
           sideOffset={sideOffset}
           collisionPadding={collisionPadding}
           className={cn(
-            "z-40 rounded-[var(--radius-surface,var(--radius-md))] border border-border bg-popover text-popover-foreground shadow-[var(--wb-overlay-shadow,0_8px_24px_-8px_rgba(0,0,0,0.18))] outline-hidden data-[state=open]:animate-in data-[state=open]:ease-out data-[state=closed]:animate-out data-[state=closed]:ease-in data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[side=top]:slide-in-from-bottom-1 data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1",
+            "z-50 rounded-[var(--radius-surface,var(--radius-md))] border border-border bg-popover text-popover-foreground shadow-[var(--wb-overlay-shadow,0_8px_24px_-8px_rgba(0,0,0,0.18))] outline-hidden data-[state=open]:animate-in data-[state=open]:ease-out data-[state=closed]:animate-out data-[state=closed]:ease-in data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[side=top]:slide-in-from-bottom-1 data-[side=bottom]:slide-in-from-top-1 data-[side=left]:slide-in-from-right-1 data-[side=right]:slide-in-from-left-1",
             className,
           )}
           {...props}

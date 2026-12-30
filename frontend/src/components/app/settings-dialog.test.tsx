@@ -436,6 +436,8 @@ describe("Settings dialog", () => {
       fireEvent.click(screen.getByRole("tab", { name }))
       const panel = activePanel()
       expect(panel?.className).toMatch(/\boverflow-auto\b/)
+      expect(panel).toHaveAttribute("tabindex", "0")
+      expect(panel).toHaveClass("thin-scrollbar", "overscroll-contain", "text-card-foreground", "text-(length:--chrome-font-size)")
       expect(panel?.className).toMatch(/\bpb-1\b/)
       expect(panel?.className).toMatch(/\bflex-1\b/)
       expect(panel?.className).not.toMatch(/\boverflow-hidden\b/)

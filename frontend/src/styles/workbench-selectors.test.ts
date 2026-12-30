@@ -35,6 +35,17 @@ describe("workbench stylesheets", () => {
     expect(css).toMatch(/\[data-workspace-sidebar\]\[data-expanded=false\] \.fofa-alpha \{[^}]*font-size: 9px;/)
   })
 
+  it("shares interaction ink with button hover only in FOFA", () => {
+    const palettes = readFileSync(path.resolve(__dirname, "palettes.css"), "utf8")
+    const base = palettes.match(/:root\s*\{([^}]*)\}/)?.[1]
+    const fofa = palettes.match(/html\[data-palette="fofa"\]\s*\{([^}]*)\}/)?.[1]
+    expect(base).toContain("--interaction-foreground: var(--foreground);")
+    expect(base).not.toContain("--button-hover-ink:")
+    expect(fofa).toContain("--interaction-foreground: var(--accent-text);")
+    expect(fofa).toContain("--button-hover-ink: hsl(var(--interaction-foreground));")
+    expect(sheets[0][1].match(/--wb-ink:[^;]+;/g)).toEqual(["--wb-ink: hsl(var(--interaction-foreground));"])
+  })
+
   it("keeps the FOFA One light user bubble neutral muted without a cyan border while preserving text ink and FOFA palette", () => {
     const palettes = readFileSync(path.resolve(__dirname, "palettes.css"), "utf8")
     const zwaiLight = palettes.match(/:root\s*\{[\s\S]*?\n  \}/)?.[0]

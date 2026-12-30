@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
 
 test("restoration progress keeps history readable and a saved draft intact until an explicit send after readiness", async ({ page }, info) => {
   let startup = "ready", completed = 0
@@ -21,7 +21,7 @@ test("restoration progress keeps history readable and a saved draft intact until
   page.on("request", (request) => { if (/\/(deliver|steer|turns)$/.test(new URL(request.url()).pathname) && request.method() === "POST") sends++ })
   startup = "restoring"; completed = 1
   await expect(page.getByTestId("engine-startup")).toHaveText("Restoring unfinished tasks 1/3")
-  await expect(composer(page)).toHaveValue("Retained draft during restoration")
+  await expectEditorText(composer(page), "Retained draft during restoration")
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled()
   await expect(page.getByTestId("user-message")).toContainText("Inspect the assigned operation.")
   completed = 2
@@ -29,13 +29,13 @@ test("restoration progress keeps history readable and a saved draft intact until
   await reloadOpenConversation(page)
   await expect(page.getByTestId("engine-startup")).toHaveText("Restoring unfinished tasks 2/3")
   await expect(page.locator('[data-testid="thread-row"][aria-current="true"]')).toHaveAttribute("data-id", selectedId!)
-  await expect(composer(page)).toHaveValue("Retained draft during restoration")
+  await expectEditorText(composer(page), "Retained draft during restoration")
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled()
   await page.screenshot({ path: info.outputPath("restoration-progress-with-saved-draft.png") })
   startup = "ready"; completed = 3
   await expect(page.getByTestId("engine-startup")).toHaveCount(0)
   await expect(composer(page)).toBeEnabled()
-  await expect(composer(page)).toHaveValue("Retained draft during restoration")
+  await expectEditorText(composer(page), "Retained draft during restoration")
   expect(sends).toBe(0)
   await composer(page).press("Enter")
   await expect.poll(() => sends).toBe(1)
@@ -52,7 +52,7 @@ test("a restoring refusal retains an uncertain draft and never automatically res
   await composer(page).fill("A message requiring an explicit acknowledgement")
   await composer(page).press("Enter")
   await expect(page.getByTestId("composer-draft-status")).toContainText("send status is unknown")
-  await expect(composer(page)).toHaveValue("A message requiring an explicit acknowledgement")
+  await expectEditorText(composer(page), "A message requiring an explicit acknowledgement")
   await expect(page.getByTestId("engine-startup")).toHaveCount(0)
   expect(refused).toBe(1)
   await page.screenshot({ path: info.outputPath("restoring-refusal-keeps-uncertain-draft.png") })
@@ -226,7 +226,7 @@ test("Stop cancels selected recovery when stored work is running but the live en
   await expect(stop).toBeEnabled()
   await stop.click()
   expect(stopped).toBe(1)
-  await expect(composer(page)).toHaveValue("Draft kept while cancelling restoration")
+  await expectEditorText(composer(page), "Draft kept while cancelling restoration")
   await expect(page.getByTestId("status-badge")).toHaveText("Idle")
   await page.screenshot({ path: info.outputPath("stop-idle-live-status-stored-running-recovery.png") })
 })

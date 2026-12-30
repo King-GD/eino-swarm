@@ -1,7 +1,7 @@
 import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test"
 import { createServer } from "node:http"
 import { writeFile } from "node:fs/promises"
-import { expandTurnProcess, readEarlierTranscript } from "./session"
+import { expectEditorText, expandTurnProcess, readEarlierTranscript } from "./session"
 
 const failure = "The fixture rejected this request."
 const originalText = "Inspect the available workspace and report the findings."
@@ -331,7 +331,7 @@ test("Retry continues the failed turn while keeping a separate unsent composer d
   await transcript.getByTestId("transcript-error-retry").click()
   await expect.poll(async () => (await turns(request, id)).find((turn) => turn.id === original.id)?.status).toBe("done")
   expect(submissions).toEqual([{ turn_id: original.id }])
-  await expect(composer).toHaveValue(draft)
+  await expectEditorText(composer, draft)
   await expect(transcript.getByTestId("user-message-editor")).toHaveCount(0)
   expect((await turns(request, id)).map((turn) => turn.id)).toEqual([original.id])
 })

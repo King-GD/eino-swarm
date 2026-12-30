@@ -7,12 +7,14 @@ import { useT } from "@/lib/use-t"
  *  everywhere. */
 export function MarkdownCopy({
   text,
+  showTextOnFailure,
   kind,
 }: {
   text: string
+  showTextOnFailure?: boolean
   kind: "code" | "formula"
 }) {
   const t = useT()
   const name = kind === "formula" ? t("markdown.copyFormula") : t("markdown.copyCode")
-  return <CopyButton text={text} size="icon-xs" aria-label={name} />
+  return <CopyButton text={text} showTextOnFailure={showTextOnFailure} size="icon-xs" aria-label={name} />
 }

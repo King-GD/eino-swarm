@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test"
 
 import { liveWorkFold, showDeveloperLog, userMessageGap } from "./composer-plate"
-import { composer, expandTurnProcess, filterFiles, freshConversation, openFiles, reloadOpenConversation, send, statusBadge, waitForIdle } from "./session"
+import { expectEditorText, composer, expandTurnProcess, filterFiles, freshConversation, openFiles, reloadOpenConversation, send, statusBadge, waitForIdle } from "./session"
+import { pinTheme } from "./theme"
 
 test.afterEach(async ({ request }) => {
   await request.put("/api/settings", { data: { ui: { transcript_mode: "user" } } })
@@ -430,7 +431,7 @@ test("editing an unread steer pulls it into the composer and queues the send", a
   await expect(queued).toContainText(nudge, { timeout: 30_000 })
   await queued.getByRole("button", { name: "Edit this unread steering" }).click()
   const box = composer(page)
-  await expect(box).toHaveValue(nudge)
+  await expectEditorText(box, nudge)
   await expect(page.getByTestId("queued-steers")).toHaveCount(0)
   const edited = "prefer the longer path"
   await box.fill(edited)
@@ -555,7 +556,7 @@ test("editing a queued follow-up pulls it into the composer and queues it at the
   await expect(tray).toContainText(second)
   await tray.getByRole("button", { name: `Edit queued message: ${first}` }).click()
   const box = composer(page)
-  await expect(box).toHaveValue(first)
+  await expectEditorText(box, first)
   await expect(tray).not.toContainText(first)
   await expect(tray).toContainText(second)
   await box.fill("queued first edited")
@@ -623,6 +624,50 @@ test("copies the turn id from Trace without a duplicate in the title bar", async
   await expect(page.getByTestId("trace-log").getByText(/^researcher-\d+$/, { exact: true }).first()).toBeVisible()
 })
 
+test("Trace keeps the entire turn id selectable after copy is denied at minimum panel width", async ({ page }) => {
+  await pinTheme(page, "light", { font: "mono", ui_font_size: "large", code_font_size: "large" })
+  await page.addInitScript(() => localStorage.setItem("zwai.panel.width", "280"))
+  await freshConversation(page)
+  await send(page, "Compare the two approaches")
+  await waitForIdle(page)
+  const panel = page.getByTestId("side-panel")
+  await panel.getByRole("tab", { name: "Trace" }).click()
+  await expect(panel).toHaveCSS("width", "280px")
+  const id = panel.getByText(/^tn_/).first()
+  const original = await id.innerText()
+  expect(original).toMatch(/^tn_.+/)
+  const copy = panel.getByRole("button", { name: "Copy", exact: true })
+  await page.evaluate(() => {
+    document.execCommand = () => false
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text: string) => {
+          if (!sessionStorage.getItem("attempted")) {
+            sessionStorage.setItem("attempted", "1")
+            throw new Error("denied")
+          }
+          sessionStorage.setItem("written", text)
+        },
+      },
+    })
+  })
+  await copy.press("Enter")
+  await expect(panel.getByRole("alert")).toContainText("Select and copy manually")
+  await expect(copy).toBeFocused()
+  const box = (await id.boundingBox())!
+  expect(box.width).toBeGreaterThan(0)
+  expect(await id.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.mouse.move(box.x + 0.1, box.y + 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height - 2, { steps: 12 })
+  await page.mouse.up()
+  expect(await page.evaluate(() => String(getSelection()))).toBe(original)
+  await copy.press("Space")
+  await expect(copy).toBeFocused()
+  await expect(panel.getByRole("alert")).toHaveCount(0)
+  expect(await page.evaluate(() => sessionStorage.getItem("written"))).toBe(original)
+})
+
 test("Enter that confirmed the IME does not send the draft", async ({ page }) => {
   await freshConversation(page)
   const input = composer(page)
@@ -641,7 +686,7 @@ test("Enter that confirmed the IME does not send the draft", async ({ page }) =>
     }))
   }`)
   await expect(statusBadge(page)).toContainText("Idle")
-  await expect(input).toHaveValue("draft still in the box")
+  await expectEditorText(input, "draft still in the box")
   // Empty conversations have no transcript yet. If that Enter had sent,
   // the draft would be a user bubble and the box would be empty.
   await expect(page.getByTestId("transcript")).toHaveCount(0)
@@ -740,8 +785,8 @@ test("edits a sent message in place and restarts from there", async ({
   await page.getByRole("button", { name: "Edit message" }).first().click()
   const editor = page.getByTestId("user-message-editor")
   await expect(editor).toBeVisible()
-  await expect(editor.getByRole("textbox", { name: "Edit message" })).toHaveValue(first)
-  await expect(composer(page)).toHaveValue("")
+  await expectEditorText(editor.getByRole("textbox", { name: "Edit message" }), first)
+  await expectEditorText(composer(page), "")
   const edited = "Look at this from two angles and merge the findings again"
   await editor.getByRole("textbox", { name: "Edit message" }).fill(edited)
   await editor.getByRole("button", { name: "Send" }).click()
@@ -778,14 +823,14 @@ test("slash menu opens after existing text", async ({ page }) => {
   await expect(page.getByTestId("slash-command-goal")).toBeVisible()
   await composer(page).press("Escape")
   await expect(page.getByTestId("slash-menu")).toHaveCount(0)
-  await expect(composer(page)).toHaveValue("hello ")
+  await expectEditorText(composer(page), "hello ")
 })
 
 test("slash menu opens from the IME punctuation comma", async ({ page }) => {
   await freshConversation(page)
   await composer(page).fill("、")
   await expect(page.getByTestId("slash-menu")).toBeVisible()
-  await expect(composer(page)).toHaveValue("/")
+  await expectEditorText(composer(page), "/")
   await expect(page.getByTestId("slash-command-goal")).toBeVisible()
 })
 
@@ -794,7 +839,7 @@ test("goal command pins a standing objective", async ({ page }) => {
   await composer(page).fill("/")
   await page.getByTestId("slash-command-goal").click()
   await expect(page.getByTestId("slash-menu")).toHaveCount(0)
-  await expect(composer(page)).toHaveValue("/goal ")
+  await expectEditorText(composer(page), "/goal ")
   await composer(page).fill("/goal keep going")
   await composer(page).press("Enter")
   await expect(page.getByTestId("goal-banner")).toContainText("keep going")

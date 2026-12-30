@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { createServer } from "node:http"
-import { composer, waitForIdle } from "./session"
+import { expectEditorText, composer, waitForIdle } from "./session"
 
 test("refreshes thinking support for the current model without losing its saved level or draft", async ({ page, request }) => {
   test.skip(process.env.ZWAI_E2E_MODEL_REASONING !== "1", "requires the keyless loopback model catalog")
@@ -122,7 +122,7 @@ test("refreshes thinking support for the current model without losing its saved 
     await expect(thinking).toHaveText("Thinking off (unavailable)")
     await expect(page.getByText(/choose an available level or Default thinking/i)).toBeVisible()
     await input.press("Enter")
-    await expect(input).toHaveValue("Keep this draft while updating the route")
+    await expectEditorText(input, "Keep this draft while updating the route")
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled()
     expect(deliveries).toBe(2)
     const { thread: saved } = await (await request.get(threadPath)).json()
