@@ -253,8 +253,14 @@ stays the same.
 project's instruction is the business context; when the two conflict, the
 project wins.
 
-A new install requires gateway sign-in. An ordinary gateway account shows model
-settings and permits personal providers; a managed third-party account hides all
+A new install requires gateway sign-in. On the FOFA desktop welcome screen
+with the zwai palette, choose **Sign in** and finish in your browser.
+If it did not open, choose **Reopen browser** when available to continue
+the same request. **Cancel sign-in** ends the request. The app opens the
+workspace automatically after sign-in.
+
+An ordinary gateway account shows model settings and permits personal
+providers; a managed third-party account hides all
 model selection and uses its gateway preset. If the gateway sends a conflicting
 profile during refresh, the account becomes unavailable until it supplies a
 valid response. There is no normal mode switch.

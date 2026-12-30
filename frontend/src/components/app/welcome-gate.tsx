@@ -5,6 +5,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import { accountModelsProblem, showLoginGate, showWelcome } from "@/lib/account-models"
+import { desktopShell } from "@/lib/shell"
 import { toastError, errorMessage } from "@/store/toasts"
 import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
@@ -24,9 +25,13 @@ export function WelcomeGate() {
 
 function LoginRequired() {
   const t = useT()
+  const palette = useApp((s) => s.palette)
+  const desktopWelcome = desktopShell() && palette === "zwai"
   return (
     <div
-      className="absolute inset-0 z-30 flex items-center justify-center bg-background p-6"
+      className={desktopWelcome
+        ? "absolute inset-0 z-30 overflow-y-auto bg-background p-6 pb-12"
+        : "absolute inset-0 z-30 flex items-center justify-center bg-background p-6"}
       data-testid="login-required-screen"
     >
       <div
@@ -34,11 +39,17 @@ function LoginRequired() {
         aria-modal="true"
         aria-labelledby="login-required-title"
         data-testid="login-required"
-        className="grid w-full max-w-lg gap-4 rounded-lg border bg-background p-6 shadow-lg"
+        className={desktopWelcome
+          ? "mx-auto h-full max-w-2xl text-center"
+          : "grid w-full max-w-lg gap-4 rounded-lg border bg-background p-6 shadow-lg"}
       >
-        <h2 id="login-required-title" className="text-lg font-semibold">{t("welcome.title")}</h2>
-        <p className="text-(length:--chrome-font-size) text-muted-foreground">{t("welcome.desc")}</p>
-        <AccountSignIn />
+        {desktopWelcome ? <AccountSignIn welcome /> : (
+          <>
+            <h2 id="login-required-title" className="text-lg font-semibold">{t("welcome.title")}</h2>
+            <p className="text-(length:--chrome-font-size) text-muted-foreground">{t("welcome.desc")}</p>
+            <AccountSignIn />
+          </>
+        )}
       </div>
     </div>
   )

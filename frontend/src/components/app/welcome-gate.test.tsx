@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { desktopAccountEn, desktopAccountZh } from "@/lib/messages-desktop-account"
 import type { AccountModels, Meta, RemoteStatus } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { useSettingsSheet } from "@/store/settings-sheet"
+import { resetToasts, useToasts } from "@/store/toasts"
 
 import { WelcomeGate } from "./welcome-gate"
 
@@ -14,6 +16,7 @@ const fake = vi.hoisted(() => ({
   perform: vi.fn(async (action: () => Promise<unknown>) => { await action() }),
   start: vi.fn(),
   cancel: vi.fn(),
+  openURL: vi.fn(),
   save: vi.fn(),
 }))
 
@@ -24,7 +27,7 @@ vi.mock("@/lib/use-remote-status", () => ({
   }),
 }))
 vi.mock("@/lib/api", () => ({
-  api: { startRemoteLogin: fake.start, cancelRemoteLogin: fake.cancel, saveSettings: fake.save },
+  api: { startRemoteLogin: fake.start, cancelRemoteLogin: fake.cancel, openURL: fake.openURL, saveSettings: fake.save },
 }))
 
 const signedOut: RemoteStatus = {
@@ -45,8 +48,108 @@ beforeEach(() => {
   fake.start.mockResolvedValue({ ...signedOut, login: { state: "authorization_pending" } })
   fake.cancel.mockResolvedValue(signedOut)
   fake.save.mockResolvedValue({})
-  useApp.setState({ meta: meta() })
+  useApp.setState({ meta: meta(), palette: "zwai", locale: "en" })
   useSettingsSheet.setState({ open: false, section: "general", focus: "" })
+})
+
+describe("FOFA desktop sign-in", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/?shell=desktop")
+    useApp.setState({ meta: meta({ product_mode: "fofa", mode: "engine", capabilities: { open_url: true } }) })
+  })
+  afterEach(() => {
+    resetToasts()
+    window.history.replaceState(null, "", "/")
+  })
+
+  it.each([
+    { locale: "zh", labels: desktopAccountZh, cancel: "取消登录", preparing: "正在准备登录…" },
+    { locale: "en", labels: desktopAccountEn, cancel: "Cancel sign-in", preparing: "Preparing sign-in…" },
+  ] as const)("only offers cancellation and reopening the same pending request ($locale)", ({ locale, labels, cancel, preparing }) => {
+    useApp.setState({ locale })
+    const { rerender } = render(<WelcomeGate />)
+    expect(screen.getByRole("heading", { name: labels["welcome.title"] })).toBeVisible()
+    expect(screen.getByText(labels["welcome.browser"])).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: labels["banner.signIn"] }))
+    expect(fake.start).toHaveBeenCalledWith(false, true)
+    fake.status = { ...signedOut, login: { state: "starting" } }
+    rerender(<WelcomeGate />)
+    expect(screen.getByText(preparing)).toBeVisible()
+    expect(screen.queryByRole("link")).toBeNull()
+
+    const url = "https://server.example/device"
+    fake.status = { ...signedOut, login: {
+      state: "authorization_pending", user_code: "ABCD-EFGH", verification_uri: url,
+    } }
+    rerender(<WelcomeGate />)
+    expect(screen.getByRole("heading", { name: labels["welcome.waiting"] })).toBeVisible()
+    expect(screen.getByText(labels["welcome.browser"])).toBeVisible()
+    const gate = screen.getByTestId("login-required")
+    expect(gate.textContent).toBe(labels["welcome.waiting"] + labels["welcome.browser"] + cancel + labels["welcome.reopen"])
+    expect(gate.querySelectorAll("a")).toHaveLength(1)
+    const reopen = screen.getByRole("link", { name: labels["welcome.reopen"] })
+    expect(reopen).toHaveAttribute("href", url)
+    fireEvent.click(reopen)
+    expect(fake.openURL).toHaveBeenCalledWith(url)
+    expect(fake.start).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole("button", { name: cancel }))
+    expect(fake.cancel).toHaveBeenCalledTimes(1)
+    fake.status = { ...signedOut, login: { state: "cancelled", verification_uri: url } }
+    rerender(<WelcomeGate />)
+    expect(screen.queryByRole("link")).toBeNull()
+    expect(screen.getByRole("button", { name: labels["banner.signIn"] })).toBeEnabled()
+  })
+
+  it("keeps browser and reopen failures free of codes, copy instructions and plain URLs", async () => {
+    const url = "https://server.example/device"
+    fake.status = { ...signedOut, login: {
+      state: "authorization_pending", user_code: "ABCD-EFGH", verification_uri: url, error_code: "browser_unavailable",
+    } }
+    fake.openURL.mockRejectedValueOnce(new Error(url))
+    const { rerender } = render(<WelcomeGate />)
+    const gate = screen.getByTestId("login-required")
+    expect(gate).toHaveTextContent(desktopAccountEn["welcome.browserUnavailable"])
+    expect(gate).not.toHaveTextContent(/ABCD|confirmation code|copy|https:|link below/i)
+    expect(gate.querySelectorAll("a")).toHaveLength(1)
+    fake.status = { ...signedOut, login: { state: "authorization_pending", verification_uri: url } }
+    rerender(<WelcomeGate />)
+    const reopen = screen.getByRole("link", { name: "Reopen browser" })
+    fireEvent.click(reopen)
+    await waitFor(() => expect(useToasts.getState().toasts).toHaveLength(1))
+    expect(useToasts.getState().toasts[0].message).toBe(desktopAccountEn["welcome.browserUnavailable"])
+    fireEvent.click(reopen)
+    expect(fake.openURL.mock.calls).toEqual([[url], [url]])
+    expect(fake.start).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Cancel sign-in" })).toBeEnabled()
+  })
+
+  it("keeps cancellation available without a URL and withdraws stale links on read failure", () => {
+    fake.status = { ...signedOut, login: { state: "authorization_pending", user_code: "ABCD-EFGH" } }
+    const { rerender } = render(<WelcomeGate />)
+    expect(screen.getByTestId("login-required")).not.toHaveTextContent(/ABCD|confirmation code/i)
+    expect(screen.queryByRole("link")).toBeNull()
+    expect(screen.getByRole("button", { name: "Cancel sign-in" })).toBeEnabled()
+    fake.status.login!.verification_uri = "https://server.example/device"
+    fake.unavailable = true
+    rerender(<WelcomeGate />)
+    expect(screen.queryByRole("link")).toBeNull()
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled()
+    fake.unavailable = false
+    rerender(<WelcomeGate />)
+    expect(screen.getByRole("link", { name: "Reopen browser" })).toBeVisible()
+  })
+
+  it("keeps the original gate on the FOFA palette", () => {
+    useApp.setState({ palette: "fofa" })
+    const { rerender } = render(<WelcomeGate />)
+    expect(screen.getByRole("button", { name: "Sign in to the official server" })).toBeEnabled()
+    const url = "https://server.example/device"
+    fake.status = { ...signedOut, login: { state: "authorization_pending", user_code: "ABCD-EFGH", verification_uri: url } }
+    rerender(<WelcomeGate />)
+    expect(screen.getByText("ABCD-EFGH")).toBeVisible()
+    expect(screen.getByRole("link", { name: url })).toHaveAttribute("href", url)
+    expect(screen.getByRole("link", { name: "Open sign-in page" })).toBeVisible()
+  })
 })
 
 describe("first-run welcome", () => {

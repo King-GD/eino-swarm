@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- In FOFA mode with the zwai palette, the desktop welcome screen now shows
+  browser sign-in progress and lets you reopen the same verification link
+  without starting over.
+
 - On enrolled Macs, the release runner now starts the pinned UTM guest,
   waits for desktop login and stable capacity, checks the guest resolution,
   and runs smoke and recovery in one connection. It verifies cleanup and
