@@ -188,40 +188,6 @@ describe("FOFA desktop sign-in", () => {
     account_models: { state: "signed_out", reason: "rejected", models: 0 },
   })
   const restored: RemoteStatus = { ...signedOut, has_token: true, login: { state: "authorized" } }
-  const rejection = desktopAccountEn["accountModels.reason.rejected"]
-
-  it.each(["fofa", "zwai"] as const)("lets a rejected device sign in again on %s", async (palette) => {
-    useApp.setState({ palette, meta: rejected(13) })
-    fake.status = restored
-    const { rerender } = render(<WelcomeGate />)
-    const signIn = () => screen.getByRole("button", { name: "Sign in" })
-    expect(screen.getByRole("status")).toHaveTextContent(rejection)
-    expect(screen.getByRole("heading")).toHaveTextContent(desktopAccountEn["welcome.title"])
-    expect(fake.start).not.toHaveBeenCalled()
-    fake.start.mockRejectedValueOnce(new Error("offline"))
-    fireEvent.click(signIn())
-    expect(await screen.findByRole("alert")).toBeVisible()
-    expect(signIn()).toBeEnabled()
-    await act(async () => fireEvent.click(signIn()))
-    expect(fake.start.mock.calls).toEqual([[false, true], [false, true]])
-    fake.status = { ...signedOut, login: { state: "starting" } }
-    rerender(<WelcomeGate />)
-    expect(screen.getByRole("button", { name: "Cancel sign-in" })).toBeEnabled()
-    fake.status = restored
-    act(() => useApp.setState({ meta: rejected(13) }))
-    expect(screen.getByRole("heading")).toHaveTextContent(desktopAccountEn["welcome.waiting"])
-    expect(screen.getByRole("status")).not.toHaveTextContent(rejection)
-    expect(screen.getByRole("button", { name: "Cancel sign-in" })).toBeDisabled()
-    act(() => useApp.setState({ meta: rejected(15) }))
-    expect(screen.getByRole("status")).toHaveTextContent(rejection)
-    expect(signIn()).toBeEnabled()
-    fake.status = { ...signedOut, login: { state: "starting" } }
-    rerender(<WelcomeGate />)
-    fake.status = restored
-    rerender(<WelcomeGate />)
-    expect(screen.getByRole("heading")).toHaveTextContent(desktopAccountEn["welcome.waiting"])
-  })
-
   it("does not infer rejection from an older catalog without a reason", () => {
     useApp.setState({ meta: rejected() })
     fake.status = restored
@@ -229,25 +195,6 @@ describe("FOFA desktop sign-in", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled()
     act(() => useApp.setState({ meta: meta({ product_mode: "fofa" }) }))
     expect(screen.getByRole("heading")).toHaveTextContent(desktopAccountEn["welcome.waiting"])
-  })
-
-  it("keeps an observed approval request separate from a rejected device catalog", () => {
-    useApp.setState({ meta: rejected(13) })
-    fake.status = { ...signedOut, login: { state: "account_rejected" } }
-    const view = render(<WelcomeGate />)
-    expect(screen.getByRole("status")).toHaveTextContent("This account was rejected")
-    expect(screen.getByRole("status")).not.toHaveTextContent(rejection)
-    fake.status = restored
-    view.rerender(<WelcomeGate />)
-    expect(screen.getByRole("heading")).toHaveTextContent(desktopAccountEn["welcome.waiting"])
-    fake.unavailable = true
-    view.rerender(<WelcomeGate />)
-    expect(screen.getByRole("button", { name: "Reopen browser" })).toBeDisabled()
-    act(() => useApp.setState({ meta: rejected(15) }))
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled()
-    fake.unavailable = false
-    view.rerender(<WelcomeGate />)
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled()
   })
 
   it("keeps the waiting screen inert after authorization until the workspace takes over", () => {

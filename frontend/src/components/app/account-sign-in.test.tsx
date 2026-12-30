@@ -2,11 +2,15 @@ import { act, fireEvent, render, renderHook, screen, within } from "@testing-lib
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import { api } from "@/lib/api"
+import { desktopAccountEn } from "@/lib/messages-desktop-account"
+import * as capabilities from "@/lib/refresh-capabilities"
 import type { Meta, RemoteStatus } from "@/lib/types"
+import { ACCOUNT_MODELS_POLL_MAX, ACCOUNT_MODELS_POLL_MS } from "@/lib/use-account-models-sync"
 import { useDesktopAccount } from "@/lib/use-remote-status"
 import { useApp } from "@/store/app"
 import { refreshMetaAndModels } from "@/store/app-models"
 
+import { AccountModelsSync } from "./account-models-sync"
 import { DesktopAccountMenu } from "./desktop-account-menu"
 import { WelcomeGate } from "./welcome-gate"
 
@@ -40,13 +44,25 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function request() {
+async function mountAccount() {
   const { result } = renderHook(() => useDesktopAccount())
   render(<><WelcomeGate /><DesktopAccountMenu /></>)
-  await act(async () => { await result.current.refresh() })
+  const read = () => act(async () => { await result.current.refresh() })
+  await read()
+  return read
+}
+
+async function publishRejection(revision: number) {
+  vi.mocked(api.meta).mockResolvedValueOnce(rejected(revision))
+  vi.mocked(api.models).mockResolvedValueOnce({ models: [], models_revision: revision, default: "", mock: false })
+  await act(async () => { await refreshMetaAndModels() })
+}
+
+async function request() {
+  const read = await mountAccount()
   await act(async () => fireEvent.click(signIn()))
   expect(screen.getByRole("link")).toHaveAttribute("href", pending.login?.verification_uri)
-  return () => act(async () => { await result.current.refresh() })
+  return read
 }
 
 it.each(["main", "details"])("recovers after a lost %s cancellation without repeating the request", async (entry) => {
@@ -72,7 +88,7 @@ it.each(["main", "details"])("recovers after a lost %s cancellation without repe
   expect(api.startRemoteLogin).toHaveBeenCalledTimes(2)
   expect(cancel()).toBeDisabled()
   expect(screen.queryByText(uncertain)).toBeNull()
-  act(() => useApp.setState({ meta: rejected(15) }))
+  await publishRejection(15)
   expect(signIn()).toBeEnabled()
 })
 
@@ -194,3 +210,258 @@ it.each(["replaced", "inconsistent"])("skips retry when the model list is %s", a
   expect(api.startRemoteLogin).toHaveBeenCalledOnce()
   expect(signIn()).toBeEnabled()
 })
+
+it.each(["welcome", "avatar"])("holds a direct approval from %s without a pending render", async (entry) => {
+  if (entry === "avatar") {
+    vi.mocked(api.remoteStatus).mockResolvedValue({ ...local, has_token: false, login: { state: "signed_out" } })
+  }
+  vi.mocked(api.startRemoteLogin).mockResolvedValueOnce(local)
+  await mountAccount()
+  if (entry === "avatar") {
+    fireEvent.keyDown(screen.getByTestId("desktop-account-trigger"), { key: "ArrowDown" })
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Sign in" })))
+  } else {
+    await act(async () => fireEvent.click(signIn()))
+  }
+  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull()
+  expect(cancel()).toBeDisabled()
+  expect(screen.queryByTestId("desktop-account-dialog")).toBeNull()
+  expect(vi.mocked(api.startRemoteLogin).mock.calls).toEqual([[false, true]])
+  act(() => useApp.setState({ meta: ready }))
+  expect(screen.queryByTestId("login-required")).toBeNull()
+})
+
+it.each(["before", "after", "cancel"])("does not mistake a UI save for rejection (%s approval)", async (order) => {
+  const read = await request()
+  const save = () => act(() => useApp.setState({ meta: rejected(14), palette: "fofa" }))
+  if (order !== "after") save()
+  if (order === "cancel") await act(async () => fireEvent.click(cancel()))
+  await read()
+  if (order === "after") save()
+  if (order === "cancel") {
+    expect(screen.getByText(uncertain)).toBeVisible()
+    vi.mocked(api.meta).mockResolvedValueOnce({ ...ready, models_revision: 15 })
+    await act(async () => fireEvent.click(signIn()))
+    expect(api.meta).toHaveBeenCalledOnce()
+  } else {
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull()
+    expect(cancel()).toBeDisabled()
+    act(() => useApp.setState({ meta: { ...ready, models_revision: 15 } }))
+  }
+  expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+  expect(screen.queryByTestId("login-required")).toBeNull()
+})
+
+const rejection = desktopAccountEn["accountModels.reason.rejected"]
+
+it.each(["fofa", "zwai"] as const)("lets a rejected device sign in again on %s", async (palette) => {
+  useApp.setState({ palette })
+  const read = await mountAccount()
+  expect(screen.getByRole("status")).toHaveTextContent(rejection)
+  expect(screen.getByRole("heading")).toHaveTextContent(desktopAccountEn["welcome.title"])
+  expect(api.startRemoteLogin).not.toHaveBeenCalled()
+  vi.mocked(api.startRemoteLogin).mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ ...local, login: { state: "starting" } })
+  fireEvent.click(signIn())
+  expect(await screen.findByRole("alert")).toBeVisible()
+  expect(signIn()).toBeEnabled()
+  await act(async () => fireEvent.click(signIn()))
+  expect(vi.mocked(api.startRemoteLogin).mock.calls).toEqual([[false, true], [false, true]])
+  expect(cancel()).toBeEnabled()
+  await read()
+  await publishRejection(13)
+  expect(screen.getByRole("heading")).toHaveTextContent(desktopAccountEn["welcome.waiting"])
+  expect(screen.getByRole("status")).not.toHaveTextContent(rejection)
+  expect(cancel()).toBeDisabled()
+  await publishRejection(15)
+  expect(screen.getByRole("status")).toHaveTextContent(rejection)
+  expect(signIn()).toBeEnabled()
+  vi.mocked(api.remoteStatus).mockResolvedValueOnce({ ...local, login: { state: "starting" } })
+  await read()
+  await read()
+  expect(screen.getByRole("heading")).toHaveTextContent(desktopAccountEn["welcome.waiting"])
+})
+
+it("keeps an observed approval request separate from a rejected device catalog", async () => {
+  vi.mocked(api.remoteStatus).mockResolvedValueOnce({ ...local, login: { state: "account_rejected" } })
+  const read = await mountAccount()
+  expect(screen.getByRole("status")).toHaveTextContent("This account was rejected")
+  expect(screen.getByRole("status")).not.toHaveTextContent(rejection)
+  await read()
+  expect(screen.getByRole("heading")).toHaveTextContent(desktopAccountEn["welcome.waiting"])
+  vi.mocked(api.remoteStatus).mockRejectedValueOnce(new Error("offline"))
+  await read()
+  expect(screen.getByRole("button", { name: "Reopen browser" })).toBeDisabled()
+  await publishRejection(15)
+  expect(signIn()).toBeDisabled()
+  await read()
+  expect(signIn()).toBeEnabled()
+})
+
+it.each(["before POST returns", "before status read", "after status read"])(
+  "confirms a new rejection published %s only with a post-approval read", async (order) => {
+    const read = await mountAccount()
+    if (order === "before POST returns") {
+      vi.mocked(api.startRemoteLogin).mockImplementationOnce(async () => {
+        useApp.setState({ meta: rejected(15) })
+        return local
+      })
+    }
+    await act(async () => fireEvent.click(signIn()))
+    if (order === "before status read") await publishRejection(15)
+    await read()
+    if (order === "after status read") act(() => useApp.setState({ meta: rejected(15) }))
+    expect(cancel()).toBeDisabled()
+    expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+    await publishRejection(15)
+    expect(signIn()).toBeEnabled()
+    await act(async () => fireEvent.click(signIn()))
+    expect(api.startRemoteLogin).toHaveBeenCalledTimes(2)
+  },
+)
+
+it("ignores a catalog read started before approval and clears the attempt when ready wins", async () => {
+  const read = await request()
+  let release!: (meta: Meta) => void
+  vi.mocked(api.meta).mockReturnValueOnce(new Promise((resolve) => { release = resolve }))
+  vi.mocked(api.models).mockResolvedValueOnce({ models: [], models_revision: 14, default: "", mock: false })
+  const old = refreshMetaAndModels()
+  await read()
+  await act(async () => { release(rejected(14)); await old })
+  expect(cancel()).toBeDisabled()
+  act(() => useApp.setState({ meta: { ...ready, models_revision: 15 } }))
+  expect(screen.queryByTestId("login-required")).toBeNull()
+  act(() => useApp.setState({ meta: rejected(16) }))
+  expect(signIn()).toBeEnabled()
+  expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+})
+
+it("does not settle approval with an inconsistent or superseded directory", async () => {
+  const read = await request()
+  await read()
+  vi.mocked(api.meta).mockResolvedValue(rejected(15))
+  await act(async () => { await refreshMetaAndModels() })
+  expect(cancel()).toBeDisabled()
+  let release!: (meta: Meta) => void
+  vi.mocked(api.meta).mockReturnValueOnce(new Promise((resolve) => { release = resolve }))
+  vi.mocked(api.models).mockResolvedValue({ models: [], models_revision: 15, default: "", mock: false })
+  const old = refreshMetaAndModels()
+  vi.mocked(api.meta).mockRejectedValueOnce(new Error("offline"))
+  await expect(refreshMetaAndModels()).rejects.toThrow("offline")
+  await act(async () => { release(rejected(15)); expect(await old).toBeUndefined() })
+  expect(cancel()).toBeDisabled()
+  expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+  await publishRejection(15)
+  expect(signIn()).toBeEnabled()
+})
+
+it.each(["logout", "authority"])("does not carry approval across %s", async (change) => {
+  const read = await request()
+  await read()
+  expect(cancel()).toBeDisabled()
+  vi.mocked(api.remoteStatus).mockResolvedValueOnce(change === "logout"
+    ? { ...local, login: { state: "signed_out" } }
+    : { ...local, hub_url: "https://next.example" })
+  await read()
+  await read()
+  expect(signIn()).toBeEnabled()
+  expect(screen.getByRole("status")).toHaveTextContent(rejection)
+})
+
+it.each([450, 28500, 31000])("keeps the original polling schedule when the catalog becomes pending at %i ms", async (at) => {
+  vi.useFakeTimers({ now: 0 })
+  try {
+    vi.spyOn(capabilities, "refreshCapabilities").mockResolvedValue(undefined)
+    const read = await request()
+    const times: number[] = []
+    const meta = vi.mocked(api.meta).mockImplementation(async () => {
+      times.push(Date.now())
+      return useApp.getState().meta!
+    })
+    render(<AccountModelsSync />)
+    await read()
+    await act(async () => { await vi.advanceTimersByTimeAsync(at) })
+
+    vi.spyOn(api, "threads").mockResolvedValue([])
+    meta.mockResolvedValueOnce({ ...ready, account_models: { state: "pending", models: 0 } })
+    vi.mocked(api.models).mockResolvedValue({ models: [], models_revision: 14, default: "", mock: false })
+    await act(useApp.getState().syncThreads)
+    expect(screen.queryByTestId("login-required")).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(ACCOUNT_MODELS_POLL_MS * ACCOUNT_MODELS_POLL_MAX) })
+    expect(times).toEqual(Array.from({ length: ACCOUNT_MODELS_POLL_MAX }, (_, i) => i * ACCOUNT_MODELS_POLL_MS))
+    expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.each(["exhausted", "ahead", "delayed", "replaced", "generation"])(
+  "recovers a rejected approval through sidebar sync after polling stops (%s)", async (order) => {
+    vi.useFakeTimers()
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }))
+    try {
+      useApp.setState({ models: [], modelsRevision: 13 })
+      const read = await request()
+      vi.spyOn(api, "threads").mockResolvedValue([])
+      const sync = useApp.getState().syncThreads
+      const list = { models: [], models_revision: 15, default: "", mock: false }
+      vi.mocked(api.meta).mockResolvedValue(rejected(15))
+      const models = vi.mocked(api.models).mockResolvedValue(list)
+      let release!: () => void
+      const hold = () => models.mockReturnValueOnce(new Promise((resolve) => {
+        release = () => resolve(list)
+      }))
+      if (order === "ahead") await act(sync)
+      if (order === "delayed") hold()
+      const earlier = order === "delayed" ? sync() : undefined
+      await act(async () => { await Promise.resolve() })
+      expect(cancel()).toBeEnabled()
+
+      render(<AccountModelsSync />)
+      models.mockClear().mockRejectedValue(new Error("offline"))
+      await read()
+      if (earlier) await act(async () => { release(); await earlier })
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCOUNT_MODELS_POLL_MS * ACCOUNT_MODELS_POLL_MAX) })
+      expect(models).toHaveBeenCalledTimes(ACCOUNT_MODELS_POLL_MAX + 1)
+      expect(cancel()).toBeDisabled()
+
+      if (order === "replaced") {
+        hold()
+        const stale = sync()
+        await act(async () => {
+          await Promise.resolve()
+          useApp.setState({ models: [], modelsRevision: 15 })
+          release()
+          await stale
+        })
+        expect(cancel()).toBeDisabled()
+      }
+      models.mockClear()
+      await act(sync)
+      expect(useApp.getState().meta?.models_revision).toBe(15)
+      expect(cancel()).toBeDisabled()
+      expect(models).toHaveBeenCalledOnce()
+      models.mockResolvedValue({ ...list, models_revision: 16 })
+      await act(sync)
+      expect(cancel()).toBeDisabled()
+      if (order === "generation") {
+        act(() => useApp.setState({ meta: { ...rejected(15), data_generation: 1 } }))
+        vi.mocked(api.meta).mockResolvedValue({ ...rejected(15), data_generation: 2 })
+        vi.spyOn(api, "projects").mockResolvedValue([])
+      }
+      models.mockResolvedValue(list)
+      await act(sync)
+      if (order === "generation") expect(api.projects).toHaveBeenCalledOnce()
+      expect(signIn()).toBeEnabled()
+      expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+      await act(sync)
+      await act(async () => { await vi.advanceTimersByTimeAsync(ACCOUNT_MODELS_POLL_MS * 2) })
+      expect(models).toHaveBeenCalledTimes(3)
+      await act(async () => fireEvent.click(signIn()))
+      expect(api.startRemoteLogin).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  },
+)

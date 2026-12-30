@@ -1629,8 +1629,16 @@ With a saved local authorization and a rejected device catalog, check that
 both palettes offer sign-in. Cancel from the main screen or account details
 and check that sign-in returns. A repeated rejection from the old revision
 must not interrupt a new request, but a new rejection must allow retry.
-In `account-sign-in.test.tsx`, drop the cancellation reply after the host
-restores the saved sign-in. Check that a fresh pending read can restore
+In `account-sign-in.test.tsx`, approve directly from both entries without
+rendering a pending state. Change appearance during sign-in and delay the
+saved catalog across approval. Verify that a new rejection arriving before
+the status read still allows retry after a matching post-approval read.
+Exhaust the bounded refresh with list failures. Without changing focus,
+check that sidebar sync retries a cached rejection until a matching pair
+is accepted. Metadata alone, a mismatched list and a list from another
+read must not enable retry. Confirm that only a click starts sign-in again.
+Drop the cancellation reply after the host restores the saved sign-in.
+Check that a fresh pending read can restore
 its link, a manual retry checks for approval first, and a new account
 configuration cannot inherit the cancellation. Hold the manual model list
 while a background refresh starts. Complete the reads in both orders and

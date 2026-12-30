@@ -171,7 +171,7 @@ export function DesktopAccountMenu() {
       invalidateSignedOutCatalog(meta)
       // Escape and reopening the panel do not cancel the account operation.
       setDialog((current) => current === "signing-out" ? false : current)
-    }).catch(() => {
+    }, !logout && desktop ? "sign-in" : undefined).catch(() => {
       if (panel) setFailed(true)
       else if (!logout && showLoginGate(useApp.getState().meta)) useWelcomeFailure.setState("start")
       else toastError(t("desktopAccount.actionFailed"), { id: accountActionError })

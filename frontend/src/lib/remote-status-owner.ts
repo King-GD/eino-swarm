@@ -1,5 +1,5 @@
 import { api } from "./api"
-import type { RemoteStatus } from "./types"
+import type { Meta, RemoteStatus } from "./types"
 
 export const REMOTE_STATUS_WATCH_MS = 1000
 
@@ -10,7 +10,13 @@ export function remoteAuthorityKey(remote: { enabled: boolean; hub_url: string; 
   return JSON.stringify([remote.enabled, remote.hub_url.trim().replace(/\/+$/, ""), remote.auth_mode ?? "account"])
 }
 
+export function signInInFlight(state?: string) {
+  return state === "starting" || state === "authorization_pending" ||
+    state === "account_pending" || state === "account_rejected"
+}
+
 export type RemoteStatusSnapshot = {
+  attempt?: { revision?: number }
   status?: RemoteStatus
   cancelRequested?: boolean
   unavailable: boolean
@@ -29,7 +35,10 @@ export class RemoteStatusOwner {
   private configuration?: string
   private expectedConfiguration?: string
 
-  constructor(private readonly fetchStatus: (signal: AbortSignal) => Promise<RemoteStatus>) {}
+  constructor(
+    private readonly fetchStatus: (signal: AbortSignal) => Promise<RemoteStatus>,
+    private readonly loginCatalog?: () => Meta | undefined,
+  ) {}
 
   getSnapshot = () => this.snapshot
 
@@ -61,12 +70,20 @@ export class RemoteStatusOwner {
   private publish(next: RemoteStatusSnapshot) {
     // Preserve snapshot identity when the bounded, public local receipt is
     // unchanged, so the one-second watch cannot repaint either surface.
-    if (JSON.stringify(next) === JSON.stringify(this.snapshot)) return
+    if (next.attempt === this.snapshot.attempt && JSON.stringify(next) === JSON.stringify(this.snapshot)) return
     this.snapshot = next
     for (const listener of this.listeners) listener()
   }
 
-  private accept(status: RemoteStatus, mutation?: () => Promise<RemoteStatus | undefined>) {
+  finishAttempt() {
+    if (this.snapshot.attempt) this.publish({ ...this.snapshot, attempt: undefined, cancelRequested: false })
+  }
+
+  private accept(
+    status: RemoteStatus,
+    mutation?: () => Promise<RemoteStatus | undefined>,
+    start?: { revision?: number },
+  ) {
     const key = remoteAuthorityKey(status)
     if (mutation) {
       // An explicit enable-account receipt establishes its new configuration.
@@ -81,8 +98,17 @@ export class RemoteStatusOwner {
     // subsequent GET identifies which attempt produced a local authorization.
     const cancelRequested = key === this.configuration && status.login?.state === "authorized" &&
       (mutation ? mutation === cancelDesktopSignIn || mutation === api.cancelRemoteLogin : !!this.snapshot.cancelRequested)
+    // Both starts may return approval before any view observes pending.
+    // Keep the same attempt across UI saves, but never across authorities.
+    const state = status.login?.state
+    const catalog = this.loginCatalog?.()
+    const previous = key === this.configuration ? this.snapshot.attempt : undefined
+    let attempt
+    if (catalog && (signInInFlight(state) || state === "authorized")) {
+      attempt = start ?? previous ?? (signInInFlight(state) ? { revision: catalog.models_revision } : undefined)
+    }
     this.configuration = key
-    this.publish({ status, cancelRequested, unavailable: false, busy: this.mutating })
+    this.publish({ status, attempt, cancelRequested, unavailable: false, busy: this.mutating })
   }
 
   configurationChanged(key: string) {
@@ -115,12 +141,17 @@ export class RemoteStatusOwner {
     }
   }
 
-  perform = async (action: () => Promise<RemoteStatus | undefined>, onAccepted?: (status: RemoteStatus) => void) => {
+  perform = async (
+    action: () => Promise<RemoteStatus | undefined>,
+    onAccepted?: (status: RemoteStatus) => void,
+    start?: "sign-in",
+  ) => {
     if (this.mutating) return
     this.mutating = true
     const epoch = ++this.epoch
     this.read?.abort()
     this.read = undefined
+    const baseline = start && this.loginCatalog?.()
     const cancelling = action === cancelDesktopSignIn
     const { status } = this.snapshot
     if (cancelling && status?.login) {
@@ -135,7 +166,8 @@ export class RemoteStatusOwner {
     try {
       const status = await action()
       if (status && this.listeners.size && epoch === this.epoch) {
-        this.accept(status, action)
+        const catalog = baseline ?? (start && this.loginCatalog?.())
+        this.accept(status, action, catalog && { revision: catalog.models_revision })
         onAccepted?.(status)
       }
     } catch (error) {

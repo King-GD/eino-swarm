@@ -4,7 +4,7 @@ import { create } from "zustand"
 
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
-import { cancelDesktopSignIn, remoteAuthorityKey } from "@/lib/remote-status-owner"
+import { cancelDesktopSignIn, signInInFlight } from "@/lib/remote-status-owner"
 import type { RemoteStatus } from "@/lib/types"
 import { useDesktopAccount } from "@/lib/use-remote-status"
 import { useT } from "@/lib/use-t"
@@ -14,8 +14,6 @@ import { useApp } from "@/store/app"
 import { LoginVerificationLink } from "./login-verification-link"
 import { loginErrorMessage, loginStateMessage } from "./settings-remote-login"
 import { settingsHintClass, settingsLabelClass } from "./settings-field"
-
-const inFlight = ["starting", "authorization_pending", "account_pending", "account_rejected"]
 
 // The rail can start the same request as the welcome button. Only the inline
 // error is shared here; the remote status owner serializes both actions.
@@ -27,7 +25,7 @@ export const startAccountSignIn = () => api.startRemoteLogin(false, true)
 export function AccountSignIn({ compact = false, welcome = false }: { compact?: boolean; welcome?: boolean }) {
   const t = useT()
   const connection = useDesktopAccount()
-  const { status, unavailable, busy, cancelRequested } = connection
+  const { status, unavailable, busy, cancelRequested, attempt } = connection
   const [localFailure, setLocalFailure] = useState(false)
   const welcomeFailure = useWelcomeFailure()
   const failed = welcome ? welcomeFailure : localFailure
@@ -38,25 +36,12 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
   const state = login?.state ?? "signed_out"
   // A failed read revokes actions, but the last receipt still determines the desktop layout.
   const layoutState = (welcome ? status?.login : login)?.state ?? "signed_out"
-  const active = inFlight.includes(layoutState)
+  const active = signInInFlight(layoutState)
   const meta = useApp((s) => welcome ? s.meta : undefined)
   const revision = meta?.models_revision
   const rejected = meta?.account_models?.state === "signed_out" && meta.account_models.reason === "rejected"
-  // A revoked device can still have a local receipt. Only a fresh attempt
-  // can bridge its old rejection while the replacement catalog loads.
-  const authority = status && remoteAuthorityKey(status)
-  const [attempt, setAttempt] = useState<{ revision?: number; authority: string }>()
-  useEffect(() => {
-    if (!welcome) return
-    if (active && authority) {
-      setAttempt((previous) => previous?.authority === authority ? previous : { revision, authority })
-    } else if (layoutState !== "authorized" || attempt?.revision !== revision || attempt?.authority !== authority) {
-      setAttempt(undefined)
-    }
-  }, [welcome, active, layoutState, revision, authority, attempt])
-  const sameAttempt = !!attempt && authority === attempt.authority && revision === attempt.revision
-  const uncertain = welcome && rejected && sameAttempt && !!cancelRequested && layoutState === "authorized"
-  const replacing = !uncertain && revision !== undefined && sameAttempt
+  const uncertain = welcome && rejected && !!attempt && !!cancelRequested && layoutState === "authorized"
+  const replacing = !uncertain && revision !== undefined && attempt?.revision !== undefined
   const finishing = welcome && layoutState === "authorized" && (!rejected || replacing)
   const needsSignIn = rejected && !active && !finishing
   const showCancel = active || finishing
@@ -77,12 +62,9 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
         current.models_revision !== revision) return
       return action()
     }
-    void connection.perform(uncertain && action === startAccountSignIn ? retry : action, (receipt) => {
-      // A fast start can skip pending.
-      if (welcome && action === startAccountSignIn && receipt.login?.state === "authorized") {
-        setAttempt({ revision, authority: remoteAuthorityKey(receipt) })
-      }
-    }).catch(() => {
+    const start = action === startAccountSignIn
+    const perform = uncertain && start ? retry : action
+    void connection.perform(perform, undefined, welcome && start ? "sign-in" : undefined).catch(() => {
       if (welcome) useWelcomeFailure.setState(action === cancelDesktopSignIn ? "cancel" : "start")
       else setLocalFailure(true)
     })

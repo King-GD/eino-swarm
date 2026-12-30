@@ -1,12 +1,18 @@
 import { useCallback, useSyncExternalStore } from "react"
 
-import { api } from "./api"
-import { RemoteStatusOwner, remoteAuthorityKey } from "./remote-status-owner"
+import { useApp } from "@/store/app"
+import { desktopAccount as owner } from "@/store/app-models"
+
+import { showLoginGate } from "./account-models"
+import { remoteAuthorityKey } from "./remote-status-owner"
 import type { RemoteSettings, RemoteStatus } from "./types"
 
 export { REMOTE_STATUS_WATCH_MS } from "./remote-status-owner"
 
-const owner = new RemoteStatusOwner((signal) => api.remoteStatus(signal))
+// Startup, sidebar and recovery can all publish a usable catalog first.
+useApp.subscribe(({ meta }, previous) => {
+  if (meta !== previous.meta && !showLoginGate(meta)) owner.finishAttempt()
+})
 
 export function remoteStatusMatches(status: RemoteStatus, remote: RemoteSettings) {
   return remoteAuthorityKey(status) === remoteAuthorityKey(remote)

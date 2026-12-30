@@ -1559,8 +1559,16 @@ The desktop retains a restoring snapshot from this read even when the
 engine refuses the action. Recovery still protects writes. It cannot hide
 the sign-in screen while the current account catalog is missing or signed out.
 A rejected catalog can coexist with a saved local authorization. The desktop
-offers sign-in again in that case. A replacement request can outlive its old
-rejected revision. Cancellation can restore the saved authorization, and approval can win the
+offers sign-in again in that case. The shared account owner tracks an accepted
+request from either entry even when the first receipt already shows approval.
+Appearance saves can advance the catalog revision during authorization.
+A changed rejection ends the handoff only when a matching metadata and model
+list read started after approval publishes it for the same request. If the
+bounded refresh stops first, sidebar sync can confirm the rejection. It
+reads the list even at a cached revision while confirmation is outstanding.
+A usable catalog, sign-out or change of authority ends the attempt.
+
+Cancellation can restore the saved authorization, and approval can win the
 race with cancellation. Both can return the same status. The shared reader
 withdraws the link during cancellation and rechecks status after a lost
 reply. A fresh pending status restores the current link. If the old rejection

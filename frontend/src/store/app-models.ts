@@ -1,7 +1,15 @@
+import { showLoginGate } from "@/lib/account-models"
 import { api } from "@/lib/api"
+import { RemoteStatusOwner } from "@/lib/remote-status-owner"
+import { desktopShell } from "@/lib/shell"
 import type { Meta } from "@/lib/types"
 
 import { useApp } from "./app"
+
+export const desktopAccount = new RemoteStatusOwner((signal) => api.remoteStatus(signal), () => {
+  const meta = useApp.getState().meta
+  return desktopShell() && showLoginGate(meta) ? meta : undefined
+})
 
 let session = 0
 let latestRefresh = 0
@@ -57,11 +65,39 @@ export function catalogSnapshot(meta: Meta, listed: Catalog) {
   return { meta, ...modelCatalog(listed) }
 }
 
-export async function modelCatalogForRevision(revision?: number, current?: number): Promise<Catalog | undefined> {
-  if (revision === current) return undefined
-  const listed = await api.models().catch(() => undefined)
-  // A publication between the two reads belongs to another snapshot.
-  return listed?.models_revision === revision ? listed : undefined
+function approvedAttempt() {
+  const { status, attempt, cancelRequested } = desktopAccount.getSnapshot()
+  return status?.login?.state === "authorized" && !cancelRequested ? attempt : undefined
+}
+
+// Capture approval before either read starts. A pending read that arrives
+// after approval may still carry the rejection from an appearance save.
+export function beginCatalogRead() {
+  const canPublish = catalogReadGuard()
+  const attempt = approvedAttempt()
+
+  function needsConfirmation(meta: Meta) {
+    return attempt?.revision !== undefined && approvedAttempt() === attempt &&
+      meta.models_revision !== undefined && meta.models_revision !== attempt.revision &&
+      meta.account_models?.state === "signed_out" && meta.account_models.reason === "rejected"
+  }
+
+  async function modelCatalogForRevision(meta: Meta, current?: number) {
+    // An equal cached revision can predate approval or come from a separate read.
+    if (meta.models_revision === current && !(canPublish(meta) && needsConfirmation(meta))) return
+    const listed = await api.models().catch(() => undefined)
+    return listed?.models_revision === meta.models_revision ? listed : undefined
+  }
+
+  function confirm(meta: Meta, listed: Catalog) {
+    const current = useApp.getState()
+    if (current.meta === meta && current.models === listed.models &&
+      listed.models_revision === meta.models_revision && needsConfirmation(meta)) {
+      desktopAccount.finishAttempt()
+    }
+  }
+
+  return { canPublish, modelCatalogForRevision, confirm }
 }
 
 /** Reload meta and the model list together. A slow earlier answer must not
@@ -70,15 +106,17 @@ export async function modelCatalogForRevision(revision?: number, current?: numbe
  *  pair so a manual retry cannot act on an older cached rejection. */
 export async function refreshMetaAndModels(): Promise<Meta | undefined> {
   const mine = ++latestRefresh
-  const canPublish = catalogReadGuard()
+  const read = beginCatalogRead()
   const baseline = useApp.getState().models
   const [meta, listed] = await Promise.all([api.meta(), api.models()])
-  if (mine !== latestRefresh || !canPublish(meta)) return
+  if (mine !== latestRefresh || !read.canPublish(meta)) return
   const current = useApp.getState()
   if (current.models !== baseline && current.modelsRevision !== listed.models_revision) return
   const snapshot = catalogSnapshot(meta, listed)
   useApp.setState(snapshot)
-  return "models" in snapshot ? meta : undefined
+  if (!("models" in snapshot)) return
+  read.confirm(meta, listed)
+  return meta
 }
 
 /** Remember that the first-run welcome was answered. Only this field is sent,
