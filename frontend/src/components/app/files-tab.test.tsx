@@ -68,6 +68,26 @@ describe("Files tab", () => {
     expect(screen.queryByLabelText("Filter files")).not.toBeInTheDocument()
   })
 
+  it("offers the exact empty workspace path only after a denied copy", async ({ onTestFinished }) => {
+    const workspace = "/fixture/demo workspace/empty"
+    const writeText = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    renderTab([], { workspace })
+    const copy = screen.getByRole("button", { name: "Copy" })
+    expect(screen.queryByRole("textbox", { name: "Text to copy" })).toBeNull()
+    fireEvent.click(copy)
+    await screen.findByRole("alert")
+    const source = screen.getByRole("textbox", { name: "Text to copy" })
+    expect(source).toHaveAttribute("readonly")
+    expect(source).toHaveValue(writeText.mock.calls[0][0])
+    fireEvent.click(copy)
+    await waitFor(() => expect(copy).toHaveAttribute("title", "Copied"))
+    expect(screen.queryByRole("textbox", { name: "Text to copy" })).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(writeText.mock.calls).toEqual([[workspace], [workspace]])
+  })
+
   it("shows the empty results section without opening uploads or working files", () => {
     renderTab([entry("results", { dir: true }), entry("uploads", { dir: true }), entry("work", { dir: true })], {
       fileView: { root: "task-root", isolated: true, has_project: true },

@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test"
 import { writeFile } from "node:fs/promises"
 
-import { composer, freshConversation, readEarlierTranscript, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
+import { editorText, expectEditorText, composer, freshConversation, readEarlierTranscript, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
 
 const sendButton = (page: Page) => page.getByRole("button", { name: "Send", exact: true })
 const selectedThread = (page: Page) => page.locator('[data-testid="thread-row"][aria-current="true"]')
@@ -31,7 +31,7 @@ async function submitStandingObjective(
   submit: "click" | "enter",
 ) {
   const id = (await selectedThread(page).getAttribute("data-id"))!
-  const text = await composer(page).inputValue()
+  const text = await editorText(composer(page))
   await waitForDraftSaved(page)
   const before = (await (await request.get(draftPath(id))).json()).draft
   expect(before).toMatchObject({ text, state: "editing" })
@@ -45,7 +45,7 @@ async function submitStandingObjective(
   else await composer(page).press("Enter")
 
   await expect(page.getByTestId("goal-banner")).toContainText(objective)
-  await expect(composer(page)).toHaveValue("")
+  await expectEditorText(composer(page), "")
   await waitForIdle(page)
   // Setting a standing objective starts one human turn; the command token
   // must neither become that turn's text nor cause an extra ordinary send.
@@ -69,7 +69,7 @@ async function submitStandingObjective(
   await expect(page.getByTestId("plan-banner")).toHaveCount(0)
   await expect(page.getByTestId("goal-banner")).toHaveCount(0)
   await expect(page.getByTestId("transcript")).toContainText("Standing objective completed.")
-  await expect(composer(page)).toHaveValue("")
+  await expectEditorText(composer(page), "")
   await expect(page.getByTestId("user-message")).toHaveCount(1)
   expect(observed.goals).toHaveLength(0)
   expect(observed.messages).toHaveLength(1)
@@ -87,7 +87,7 @@ for (const scenario of [
     if (scenario.separator === "\n") await composer(page).press("Shift+Enter")
     else if (scenario.separator) await composer(page).pressSequentially(scenario.separator)
     await composer(page).pressSequentially("/goal")
-    await expect(composer(page)).toHaveValue(`${scenario.objective}${scenario.separator}/goal`)
+    await expectEditorText(composer(page), `${scenario.objective}${scenario.separator}/goal`)
     await submitStandingObjective(page, request, info, scenario.objective, scenario.submit)
   })
 }
@@ -100,7 +100,7 @@ test("picking goal after an existing objective makes the arrow send that objecti
   await expect(page.getByTestId("slash-menu")).toBeVisible()
   await page.getByTestId("slash-command-goal").click()
   await expect(page.getByTestId("slash-menu")).toHaveCount(0)
-  await expect(composer(page)).toHaveValue(`${objective} /goal `)
+  await expectEditorText(composer(page), `${objective} /goal `)
   await submitStandingObjective(page, request, info, objective, "click")
 })
 

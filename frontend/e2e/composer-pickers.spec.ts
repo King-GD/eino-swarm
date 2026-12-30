@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, reloadOpenConversation, waitForDraftSaved, waitForIdle } from "./session"
 
 test("switches the thinking level and keeps it after a reload", async ({ page }) => {
   await freshConversation(page)
@@ -177,7 +177,7 @@ test("switches directly between all composer pickers without flashing the frame 
       expect(menu.x + menu.width).toBeGreaterThan(draft.x)
     }).toPass({ timeout: 4000 })
     expect(await settled()).toEqual(idle)
-    await expect(input).toHaveValue("Keep this draft")
+    await expectEditorText(input, "Keep this draft")
   }
   await page.keyboard.press("Escape")
   await expect(pickers.model).toBeFocused()

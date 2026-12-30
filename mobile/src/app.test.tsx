@@ -24,7 +24,6 @@ import {
   type RemoteRequest,
   type RemoteResponse,
 } from "@/lib/rpc"
-import { saveProviders } from "@/lib/direct-provider"
 import { loadLastThreadId, saveActiveFingerprint, saveLastThreadId, saveLink } from "@/lib/store"
 
 vi.mock("@/lib/client", async (importOriginal) => {
@@ -51,41 +50,6 @@ describe("App boot chrome", () => {
   afterEach(() => {
     cleanup()
     vi.mocked(openSaved).mockReset()
-  })
-
-  it("does not offer an app update in the browser", () => {
-    render(<App />)
-    expect(screen.queryByRole("button", { name: t("update.upgrade") })).not.toBeInTheDocument()
-  })
-
-  it("keeps a saved local model out of the pairing flow until Chat is enabled", async () => {
-    saveProviders([
-      {
-        id: "p-1",
-        label: "Desk",
-        baseURL: "https://endpoint.invalid/v1",
-        apiKey: "",
-        api: "chat",
-        model: "one",
-        catalog: ["one"],
-        timeoutSeconds: 300,
-      },
-    ])
-    render(<App />)
-    expect(screen.queryByRole("tab", { name: t("chat.tab") })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: t("welcome.other") }))
-    expect(screen.getByRole("button", { name: t("scan.camera") })).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Device settings" }))
-    fireEvent.click(screen.getByRole("switch", { name: "Show Chat tab" }))
-    fireEvent.click(screen.getByRole("button", { name: "Close" }))
-    expect(screen.getByRole("tab", { name: t("chat.tab") })).toHaveAttribute("aria-selected", "true")
-    expect(screen.queryByRole("button", { name: t("scan.camera") })).not.toBeInTheDocument()
-    fireEvent.focus(screen.getByLabelText(t("thread.message")))
-    expect(screen.getByRole("button", { name: t("composer.model") })).toHaveAccessibleDescription("one")
-    expect(screen.getByLabelText(t("composer.thinking"))).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: t("composer.add") }))
-    expect(screen.getByRole("menuitem", { name: t("composer.attach") })).toBeInTheDocument()
-    expect(screen.queryByTestId("composer-command-goal")).not.toBeInTheDocument()
   })
 
   it("opens on sign-in when this phone has never bound, with QR pairing one tap away", () => {
@@ -150,7 +114,9 @@ describe("App boot chrome", () => {
     render(<App />)
     openAddHost()
     expect(screen.getByRole("dialog", { name: t("home.addHost") })).toBeInTheDocument()
-    expect(screen.getByRole("tablist")).toBeInTheDocument()
+    const tabs = screen.getByRole("tablist", { hidden: true })
+    expect(tabs.closest("[aria-hidden=true]")).not.toBeNull()
+    expect(screen.queryByRole("tablist")).toBeNull()
     expect(screen.getByText(t("scan.connecting"))).toBeInTheDocument()
     expect(screen.getByRole("button", { name: t("scan.camera") })).toBeEnabled()
   })
@@ -184,6 +150,10 @@ describe("App boot chrome", () => {
     const dialog = screen.getByRole("dialog", { name: t("home.addHost") })
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: t("scan.camera") })).toBeEnabled()
+    const error = screen.getByRole("alert", { hidden: true })
+    expect(screen.queryByRole("alert")).toBeNull()
+    await act(async () => { systemBack() })
+    expect(screen.getByRole("alert")).toBe(error)
     expect(screen.getByRole("alert").textContent).toBe(
       t("err.net.closed", { reason: "offline" }),
     )

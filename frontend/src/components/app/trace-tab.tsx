@@ -67,11 +67,11 @@ export function TraceTab({
 
   return (
     <div className="flex flex-col gap-2 p-2">
-      <div className="flex items-center gap-1 rounded-md bg-muted/60 px-2 py-1.5">
+      <div className="flex flex-wrap items-center [&>[role=alert]]:basis-full gap-1 rounded-md bg-muted/60 px-2 py-1.5">
         <span className="shrink-0 text-[11px] text-muted-foreground">
           {t("panel.turn")}
         </span>
-        <code className="min-w-0 flex-1 truncate font-mono text-[11px]">{turnId}</code>
+        <code className="min-w-0 flex-1 truncate wrap-anywhere has-[~[role=alert]]:whitespace-normal font-mono text-[11px]">{turnId}</code>
         {/* The id is the whole troubleshooting story: `zwai trace <id>`. */}
         <CopyButton text={turnId} label={t("panel.copy")} />
       </div>

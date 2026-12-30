@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test"
 
 import { zipStore } from "../src/lib/documents/zip-store"
 import { previewAudioBytes } from "./fixtures/preview-audio"
-import { freshConversation, openConversationList, openFiles, openSidePanel, send, waitForIdle } from "./session"
+import { expectEditorText, freshConversation, openConversationList, openFiles, openSidePanel, send, waitForIdle } from "./session"
 import { restoreServerThemeAfterEach } from "./theme"
 
 // The Markdown preview case switches to dark through the app menu.
@@ -656,6 +656,56 @@ test("keeps short table labels readable beside long content and scrolls excess c
   expect(lastCell!.x + lastCell!.width).toBeLessThanOrEqual(scrollport!.x + scrollport!.width + 1)
 })
 
+test("a denied long path stays selectable without displacing the split file tree", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1120, height: 440 })
+  const path = ("/" + "a".repeat(99)).repeat(20)
+  await page.route("**/api/threads/*/files*", async route => {
+    if (route.request().method() !== "GET") return route.continue()
+    const response = await route.fetch()
+    const data = await response.json()
+    await route.fulfill({ response, json: { ...data, workspace: path } })
+  })
+  const { threadId, tree } = await workspace(page, info.title, "first.txt", Buffer.from("first"))
+  await upload(page, threadId, "second.txt", Buffer.from("second"))
+  await page.getByTestId("side-panel").getByRole("button", { name: "Refresh", exact: true }).click()
+  await expect(tree.getByText("second.txt")).toBeVisible()
+  await page.locator("[data-sidebar-toggle]").click()
+  await tree.getByText("first.txt").click()
+  const split = page.getByTestId("workbench-tree-pane")
+  await expect(split).toHaveCSS("width", "196px")
+  const copy = split.getByRole("button", { name: "Copy", exact: true })
+  const attempts: string[] = []
+  await page.exposeFunction("writePath", (text: string) => {
+    attempts.push(text)
+    if (attempts.length === 1) throw new Error("denied")
+  })
+  await page.evaluate(() => {
+    document.execCommand = () => false
+    const { writePath } = window as Window & { writePath?: (text: string) => Promise<void> }
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: writePath } })
+  })
+  await copy.press("Enter")
+  await expect(split.getByRole("alert")).toBeVisible()
+  const second = split.getByText("second.txt")
+  await expect(second).toBeInViewport({ ratio: 1 })
+  await expect(split.getByLabel("Filter files")).toBeInViewport({ ratio: 1 })
+  const source = split.getByRole("textbox", { name: "Text to copy" })
+  await page.keyboard.press("Tab")
+  await expect(source).toBeFocused()
+  await expect(source).toHaveValue(path)
+  expect(await source.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+  await page.keyboard.press("ControlOrMeta+a")
+  expect(await source.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(attempts[0])
+  await second.click()
+  await expect(page.getByTestId("file-workbench-pane")).toContainText("second.txt")
+  await copy.press("Space")
+  await expect(copy).toBeFocused()
+  await expect(copy).toHaveAttribute("title", "Copied")
+  await expect(source).toHaveCount(0)
+  await expect(split.getByRole("alert")).toHaveCount(0)
+  expect(attempts).toEqual([path, path])
+})
+
 test("opens multiple files in the right-panel workbench beside the composer, toggles split tree, cites @path, and expands full screen", async ({ page }, info) => {
   const { threadId, tree } = await workspace(page, info.title, "first.md", Buffer.from("# First document\n"))
   await upload(page, threadId, "second.ts", Buffer.from('export const answer = 42\n'), "text/plain")
@@ -671,7 +721,7 @@ test("opens multiple files in the right-panel workbench beside the composer, tog
   const composerInput = page.getByTestId("composer-input")
   await expect(composerInput).toBeVisible()
   await composerInput.fill("Reviewing side by side")
-  await expect(composerInput).toHaveValue("Reviewing side by side")
+  await expectEditorText(composerInput, "Reviewing side by side")
 
   // Toggle split tree closed and back open; verify first.md is pinned, then open second.ts as a second tab.
   await page.getByTestId("workbench-toggle-tree").click()
@@ -688,7 +738,7 @@ test("opens multiple files in the right-panel workbench beside the composer, tog
 
   // Cite @path appends the relative path to the composer while keeping the file open.
   await preview.getByRole("button", { name: "Cite @path in message", exact: true }).click()
-  await expect(composerInput).toHaveValue("Reviewing side by side @uploads/second.ts ")
+  await expectEditorText(composerInput, "Reviewing side by side @uploads/second.ts ")
   await expect(page.getByTestId("workbench-tab")).toHaveCount(2)
 
   // Expand to full-screen dialog and press Escape: focus returns inside the inline workbench
@@ -874,7 +924,7 @@ test("keeps the composer usable at the saved and dragged side panel limit", asyn
   const composer = page.getByTestId("composer-input")
   await composer.click()
   await composer.fill("Both sidebars can stay open")
-  await expect(composer).toHaveValue("Both sidebars can stay open")
+  await expectEditorText(composer, "Both sidebars can stay open")
 })
 
 for (const hideBy of ["switching to Agents", "closing the inspector"] as const) {

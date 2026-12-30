@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, reloadOpenConversation, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, reloadOpenConversation, waitForIdle } from "./session"
 
 test("a stopped planning request stays queued until planning resumes", async ({ page, request }) => {
   await freshConversation(page)
@@ -76,7 +76,7 @@ test("leaving planning while a message is in flight keeps the draft out of execu
   expect(refused.request().postDataJSON()).toMatchObject({ text, planning_only: true })
   expect(refused.status()).toBe(409)
   expect((await refused.json()).code).toBe("plan_changed")
-  await expect(input).toHaveValue(text)
+  await expectEditorText(input, text)
   await expect(input).toBeEnabled()
   await expect(page.getByText(/send status is unknown/i)).toHaveCount(0)
   await expect(page.getByText(/Planning ended before this message arrived/).first()).toBeVisible()
@@ -119,10 +119,10 @@ test("a planning send keeps the original mode while its attachment uploads", asy
   expect(refused.status()).toBe(409)
   expect((await refused.json()).code).toBe("plan_changed")
   await expect(composer(page)).toBeEnabled()
-  await expect(composer(page)).toHaveValue(text)
+  await expectEditorText(composer(page), text)
   await expect(page.getByTestId("composer-attachments")).toContainText(name)
   await reloadOpenConversation(page)
-  await expect(composer(page)).toHaveValue(text)
+  await expectEditorText(composer(page), text)
   await expect(composer(page)).toBeEnabled()
   await expect(page.getByTestId("composer-attachments")).toContainText(name)
   expect((await (await request.get(base + "/turns")).json()).turns ?? []).toHaveLength(0)

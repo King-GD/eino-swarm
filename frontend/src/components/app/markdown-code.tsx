@@ -60,11 +60,11 @@ export function MarkdownCodeBlock({
   const { node: _node, ...preProps } = props
   return (
     <CodeBlock data-testid="markdown-code">
-      <CodeBlockHeader data-find-ignore="">
+      <CodeBlockHeader data-find-ignore="" className="has-[[role=alert]]:flex-wrap">
         <CodeBlockTitle className="font-mono text-xs font-normal text-muted-foreground">
           {fence.lang}
         </CodeBlockTitle>
-        <CodeBlockActions>
+        <CodeBlockActions className="has-[[role=alert]]:contents [&>button]:ms-auto [&>[role=alert]]:basis-full">
           <MarkdownCopy text={fence.text} kind="code" />
         </CodeBlockActions>
       </CodeBlockHeader>

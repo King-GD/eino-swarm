@@ -296,7 +296,7 @@ export function FilesTab({
           </div>
         ) : null}
         {!project && fileView?.has_project && !isolated ? <p className="px-1 text-xs text-muted-foreground">{t("files.legacyShared")}</p> : null}
-        <div className="flex items-center gap-1">
+        <div className="flex has-[[role=alert]]:flex-wrap items-center gap-1 [&>[role=alert]]:basis-full">
           {!project ? <>
           <input
             ref={inputRef}
@@ -335,7 +335,7 @@ export function FilesTab({
               <FolderOpen />
             </Button>
           ) : null}
-          {workspace ? <CopyButton text={workspace} className="ml-auto" /> : null}
+          {workspace ? <CopyButton text={workspace} showTextOnFailure className="ml-auto" /> : null}
         </div>
         {files.length > 0 ? (
           <div className="relative">

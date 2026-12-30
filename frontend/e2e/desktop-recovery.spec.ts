@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { composer, freshConversation, openSavedConversation, reloadOpenConversation, statusBadge, waitForDraftSaved, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, openSavedConversation, reloadOpenConversation, statusBadge, waitForDraftSaved, waitForIdle } from "./session"
 
 test("conversation changes notify native location without a paint probe or draft contents", async ({ page }, info) => {
   await page.addInitScript(() => {
@@ -34,7 +34,7 @@ test("conversation changes notify native location without a paint probe or draft
   await expect.poll(async () => (await notices()).at(-1)?.thread).toBe(second)
   const beforeReturn = (await notices()).length
   await page.locator(`[data-testid="thread-row"][data-id="${first}"]`).getByTestId("row-label").click()
-  await expect(composer(page)).toHaveValue("A private draft stays with its selected conversation.")
+  await expectEditorText(composer(page), "A private draft stays with its selected conversation.")
   const returned = (await notices()).slice(beforeReturn)
   expect(returned.length).toBeGreaterThan(0)
   expect(returned.every((row) => row.thread === first && row.draft === `thread:${first}`)).toBe(true)
@@ -44,7 +44,7 @@ test("conversation changes notify native location without a paint probe or draft
   // without a sidebar click; this browser case does not accept native paint.
   await page.goto(`/?shell=desktop&recovery_thread=${encodeURIComponent(first)}&recovery_draft=${encodeURIComponent(`thread:${first}`)}`)
   await expect(selected).toHaveAttribute("data-id", first)
-  await expect(composer(page)).toHaveValue("A private draft stays with its selected conversation.")
+  await expectEditorText(composer(page), "A private draft stays with its selected conversation.")
   await expect.poll(async () => (await notices()).at(-1)?.thread).toBe(first)
   expect((await notices()).every((row) => !row.hasDetail && !row.hasContent)).toBe(true)
   await page.screenshot({ path: info.outputPath("explicit-location-recovery-with-retained-private-draft.png"), animations: "disabled" })

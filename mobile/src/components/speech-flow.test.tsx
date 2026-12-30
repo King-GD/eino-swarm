@@ -53,6 +53,24 @@ beforeEach(() => {
 afterEach(() => { act(() => setPhoneSpeechSource(undefined, null)); resolveText = undefined })
 
 describe("phone voice input and response actions", () => {
+  it("clears only the copy error when retrying the same response", async () => {
+    const text = "建议先统一按钮。"
+    const writeText = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    try {
+      render(<>{renderBlock({ id: "retry", kind: "answer", text })}</>)
+      const button = screen.getByRole("button", { name: "Copy response" })
+      fireEvent.click(button)
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not copy")
+      fireEvent.click(button)
+      expect(await screen.findByRole("button", { name: "Response copied" })).toBe(button)
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(writeText.mock.calls).toEqual([[text], [text]])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it.each(["```go\nprivateCode()\n```", "```mermaid\ngraph TD; A-->B\n```"])("keeps Copy but hides Read when a completed reply contains only excluded code", (text) => {
     const view = render(<>{renderBlock({ id: "only-code", kind: "answer", text })}</>)
     expect(screen.getByRole("button", { name: "Copy response" })).toBeVisible()

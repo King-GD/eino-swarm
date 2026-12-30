@@ -11,6 +11,7 @@
 
     --background: 0 0% 100%;
     --foreground: 240 10% 8%;
+    --interaction-foreground: var(--foreground);
     /* Answer body vs. emphasis. zwai keeps them equal, so its transcript
        reads exactly as before; the fofa palette separates them. */
     --content-foreground: 240 10% 8%;
@@ -235,6 +236,7 @@
     --content-foreground: 202 12% 36%;
     --link: 181 94% 26%;
     --accent-text: 181 94% 26%;
+    --interaction-foreground: var(--accent-text);
     --dropdown: 0 0% 100%;
     --tag: 204 20% 95%;
     --tips: 0 0% 0%;
@@ -326,7 +328,7 @@
     --button-quiet-ink: hsl(var(--secondary-foreground));
     --button-quiet-hover-bg: transparent;
     --button-hover-border: hsl(var(--primary));
-    --button-hover-ink: hsl(var(--accent-text));
+    --button-hover-ink: hsl(var(--interaction-foreground));
     --button-icon-hover-bg: transparent;
     --button-focus-ring: 1px;
     --button-focus-color: hsl(var(--accent-text) / 0.7);

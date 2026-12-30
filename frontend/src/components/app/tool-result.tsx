@@ -45,7 +45,7 @@ export function ToolResultBody({
       }`}
     >
       {command.trim() ? (
-        <div className="flex items-start gap-1">
+        <div className="flex flex-wrap items-start gap-1 [&>[role=alert]]:basis-full">
           <div className="min-w-0 flex-1"><ShellCommand command={command} /></div>
           <CopyButton text={command} aria-label={t("tool.copyCommand")} />
         </div>

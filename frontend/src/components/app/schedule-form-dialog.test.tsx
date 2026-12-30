@@ -54,6 +54,19 @@ describe("ScheduleFormDialog", () => {
     expect(onCreate).toHaveBeenCalledExactlyOnceWith({ kind: "standalone", prompt: "Check build health.", cron: "35 14 * * *" })
   })
 
+  it("dismisses the time picker before the task editor without losing the draft", async () => {
+    const close = vi.fn()
+    render(<ScheduleFormDialog open mode="create" onCreate={vi.fn()} onUpdate={vi.fn()} onOpenChange={close} />)
+    fireEvent.change(screen.getByLabelText("Task"), { target: { value: "Keep draft" } })
+    fireEvent.click(screen.getByTestId("schedule-time-trigger"))
+    fireEvent.keyDown(await screen.findByTestId("schedule-time-popover"), { key: "Escape" })
+    await waitFor(() => expect(screen.queryByTestId("schedule-time-popover")).toBeNull())
+    expect(close).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("Task")).toHaveValue("Keep draft")
+    fireEvent.keyDown(screen.getByLabelText("Task"), { key: "Escape" })
+    expect(close).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
   it("describes the cron clock in the engine timezone, with a fallback for older engines", () => {
     const browserLabel = localTimeZoneLabel("en")
     const zone = browserLabel === localTimeZoneLabel("en", "UTC") ? "America/New_York" : "UTC"

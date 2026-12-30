@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test"
 
-import { composer, freshConversation, openSavedConversation, selectConversation, send, statusBadge, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, openSavedConversation, selectConversation, send, statusBadge, waitForIdle } from "./session"
 import { pinTheme } from "./theme"
 
 test("asks follow-up questions about selected task text without feeding the task", async ({ page }) => {
@@ -261,4 +261,31 @@ test("keeps a waiting side chat after switching conversations and back", async (
   await expect(side.getByRole("log")).toContainText("Side chat: What is known so far?")
   await selectConversation(page, secondId)
   await expect(side).toHaveCount(0)
+})
+
+test("replaces the side quotation without changing either question", async ({ page }) => {
+  await freshConversation(page)
+  await send(page, "config/secret.key\n\n把签名逻辑移至服务端")
+  await waitForIdle(page)
+  await composer(page).fill("main draft")
+  const side = page.getByRole("complementary", { name: "Side chat" })
+  const input = side.getByRole("textbox", { name: "Side chat question" })
+  for (const text of ["config/secret.key", "把签名逻辑移至服务端"]) {
+    await page.getByTestId("user-message").first().getByText(text, {exact:true}).selectText()
+    await page.getByRole("menuitem", {name:"Ask in side chat"}).click()
+    await expect(input).toBeFocused()
+    await expect(side.getByTestId("side-chat-quote")).toHaveText(text)
+    if (text === "config/secret.key") await input.fill("side question")
+    await expect(input).toHaveValue("side question")
+    await expectEditorText(composer(page), "main draft")
+  }
+  const edge = (await side.getByRole("separator", { name: "Resize side chat" }).boundingBox())!
+  await page.mouse.move(edge.x + 1, edge.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(edge.x + 65, edge.y + 10, {steps:4})
+  await page.mouse.up()
+  await expect.poll(async () => Math.round((await side.boundingBox())!.width)).toBe(320)
+  const width = (await side.locator(".inline-quote-pill").boundingBox())!.width
+  expect(width).toBeLessThanOrEqual(195)
+  expect(await input.evaluate(el => parseFloat(getComputedStyle(el).textIndent))).toBeGreaterThan(width)
 })

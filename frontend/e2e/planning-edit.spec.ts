@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { freshConversation, readEarlierTranscript, reloadOpenConversation, send, waitForIdle } from "./session"
+import { expectEditorText, freshConversation, readEarlierTranscript, reloadOpenConversation, send, waitForIdle } from "./session"
 
 test("leaving planning while editing history preserves the timeline through a retry", async ({ page, request }) => {
   await freshConversation(page)
@@ -43,7 +43,7 @@ test("leaving planning while editing history preserves the timeline through a re
     expect((await refused.json()).code).toBe("plan_changed")
     expect(refused.request().postDataJSON()).toMatchObject({ text: edited, planning_only: true, from_event_seq: expect.any(Number) })
     await expect(page.getByText(/To resend an edit you started in planning/).first()).toBeVisible()
-    await expect(draft).toHaveValue(edited)
+    await expectEditorText(draft, edited)
     await expect(page.getByText(later, { exact: true })).toBeVisible()
   }
   await plan(true)

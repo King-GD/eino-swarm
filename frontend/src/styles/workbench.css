@@ -1,6 +1,6 @@
 :root {
   --wb-brand: hsl(var(--primary));
-  --wb-ink: hsl(var(--foreground));
+  --wb-ink: hsl(var(--interaction-foreground));
   --wb-seam: color-mix(in srgb, hsl(var(--foreground)) 13%, hsl(var(--card)));
   --wb-wash: color-mix(in srgb, var(--wb-brand) 8%, hsl(var(--card)));
   --wb-row: max(34px, var(--sidebar-row-height));
@@ -12,8 +12,7 @@
   --wb-paper: hsl(var(--card));
 }
 .dark { --wb-overlay-shadow: 0 8px 24px hsl(0 0% 0% / .32); }
-/* FOFA tints actions with its cyan; the other palettes stay neutral. */
-html[data-palette=fofa] { --wb-ink: hsl(var(--accent-text)); --wb-search-icon: hsl(var(--primary)); }
+html[data-palette=fofa] { --wb-search-icon: hsl(var(--primary)); }
 .wb-titlebar { background: var(--wb-paper); }
 .wb-titlebar [data-slot=titlebar-leading], [data-workspace-sidebar] {
   box-shadow: inset -1px 0 hsl(var(--foreground) / .065);
@@ -173,21 +172,21 @@ html[data-palette=fofa].dark [data-workspace-sidebar] {
   overflow: auto; background: var(--wb-paper);
 }
 [data-composer-stage]:has(.wb-welcome):has(.wb-home-earth):has(
-  [data-slot=composer-input]:not(:placeholder-shown),
+  [data-slot=composer-input]:not([data-empty=true]),
   [data-slot=composer-selection],
   [data-slot=composer-quotes]
 ) {
   grid-template-rows: minmax(calc(50% - 61.5px), min-content) auto minmax(16px, 1fr);
 }
 [data-composer-stage]:has(.wb-welcome):has(.wb-home-earth):has(
-  [data-slot=composer-input]:not(:placeholder-shown),
+  [data-slot=composer-input]:not([data-empty=true]),
   [data-slot=composer-selection],
   [data-slot=composer-quotes]
 ) .wb-ideas {
   display: none; opacity: 0; visibility: hidden; pointer-events: none;
 }
 [data-composer-stage]:has(.wb-welcome):has(.wb-home-earth):has(
-  [data-slot=composer-input]:not(:placeholder-shown),
+  [data-slot=composer-input]:not([data-empty=true]),
   [data-slot=composer-selection],
   [data-slot=composer-quotes]
 ) .wb-home-earth {

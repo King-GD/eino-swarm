@@ -71,11 +71,11 @@ for (const automatic of [false, true]) {
       await page.getByTestId("trace-log-toggle").click()
       await expect(page.getByTestId("trace-log")).toContainText("complete_goal")
       // Settings persist between browser contexts; the second case may
-      // already be in developer view. Close its menu through the overlay.
+      // already be in developer view. Dismiss its menu without changing view.
       await page.getByRole("button", { name: "App menu" }).click()
       const developerView = page.getByRole("menuitem", { name: "Switch to developer view", exact: true })
       if (await developerView.isVisible()) await developerView.click()
-      else await page.getByRole("button", { name: "Close menu", exact: true }).click()
+      else await page.keyboard.press("Escape")
       const refusal = page.getByTestId("transcript").getByRole("button", { name: /^complete_goal/ }).last()
       await refusal.click()
       await expect(page.getByTestId("transcript")).toContainText("goal_schedule_conflict")

@@ -1,6 +1,6 @@
 import { Loader2, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
+import { Sheet, SheetTitle } from "@/components/ui/sheet"
 
 import { FileDownload } from "@/components/file-download"
 import { ImageFilePreview } from "@/components/image-file-preview"
@@ -23,8 +23,6 @@ export function GeneratedImageResult({ status, code, media, load }: {
   const [retry, setRetry] = useState(0)
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined")
   const section = useRef<HTMLElement>(null)
-  const opener = useRef<HTMLButtonElement>(null)
-  const closeButton = useRef<HTMLButtonElement>(null)
   const ready = status === "completed" && Boolean(media)
   const mediaID = media?.id
   const mime = media?.mime
@@ -60,21 +58,7 @@ export function GeneratedImageResult({ status, code, media, load }: {
 
   useEffect(() => {
     if (!zoomed) return
-    closeButton.current?.focus()
-    function close() {
-      setZoomed(false)
-      return true
-    }
-    function key(event: KeyboardEvent) {
-      if (event.key === "Escape") { event.stopPropagation(); close() }
-    }
-    const unbind = installAndroidBack(close)
-    window.addEventListener("keydown", key)
-    return () => {
-      unbind()
-      window.removeEventListener("keydown", key)
-      opener.current?.focus()
-    }
+    return installAndroidBack(() => { setZoomed(false); return true })
   }, [zoomed])
 
   const name = media?.name || imageGenerationLabel("completed")
@@ -99,7 +83,7 @@ export function GeneratedImageResult({ status, code, media, load }: {
           <div className="relative grid w-full max-h-96 place-items-center overflow-hidden rounded-lg bg-muted/30"
             style={{ aspectRatio: `${media.width || 4} / ${media.height || 3}` }}>
             {file ? (
-              <button ref={opener} type="button"
+              <button type="button"
                 className="absolute inset-0 flex items-center justify-center focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 aria-label={imageGenerationLabel("preview")} onClick={() => setZoomed(true)}>
                 <img src={file.url} alt={imageGenerationLabel("completed")} width={media.width} height={media.height}
@@ -111,16 +95,17 @@ export function GeneratedImageResult({ status, code, media, load }: {
             )}
           </div>
           <div className="min-h-12">{file ? <FileDownload name={name} file={file} /> : null}</div>
-          {zoomed && file ? createPortal(
-            <div role="dialog" aria-modal="true" aria-label={name}
+          {zoomed && file ? (
+            <Sheet onClose={() => setZoomed(false)}
               className="fixed inset-0 z-50 flex flex-col bg-background px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]">
+              <SheetTitle className="sr-only">{name}</SheetTitle>
               <div className="flex shrink-0 justify-end">
-                <button ref={closeButton} type="button" className="rounded-md p-2 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("home.close")} onClick={() => setZoomed(false)}>
+                <button type="button" className="rounded-md p-2 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring" aria-label={t("home.close")} onClick={() => setZoomed(false)}>
                   <X aria-hidden="true" className="size-5" />
                 </button>
               </div>
               <ImageFilePreview src={file.url} name={name} />
-            </div>, document.body) : null}
+            </Sheet>) : null}
         </>
       )}
     </section>
