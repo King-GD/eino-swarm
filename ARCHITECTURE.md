@@ -3358,9 +3358,9 @@ loading the sheet, saving a project) is a toast portaled onto `document.body`
 (`frontend/src/components/app/toast-stack.tsx`, `.toast-layer` above dialog
 `z-50`) so the error is visible while the page is scrolled to the control.
 Those pages used to paint the error at the top of their own scrollport.
-User view renders the whole thought inline. Developer and Agents views keep
-a ten-line scroller with its own follow and top fade (`frontend/src/lib/thought-scroll.ts`).
-The **Thinking** label uses a static `Brain` icon and `MarqueeText`
+A live thought is a 10-line scrolling box (`frontend/src/lib/thought-scroll.ts`)
+that follows new tokens and fades at the top once earlier lines have left the
+viewport. The **Thinking** label uses a static `Brain` icon and `MarqueeText`
 shimmer (no spinner). Both user view and developer/Agents inspection surfaces
 stream live thoughts open and smoothly collapse them (`ThoughtCollapse` WAAPI
 grid-row + opacity transition; instant under `prefers-reduced-motion: reduce`)

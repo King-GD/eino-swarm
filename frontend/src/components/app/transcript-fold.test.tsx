@@ -208,7 +208,7 @@ describe("user transcript mode", () => {
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
     const thought = screen.getByTestId("thought-scroll")
     expect(thought).toHaveTextContent("first thought")
-    expect(thought).not.toHaveClass("thought-scroll")
+    expect(thought).toHaveClass("thought-scroll")
     expect(thought).toHaveClass("border-l-2", "border-border", "pl-3")
     expect(screen.getByTestId("transcript").querySelectorAll(".animate-spin")).toHaveLength(0)
 

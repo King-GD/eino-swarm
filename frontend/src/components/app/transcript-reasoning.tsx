@@ -22,9 +22,12 @@ export function Reasoning({ block, reveal, elapsed, inline, onRead }: {
   reveal?: boolean
   elapsed?: ReactNode
   inline?: boolean
-  onRead?: () => void
+  onRead?: (pendingGrowth: number) => void
 }) {
   const t = useT()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const onReadRef = useRef(onRead)
+  onReadRef.current = onRead
   const [choice, setChoice] = useState<boolean | null>(null)
   const [readingScrolled, setReadingScrolled] = useState(false)
   const [hovering, setHovering] = useState(false)
@@ -47,10 +50,13 @@ export function Reasoning({ block, reveal, elapsed, inline, onRead }: {
     }
   }
   useLayoutEffect(() => {
-    if (choice === true) onRead?.()
-  }, [choice, onRead])
+    if (choice !== true) return
+    const collapse = rootRef.current?.querySelector<HTMLElement>("[data-slot=thought-collapse]")
+    const contentHeight = collapse ? Math.max(collapse.scrollHeight, collapse.firstElementChild?.scrollHeight ?? 0) : 0
+    onReadRef.current?.(collapse ? Math.max(0, contentHeight - collapse.offsetHeight) : 0)
+  }, [choice])
   return (
-    <div className="min-w-0">
+    <div ref={rootRef} className="min-w-0">
       <Disclosure
         open={expanded}
         onOpenChange={handleToggle}
@@ -77,21 +83,12 @@ export function Reasoning({ block, reveal, elapsed, inline, onRead }: {
           onPointerEnter={() => { if (streaming) setHovering(true) }}
           onPointerLeave={() => setHovering(false)}
         >
-          {inline ? (
-            <div
-              data-testid="thought-scroll"
-              role="region"
-              aria-label={streaming ? t("transcript.thinking") : t("transcript.thought")}
-              className="border-l-2 border-border pl-3"
-            >
-              <p className="stream-text text-[13px] leading-6 text-muted-foreground">{block.text}</p>
-            </div>
-          ) : <ThoughtBody
+          <ThoughtBody
             text={block.text}
             streaming={streaming}
             open={expanded}
             onReadingScrollChange={setReadingScrolled}
-          />}
+          />
         </div>
       </ThoughtCollapse>
     </div>

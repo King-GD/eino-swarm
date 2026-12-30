@@ -8,10 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
-- In the default conversation view, live thoughts render inline without an
-  inner scroller and collapse cleanly, the transcript follows smoothly while
-  keeping long-answer openings readable and respecting manual reading, and
-  FOFA One light mode restores the neutral light-gray user message bubble.
+- In the default conversation view, live thoughts keep their ten-line scrolling
+  window and collapse cleanly, the transcript follows smoothly while keeping
+  long-answer openings readable and respecting manual reading, and FOFA One
+  light mode restores the neutral light-gray user message bubble.
 
 - Web icon buttons default to a minimum 24 px target. Phone buttons and
   single-line inputs default to 44 px at the standard text scale. Disabled

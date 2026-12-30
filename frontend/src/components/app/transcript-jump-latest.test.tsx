@@ -8,8 +8,10 @@ import {
   answer,
   goalView,
   longAnswerView,
+  mockAssistantRects,
   paint,
   resetScrollApp,
+  setScrollBox,
   transcript,
 } from "./transcript-follow-test-helpers"
 
@@ -605,6 +607,162 @@ describe("Transcript returning to the live edge", () => {
       await paint()
       expect(root.scrollTop).toBeGreaterThanOrEqual(2000)
       expect(screen.queryByTestId("jump-to-latest")).not.toBeInTheDocument()
+    },
+  )
+
+  it.each(["scroll-down-past", "scroll-up-to-older"] as const)(
+    "preserves a held live process above the viewport while reading its answer and releases only when it is below (%s)",
+    async (mode) => {
+      let procTop = 50
+      let procBottom = 650
+      let state = reduceEvents(emptyTranscript(), [
+        { thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", seq: 1, kind: "user_message", text: "Prompt", created_at: "2026-12-30T00:00:01Z" },
+        { thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", seq: 0, kind: "reasoning_delta", text: "Long thinking", created_at: "2026-12-30T00:00:02Z" },
+      ])
+      const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      const root = screen.getByTestId("transcript")
+      setScrollBox(root, { clientHeight: 400, scrollHeight: 1600 })
+      const emptyRect = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+      const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this === root) return { top: 0, bottom: 400, left: 0, right: 800, width: 800, height: 400, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+        if (this.dataset.slot === "process-rows" && this.closest("[data-live=true]")) {
+          return { top: procTop, bottom: procBottom, left: 0, right: 800, width: 800, height: procBottom - procTop, x: 0, y: procTop, toJSON: () => ({}) } as DOMRect
+        }
+        return emptyRect
+      })
+      const push = (events: Array<Record<string, unknown>>) => {
+        state = reduceEvents(state, events.map((ev) => ({
+          thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", created_at: "2026-12-30T00:00:05Z", ...ev,
+        })) as Parameters<typeof reduceEvents>[1])
+        view.rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      }
+      try {
+        await paint()
+        fireEvent.wheel(root, { deltaY: -120 })
+        root.scrollTop = 420
+        fireEvent.scroll(root)
+        await paint()
+
+        setScrollBox(root, { scrollHeight: 3600 })
+        push([
+          { seq: 2, kind: "reasoning", text: "Long thinking" },
+          { seq: 0, kind: "delta", message_id: "m1", text: "Long streaming answer" },
+        ])
+        await paint()
+
+        if (mode === "scroll-down-past") {
+          procTop = -700
+          procBottom = -100
+          root.scrollTop = 1220
+          fireEvent.scroll(root)
+          await paint()
+          expect(screen.getByTestId("thought-scroll")).toBeVisible()
+          push([{ seq: 0, kind: "delta", message_id: "m1", text: "Long streaming answer\nmore" }])
+          await paint()
+          expect(screen.getByTestId("thought-scroll")).toBeVisible()
+          push([
+            { seq: 3, kind: "agent_message", message_id: "m1", text: "Long streaming answer\nmore" },
+            { seq: 4, kind: "done", text: "Long streaming answer\nmore" },
+          ])
+          await paint()
+          expect(screen.getByTestId("thought-scroll")).toBeVisible()
+          fireEvent.click(screen.getByTestId("jump-to-latest"))
+          await waitFor(() => expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false"))
+        } else {
+          procTop = 900
+          procBottom = 1500
+          root.scrollTop = 0
+          fireEvent.scroll(root)
+          await paint()
+          push([
+            { seq: 3, kind: "agent_message", message_id: "m1", text: "Long streaming answer" },
+            { seq: 4, kind: "done", text: "Long streaming answer" },
+          ])
+          await paint()
+          expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+          expect(screen.queryByTestId("thought-scroll")).toBeNull()
+        }
+      } finally {
+        rectSpy.mockRestore()
+      }
+    },
+  )
+
+  it.each(["wheel-same", "button-same", "wheel-new-answer", "autofollow-same", "wheel-during-short"] as const)(
+    "handles explicit bottom return during a trailing tool by answer identity (%s)",
+    async (mode) => {
+      let m1Height = mode === "wheel-during-short" ? 120 : 1200
+      let state = reduceEvents(emptyTranscript(), [
+        { thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", seq: 1, kind: "user_message", text: "Run check", created_at: "2026-12-30T00:00:01Z" },
+      ])
+      const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      const root = screen.getByTestId("transcript")
+      setScrollBox(root, { clientHeight: 400, scrollHeight: 2400 })
+      mockAssistantRects(root, (el) => {
+        if (el.textContent?.includes("Answer two")) return { top: 1500, height: 1200 }
+        return { top: 600, height: m1Height }
+      })
+      const push = (events: Array<Record<string, unknown>>) => {
+        state = reduceEvents(state, events.map((ev) => ({
+          thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", created_at: "2026-12-30T00:00:05Z", ...ev,
+        })) as Parameters<typeof reduceEvents>[1])
+        view.rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      }
+      await paint()
+      push([
+        { seq: 2, kind: "agent_message", message_id: "m1", text: "Answer one" },
+        { seq: 3, kind: "tool_call", call_id: "tc1", tool: "read_file", text: '{"path":"a.txt"}' },
+      ])
+      await paint()
+
+      if (mode !== "autofollow-same") {
+        fireEvent.wheel(root, { deltaY: -120 })
+        root.scrollTop = 1600
+        fireEvent.scroll(root)
+        await paint()
+        push([{ seq: 4, kind: "tool_result", call_id: "tc1", tool: "read_file", text: "ok" }])
+        await paint()
+        if (mode === "button-same") {
+          fireEvent.click(screen.getByTestId("jump-to-latest"))
+        } else {
+          root.scrollTop = 2000
+          fireEvent.scroll(root)
+        }
+        await waitFor(() => expect(root.scrollTop).toBeGreaterThanOrEqual(2000))
+      } else {
+        push([{ seq: 4, kind: "tool_result", call_id: "tc1", tool: "read_file", text: "ok" }])
+        await paint()
+      }
+
+      if (mode === "wheel-new-answer") {
+        setScrollBox(root, { scrollHeight: 3400 })
+        push([
+          { seq: 5, kind: "agent_message", message_id: "m2", text: "Answer two" },
+          { seq: 6, kind: "done", text: "Answer two" },
+        ])
+        await paint()
+        expect(root.scrollTop).toBe(1500)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      } else if (mode === "wheel-during-short") {
+        m1Height = 1200
+        push([
+          { seq: 5, kind: "agent_message", message_id: "m1", text: "Answer one expanded" },
+          { seq: 6, kind: "done", text: "Answer one expanded" },
+        ])
+        await paint()
+        expect(root.scrollTop).toBe(600)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      } else if (mode === "autofollow-same") {
+        push([{ seq: 5, kind: "done", text: "Answer one" }])
+        await paint()
+        expect(root.scrollTop).toBe(600)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      } else {
+        push([{ seq: 5, kind: "done", text: "Answer one" }])
+        await paint()
+        expect(root.scrollTop).toBeGreaterThanOrEqual(2000)
+        expect(screen.queryByTestId("jump-to-latest")).toBeNull()
+      }
     },
   )
 })

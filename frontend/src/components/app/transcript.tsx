@@ -109,6 +109,23 @@ function visibleGrowthState(blocks: Block[]): { count: number; key: string } {
   return { count, key: `${count}:${chars}:${active}:${last}` }
 }
 
+function liveProcessPosition(el: HTMLElement): "in" | "above" | "below" | undefined {
+  const view = el.getBoundingClientRect()
+  if (view.height <= 0) return undefined
+  const rows = el.querySelectorAll<HTMLElement>("[data-live=true] [data-slot=process-rows]")
+  if (rows.length === 0) return "below"
+  let measured = false
+  let above = false
+  for (const row of Array.from(rows)) {
+    const rect = row.getBoundingClientRect()
+    if (rect.height <= 0) continue
+    measured = true
+    if (rect.bottom > view.top && rect.top < view.bottom) return "in"
+    if (rect.bottom <= view.top) above = true
+  }
+  return measured ? (above ? "above" : "below") : undefined
+}
+
 function rewindHidesEdit(cut: TranscriptState["rewindCut"], seq: number): boolean {
   return Boolean(cut && seq >= cut.from && seq <= cut.through)
 }
@@ -244,7 +261,23 @@ export function Transcript({
   const answerStreaming = Boolean(
     answerId && latestItems?.some((item) => item.type === "block" && item.block.id === answerId && item.block.streaming),
   )
-  const { showJump, jumpToLatest, unpin, pinned } = useTranscriptFollow({
+  const [heldTurns, setHeldTurns] = useState<string[]>([])
+  const holdTurn = useCallback((id: string) => {
+    setHeldTurns((prev) => prev.includes(id) ? prev : [...prev, id])
+  }, [])
+  const releaseTurn = useCallback((id: string) => {
+    setHeldTurns((prev) => prev.includes(id) ? prev.filter((item) => item !== id) : prev)
+  }, [])
+  const liveTurnRef = useRef(liveTurn)
+  liveTurnRef.current = liveTurn
+  const onUserScroll = useCallback((el: HTMLElement, { atBottom, fromPinned }: { atBottom: boolean; fromPinned: boolean }) => {
+    const currentLive = liveTurnRef.current
+    if (atBottom || !currentLive) return
+    const pos = liveProcessPosition(el)
+    if (pos === "in" || (fromPinned && pos === undefined)) holdTurn(currentLive)
+    else if (pos === "below") releaseTurn(currentLive)
+  }, [holdTurn, releaseTurn])
+  const { showJump, jumpToLatest, unpin, pinned, markProgrammaticScroll } = useTranscriptFollow({
     scrollerRef,
     loaded,
     threadId,
@@ -253,36 +286,45 @@ export function Transcript({
     turnId: latest?.turnId,
     smooth: collapseProcess,
     answerId: collapseProcess ? answerId : undefined,
+    latestAnswerId: collapseProcess ? latestAnswer : undefined,
     answerStreaming: collapseProcess ? answerStreaming : undefined,
+    onUserScroll,
   })
-  const chromeUnpin = useRef(false)
-  const unpinChrome = useCallback(() => {
-    chromeUnpin.current = true
-    unpin()
-  }, [unpin])
-  const unpinIfScrollable = useCallback(() => {
+  const releaseLiveIfBelow = useCallback(() => {
     const el = scrollerRef.current
-    if (el && el.scrollHeight > el.clientHeight) unpin()
-  }, [unpin])
-  const heldTurns = useRef(new Set<string>())
-  const lastPinned = useRef(pinned)
+    const currentLive = liveTurnRef.current
+    if (el && currentLive && liveProcessPosition(el) === "below") releaseTurn(currentLive)
+  }, [releaseTurn])
+  const onNavScroll = useCallback((before: number, smoothTarget?: number) => {
+    markProgrammaticScroll(before, smoothTarget, releaseLiveIfBelow)
+  }, [markProgrammaticScroll, releaseLiveIfBelow])
+  const onReadAnswer = useCallback((scroll: () => void) => {
+    const before = scrollerRef.current?.scrollTop ?? 0
+    unpin()
+    scroll()
+    onNavScroll(before)
+  }, [onNavScroll, unpin])
+  const onReadThought = useCallback((turnId: string, pendingGrowth = 0) => {
+    const el = scrollerRef.current
+    if (!el) return
+    const style = getComputedStyle(el)
+    const pad = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+    const inner = el.firstElementChild as HTMLElement | null
+    const contentHeight = inner && inner.offsetHeight > 0 ? inner.offsetHeight + pad : el.scrollHeight
+    if (el.scrollHeight <= el.clientHeight && contentHeight + pendingGrowth <= el.clientHeight) return
+    unpin()
+    if (liveTurnRef.current === turnId) holdTurn(turnId)
+  }, [holdTurn, unpin])
   const lastLiveTurn = useRef(liveTurn)
-  // Only hold a turn that was already live when the reader scrolled or expanded
-  // a live thought off the live edge; Find/TurnNav/historical fold opens or a
-  // turn resuming after unpin (e.g. failure_continued) must collapse on done.
-  if (pinned) {
-    heldTurns.current.clear()
-    chromeUnpin.current = false
-  } else if (lastPinned.current && liveTurn && !chromeUnpin.current) {
-    heldTurns.current.add(liveTurn)
-  } else if (liveTurn && lastLiveTurn.current !== liveTurn) {
-    heldTurns.current.delete(liveTurn)
-  }
+  const isTurnHeld = (id: string) => !pinned && heldTurns.includes(id)
   useLayoutEffect(() => {
-    lastPinned.current = pinned
+    if (pinned) {
+      setHeldTurns((prev) => prev.length ? [] : prev)
+    } else if (liveTurn && lastLiveTurn.current !== liveTurn) {
+      releaseTurn(liveTurn)
+    }
     lastLiveTurn.current = liveTurn
-    chromeUnpin.current = false
-  }, [pinned, liveTurn])
+  }, [pinned, liveTurn, releaseTurn])
   const historyHasMore = useApp((s) => s.historyHasMore)
   const historyLoading = useApp((s) => s.historyLoading)
   const loadOlder = useApp((s) => s.loadOlder)
@@ -297,6 +339,7 @@ export function Transcript({
     pinned,
     growthKey,
     loadOlder,
+    onLayoutScroll: markProgrammaticScroll,
   })
   // After useHistoryWindow so a prepend restore cannot undo the jump.
   // blockCount + loading, not lastText: a live token must not keep
@@ -306,7 +349,8 @@ export function Transcript({
     pinned,
     growthKey: `${blockCount}:${historyLoading}`,
     threadId,
-    unpin: unpinChrome,
+    unpin,
+    onProgrammaticScroll: onNavScroll,
     loadUntilTurn,
     startId: navItems[0]?.id,
   })
@@ -315,7 +359,16 @@ export function Transcript({
     continueFailed: async (turnId) => (await onContinueFailed?.(turnId)) !== false,
   })
 
-  useTranscriptFind({ scrollerRef, loaded, threadId, query: findQuery, index: findIndex, onCount: onFindCount, unpin: unpinChrome })
+  useTranscriptFind({
+    scrollerRef,
+    loaded,
+    threadId,
+    query: findQuery,
+    index: findIndex,
+    onCount: onFindCount,
+    unpin,
+    onProgrammaticScroll: onNavScroll,
+  })
 
   if (!loaded) {
     return (
@@ -343,7 +396,6 @@ export function Transcript({
           navItems.length >= TURN_NAV_MIN && "wb-turn-rail",
         )}
       >
-        <ReadingTranscript.Provider value={!pinned}>
         <div className="content-column flex min-w-0 flex-col gap-1">
           {historyHasMore ? (
             <div ref={sentinelRef} data-testid="history-sentinel" className="h-4" />
@@ -367,15 +419,16 @@ export function Transcript({
             // Continuing a failed turn keeps its ID. Each new terminal event
             // starts collapsed even if the reader inspected the earlier failure.
             const choice = JSON.stringify([threadId, turnId, live ? "live" : turn?.completedSeq || turn?.endedAt])
+            const turnReading = !pinned && (managed ? isTurnHeld(turnId) : true)
             const shared = managed ? {
               items: split?.items,
               standaloneActivity: i === liveAt,
-              reading: !pinned && processOpen[choice] === undefined && heldTurns.current.has(turnId),
+              reading: turnReading && processOpen[choice] === undefined,
               open: processOpen[choice] ?? live,
               setOpen: (open: boolean) => {
                 // Opening is a reading gesture. Release the live edge before
                 // the rows mount, including historical details that load later.
-                if (open) unpinChrome()
+                if (open) unpin()
                 setProcessOpen((choices) => ({ ...choices, [choice]: open }))
               },
             } : undefined
@@ -385,8 +438,8 @@ export function Transcript({
               ? `${turnId}:${turnBlocks[0].id}` : turnId
             renderedTurns.add(turnId)
             return (
+              <ReadingTranscript.Provider key={sliceKey} value={turnReading}>
               <GoalSessionTurn
-                key={sliceKey}
                 blocks={turnBlocks}
                 turn={turn}
                 live={live}
@@ -404,8 +457,8 @@ export function Transcript({
                     collapseProcess={collapseProcess}
                     threadId={threadId}
                     reveal={revealHistory || revealIds.has(b.id)}
-                    onReadAnswer={unpinChrome}
-                    onReadThought={unpinIfScrollable}
+                    onReadAnswer={onReadAnswer}
+                    onReadThought={(pendingGrowth) => onReadThought(turnId, pendingGrowth)}
                     finalAnswer={b.id === finalAnswerId}
                     completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
@@ -422,6 +475,7 @@ export function Transcript({
                 )}
                 revealIds={revealIds}
               />
+              </ReadingTranscript.Provider>
             )
           })}
           {liveAt < 0 && activity && <Heartbeat {...activity} />}
@@ -435,7 +489,6 @@ export function Transcript({
           />
           <div ref={endRef} className="h-4" />
         </div>
-        </ReadingTranscript.Provider>
       </div>
       {showJump ? (
         <Button
@@ -486,8 +539,8 @@ const BlockView = memo(function TranscriptBlockView({
   finalAnswer?: boolean
   completion?: ReactNode
   elapsed?: ReactNode
-  onReadAnswer: () => void
-  onReadThought?: () => void
+  onReadAnswer: (scroll: () => void) => void
+  onReadThought?: (pendingGrowth: number) => void
   collapseProcess?: boolean
   onSelectAgent: (id: string) => void
   onResendUser?: (text: string, seq: number, removeImageIds?: string[]) => void
@@ -534,7 +587,7 @@ const BlockView = memo(function TranscriptBlockView({
       )
 
     case "reasoning":
-      return <Reasoning elapsed={elapsed} block={block} reveal={reveal} inline={collapseProcess} onRead={onReadThought ?? onReadAnswer} />
+      return <Reasoning elapsed={elapsed} block={block} reveal={reveal} inline={collapseProcess} onRead={onReadThought} />
 
     case "answer":
       return <Answer block={block} threadId={threadId} showClock={showClock}
@@ -632,7 +685,7 @@ const BlockView = memo(function TranscriptBlockView({
 })
 
 function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAnswer }: {
-  block: Block; threadId?: string; showClock?: boolean; finalAnswer?: boolean; completion?: ReactNode; onReadAnswer: () => void
+  block: Block; threadId?: string; showClock?: boolean; finalAnswer?: boolean; completion?: ReactNode; onReadAnswer: (scroll: () => void) => void
 }) {
   const t = useT()
   const answerRef = useRef<HTMLDivElement>(null)
@@ -668,9 +721,10 @@ function Answer({ block, threadId, showClock, finalAnswer, completion, onReadAns
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button type="button" variant="ghost" size="icon-2xs" aria-label={t("transcript.answerStart")} title={t("transcript.answerStart")} className="text-muted-foreground" onClick={() => {
-                    onReadAnswer()
-                    answerRef.current?.focus({ preventScroll: true })
-                    answerRef.current?.scrollIntoView({ block: "start" })
+                    onReadAnswer(() => {
+                      answerRef.current?.focus({ preventScroll: true })
+                      answerRef.current?.scrollIntoView({ block: "start" })
+                    })
                   }}>
                     <ArrowUpToLine aria-hidden />
                   </Button>

@@ -134,7 +134,9 @@ export function useTranscriptFollow({
   turnId,
   smooth = false,
   answerId,
+  latestAnswerId,
   answerStreaming = false,
+  onUserScroll,
 }: {
   scrollerRef: RefObject<HTMLDivElement | null>
   loaded: boolean
@@ -144,19 +146,26 @@ export function useTranscriptFollow({
   turnId?: string
   smooth?: boolean
   answerId?: string
+  latestAnswerId?: string
   answerStreaming?: boolean
+  onUserScroll?: (el: HTMLElement, state: { atBottom: boolean; fromPinned: boolean }) => void
 }) {
   const [follow, setFollow] = useState(INITIAL_FOLLOW)
   const followRef = useRef(follow)
   const writtenTop = useRef<number | undefined>(undefined)
+  const smoothScroll = useRef<{ start: number; target: number; onLand?: () => void } | undefined>(undefined)
   const userActing = useRef(false)
   const gestureTop = useRef<number | undefined>(undefined)
   const missedFollow = useRef(false)
   const answer = useRef<HTMLElement | null>(null)
   const answerIdRef = useRef(answerId)
   answerIdRef.current = answerId
+  const latestAnswerIdRef = useRef(latestAnswerId ?? answerId)
+  latestAnswerIdRef.current = latestAnswerId ?? answerId
   const answerStreamingRef = useRef(answerStreaming)
   answerStreamingRef.current = answerStreaming
+  const onUserScrollRef = useRef(onUserScroll)
+  onUserScrollRef.current = onUserScroll
   // Answers ineligible to start a fresh opening-anchor: either already settled
   // when the thread opened, or explicitly skipped by returning to the bottom.
   const settledAnswer = useRef<string | undefined>(undefined)
@@ -164,6 +173,7 @@ export function useTranscriptFollow({
   const resumeRaf = useRef(0)
   const openingRaf = useRef(0)
   const openingRef = useRef(true)
+  const seenTurn = useRef<string | undefined>(undefined)
   const seenUser = useRef<string | undefined>(undefined)
 
   const dispatchFollow = useCallback((event: FollowEvent) => {
@@ -189,7 +199,7 @@ export function useTranscriptFollow({
   const scrollToLatest = useCallback(() => {
     const el = scrollerRef.current
     if (!el || followRef.current.mode === "read") return
-    if (userActing.current) {
+    if (userActing.current || resumeRaf.current) {
       missedFollow.current = true
       return
     }
@@ -201,7 +211,7 @@ export function useTranscriptFollow({
     const finish = () => {
       write(el.scrollHeight)
       if (followRef.current.mode === "return") {
-        const currentAnswerId = answerIdRef.current
+        const currentAnswerId = answerIdRef.current ?? latestAnswerIdRef.current
         const skip = Boolean(currentAnswerId && settledAnswer.current === currentAnswerId)
         dispatchFollow({ type: "arrive", latest: skip })
         return
@@ -212,6 +222,10 @@ export function useTranscriptFollow({
     if (start?.isConnected) {
       const { topPadding, answerTop, overflows } = answerMetrics(el, start)
       if (overflows) {
+        if (followRef.current.mode === "follow" && followRef.current.target === "opening" &&
+          writtenTop.current !== undefined && el.scrollTop !== writtenTop.current) {
+          return
+        }
         stop()
         write(Math.max(0, answerTop - topPadding))
         if (followRef.current.mode === "return") {
@@ -256,25 +270,40 @@ export function useTranscriptFollow({
     followRaf.current = window.requestAnimationFrame(tick)
   }, [dispatchFollow, scrollerRef, smooth, stop])
 
+  const clearSmooth = useCallback(() => {
+    smoothScroll.current = undefined
+  }, [])
+
+  const markProgrammaticScroll = useCallback((before: number, smoothTarget?: number, onLand?: () => void) => {
+    const el = scrollerRef.current
+    if (!el) return
+    clearSmooth()
+    // Record only actual landed displacement so a no-op write never masks
+    // an already-queued user scroll.
+    if (el.scrollTop !== before) {
+      writtenTop.current = el.scrollTop
+      onLand?.()
+      return
+    }
+    if (smoothTarget !== undefined && Math.abs(smoothTarget - before) > 1) {
+      smoothScroll.current = { start: before, target: smoothTarget, onLand }
+      return
+    }
+    onLand?.()
+  }, [clearSmooth, scrollerRef])
+
   const unpin = useCallback(() => {
     stop()
-    // Keep the last programmatic scrollTop so an already-queued scroll echo
-    // from an in-flight followRaf write cannot re-pin the transcript.
-    writtenTop.current = scrollerRef.current?.scrollTop
+    clearSmooth()
+    gestureTop.current = undefined
     missedFollow.current = false
     answer.current = null
     settledAnswer.current = undefined
     dispatchFollow({ type: "user-up" })
-  }, [dispatchFollow, scrollerRef, stop])
-
-  useLayoutEffect(() => {
-    if (follow.mode === "read" && scrollerRef.current) {
-      writtenTop.current = scrollerRef.current.scrollTop
-    }
-  }, [follow.mode, scrollerRef])
+  }, [clearSmooth, dispatchFollow, stop])
 
   const markSkippedIfOverflowing = useCallback((el: HTMLElement | null): boolean => {
-    const currentAnswerId = answerIdRef.current
+    const currentAnswerId = answerIdRef.current ?? latestAnswerIdRef.current
     const fromOpening = followRef.current.mode === "follow" && followRef.current.target === "opening"
     const row = el ? findAnswerRow(el, currentAnswerId) : null
     const skip = fromOpening || Boolean(el && row && answerMetrics(el, row).overflows)
@@ -284,24 +313,27 @@ export function useTranscriptFollow({
 
   const jumpToLatest = useCallback(() => {
     cancelResume()
+    clearSmooth()
     missedFollow.current = false
     answer.current = null
     markSkippedIfOverflowing(scrollerRef.current)
     dispatchFollow({ type: "jump" })
     scrollToLatest()
-  }, [cancelResume, dispatchFollow, markSkippedIfOverflowing, scrollerRef, scrollToLatest])
+  }, [cancelResume, clearSmooth, dispatchFollow, markSkippedIfOverflowing, scrollerRef, scrollToLatest])
 
   useLayoutEffect(() => {
     stop()
+    clearSmooth()
     dispatchFollow({ type: "reset" })
     openingRef.current = true
+    seenTurn.current = undefined
     seenUser.current = undefined
     answer.current = null
     settledAnswer.current = undefined
     writtenTop.current = undefined
     gestureTop.current = undefined
     missedFollow.current = false
-  }, [threadId, dispatchFollow, stop])
+  }, [threadId, clearSmooth, dispatchFollow, stop])
 
   useLayoutEffect(() => {
     const onQuote = () => unpin()
@@ -310,14 +342,19 @@ export function useTranscriptFollow({
   }, [unpin])
 
   useLayoutEffect(() => {
+    const prevTurn = seenTurn.current
+    const prevUser = seenUser.current
+    const turnChanged = prevTurn !== undefined && turnId !== undefined && prevTurn !== turnId
+    const userChanged = Boolean(lastUserId) && prevUser !== lastUserId
+    const newSend = userChanged && (prevUser !== undefined || turnChanged)
+    if (turnId !== undefined) seenTurn.current = turnId
+    if (lastUserId !== undefined) seenUser.current = lastUserId
+    if (!turnChanged && !newSend) return
     // A continuation starts a new turn without a send. Release the previous
     // live-edge override, but only an actual send re-pins a reader in history.
     settledAnswer.current = undefined
     dispatchFollow({ type: "turn" })
-    if (seenUser.current === lastUserId) return
-    const first = seenUser.current === undefined
-    seenUser.current = lastUserId
-    if (!lastUserId || first) return
+    if (!newSend) return
     answer.current = null
     if (scrollerRef.current) writtenTop.current = scrollerRef.current.scrollTop
     dispatchFollow({ type: "reset" })
@@ -327,50 +364,8 @@ export function useTranscriptFollow({
     const el = scrollerRef.current
     if (!el) return
     openingRef.current = true
-    const onScroll = () => {
-      // A freshly mounted overflow box fires scroll at 0 when it first
-      // lays out. Treating that as the reader leaving pins the history
-      // at the top and never offers Jump to latest — no unread landed.
-      if (openingRef.current || writtenTop.current === el.scrollTop) return
-      // Shrinking content clamps the viewport upwards. Moving down to
-      // exactly the same boundary is a reader returning to the live edge.
-      const upward = el.scrollTop < (writtenTop.current ?? 0)
-      if (upward && isClampedAtBottom(el)) {
-        writtenTop.current = el.scrollTop
-        gestureTop.current = el.scrollTop
-        return
-      }
-      stop()
-      missedFollow.current = false
-      answer.current = null
-      writtenTop.current = el.scrollTop
-      const atBottom = isFollowBottom(el.scrollHeight, el.scrollTop, el.clientHeight, upward ? 1 : FOLLOW_BOTTOM_PX)
-      if (atBottom) {
-        dispatchFollow({ type: "user-scroll", atBottom: true, latest: markSkippedIfOverflowing(el) })
-        return
-      }
-      settledAnswer.current = undefined
-      dispatchFollow({ type: "user-scroll", atBottom: false })
-    }
-    const onWheel = (e: WheelEvent) => {
-      if (e.deltaY >= 0) return
-      if (eventIsFromNestedScroller(e.target, el)) return
-      unpin()
-    }
-    const beginUser = () => {
-      cancelResume()
-      if (!userActing.current) gestureTop.current = el.scrollTop
-      userActing.current = true
-    }
-    const endUser = () => {
-      if (!userActing.current) return
-      userActing.current = false
-      if (!missedFollow.current || followRef.current.mode === "read") {
-        gestureTop.current = undefined
-        return
-      }
-      // Defer one frame so click (reading toggle/selection) and queued scroll
-      // events from the same gesture run before replaying a missed follow.
+    const deferFollow = () => {
+      if (gestureTop.current === undefined) gestureTop.current = writtenTop.current ?? el.scrollTop
       cancelResume()
       resumeRaf.current = window.requestAnimationFrame(() => {
         resumeRaf.current = 0
@@ -392,6 +387,88 @@ export function useTranscriptFollow({
         scrollToLatest()
       })
     }
+    const onScroll = () => {
+      // A freshly mounted overflow box fires scroll at 0 when it first
+      // lays out. Treating that as the reader leaving pins the history
+      // at the top and never offers Jump to latest — no unread landed.
+      if (openingRef.current || writtenTop.current === el.scrollTop) return
+      const smoothNav = smoothScroll.current
+      if (smoothNav && !userActing.current) {
+        const lo = Math.min(smoothNav.start, smoothNav.target) - 1
+        const hi = Math.max(smoothNav.start, smoothNav.target) + 1
+        if (el.scrollTop >= lo && el.scrollTop <= hi) {
+          writtenTop.current = el.scrollTop
+          if (Math.abs(el.scrollTop - smoothNav.target) <= 1) {
+            smoothScroll.current = undefined
+            smoothNav.onLand?.()
+          }
+          return
+        }
+        smoothScroll.current = undefined
+      }
+      // Shrinking content clamps the viewport upwards. Moving down to
+      // exactly the same boundary is a reader returning to the live edge.
+      const upward = el.scrollTop < (writtenTop.current ?? 0)
+      if (upward && isClampedAtBottom(el)) {
+        writtenTop.current = el.scrollTop
+        gestureTop.current = el.scrollTop
+        return
+      }
+      const wasPinned = followRef.current.mode !== "read"
+      stop()
+      gestureTop.current = undefined
+      missedFollow.current = false
+      answer.current = null
+      writtenTop.current = el.scrollTop
+      const atBottom = isFollowBottom(el.scrollHeight, el.scrollTop, el.clientHeight, upward ? 1 : FOLLOW_BOTTOM_PX)
+      if (atBottom) {
+        dispatchFollow({ type: "user-scroll", atBottom: true, latest: markSkippedIfOverflowing(el) })
+        onUserScrollRef.current?.(el, { atBottom: true, fromPinned: wasPinned })
+        return
+      }
+      settledAnswer.current = undefined
+      dispatchFollow({ type: "user-scroll", atBottom: false })
+      onUserScrollRef.current?.(el, { atBottom: false, fromPinned: wasPinned })
+    }
+    const onScrollEnd = () => {
+      const smoothNav = smoothScroll.current
+      if (!smoothNav) return
+      smoothScroll.current = undefined
+      writtenTop.current = el.scrollTop
+      smoothNav.onLand?.()
+    }
+    const onWheel = (e: WheelEvent) => {
+      if (eventIsFromNestedScroller(e.target, el)) return
+      clearSmooth()
+      if (e.deltaY < 0) {
+        const wasPinned = followRef.current.mode !== "read"
+        unpin()
+        onUserScrollRef.current?.(el, { atBottom: false, fromPinned: wasPinned })
+        return
+      }
+      // Downward wheel while held at a long-answer opening must suspend
+      // opening re-anchoring across the frame before the queued scroll arrives.
+      if (e.deltaY > 0 && followRef.current.mode === "follow" && followRef.current.target === "opening") {
+        deferFollow()
+      }
+    }
+    const beginUser = () => {
+      cancelResume()
+      clearSmooth()
+      if (!userActing.current) gestureTop.current = el.scrollTop
+      userActing.current = true
+    }
+    const endUser = () => {
+      if (!userActing.current) return
+      userActing.current = false
+      if (!missedFollow.current || followRef.current.mode === "read") {
+        gestureTop.current = undefined
+        return
+      }
+      // Defer one frame so click (reading toggle/selection) and queued scroll
+      // events from the same gesture run before replaying a missed follow.
+      deferFollow()
+    }
     const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "])
     const onKeyDown = (e: KeyboardEvent) => {
       if (!scrollKeys.has(e.key)) return
@@ -400,6 +477,7 @@ export function useTranscriptFollow({
       beginUser()
     }
     el.addEventListener("scroll", onScroll, { passive: true })
+    el.addEventListener("scrollend", onScrollEnd, { passive: true })
     el.addEventListener("wheel", onWheel, { passive: true })
     el.addEventListener("pointerdown", beginUser, { passive: true })
     el.addEventListener("touchstart", beginUser, { passive: true })
@@ -432,6 +510,7 @@ export function useTranscriptFollow({
     })
     return () => {
       el.removeEventListener("scroll", onScroll)
+      el.removeEventListener("scrollend", onScrollEnd)
       el.removeEventListener("wheel", onWheel)
       el.removeEventListener("pointerdown", beginUser)
       el.removeEventListener("touchstart", beginUser)
@@ -445,11 +524,12 @@ export function useTranscriptFollow({
       userActing.current = false
       gestureTop.current = undefined
       missedFollow.current = false
+      clearSmooth()
       stop()
       ro?.disconnect()
       if (openingRaf.current) window.cancelAnimationFrame(openingRaf.current)
     }
-  }, [loaded, threadId, cancelResume, dispatchFollow, markSkippedIfOverflowing, unpin, scrollToLatest, scrollerRef, stop])
+  }, [loaded, threadId, cancelResume, clearSmooth, dispatchFollow, markSkippedIfOverflowing, unpin, scrollToLatest, scrollerRef, stop])
 
   useLayoutEffect(() => {
     // Folding can remount the same message outside the process. Resolve
@@ -477,5 +557,11 @@ export function useTranscriptFollow({
     scrollToLatest()
   }, [answerId, turnId, growthKey, loaded, dispatchFollow, scrollerRef, scrollToLatest])
 
-  return { showJump: shouldShowJump(follow), jumpToLatest, unpin, pinned: follow.mode !== "read" }
+  return {
+    showJump: shouldShowJump(follow),
+    jumpToLatest,
+    unpin,
+    pinned: follow.mode !== "read",
+    markProgrammaticScroll,
+  }
 }

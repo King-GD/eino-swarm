@@ -118,13 +118,14 @@ for (const followUp of [false, true]) {
     const gap = () => pane.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)
     const body = pane.getByTestId("thought-scroll")
     await expect(body).toContainText("Inspecting record 35")
-    expect(await body.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0)
+    await expect(body).toHaveClass(/thought-scroll/)
+    expect(await body.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
     await expect(pane.getByTestId("work-fold")).toHaveCount(0)
     await expect.poll(gap).toBeLessThanOrEqual(2)
 
     if (followUp) {
-      // Reading mode: wheel up while thinking streams, verify position holds.
-      await pane.hover({ position: { x: 240, y: 200 } })
+      // Reading mode: wheel up outside the nested thought scroller while thinking streams, verify position holds.
+      await pane.hover({ position: { x: 240, y: 60 } })
       await page.mouse.wheel(0, -180)
       await expect.poll(() => gap()).toBeGreaterThan(100)
       const heldTop = await pane.evaluate(el => el.scrollTop)
