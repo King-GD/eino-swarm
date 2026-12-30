@@ -398,3 +398,104 @@ func TestDeletedConversationCannotBeRevivedByALateActualWorkerGenerationCallback
 		})
 	}
 }
+
+// A nonempty manager response stopped by finish_reason="length" still finishes
+// as done, but must persist its unrecovered output_limit receipt for the same
+// output identity so the UI keeps the truncation warning and budget link visible.
+func TestNonemptyOutputLimitCompletesWithUnrecoveredReceiptOverHTTP(t *testing.T) {
+	const partialAnswer = "Paragraph one of a long response.\n\nParagraph two stopped at the token limit."
+	for _, finish := range []string{"length", "stop"} {
+		t.Run(finish, func(t *testing.T) {
+			e, wire := newScheduleCompletionHTTPEngine(t, func(w http.ResponseWriter, _ *http.Request, _ int, req scheduleCompletionRequest) {
+				if !req.Stream {
+					t.Error("manager request did not use streaming")
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				send := func(delta any, reason any) {
+					raw, _ := json.Marshal(map[string]any{
+						"id":      "nonempty-cap-fixture",
+						"choices": []any{map[string]any{"index": 0, "delta": delta, "finish_reason": reason}},
+					})
+					fmt.Fprintf(w, "data: %s\n\n", raw)
+					w.(http.Flusher).Flush()
+				}
+				send(map[string]any{"role": "assistant", "content": "Paragraph one of a long response.\n\n"}, nil)
+				send(map[string]any{"content": "Paragraph two stopped at the token limit."}, nil)
+				send(map[string]any{}, finish)
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			})
+			e.cfg.Memory.Enabled, e.cfg.Memory.AutoReview = false, false
+
+			th, err := e.CreateThread("Nonempty output limit fixture", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			started, err := e.StartTurn(th.ID, "Write a thorough report.")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := waitForTurn(t, e, started.ID)
+			waitSettled(t, e, th.ID)
+
+			if len(wire.snapshot()) != 1 {
+				t.Fatalf("requests=%d, want 1", len(wire.snapshot()))
+			}
+			if got.Status != store.TurnDone || got.Error != "" || got.Final != partialAnswer {
+				t.Fatalf("turn did not finish with the partial answer: %+v", got)
+			}
+
+			events, err := e.store.ListTurnEvents(started.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var startedSeq, interruptedSeq, completedSeq, answerSeq, doneSeq int64
+			var msgID, interruptedText string
+			for _, ev := range events {
+				switch ev.Kind {
+				case swarm.NotifyGenerationStarted.String():
+					startedSeq, msgID = ev.Seq, ev.MessageID
+				case swarm.NotifyGenerationInterrupted.String():
+					interruptedSeq, interruptedText = ev.Seq, ev.Text
+					if ev.MessageID != msgID {
+						t.Fatalf("interruption message_id=%q, want %q", ev.MessageID, msgID)
+					}
+				case swarm.NotifyGenerationCompleted.String():
+					completedSeq = ev.Seq
+				case "generation_recovered":
+					t.Fatalf("unexpected recovery event: %+v", ev)
+				case swarm.NotifyAgentMessage.String():
+					answerSeq = ev.Seq
+					if ev.MessageID != msgID || ev.Text != partialAnswer {
+						t.Fatalf("agent_message mismatch: id=%q want=%q text=%q", ev.MessageID, msgID, ev.Text)
+					}
+				case swarm.NotifyDone.String():
+					doneSeq = ev.Seq
+				case swarm.NotifyError.String():
+					t.Fatalf("unexpected error event: %+v", ev)
+				}
+			}
+			if msgID == "" || startedSeq == 0 || answerSeq == 0 || doneSeq == 0 {
+				t.Fatalf("missing durable lifecycle events: %+v", events)
+			}
+			if finish == "length" {
+				if interruptedSeq == 0 || completedSeq != 0 {
+					t.Fatalf("want unrecovered interruption without completion: interrupted=%d completed=%d events=%+v", interruptedSeq, completedSeq, events)
+				}
+				if !(startedSeq < interruptedSeq && interruptedSeq < answerSeq && answerSeq < doneSeq) {
+					t.Fatalf("unexpected durable event order: started=%d interrupted=%d answer=%d done=%d", startedSeq, interruptedSeq, answerSeq, doneSeq)
+				}
+				var receipt swarm.GenerationInterruption
+				if err := json.Unmarshal([]byte(interruptedText), &receipt); err != nil {
+					t.Fatalf("unmarshal receipt %q: %v", interruptedText, err)
+				}
+				if receipt.Reason != "output_limit" || receipt.Recovery != "none" {
+					t.Fatalf("unexpected receipt: %+v", receipt)
+				}
+			} else {
+				if interruptedSeq != 0 || completedSeq == 0 {
+					t.Fatalf("normal stop should complete without interruption: interrupted=%d completed=%d events=%+v", interruptedSeq, completedSeq, events)
+				}
+			}
+		})
+	}
+}

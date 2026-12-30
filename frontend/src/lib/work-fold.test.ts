@@ -637,4 +637,46 @@ describe("openingAnswerId priorAttempt", () => {
     expect(openingAnswerId(withNewerAnswer, "m2", { running: true, status: "running" })).toBe("m2")
     expect(openingAnswerId(withNewerAnswer, "m2", { running: false, status: "done" })).toBe("m2")
   })
+
+  it("lets only visible unrecovered output_limit receipts own the tail while leaving recovered, quiet, superseded, and non-output_limit receipts anchored", () => {
+    const m1 = block({ id: "m1", kind: "answer", text: "Truncated long answer", seq: 2 })
+    const m2 = block({ id: "m2", kind: "answer", text: "Fresh long answer", seq: 5 })
+    const receipt = (
+      reason: NonNullable<Block["generation"]>["reason"],
+      recovery: NonNullable<Block["generation"]>["recovery"],
+      quiet = false,
+    ) =>
+      block({
+        id: `generation:${reason}:${recovery}`,
+        kind: "notice",
+        text: "",
+        seq: 3,
+        quiet,
+        generation: { reason, detail: "output budget reached", recovery, seq: 3 },
+      })
+
+    for (const recovery of ["none", "pending"] as const) {
+      const items = foldTurnItems([user, m1, receipt("output_limit", recovery)], "user")
+      expect(openingAnswerId(items, "m1", { running: true, status: "running" })).toBeUndefined()
+      expect(openingAnswerId(items, "m1", { running: false, status: "done" })).toBeUndefined()
+    }
+
+    for (const reason of ["model_error", "cancelled", "timeout"] as const) {
+      const items = foldTurnItems([user, m1, receipt(reason, "none")], "user")
+      expect(openingAnswerId(items, "m1", { running: true, status: "running" })).toBe("m1")
+      expect(openingAnswerId(items, "m1", { running: false, status: "done" })).toBe("m1")
+      expect(openingAnswerId(items, "m1", { running: false, status: "cancelled" })).toBe("m1")
+    }
+
+    const recovered = foldTurnItems([user, m1, receipt("output_limit", "recovered")], "user")
+    expect(openingAnswerId(recovered, "m1", { running: true, status: "running" })).toBe("m1")
+    expect(openingAnswerId(recovered, "m1", { running: false, status: "done" })).toBe("m1")
+
+    const quietNotice = foldTurnItems([user, m1, receipt("output_limit", "none", true)], "user")
+    expect(openingAnswerId(quietNotice, "m1", { running: false, status: "done" })).toBe("m1")
+
+    const superseded = foldTurnItems([user, m1, receipt("output_limit", "none"), m2], "user")
+    expect(openingAnswerId(superseded, "m2", { running: true, status: "running" })).toBe("m2")
+    expect(openingAnswerId(superseded, "m2", { running: false, status: "done" })).toBe("m2")
+  })
 })

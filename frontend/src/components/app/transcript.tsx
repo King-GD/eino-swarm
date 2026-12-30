@@ -102,7 +102,7 @@ function visibleGrowthState(blocks: Block[]): { count: number; key: string } {
       if (b.tool?.pending || b.question?.pending || b.confirm?.pending ||
         b.cloudTool?.status === "started" || b.cloudTool?.status === "running" ||
         b.imageGeneration?.status === "running") active++
-      last = `${b.id}:${b.text.length}:${b.streaming ? 1 : 0}:${typeof b.cloudTool?.status === "string" ? b.cloudTool.status : ""}:${b.imageGeneration?.status ?? ""}:${b.question?.pending ?? ""}:${b.confirm?.pending ?? ""}:${b.confirm?.continued ?? ""}:${b.tool?.pending ?? ""}:${toolLen}`
+      last = `${b.id}:${b.text.length}:${b.streaming ? 1 : 0}:${typeof b.cloudTool?.status === "string" ? b.cloudTool.status : ""}:${b.imageGeneration?.status ?? ""}:${b.generation?.reason === "output_limit" ? b.generation.recovery : ""}:${b.question?.pending ?? ""}:${b.confirm?.pending ?? ""}:${b.confirm?.continued ?? ""}:${b.tool?.pending ?? ""}:${toolLen}`
       if (b.gatewayChildren?.length) visit(b.gatewayChildren)
     }
   }

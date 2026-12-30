@@ -258,6 +258,9 @@ function isTailAfterAnswer(item: TurnItem): boolean {
   if (block.kind === "question") return Boolean(block.question?.pending)
   if (block.kind === "confirm") return Boolean(block.confirm?.pending || !block.confirm?.continued)
   if (block.kind === "image_generation") return Boolean(block.imageGeneration)
+  if (block.kind === "notice" && !block.quiet && block.generation?.reason === "output_limit") {
+    return block.generation.recovery !== "recovered"
+  }
   return false
 }
 

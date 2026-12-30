@@ -834,4 +834,122 @@ describe("Transcript returning to the live edge", () => {
       }
     },
   )
+
+  it.each([
+    "normal-stop",
+    "length-truncated",
+    "recovered",
+    "new-answer-after-old",
+    "manual-up-then-jump",
+    "ordinary-notice",
+    "non-target-cancelled",
+  ] as const)(
+    "keeps unrecovered output-limit truncation notice visible while preserving recovery, newer answers, ordinary notices, non-target receipts, and manual reading (%s)",
+    async (mode) => {
+      useApp.setState({ locale: "en" })
+      let state = reduceEvents(emptyTranscript(), [
+        { thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", seq: 1, kind: "user_message", text: "Write long report", created_at: "2026-12-30T00:00:01Z" },
+      ])
+      const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      const root = screen.getByTestId("transcript")
+      setScrollBox(root, { clientHeight: 400, scrollHeight: 2400 })
+      mockAssistantRects(root, (el) => {
+        if (el.textContent?.includes("New full answer")) return { top: 2100, height: 1200 }
+        return { top: 600, height: 1200 }
+      })
+      const push = (events: Array<Record<string, unknown>>) => {
+        state = reduceEvents(state, events.map((ev) => ({
+          thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", created_at: "2026-12-30T00:00:05Z", ...ev,
+        })) as Parameters<typeof reduceEvents>[1])
+        view.rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      }
+      await paint()
+      push([{ seq: 0, kind: "delta", message_id: "m1", text: "Long streamed answer" }])
+      await paint()
+      expect(root.scrollTop).toBe(600)
+
+      const truncNone = JSON.stringify({ reason: "output_limit", detail: "output budget reached", recovery: "none" })
+      const truncPending = JSON.stringify({ reason: "output_limit", detail: "output budget reached", recovery: "pending" })
+      const truncRecovered = JSON.stringify({ reason: "output_limit", detail: "output budget reached", recovery: "recovered" })
+
+      if (mode === "normal-stop") {
+        push([
+          { seq: 2, kind: "agent_message", message_id: "m1", text: "Long streamed answer" },
+          { seq: 3, kind: "done", text: "Long streamed answer" },
+        ])
+        await paint()
+        expect(root.scrollTop).toBe(600)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      } else if (mode === "length-truncated") {
+        push([
+          { seq: 2, kind: "generation_interrupted", message_id: "m1", text: truncNone },
+          { seq: 3, kind: "agent_message", message_id: "m1", text: "Long streamed answer" },
+          { seq: 4, kind: "done", text: "Long streamed answer" },
+        ])
+        await waitFor(() => expect(root.scrollTop).toBeGreaterThanOrEqual(2000))
+        expect(screen.getByTestId("generation-notice")).toBeInTheDocument()
+        expect(screen.getByRole("button", { name: "Max completion tokens" })).toBeInTheDocument()
+        expect(screen.queryByTestId("jump-to-latest")).toBeNull()
+      } else if (mode === "recovered") {
+        push([{ seq: 2, kind: "generation_interrupted", message_id: "m1", text: truncPending }])
+        await waitFor(() => expect(root.scrollTop).toBeGreaterThanOrEqual(2000))
+        push([
+          { seq: 3, kind: "generation_recovered", message_id: "m1", text: truncRecovered },
+          { seq: 4, kind: "agent_message", message_id: "m1", text: "Long streamed answer" },
+          { seq: 5, kind: "done", text: "Long streamed answer" },
+        ])
+        await paint()
+        expect(root.scrollTop).toBe(600)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      } else if (mode === "new-answer-after-old") {
+        push([
+          { seq: 2, kind: "generation_interrupted", message_id: "m1", text: truncNone },
+          { seq: 3, kind: "agent_message", message_id: "m1", text: "Long streamed answer" },
+        ])
+        await waitFor(() => expect(root.scrollTop).toBeGreaterThanOrEqual(2000))
+        setScrollBox(root, { scrollHeight: 3800 })
+        push([
+          { seq: 4, kind: "agent_message", message_id: "m2", text: "New full answer" },
+          { seq: 5, kind: "done", text: "New full answer" },
+        ])
+        await paint()
+        expect(root.scrollTop).toBe(2100)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      } else if (mode === "manual-up-then-jump") {
+        fireEvent.wheel(root, { deltaY: -120 })
+        root.scrollTop = 300
+        fireEvent.scroll(root)
+        await paint()
+        push([
+          { seq: 2, kind: "generation_interrupted", message_id: "m1", text: truncNone },
+          { seq: 3, kind: "agent_message", message_id: "m1", text: "Long streamed answer" },
+          { seq: 4, kind: "done", text: "Long streamed answer" },
+        ])
+        await paint()
+        expect(root.scrollTop).toBe(300)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+        fireEvent.click(screen.getByTestId("jump-to-latest"))
+        await waitFor(() => expect(root.scrollTop).toBeGreaterThanOrEqual(2000))
+        expect(screen.getByRole("button", { name: "Max completion tokens" })).toBeInTheDocument()
+        expect(screen.queryByTestId("jump-to-latest")).toBeNull()
+      } else if (mode === "ordinary-notice") {
+        push([
+          { seq: 2, kind: "agent_message", message_id: "m1", text: "Long streamed answer" },
+          { seq: 3, kind: "goal_edited", text: "" },
+          { seq: 4, kind: "done", text: "Long streamed answer" },
+        ])
+        await paint()
+        expect(root.scrollTop).toBe(600)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      } else {
+        push([
+          { seq: 2, kind: "generation_interrupted", message_id: "m1", text: JSON.stringify({ reason: "cancelled", detail: "stopped", recovery: "none" }) },
+          { seq: 3, kind: "error", err: "interrupted" },
+        ])
+        await paint()
+        expect(root.scrollTop).toBe(600)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      }
+    },
+  )
 })
