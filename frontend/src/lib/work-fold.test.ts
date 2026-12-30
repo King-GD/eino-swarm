@@ -612,4 +612,29 @@ describe("openingAnswerId priorAttempt", () => {
     expect(openingAnswerId(itemsNew, "m2", { running: true, status: "running" })).toBe("m2")
     expect(openingAnswerId(itemsNew, "m2", { running: false, status: "cancelled" })).toBe("m2")
   })
+
+  it("does not re-anchor an earlier answer when a visible generated image follows it, while anchoring a newer answer after the image", () => {
+    const m1 = block({ id: "m1", kind: "answer", text: "Long commentary", seq: 2 })
+    const genDoneTool = block({
+      id: "t-img",
+      kind: "tool",
+      seq: 3,
+      tool: { callId: "img1", name: "generate_image", args: '{"prompt":"arch"}', result: '{"ok":true}', pending: false, failed: false },
+    })
+    const imgBlock = block({
+      id: "img-card",
+      kind: "image_generation",
+      seq: 4,
+      imageGeneration: { id: "img-card", status: "completed", seq: 4, media: { id: "m_1", name: "arch.png", mime: "image/png" } },
+    })
+    const m2 = block({ id: "m2", kind: "answer", text: "Follow-up summary", seq: 5 })
+
+    const withImg = foldTurnItems([user, m1, genDoneTool, imgBlock], "user")
+    expect(openingAnswerId(withImg, "m1", { running: true, status: "running" })).toBeUndefined()
+    expect(openingAnswerId(withImg, "m1", { running: false, status: "done" })).toBeUndefined()
+
+    const withNewerAnswer = foldTurnItems([user, m1, genDoneTool, imgBlock, m2], "user")
+    expect(openingAnswerId(withNewerAnswer, "m2", { running: true, status: "running" })).toBe("m2")
+    expect(openingAnswerId(withNewerAnswer, "m2", { running: false, status: "done" })).toBe("m2")
+  })
 })

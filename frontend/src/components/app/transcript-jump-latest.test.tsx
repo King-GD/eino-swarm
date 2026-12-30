@@ -765,4 +765,73 @@ describe("Transcript returning to the live edge", () => {
       }
     },
   )
+
+  it.each(["image-at-tail", "new-answer-after-image", "manual-up-then-return"] as const)(
+    "keeps a generated image at the tail visible instead of jumping back to an earlier long answer (%s)",
+    async (mode) => {
+      let state = reduceEvents(emptyTranscript(), [
+        { thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", seq: 1, kind: "user_message", text: "Explain and draw", created_at: "2026-12-30T00:00:01Z" },
+      ])
+      const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      const root = screen.getByTestId("transcript")
+      setScrollBox(root, { clientHeight: 400, scrollHeight: 2400 })
+      mockAssistantRects(root, (el) => {
+        if (el.textContent?.includes("Summary after image")) return { top: 2100, height: 1200 }
+        return { top: 600, height: 1200 }
+      })
+      const push = (events: Array<Record<string, unknown>>) => {
+        state = reduceEvents(state, events.map((ev) => ({
+          thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", created_at: "2026-12-30T00:00:05Z", ...ev,
+        })) as Parameters<typeof reduceEvents>[1])
+        view.rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      }
+      await paint()
+      push([
+        { seq: 2, kind: "agent_message", message_id: "m1", text: "Long commentary before image" },
+        { seq: 3, kind: "tool_call", tool_call_id: "img1", text: 'generate_image({"prompt":"arch"})' },
+        { seq: 4, kind: "image_generation", tool_call_id: "img1", text: "running" },
+      ])
+      await waitFor(() => expect(root.scrollTop).toBeGreaterThanOrEqual(2000))
+
+      if (mode === "manual-up-then-return") {
+        fireEvent.wheel(root, { deltaY: -120 })
+        root.scrollTop = 900
+        fireEvent.scroll(root)
+        await paint()
+      }
+
+      setScrollBox(root, { scrollHeight: 2800 })
+      push([
+        { seq: 5, kind: "tool_result", tool_call_id: "img1", text: '{"ok":true}' },
+        { seq: 6, kind: "image_generation", tool_call_id: "img1", text: "completed", images: [{ id: "m_img1", name: "arch.png", mime: "image/png" }] },
+      ])
+      await paint()
+
+      if (mode === "image-at-tail") {
+        expect(root.scrollTop).toBeGreaterThanOrEqual(2400)
+        expect(screen.queryByTestId("jump-to-latest")).toBeNull()
+        push([{ seq: 7, kind: "done", text: "Long commentary before image" }])
+        await paint()
+        expect(root.scrollTop).toBeGreaterThanOrEqual(2400)
+        expect(screen.queryByTestId("jump-to-latest")).toBeNull()
+      } else if (mode === "new-answer-after-image") {
+        setScrollBox(root, { scrollHeight: 3800 })
+        push([
+          { seq: 7, kind: "agent_message", message_id: "m2", text: "Summary after image" },
+          { seq: 8, kind: "done", text: "Summary after image" },
+        ])
+        await paint()
+        expect(root.scrollTop).toBe(2100)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      } else {
+        push([{ seq: 7, kind: "done", text: "Long commentary before image" }])
+        await paint()
+        expect(root.scrollTop).toBe(900)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+        fireEvent.click(screen.getByTestId("jump-to-latest"))
+        await waitFor(() => expect(root.scrollTop).toBeGreaterThanOrEqual(2400))
+        expect(screen.queryByTestId("jump-to-latest")).toBeNull()
+      }
+    },
+  )
 })
