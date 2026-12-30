@@ -26,6 +26,23 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await writeFile(info.outputPath(name), await page.screenshot({ animations: "disabled" }), { mode: 0o600 })
 }
 
+test("Tab then Escape clears the app menu and returns focus before search", async ({ page }) => {
+  await page.goto("/")
+  const trigger = page.getByRole("button", { name: "App menu" })
+  await trigger.click()
+  await expect(page.getByRole("menu")).toBeVisible()
+  await page.keyboard.press("Tab")
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("menu")).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await expect(page.locator("body")).not.toHaveAttribute("data-scroll-locked")
+  const search = page.getByRole("button", { name: "Search conversations" })
+  await search.click()
+  await expect(page.getByPlaceholder(placeholder)).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(search).toBeFocused()
+})
+
 test("search gives long titles room on desktop and keeps side margins on narrow screens", async ({ page }) => {
   await page.goto("/")
   await page.getByRole("button", { name: "Search conversations" }).click()

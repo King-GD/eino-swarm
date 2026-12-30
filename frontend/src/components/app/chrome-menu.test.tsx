@@ -33,32 +33,32 @@ describe("ChromeMenu", () => {
     render(
       <ChromeMenu onToggleTheme={onToggleTheme} onToggleLocale={onToggleLocale} />,
     )
-    fireEvent.click(screen.getByRole("button", { name: "App menu" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     fireEvent.click(screen.getByRole("menuitem", { name: "Switch theme" }))
     expect(onToggleTheme).toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: "App menu" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     fireEvent.click(screen.getByRole("menuitem", { name: "Switch language" }))
     expect(onToggleLocale).toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: "App menu" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     expect(screen.getByTestId("app-version")).toHaveTextContent("Version v0.1.11")
   })
 
   it("omits the version row until the engine has reported one", () => {
     useApp.setState({ meta: undefined })
     render(<ChromeMenu onToggleTheme={vi.fn()} onToggleLocale={vi.fn()} />)
-    fireEvent.click(screen.getByRole("button", { name: "App menu" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     expect(screen.queryByTestId("app-version")).not.toBeInTheDocument()
   })
 
   it("flips conversation width and developer view from the app menu", () => {
     useApp.setState({ contentWidth: "comfortable", transcriptMode: "user" })
     render(<ChromeMenu onToggleTheme={vi.fn()} onToggleLocale={vi.fn()} />)
-    fireEvent.click(screen.getByRole("button", { name: "App menu" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     const wide = screen.getByRole("menuitem", { name: "Switch to wide layout" })
     expect(wide).toHaveAttribute("aria-pressed", "false")
     fireEvent.click(wide)
     expect(useApp.getState().contentWidth).toBe("full")
-    fireEvent.click(screen.getByRole("button", { name: "App menu" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     const dev = screen.getByRole("menuitem", { name: "Switch to developer view" })
     expect(dev).toHaveAttribute("aria-pressed", "false")
     fireEvent.click(dev)
@@ -68,7 +68,7 @@ describe("ChromeMenu", () => {
   it("offers the way back while the column is wide and developer view is on", () => {
     useApp.setState({ contentWidth: "full", transcriptMode: "developer" })
     render(<ChromeMenu onToggleTheme={vi.fn()} onToggleLocale={vi.fn()} />)
-    fireEvent.click(screen.getByRole("button", { name: "App menu" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     expect(screen.getByRole("menuitem", { name: "Switch to standard layout" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -82,7 +82,7 @@ describe("ChromeMenu", () => {
   it("names the other shells only when more than one is connected", () => {
     useApp.setState({ meta: metaWith([{ id: "pc_a", surface: "desktop" }]) })
     render(<ChromeMenu onToggleTheme={vi.fn()} onToggleLocale={vi.fn()} />)
-    fireEvent.click(screen.getByRole("button", { name: "App menu" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     expect(screen.queryByTestId("shared-clients")).not.toBeInTheDocument()
   })
 
@@ -94,7 +94,7 @@ describe("ChromeMenu", () => {
       ]),
     })
     render(<ChromeMenu onToggleTheme={vi.fn()} onToggleLocale={vi.fn()} />)
-    fireEvent.click(screen.getByRole("button", { name: "App menu" }))
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     expect(screen.getByTestId("shared-clients")).toHaveTextContent(
       "Also open in Desktop · Browser",
     )

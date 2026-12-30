@@ -1,3 +1,5 @@
+import { installAndroidBack } from "@/lib/android-back"
+import { Sheet, SheetTitle } from "@/components/ui/sheet"
 import { useEffect, useRef } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -59,16 +61,14 @@ export function ScanViewfinder({
     }
   }, [])
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCloseRef.current()
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
+  useEffect(() => installAndroidBack(() => {
+    onCloseRef.current()
+    return true
+  }), [])
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t("scan.camera")} className="scan-stage fixed inset-0 z-50">
+    <Sheet onClose={() => onCloseRef.current()} className="scan-stage fixed inset-0 z-50">
+      <SheetTitle className="sr-only">{t("scan.camera")}</SheetTitle>
       <video
         ref={videoRef}
         className="pointer-events-none absolute inset-0 h-full w-full object-cover"
@@ -95,12 +95,12 @@ export function ScanViewfinder({
             {t("scan.aim")}
           </p>
           <div className="mt-auto pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4">
-            <Button type="button" variant="outline" className="scan-close" autoFocus onClick={() => onCloseRef.current()}>
+            <Button type="button" variant="outline" className="scan-close" onClick={() => onCloseRef.current()}>
               {t("scan.close")}
             </Button>
           </div>
         </div>
       </div>
-    </div>
+    </Sheet>
   )
 }

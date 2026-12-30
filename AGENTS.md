@@ -676,6 +676,10 @@ All required checks must pass. Earlier focused runs cannot replace them.
 
 ## Front-end rules
 
+Before adding a UI control, read the [component guide](docs/COMPONENTS.md)
+and check a caller in the target client. Reuse a primitive, compose it, then
+consider a variant before adding a component. Update the example with the API.
+
 - An unattended rendering report needs an explicitly input-free observation after
   setup. Periodic composer edits, navigation or sends cannot accept that scope.
   Report the last probe boundary before automatic reload; asynchronous enqueueing

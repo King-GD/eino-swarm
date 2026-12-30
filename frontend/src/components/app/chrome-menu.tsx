@@ -1,7 +1,8 @@
 import { Code2, Ellipsis, FoldHorizontal, Moon, Sun, UnfoldHorizontal } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { isDark } from "@/components/app/app-chrome"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { toggleContentWidth, toggleTranscriptMode } from "@/lib/appearance"
 import { requestDesktopUpdateCheck } from "@/components/app/desktop-update"
@@ -20,6 +21,8 @@ export function ChromeMenu({
   onToggleLocale: () => void
 }) {
   const t = useT()
+  const [renderContent, setRenderContent] = useState(true)
+  const handoff = useRef(false)
   const theme = useApp((s) => s.theme)
   const version = useApp((s) => s.meta?.version ?? "")
   const clients = useApp((s) => s.meta?.clients)
@@ -39,126 +42,97 @@ export function ChromeMenu({
           )
           .join(" · ")
       : ""
-  const [open, setOpen] = useState(false)
-  const run = (fn: () => void) => {
-    setOpen(false)
-    fn()
-  }
   const itemClass =
     "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-(length:--chrome-font-size) hover:bg-accent"
   return (
-    <div className="relative shrink-0">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="text-sidebar-foreground"
-        aria-label={t("sidebar.appMenu")}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        style={{
-          width: "var(--sidebar-row-height)",
-          height: "var(--sidebar-row-height)",
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-sidebar-foreground"
+          aria-label={t("sidebar.appMenu")}
+          style={{
+            width: "var(--sidebar-row-height)",
+            height: "var(--sidebar-row-height)",
+          }}
+        >
+          <Ellipsis />
+        </Button>
+      </DropdownMenuTrigger>
+      {renderContent ? <DropdownMenuContent
+        onCloseAutoFocus={(event) => {
+          if (!handoff.current) return
+          event.preventDefault()
+          handoff.current = false
+          setRenderContent(true)
         }}
-        onClick={() => setOpen((next) => !next)}
+        side="top"
+        align="start"
+        aria-label={t("sidebar.appMenu")}
+        className="wb-menu w-max min-w-44 max-w-72 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
       >
-        <Ellipsis />
-      </Button>
-      {open ? (
-        <>
-          <button
-            type="button"
-            className="fixed inset-0 z-20 cursor-default border-0 bg-transparent p-0"
-            aria-label={t("sidebar.closeMenu")}
-            onClick={() => setOpen(false)}
-          />
-          <div
-            role="menu"
-            className="wb-menu absolute bottom-full left-0 z-30 mb-1 w-max min-w-44 max-w-72 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+        <DropdownMenuItem
+          aria-pressed={wide}
+          className={itemClass}
+          onSelect={() => setAppearance({ contentWidth: toggleContentWidth(contentWidth) })}
+        >
+          {wide ? (
+            <FoldHorizontal className="size-3.5 shrink-0" />
+          ) : (
+            <UnfoldHorizontal className="size-3.5 shrink-0" />
+          )}
+          {wide ? t("header.switchToStandard") : t("header.switchToWide")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          aria-pressed={developer}
+          className={itemClass}
+          onSelect={() => setAppearance({ transcriptMode: toggleTranscriptMode(transcriptMode) })}
+        >
+          <Code2 className="size-3.5 shrink-0" />
+          {developer ? t("header.switchToUser") : t("header.switchToDeveloper")}
+        </DropdownMenuItem>
+        <DropdownMenuItem className={itemClass} onSelect={onToggleTheme}>
+          {dark ? <Sun className="size-3.5 shrink-0" /> : <Moon className="size-3.5 shrink-0" />}
+          {t("header.switchTheme")}
+        </DropdownMenuItem>
+        <DropdownMenuItem className={itemClass} onSelect={onToggleLocale}>
+          {t("header.switchLanguage")}
+        </DropdownMenuItem>
+        {desktopShell() ? (
+          <DropdownMenuItem
+            className={itemClass}
+            onSelect={() => {
+              // Returning focus to the menu trigger dismisses the nonmodal update notice.
+              handoff.current = true
+              setRenderContent(false)
+              requestDesktopUpdateCheck()
+            }}
           >
-            <button
-              type="button"
-              role="menuitem"
-              aria-pressed={wide}
-              className={itemClass}
-              onClick={() =>
-                run(() =>
-                  setAppearance({ contentWidth: toggleContentWidth(contentWidth) }),
-                )
-              }
-            >
-              {wide ? (
-                <FoldHorizontal className="size-3.5 shrink-0" />
-              ) : (
-                <UnfoldHorizontal className="size-3.5 shrink-0" />
-              )}
-              {wide ? t("header.switchToStandard") : t("header.switchToWide")}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              aria-pressed={developer}
-              className={itemClass}
-              onClick={() =>
-                run(() =>
-                  setAppearance({
-                    transcriptMode: toggleTranscriptMode(transcriptMode),
-                  }),
-                )
-              }
-            >
-              <Code2 className="size-3.5 shrink-0" />
-              {developer ? t("header.switchToUser") : t("header.switchToDeveloper")}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={itemClass}
-              onClick={() => run(onToggleTheme)}
-            >
-              {dark ? <Sun className="size-3.5 shrink-0" /> : <Moon className="size-3.5 shrink-0" />}
-              {t("header.switchTheme")}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className={itemClass}
-              onClick={() => run(onToggleLocale)}
-            >
-              {t("header.switchLanguage")}
-            </button>
-            {desktopShell() ? (
-              <button
-                type="button"
-                role="menuitem"
-                className={itemClass}
-                onClick={() => run(requestDesktopUpdateCheck)}
+            {t("sidebar.checkUpdate")}
+          </DropdownMenuItem>
+        ) : null}
+        {shared || version ? (
+          <div className="mt-1 border-t">
+            {shared ? (
+              <p
+                data-testid="shared-clients"
+                className="px-2 py-1.5 text-(length:--chrome-font-size) text-muted-foreground"
               >
-                {t("sidebar.checkUpdate")}
-              </button>
+                {t("header.shared", { where: shared })}
+              </p>
             ) : null}
-            {shared || version ? (
-              <div className="mt-1 border-t">
-                {shared ? (
-                  <p
-                    data-testid="shared-clients"
-                    className="px-2 py-1.5 text-(length:--chrome-font-size) text-muted-foreground"
-                  >
-                    {t("header.shared", { where: shared })}
-                  </p>
-                ) : null}
-                {version ? (
-                  <p
-                    data-testid="app-version"
-                    className="px-2 py-1.5 text-(length:--chrome-font-size) text-muted-foreground"
-                  >
-                    {t("sidebar.version", { version })}
-                  </p>
-                ) : null}
-              </div>
+            {version ? (
+              <p
+                data-testid="app-version"
+                className="px-2 py-1.5 text-(length:--chrome-font-size) text-muted-foreground"
+              >
+                {t("sidebar.version", { version })}
+              </p>
             ) : null}
           </div>
-        </>
-      ) : null}
-    </div>
+        ) : null}
+      </DropdownMenuContent> : null}
+    </DropdownMenu>
   )
 }

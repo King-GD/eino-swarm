@@ -1,5 +1,8 @@
 # zwai phone
 
+See the [phone component guide](../docs/COMPONENTS.md#mobile) for imports,
+examples and Android Back handling.
+
 Automatic voice capture converts MP4/AAC, WebM/Opus and Ogg recordings to
 16 kHz mono PCM WAV before recognition. Newer iPhones may record WebM; those
 recordings use the same conversion instead of uploading an unsupported container.

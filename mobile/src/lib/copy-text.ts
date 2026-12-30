@@ -47,6 +47,7 @@ function copyWithExecCommand(text: string): boolean {
   el.style.cssText =
     "position:fixed;top:0;left:-9999px;width:1em;height:1em;padding:0;border:0;outline:none;box-shadow:none;background:transparent;opacity:0.01;white-space:pre;user-select:text;font-size:12pt;"
   document.body.appendChild(el)
+  const trigger = document.activeElement
   el.focus()
   el.select()
   el.setSelectionRange(0, text.length)
@@ -57,6 +58,9 @@ function copyWithExecCommand(text: string): boolean {
   } finally {
     document.removeEventListener("copy", onCopy, true)
     el.remove()
+    if (trigger instanceof HTMLButtonElement && document.activeElement === document.body) {
+      trigger.focus({ preventScroll: true })
+    }
   }
   return planted
 }

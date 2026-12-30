@@ -244,7 +244,7 @@ function PhoneMath({ tex, display = false }: { tex: string; display?: boolean })
 }
 
 function PhoneCopy({ text, kind }: { text: string; kind: "code" | "formula" }) {
-  const { copied, copy } = useCopyFeedback(copyText)
+  const { copied, copy } = useCopyFeedback(copyText, text, undefined, kind === "code")
   const name = kind === "formula" ? t("markdown.copyFormula") : t("markdown.copyCode")
   return (
     <Button
@@ -253,7 +253,7 @@ function PhoneCopy({ text, kind }: { text: string; kind: "code" | "formula" }) {
       className="size-7 px-0"
       aria-label={name}
       title={copied ? t("markdown.copied") : name}
-      onClick={() => void copy(text)}
+      onClick={() => void copy()}
     >
       {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
     </Button>

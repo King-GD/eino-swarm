@@ -35,11 +35,12 @@ describe("ScanViewfinder", () => {
   })
 
   it("shows a frame and a beam over the live preview", () => {
-    const { container } = render(
+    render(
       <ScanViewfinder onClose={vi.fn()} onURI={vi.fn()} onError={vi.fn()} />,
     )
     expect(screen.getByRole("dialog", { name: t("scan.camera") })).toBeInTheDocument()
     expect(screen.getByText(t("scan.aim"))).toBeInTheDocument()
+    const container = screen.getByRole("dialog")
     expect(container.querySelector("video")).toBeTruthy()
     expect(container.querySelector(".scan-frame")).toBeTruthy()
     expect(container.querySelectorAll(".scan-corner")).toHaveLength(4)
@@ -51,8 +52,17 @@ describe("ScanViewfinder", () => {
     render(<ScanViewfinder onClose={onClose} onURI={vi.fn()} onError={vi.fn()} />)
     fireEvent.click(screen.getByRole("button", { name: t("scan.close") }))
     expect(onClose).toHaveBeenCalledTimes(1)
-    fireEvent.keyDown(window, { key: "Escape" })
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
     expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it("handles Android Back before its parent sheet", () => {
+    const close = vi.fn()
+    const view = render(<ScanViewfinder onClose={close} onURI={vi.fn()} onError={vi.fn()} />)
+    expect(window.__zwaiAndroidBack?.()).toBe(true)
+    expect(close).toHaveBeenCalledOnce()
+    view.unmount()
+    expect(window.__zwaiAndroidBack).toBeUndefined()
   })
 
   it("ignores a QR that is not a pairing offer", async () => {
