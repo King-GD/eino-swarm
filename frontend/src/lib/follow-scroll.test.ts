@@ -20,7 +20,7 @@ describe("isFollowBottom", () => {
 
 describe("reduceFollow", () => {
   it("starts pinned with no jump button", () => {
-    expect(INITIAL_FOLLOW).toEqual({ pinned: true, unread: false })
+    expect(INITIAL_FOLLOW).toEqual({ mode: "follow", target: "bottom" })
     expect(shouldShowJump(INITIAL_FOLLOW)).toBe(false)
   })
 
@@ -28,14 +28,14 @@ describe("reduceFollow", () => {
   // slack that used to re-pin them on every token.
   it("unpins on user-up without showing a jump yet", () => {
     const next = reduceFollow(INITIAL_FOLLOW, { type: "user-up" })
-    expect(next.pinned).toBe(false)
+    expect(next.mode).toBe("read")
     expect(shouldShowJump(next)).toBe(false)
   })
 
   it("shows the jump only after content arrives while unpinned", () => {
     const away = reduceFollow(INITIAL_FOLLOW, { type: "user-up" })
     const next = reduceFollow(away, { type: "content" })
-    expect(next).toEqual({ pinned: false, unread: true })
+    expect(next).toEqual({ mode: "read", unread: true })
     expect(shouldShowJump(next)).toBe(true)
   })
 
@@ -43,21 +43,21 @@ describe("reduceFollow", () => {
     expect(reduceFollow(INITIAL_FOLLOW, { type: "content" })).toBe(INITIAL_FOLLOW)
   })
 
-  it("jump pins and hides the button", () => {
-    const unread: FollowState = { pinned: false, unread: true }
+  it("jump hides the button until arrival or interruption", () => {
+    const unread: FollowState = { mode: "read", unread: true }
     expect(reduceFollow(unread, { type: "jump" })).toEqual({
-      pinned: true,
-      unread: false,
+      mode: "return",
     })
     expect(shouldShowJump(reduceFollow(unread, { type: "jump" }))).toBe(false)
   })
 
   it("scrolling back to the bottom re-pins", () => {
-    const unread: FollowState = { pinned: false, unread: true }
+    const unread: FollowState = { mode: "read", unread: true }
     expect(reduceFollow(unread, { type: "user-scroll", atBottom: true })).toEqual({
-      pinned: true,
-      unread: false,
+      mode: "follow", target: "latest",
     })
+    expect(reduceFollow(unread, { type: "user-scroll", atBottom: true, latest: false })).toEqual(INITIAL_FOLLOW)
+    expect(reduceFollow({ mode: "return" }, { type: "arrive", latest: false })).toEqual(INITIAL_FOLLOW)
   })
 
   it("a scroll that leaves the bottom unpins without a jump yet", () => {
@@ -65,12 +65,28 @@ describe("reduceFollow", () => {
       type: "user-scroll",
       atBottom: false,
     })
-    expect(next.pinned).toBe(false)
+    expect(next.mode).toBe("read")
     expect(shouldShowJump(next)).toBe(false)
   })
 
+  it("gives the reader priority over a pending return and a stale arrival", () => {
+    const opening = reduceFollow(INITIAL_FOLLOW, { type: "opening" })
+    expect(shouldShowJump(opening)).toBe(true)
+    const returning = reduceFollow(opening, { type: "jump" })
+    expect(reduceFollow(returning, { type: "opening" })).toBe(returning)
+    expect(reduceFollow(returning, { type: "turn" })).toBe(INITIAL_FOLLOW)
+    const interrupted = reduceFollow(returning, { type: "user-up" })
+    expect(interrupted).toEqual({ mode: "read", unread: true })
+    expect(reduceFollow(interrupted, { type: "arrive" })).toBe(interrupted)
+    expect(reduceFollow(interrupted, { type: "turn" })).toBe(interrupted)
+    const edge = reduceFollow(returning, { type: "arrive" })
+    expect(edge).toEqual({ mode: "follow", target: "latest" })
+    expect(reduceFollow(edge, { type: "opening" })).toBe(edge)
+    expect(reduceFollow(edge, { type: "turn" })).toBe(INITIAL_FOLLOW)
+  })
+
   it("reset restores the initial pin", () => {
-    const unread: FollowState = { pinned: false, unread: true }
+    const unread: FollowState = { mode: "read", unread: true }
     expect(reduceFollow(unread, { type: "reset" })).toEqual(INITIAL_FOLLOW)
   })
 })

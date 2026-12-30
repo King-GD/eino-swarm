@@ -8,6 +8,11 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- In the default conversation view, live thoughts render inline without an
+  inner scroller and collapse cleanly, the transcript follows smoothly while
+  keeping long-answer openings readable and respecting manual reading, and
+  FOFA One light mode restores the neutral light-gray user message bubble.
+
 - On enrolled Macs, the release runner now starts the pinned UTM guest,
   waits for desktop login and stable capacity, checks the guest resolution,
   and runs smoke and recovery in one connection. It verifies cleanup and

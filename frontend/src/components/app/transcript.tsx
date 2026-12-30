@@ -36,7 +36,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToolResultBody } from "@/components/app/tool-result"
 import { ToolRow } from "@/components/app/tool-row"
-import { Reasoning } from "@/components/app/transcript-reasoning"
+import { ReadingTranscript, Reasoning } from "@/components/app/transcript-reasoning"
 import { Heartbeat } from "./heartbeat"
 import { MarqueeText } from "@/components/app/marquee"
 import {
@@ -44,7 +44,7 @@ import {
   TurnFooter,
   responseClockBlockId,
 } from "@/components/app/transcript-session"
-import { hasTurnProcess } from "@/components/app/work-fold"
+import { hasTurnProcess, lastAnswerBlock } from "@/components/app/work-fold"
 import { QueuedSteers } from "@/components/app/queued-steers"
 import { QuotedMessageBody } from "@/components/app/quoted-message"
 import { TurnNav } from "@/components/app/turn-nav"
@@ -68,7 +68,7 @@ import { useT, type Translate } from "@/lib/use-t"
 import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
 import { MANAGER_ID, liveWorkers, splitQueuedSteers } from "@/lib/transcript"
 import { useApp } from "@/store/app"
-import { foldTurnItems, hasToolRow } from "@/lib/work-fold"
+import { foldTurnItems, hasToolRow, isOmittedBlock, openingAnswerId } from "@/lib/work-fold"
 import { turnSlices } from "@/lib/turn-boundary"
 import { visibleGoalNotices } from "@/lib/goal-notice"
 import { projectGatewayDelegations } from "@/lib/gateway-delegations"
@@ -85,6 +85,27 @@ function graphEvidenceBody(node: Element | null, threadId: string | undefined, b
   bindGraphTextSource(node, threadId && block.turnId && !block.streaming && !block.quiet
     ? { threadId, turnId: block.turnId, seq: block.seq, rawText: block.text }
     : undefined)
+}
+
+function visibleGrowthState(blocks: Block[]): { count: number; key: string } {
+  let count = 0
+  let chars = 0
+  let active = 0
+  let last = ""
+  const visit = (rows: Block[]) => {
+    for (const b of rows) {
+      if (b.quiet || isOmittedBlock(b) || (b.kind === "notice" && b.backoff?.resolvedAt)) continue
+      count++
+      const toolLen = (b.tool?.result?.length ?? 0) + (b.tool?.writing ?? 0)
+      chars += b.text.length + toolLen
+      if (b.tool?.pending || b.question?.pending || b.confirm?.pending ||
+        b.cloudTool?.status === "started" || b.cloudTool?.status === "running") active++
+      last = `${b.id}:${b.text.length}:${b.streaming ? 1 : 0}:${typeof b.cloudTool?.status === "string" ? b.cloudTool.status : ""}:${b.question?.pending ?? ""}:${b.confirm?.pending ?? ""}:${b.confirm?.continued ?? ""}:${b.tool?.pending ?? ""}:${toolLen}`
+      if (b.gatewayChildren?.length) visit(b.gatewayChildren)
+    }
+  }
+  visit(blocks)
+  return { count, key: `${count}:${chars}:${active}:${last}` }
 }
 
 function rewindHidesEdit(cut: TranscriptState["rewindCut"], seq: number): boolean {
@@ -154,13 +175,13 @@ export function Transcript({
     for (const [id, slices] of byTurn) {
       if (slices.length < 2) continue
       const all = slices.flat()
-      const answer = responseClockBlockId(all)
+      const answer = id === liveTurn ? lastAnswerBlock(all)?.id : responseClockBlockId(all)
       split.set(id, collapseProcess
         ? { answer, items: foldTurnItems(all, "user"), hasProcess: hasTurnProcess(all, answer) }
         : { answer })
     }
     return split
-  }, [groups, collapseProcess])
+  }, [groups, collapseProcess, liveTurn])
   const [processOpen, setProcessOpen] = useState<Record<string, boolean>>({})
   const turnById = useMemo(
     () => new Map(state.turns.map((row) => [row.id, row])),
@@ -191,22 +212,55 @@ export function Transcript({
     () => new Set(revealBlockIds(blocks, findQuery)),
     [blocks, findQuery],
   )
-  const blockCount = manager?.blocks.length ?? 0
-  const lastText = manager?.blocks.at(-1)?.text.length ?? 0
+  const { count: blockCount, key: visibleKey } = useMemo(
+    () => visibleGrowthState(body),
+    [body],
+  )
   const lastUserId = useMemo(() => {
     for (let i = blocks.length - 1; i >= 0; i--) {
       if (blocks[i]?.kind === "user") return blocks[i].id
     }
     return undefined
   }, [blocks])
-  const growthKey = `${threadId}:${blockCount}:${lastText}`
+  const growthKey = `${threadId}:${visibleKey}:${liveTurn ?? ""}`
+  // Post-completion rows stay in the log but do not own a turn or its
+  // answer. They may even belong to an older turn than the current one.
+  let index = groups.length - 1
+  while (groups[index]?.afterCompletion) index--
+  const latest = groups[index]
+  const latestSplit = latest && splitTurns.get(latest.turnId)
+  const latestTurn = latest ? turnById.get(latest.turnId) : undefined
+  const latestLive = Boolean(latest && liveTurn === latest.turnId)
+  const latestItems = collapseProcess && latest
+    ? (latestSplit?.items ?? foldTurnItems(latest.blocks, "user"))
+    : undefined
+  const latestAnswer = latestSplit ? latestSplit.answer : latest?.showFooter
+    ? responseClockBlockId(latest.blocks)
+    : lastAnswerBlock(latest?.blocks ?? EMPTY_BLOCKS)?.id
+  const answerId = latestItems
+    ? openingAnswerId(latestItems, latestAnswer, { running: latestLive, status: latestTurn?.status })
+    : latestAnswer
+  const answerStreaming = Boolean(
+    answerId && latestItems?.some((item) => item.type === "block" && item.block.id === answerId && item.block.streaming),
+  )
   const { showJump, jumpToLatest, unpin, pinned } = useTranscriptFollow({
     scrollerRef,
     loaded,
     threadId,
     growthKey,
     lastUserId,
+    turnId: latest?.turnId,
+    smooth: collapseProcess,
+    answerId: collapseProcess ? answerId : undefined,
+    answerStreaming: collapseProcess ? answerStreaming : undefined,
   })
+  const unpinIfScrollable = useCallback(() => {
+    const el = scrollerRef.current
+    if (el && el.scrollHeight > el.clientHeight) unpin()
+  }, [unpin])
+  const heldTurns = useRef(new Set<string>())
+  if (pinned) heldTurns.current.clear()
+  else if (liveTurn) heldTurns.current.add(liveTurn)
   const historyHasMore = useApp((s) => s.historyHasMore)
   const historyLoading = useApp((s) => s.historyLoading)
   const loadOlder = useApp((s) => s.loadOlder)
@@ -251,6 +305,7 @@ export function Transcript({
     )
   }
 
+  const showLatestText = collapseProcess && t.locale === "zh"
   const renderedTurns = new Set<string>()
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -262,10 +317,12 @@ export function Transcript({
         className={cn(
           // Hidden X: a GFM table's min-content used to stretch this flex
           // item under the side panel. Tables scroll inside .md-table.
-          "wb-thread-scroll content-gutter thin-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none] pt-6 pb-composer",
+          "wb-thread-scroll content-gutter thin-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-6 pb-composer",
+          (pinned || historyLoading) && "[overflow-anchor:none]",
           navItems.length >= TURN_NAV_MIN && "wb-turn-rail",
         )}
       >
+        <ReadingTranscript.Provider value={!pinned}>
         <div className="content-column flex min-w-0 flex-col gap-1">
           {historyHasMore ? (
             <div ref={sentinelRef} data-testid="history-sentinel" className="h-4" />
@@ -292,6 +349,7 @@ export function Transcript({
             const shared = managed ? {
               items: split?.items,
               standaloneActivity: i === liveAt,
+              reading: !pinned && processOpen[choice] === undefined && heldTurns.current.has(turnId),
               open: processOpen[choice] ?? live,
               setOpen: (open: boolean) => {
                 // Opening is a reading gesture. Release the live edge before
@@ -326,6 +384,7 @@ export function Transcript({
                     threadId={threadId}
                     reveal={revealHistory || revealIds.has(b.id)}
                     onReadAnswer={unpin}
+                    onReadThought={unpinIfScrollable}
                     finalAnswer={b.id === finalAnswerId}
                     completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
                     revealIds={b.gatewayChildren?.length ? revealIds : undefined}
@@ -355,18 +414,20 @@ export function Transcript({
           />
           <div ref={endRef} className="h-4" />
         </div>
+        </ReadingTranscript.Provider>
       </div>
       {showJump ? (
         <Button
           type="button"
           variant="outline"
-          size="icon"
+          size={showLatestText ? "sm" : "icon"}
           data-testid="jump-to-latest"
-          aria-label={t("transcript.jumpLatest")}
+          aria-label={showLatestText ? undefined : t("transcript.jumpLatest")}
           className="absolute left-1/2 -translate-x-1/2 z-10 rounded-full bg-background shadow-sm motion-safe:animate-pop-in bottom-[calc(var(--composer-pad)+0.75rem)]"
           onClick={jumpToLatest}
         >
-          <ChevronDown />
+          <ChevronDown aria-hidden />
+          {showLatestText && t("transcript.viewLatest")}
         </Button>
       ) : null}
     </div>
@@ -384,6 +445,7 @@ const BlockView = memo(function TranscriptBlockView({
   completion,
   elapsed,
   onReadAnswer,
+  onReadThought,
   collapseProcess,
   onSelectAgent,
   onResendUser,
@@ -404,6 +466,7 @@ const BlockView = memo(function TranscriptBlockView({
   completion?: ReactNode
   elapsed?: ReactNode
   onReadAnswer: () => void
+  onReadThought?: () => void
   collapseProcess?: boolean
   onSelectAgent: (id: string) => void
   onResendUser?: (text: string, seq: number, removeImageIds?: string[]) => void
@@ -450,7 +513,7 @@ const BlockView = memo(function TranscriptBlockView({
       )
 
     case "reasoning":
-      return <Reasoning elapsed={elapsed} block={block} reveal={reveal} defaultCollapsed={collapseProcess} />
+      return <Reasoning elapsed={elapsed} block={block} reveal={reveal} inline={collapseProcess} onRead={onReadThought ?? onReadAnswer} />
 
     case "answer":
       return <Answer block={block} threadId={threadId} showClock={showClock}

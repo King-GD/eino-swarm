@@ -747,13 +747,15 @@ Lowering it stops the workers that took a slot last and leaves the earlier
 ones running. A stopped worker needs a free slot before it can resume.
 Workers already queued start when a slot opens.
 
-While the model is reasoning, both user view and developer view stream the
-thought open in a ten-line viewport that follows new tokens. Click the row to
-hide it while it is still running. When the thought finishes or a later tool
-step appears, it collapses smoothly to **Thought** unless you have scrolled up
-or are hovering inside the thought body to read it (moving the pointer away or
-scrolling back to the bottom resumes auto-collapse; reduced motion switches
-immediately). Chat Completions accepts both `reasoning_content` and newer
+In user view, live thoughts grow inline. Click **Thinking** to hide the text
+or **Thought** to read it again. Developer view keeps a separate ten-line
+scrolling area. A finished thought folds when the pointer leaves its body
+unless you have opened it or scrolled up to read. In user view, scrolling up
+also delays folding the running process until you return to the bottom.
+Long answers leave the opening in view. Choose **Jump to latest** to follow
+new output again. Reduced motion makes these transitions immediate.
+
+Chat Completions accepts both `reasoning_content` and newer
 `reasoning` fields. No field-name setting is needed. **User view** (the
 default) shows live thoughts, local and cloud tools, and sub-agent progress
 directly on one chronological timeline without a separate outer activity header.

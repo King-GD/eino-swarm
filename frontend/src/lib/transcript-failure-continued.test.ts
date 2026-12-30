@@ -97,4 +97,41 @@ describe("failure continuation", () => {
     expect(after.some((block) => block.generation && block.turnId === "turn")).toBe(false)
     expect(after.some((block) => block.kind === "answer" && block.text === "Partial findings before the failure.")).toBe(true)
   })
+
+  it("marks pre-retry answers as priorAttempt across HTTP-first, SSE-first, early new delta, duplicate and truncated replay without misclassifying new output", () => {
+    const failed = reduceEvents(emptyTranscript(), [
+      event(1, "user_message", { text: "Long analysis." }),
+      event(0, "delta", { message_id: "m1", text: "Interrupted draft" }),
+      generation(2, "m1", "stream reset"),
+      event(3, "error", { err: "stream reset" }),
+    ])
+
+    // HTTP-first: resumeFailedTurnTranscript marks m1; even if new delta m2 arrives
+    // before SSE failure_continued, m2 is not misclassified as priorAttempt.
+    let httpFirst = resumeFailedTurnTranscript(failed, "turn")
+    expect(httpFirst.agents.manager.blocks.find((b) => b.messageId === "m1")?.priorAttempt).toBe(true)
+    httpFirst = reduceEvents(httpFirst, [
+      event(0, "delta", { message_id: "m2", text: "Fresh retry answer" }),
+      event(4, "failure_continued", { text: continued }),
+    ])
+    expect(httpFirst.agents.manager.blocks.find((b) => b.messageId === "m1")?.priorAttempt).toBe(true)
+    expect(httpFirst.agents.manager.blocks.find((b) => b.messageId === "m2")?.priorAttempt).toBeUndefined()
+
+    // SSE-first + new answer + late HTTP + duplicate failure_continued
+    let sseFirst = reduceEvents(failed, [
+      event(4, "failure_continued", { text: continued }),
+      event(5, "agent_message", { message_id: "m2", text: "Recovered answer" }),
+    ])
+    sseFirst = resumeFailedTurnTranscript(sseFirst, "turn")
+    sseFirst = reduceEvents(sseFirst, [event(4, "failure_continued", { text: continued })])
+    expect(sseFirst.agents.manager.blocks.find((b) => b.messageId === "m1")?.priorAttempt).toBe(true)
+    expect(sseFirst.agents.manager.blocks.find((b) => b.messageId === "m2")?.priorAttempt).toBeUndefined()
+
+    // Truncated replay without the earlier error row still marks pre-continuation seq answers
+    const truncated = reduceEvents(emptyTranscript(), [
+      event(2, "agent_message", { message_id: "m1", text: "Old answer" }),
+      event(5, "failure_continued", { text: continued }),
+    ])
+    expect(truncated.agents.manager.blocks.find((b) => b.messageId === "m1")?.priorAttempt).toBe(true)
+  })
 })

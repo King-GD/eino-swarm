@@ -10,6 +10,7 @@ import {
   isFoldableBlock,
   isOmittedBlock,
   liveWorkIndex,
+  openingAnswerId,
   planningTailAfterAnswer,
   workFoldStats,
   workTickerFrames,
@@ -431,6 +432,72 @@ describe("workTickerFrames", () => {
     expect(liveWorkIndex(foldTurnItems([thought, tool], "user"), true)).toBe(0)
   })
 
+  it("decides the opening anchor from visible tail ownership across execution, waiting interactions, cancellation, and failure", () => {
+    const cloud = (status: string, quiet = false) =>
+      block({
+        id: `c-${status}`,
+        kind: "notice",
+        text: `mcp_fofa_search · ${status}`,
+        seq: 6,
+        quiet,
+        cloudTool: { type: "aigateway.tool", request_id: "r1", id: "ct1", name: "mcp_fofa_search", status },
+      })
+    const a2 = block({ ...answer, id: "a2", seq: 8 })
+    const err = block({ id: "e1", kind: "error", text: "model failed", seq: 7 })
+    const pendingAsk = block({
+      id: "q1",
+      kind: "question",
+      text: "ask_user",
+      seq: 6,
+      question: { callId: "ask1", questions: [{ id: "q", prompt: "Choose", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }], pending: true, waitSeq: 6 },
+    })
+    const answeredAsk = block({
+      ...pendingAsk,
+      question: { ...pendingAsk.question!, pending: false, answers: { q: "A" } },
+    })
+    const pendingConfirm = block({ id: "cf1", kind: "confirm", text: "{}", seq: 6, confirm: { limit: 8, extendBy: 4, pending: true } })
+    const continuedConfirm = block({ id: "cf1", kind: "confirm", text: "{}", seq: 6, confirm: { limit: 8, extendBy: 4, pending: false, continued: true } })
+    const declinedConfirm = block({ id: "cf1", kind: "confirm", text: "{}", seq: 6, confirm: { limit: 8, extendBy: 4, pending: false, continued: false } })
+    const activeBackoff = block({ id: "bf1", kind: "notice", text: "Waiting 5s", seq: 6, backoff: { scope: "origin", callers: [{ agentId: "manager", seq: 6 }] } })
+    const resolvedBackoff = block({ id: "bf2", kind: "notice", text: "Waiting 5s", seq: 6, backoff: { scope: "origin", resolvedAt: 7, callers: [{ agentId: "manager", seq: 6 }] } })
+    const retryNotice = block({ id: "rt1", kind: "notice", text: "Retrying", seq: 7, retryNotice: true })
+
+    // Running cloud tools (all statuses) yield to tail; normal done restores anchor; liveWorkIndex stays -1.
+    for (const status of ["started", "running", "completed", "failed"]) {
+      const items = foldTurnItems([thought, answer, cloud(status)], "user")
+      expect(openingAnswerId(items, answer.id, { running: true, status: "running" })).toBeUndefined()
+      expect(openingAnswerId(items, answer.id, { running: false, status: "done" })).toBe(answer.id)
+      expect(liveWorkIndex(items, true)).toBe(-1)
+    }
+
+    // Quiet cloud tools, earlier cloud tools before the answer, resolved backoff, and plain notices keep the answer anchored.
+    expect(openingAnswerId(foldTurnItems([thought, answer, cloud("started", true)], "user"), answer.id, { running: true, status: "running" })).toBe(answer.id)
+    expect(openingAnswerId(foldTurnItems([thought, cloud("completed"), answer], "user"), answer.id, { running: true, status: "running" })).toBe(answer.id)
+    expect(openingAnswerId(foldTurnItems([thought, answer, resolvedBackoff], "user"), answer.id, { running: true, status: "running" })).toBe(answer.id)
+    expect(openingAnswerId(foldTurnItems([thought, answer, block({ id: "n", kind: "notice", text: "Standing objective completed.", seq: 6 })], "user"), answer.id, { running: false, status: "done" })).toBe(answer.id)
+
+    // Turn failures (with or without tools) yield to bottom so error and Retry stay visible.
+    expect(openingAnswerId(foldTurnItems([thought, answer, tool, err], "user"), answer.id, { running: false, status: "error" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer, err], "user"), answer.id, { running: false, status: "error" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer], "user"), answer.id, { running: false, status: "error" })).toBeUndefined()
+
+    // Pending interactions and active retry/backoff yield to tail; a newer answer after them anchors itself.
+    expect(openingAnswerId(foldTurnItems([thought, answer, pendingAsk], "user"), answer.id, { running: true, status: "running" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer, answeredAsk], "user"), answer.id, { running: true, status: "running" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer, answeredAsk, a2], "user"), a2.id, { running: false, status: "done" })).toBe(a2.id)
+    expect(openingAnswerId(foldTurnItems([thought, answer, pendingConfirm], "user"), answer.id, { running: true, status: "running" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer, continuedConfirm], "user"), answer.id, { running: true, status: "running" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer, continuedConfirm, a2], "user"), a2.id, { running: false, status: "done" })).toBe(a2.id)
+    expect(openingAnswerId(foldTurnItems([thought, answer, declinedConfirm], "user"), answer.id, { running: false, status: "done" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer, activeBackoff], "user"), answer.id, { running: true, status: "running" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer, retryNotice], "user"), answer.id, { running: true, status: "running" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer, activeBackoff, retryNotice, a2], "user"), a2.id, { running: false, status: "done" })).toBe(a2.id)
+
+    // Manual Stop keeps the tail if stopped after tools, but preserves the answer opening if stopped while reading it.
+    expect(openingAnswerId(foldTurnItems([thought, answer, tool, block({ id: "c", kind: "notice", text: "interrupted", seq: 7 })], "user"), answer.id, { running: false, status: "cancelled" })).toBeUndefined()
+    expect(openingAnswerId(foldTurnItems([thought, answer, block({ id: "c", kind: "notice", text: "interrupted", seq: 7 })], "user"), answer.id, { running: false, status: "cancelled" })).toBe(answer.id)
+  })
+
   it("uses Planning next moves in the gap between model turns", () => {
     const frames = workTickerFrames([thought, tool], true)
     expect(frames).toHaveLength(1)
@@ -528,4 +595,21 @@ it("keeps execution paths compact on the live activity line", () => {
   const pending = { ...tool, tool: { ...tool.tool!, name: "exec", args, pending: true } }
   expect(workTickerFrames([pending], true, "en", paths)[0].detail).toBe("ROOT=./work cat '@/readme'")
   expect(pending.tool.args).toBe(args)
+})
+
+describe("openingAnswerId priorAttempt", () => {
+  it("suppresses a prior-attempt answer across running, stopped, and done while still anchoring a new answer or same-attempt done", () => {
+    const oldAnswer = block({ id: "m1", kind: "answer", text: "old partial", seq: 2, priorAttempt: true })
+    const sameAttemptAnswer = block({ id: "m1-same", kind: "answer", text: "same attempt", seq: 2 })
+    const newAnswer = block({ id: "m2", kind: "answer", text: "new reply", seq: 5 })
+    const itemsOld = foldTurnItems([user, oldAnswer], "user")
+    expect(openingAnswerId(itemsOld, "m1", { running: true, status: "running" })).toBeUndefined()
+    expect(openingAnswerId(itemsOld, "m1", { running: false, status: "cancelled" })).toBeUndefined()
+    expect(openingAnswerId(itemsOld, "m1", { running: false, status: "done" })).toBeUndefined()
+    const itemsSame = foldTurnItems([user, sameAttemptAnswer, tool], "user")
+    expect(openingAnswerId(itemsSame, "m1-same", { running: false, status: "done" })).toBe("m1-same")
+    const itemsNew = foldTurnItems([user, oldAnswer, newAnswer], "user")
+    expect(openingAnswerId(itemsNew, "m2", { running: true, status: "running" })).toBe("m2")
+    expect(openingAnswerId(itemsNew, "m2", { running: false, status: "cancelled" })).toBe("m2")
+  })
 })

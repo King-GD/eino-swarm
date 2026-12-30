@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 
 import { Transcript } from "./transcript"
@@ -144,6 +144,61 @@ describe("user transcript mode", () => {
     expect(screen.getAllByTestId("schedule-notice")).toHaveLength(1)
   })
 
+  function readThought(deltaY: number) {
+    fireEvent.wheel(screen.getByTestId("transcript"), { deltaY })
+  }
+
+  it.each(["delta", "agent_message"])("preserves the thought after interim prose joins the process on %s", (next) => {
+    const event = { thread_id: "thread", turn_id: "turn", agent_id: "manager", created_at: "2026-01-01T00:00:00Z" }
+    const reply = { ...event, message_id: "reply" }
+    let state = reduceEvents(emptyTranscript(), [
+      { ...event, seq: 1, kind: "user_message", text: "Check" },
+      { ...event, seq: 2, kind: "agent_message", message_id: "intro", text: "Checking" },
+      { ...event, seq: 3, kind: "tool_call", tool_call_id: "lookup", text: "exec {}" },
+      { ...event, seq: 4, kind: "tool_result", tool_call_id: "lookup", text: "ok" },
+      { ...reply, seq: 0, kind: "reasoning_delta", text: "Reviewing" },
+    ])
+    const renderState = () => <Transcript state={state} loaded onSelectAgent={() => {}} />
+    const view = render(renderState())
+    const thought = screen.getByTestId("thought-scroll")
+    readThought(-510)
+    let seq = 4
+    for (const kind of ["reasoning", ...(next === "delta" ? ["delta"] : []), "agent_message", "done"]) {
+      state = reduceEvents(state, [{
+        ...reply, seq: kind === "delta" ? 0 : ++seq, kind, text: kind === "reasoning" ? "Reviewing" : "Result",
+      }])
+      view.rerender(renderState())
+      expect(screen.getByTestId("thought-scroll")).toBe(thought)
+    }
+    fireEvent.click(screen.getByTestId("jump-to-latest"))
+    expect(thought).not.toBeInTheDocument()
+  })
+
+  it("keeps the thought being read mounted through completion and folds on return", () => {
+    const view = render(<Transcript state={reasoningState("first pass", true)} loaded onSelectAgent={() => {}} />)
+    readThought(-100)
+    const completed = mixedWorkState()
+    completed.lastSeq = completed.turns[0].completedSeq = 4
+    completed.turns[0].endedAt = new Date().toISOString()
+    view.rerender(<Transcript state={completed} loaded onSelectAgent={() => {}} />)
+    const thought = screen.getByTestId("thought-scroll")
+    expect(thought).toHaveTextContent("first pass")
+    let state = completed
+    for (const turn of ["second", "third"]) {
+      for (const kind of ["goal_continued", "delta", "agent_message", "done"]) {
+        state = reduceEvents(state, [{
+          thread_id: "thread", turn_id: turn, agent_id: "manager", kind,
+          seq: kind === "delta" ? 0 : state.lastSeq + 1, text: turn, created_at: new Date().toISOString(),
+        }])
+        view.rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+        expect(screen.getByTestId("thought-scroll")).toBe(thought)
+      }
+    }
+    expect(screen.queryByTestId("turn-process")).toBeNull()
+    fireEvent.click(screen.getByTestId("jump-to-latest"))
+    return waitFor(() => expect(screen.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false"))
+  })
+
   it("avoids duplicate spinners when a live thought hands off to a pending tool", () => {
     const state = reasoningState("first thought", true)
     state.pulse = { at: new Date().toISOString(), elapsedMs: 9000, agents: [] }
@@ -151,7 +206,10 @@ describe("user transcript mode", () => {
     expect(screen.queryByTestId("work-fold")).toBeNull()
     expect(screen.queryByTestId("heartbeat")).toBeNull()
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByTestId("thought-scroll")).toHaveTextContent("first thought")
+    const thought = screen.getByTestId("thought-scroll")
+    expect(thought).toHaveTextContent("first thought")
+    expect(thought).not.toHaveClass("thought-scroll")
+    expect(thought).toHaveClass("border-l-2", "border-border", "pl-3")
     expect(screen.getByTestId("transcript").querySelectorAll(".animate-spin")).toHaveLength(0)
 
     const manager = state.agents.manager

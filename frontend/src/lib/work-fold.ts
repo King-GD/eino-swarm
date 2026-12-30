@@ -251,6 +251,56 @@ export function liveWorkIndex(items: TurnItem[], running: boolean): number {
   return last
 }
 
+function isActionableAfterAnswer(item: TurnItem): boolean {
+  if (item.type !== "block") return false
+  const { block } = item
+  if (block.kind === "error") return true
+  if (block.kind === "question") return Boolean(block.question?.pending)
+  if (block.kind === "confirm") return Boolean(block.confirm?.pending || !block.confirm?.continued)
+  return false
+}
+
+function isExecutionAfterAnswer(item: TurnItem): boolean {
+  if (item.type === "work") return item.blocks.some((b) => !b.historyWork)
+  const { block } = item
+  if (block.quiet) return false
+  return (
+    Boolean(block.cloudTool) ||
+    Boolean(block.backoff && !block.backoff.resolvedAt) ||
+    Boolean(block.retryNotice) ||
+    block.kind === "question" ||
+    block.kind === "confirm"
+  )
+}
+
+/** Answer whose opening should anchor the viewport, or undefined when active
+ *  execution, a pending/uncontinued interaction, or turn failure owns the tail. */
+export function openingAnswerId(
+  items: TurnItem[],
+  latestAnswer: string | undefined,
+  { running, status }: { running: boolean; status?: string },
+): string | undefined {
+  if (!latestAnswer || status === "error") return undefined
+  let answerAt = -1
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!
+    if (item.type === "block" && item.block.id === latestAnswer) {
+      answerAt = i
+      break
+    }
+  }
+  if (answerAt < 0) return latestAnswer
+  const answerItem = items[answerAt]!
+  if (answerItem.type === "block" && answerItem.block.priorAttempt) return undefined
+  const keepTail = running || status === "cancelled"
+  for (let i = answerAt + 1; i < items.length; i++) {
+    const item = items[i]!
+    if (isActionableAfterAnswer(item)) return undefined
+    if (keepTail && isExecutionAfterAnswer(item)) return undefined
+  }
+  return latestAnswer
+}
+
 const TAIL_BLOCKER = new Set(["question", "confirm", "error"])
 
 /** Quiet gap after a closed answer, used by the shared activity summary.

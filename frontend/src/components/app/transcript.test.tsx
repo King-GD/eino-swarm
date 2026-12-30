@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { StatusDot, Transcript, WaitProgress, waitAgentIds } from "./transcript"
 import type { AgentState, Block, Pulse, TranscriptState } from "@/lib/transcript"
@@ -381,7 +381,14 @@ describe("Transcript follow", () => {
     expect(screen.queryByTestId("jump-to-latest")).toBeNull()
   })
 
-  it("offers a jump to latest after content grows while the reader is up", async () => {
+  it.each([
+    ["user", "zh", "查看最新", "查看最新"],
+    ["developer", "zh", "跳到最新", ""],
+    ["user", "en", "Jump to latest", ""],
+  ] as const)("offers the latest action after growth in %s mode (%s)", async (transcriptMode, locale, name, text) => {
+    const previous = useApp.getState()
+    useApp.setState({ transcriptMode, locale })
+    onTestFinished(() => useApp.setState({ transcriptMode: previous.transcriptMode, locale: previous.locale }))
     const { rerender } = render(
       <Transcript
         state={streamingAnswer("first")}
@@ -400,9 +407,11 @@ describe("Transcript follow", () => {
       />,
     )
     await flushFollow()
-    expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }))
-    expect(el.scrollTop).toBe(400)
+    const latest = screen.getByTestId("jump-to-latest")
+    expect(latest.textContent).toBe(text)
+    expect(latest).toHaveAccessibleName(name)
+    fireEvent.click(latest)
+    await waitFor(() => expect(el.scrollTop).toBe(400))
     expect(screen.queryByTestId("jump-to-latest")).toBeNull()
   })
 

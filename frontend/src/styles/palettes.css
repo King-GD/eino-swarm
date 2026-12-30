@@ -147,9 +147,9 @@
     --qr-plate: 0 0% 100%;
 
     /* User messages share these tokens across the full and compact transcripts. */
-    --user-bubble-fill: hsl(178 51% 87%);
+    --user-bubble-fill: hsl(var(--muted));
     --user-bubble-ink: hsl(185 61% 16%);
-    --user-bubble-edge: hsl(180 95% 37% / .22);
+    --user-bubble-edge: transparent;
   }
 
   .dark {

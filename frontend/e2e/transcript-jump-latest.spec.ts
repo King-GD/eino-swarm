@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { freshConversation } from "./session"
 
 test("jump to latest supersedes an earlier turn jump when later live blocks arrive", async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 520 })
@@ -49,7 +50,7 @@ test("jump to latest supersedes an earlier turn jump when later live blocks arri
   await expect(jump).toBeVisible()
   await jump.click()
   await expect(jump).toBeHidden()
-  expect(await transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24)
+  await expect.poll(() => transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24)
 
   // The next SSE connection releases a separate block after the click. It
   // must follow the latest view rather than re-apply the old rail selection.
@@ -57,7 +58,7 @@ test("jump to latest supersedes an earlier turn jump when later live blocks arri
   await expect(transcript).toContainText("Live finding batch 2 is available.")
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await page.screenshot({ path: info.outputPath("jump-latest-after-late-block.png") })
-  expect(await transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24)
+  await expect.poll(() => transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24)
   await expect(jump).toBeHidden()
   await expect(ticks.last()).toHaveAttribute("aria-current", "true")
   await expect(answerStart).toBeVisible()
@@ -67,3 +68,113 @@ test("jump to latest supersedes an earlier turn jump when later live blocks arri
   await expect(page.getByRole("tooltip")).toHaveText("Start of answer")
   await page.screenshot({ path: info.outputPath("answer-start-hover.png") })
 })
+
+for (const followUp of [false, true]) {
+  test(followUp ? "follow-up turn folds inline thought, holds long answer opening, and resumes follow after reading" : "first turn folds inline thought in place and keeps long answer opening readable", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 560 })
+    const thought = Array.from({ length: 36 }, (_, i) => `Inspecting record ${i}`).join("\n")
+    const opening = "Summary of results"
+    const batchOne = `${opening}\n\n` + "Initial finding.\n\n".repeat(6)
+    const fullReply = batchOne + "Additional finding.\n\n".repeat(34)
+    let releaseAnswer!: () => void
+    let releaseMore!: () => void
+    let releaseTail!: () => void
+    const answerReady = new Promise<void>(resolve => { releaseAnswer = resolve })
+    const moreReady = new Promise<void>(resolve => { releaseMore = resolve })
+    const tailReady = new Promise<void>(resolve => { releaseTail = resolve })
+    let batch = 0
+    await page.route(/\/api\/threads\/[^/]+\/events(?:\?|$)/, async route => {
+      const thread_id = new URL(route.request().url()).pathname.split("/")[3]
+      const base = { thread_id, turn_id: "review", agent_id: "manager", created_at: new Date().toISOString() }
+      const n = ++batch
+      if (n > 4) return route.fulfill({ status: 204 })
+      if (n === 2) await answerReady
+      if (n === 3) await moreReady
+      if (n === 4) await tailReady
+      const rows = n === 1 ? [
+        ...(followUp ? [
+          { seq: 1, turn_id: "past", kind: "user_message", text: "Prior question" },
+          { seq: 2, turn_id: "past", kind: "agent_message", message_id: "history", text: "Earlier context.\n\n".repeat(48) },
+          { seq: 3, turn_id: "past", kind: "done" },
+        ] : []),
+        { seq: followUp ? 4 : 1, kind: "user_message", text: "Review the records" },
+        { seq: 0, kind: "reasoning_delta", text: thought, message_id: "plan" },
+      ] : n === 2 ? [
+        { seq: followUp ? 5 : 2, kind: "reasoning", text: thought, message_id: "plan" },
+        { seq: 0, kind: "delta", text: batchOne, message_id: "summary" },
+      ] : n === 3 ? [
+        { seq: followUp ? 6 : 3, kind: "agent_message", text: fullReply, message_id: "summary" },
+        { seq: followUp ? 7 : 4, kind: "done", text: fullReply },
+      ] : [
+        { seq: followUp ? 8 : 5, turn_id: "next", kind: "user_message", text: "Follow up" },
+        { seq: followUp ? 9 : 6, turn_id: "next", kind: "agent_message", message_id: "tail", text: "Latest follow-up reply." },
+        { seq: followUp ? 10 : 7, turn_id: "next", kind: "done", text: "Latest follow-up reply." },
+      ]
+      await route.fulfill({ contentType: "text/event-stream", body: "retry: 80\n\n" + rows.map(row =>
+        `event: ${row.kind}\ndata: ${JSON.stringify({ ...base, ...row })}\n\n`).join("") })
+    })
+    await freshConversation(page)
+    const pane = page.getByTestId("transcript")
+    const gap = () => pane.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)
+    const body = pane.getByTestId("thought-scroll")
+    await expect(body).toContainText("Inspecting record 35")
+    expect(await body.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0)
+    await expect(pane.getByTestId("work-fold")).toHaveCount(0)
+    await expect.poll(gap).toBeLessThanOrEqual(2)
+
+    if (followUp) {
+      // Reading mode: wheel up while thinking streams, verify position holds.
+      await pane.hover({ position: { x: 240, y: 200 } })
+      await page.mouse.wheel(0, -180)
+      await expect.poll(() => gap()).toBeGreaterThan(100)
+      const heldTop = await pane.evaluate(el => el.scrollTop)
+      releaseAnswer()
+      await expect(pane).toContainText(opening)
+      expect(Math.abs((await pane.evaluate(el => el.scrollTop)) - heldTop)).toBeLessThan(3)
+      await expect(body).toBeVisible()
+      const jump = page.getByTestId("jump-to-latest")
+      await expect(jump).toBeVisible()
+      await jump.click()
+      await expect.poll(gap).toBeLessThanOrEqual(2)
+      releaseMore()
+      await expect(pane).toContainText("Additional finding.")
+      await expect(pane.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+      await expect(pane.getByText(opening, { exact: true })).toBeInViewport({ ratio: 1 })
+      expect(await gap()).toBeGreaterThan(300)
+      await expect(jump).toBeVisible()
+      await jump.click()
+      await expect.poll(gap).toBeLessThanOrEqual(2)
+    } else {
+      // Auto-follow mode: naturally batched long answer keeps its opening readable.
+      releaseAnswer()
+      await expect(pane).toContainText(opening)
+      await page.waitForTimeout(120)
+      releaseMore()
+      await expect(pane.getByTestId("turn-process")).toHaveAttribute("aria-expanded", "false")
+      await expect(pane.getByText(opening, { exact: true })).toBeInViewport({ ratio: 1 })
+      expect(await gap()).toBeGreaterThan(300)
+      const jump = page.getByTestId("jump-to-latest")
+      await expect(jump).toBeVisible()
+      await jump.click()
+      await expect.poll(gap).toBeLessThanOrEqual(2)
+    }
+
+    // Manual expand review of folded thinking still works.
+    const processToggle = pane.getByTestId("turn-process")
+    await processToggle.click()
+    await expect(processToggle).toHaveAttribute("aria-expanded", "true")
+    await pane.getByTestId("thought-toggle").click()
+    await expect(pane.getByTestId("thought-scroll")).toContainText("Inspecting record 0")
+    await processToggle.click()
+    await expect(processToggle).toHaveAttribute("aria-expanded", "false")
+
+    // New turn after returning to bottom resumes automatic follow.
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("[data-testid=transcript]")!
+      el.scrollTop = el.scrollHeight
+    })
+    releaseTail()
+    await expect(pane).toContainText("Latest follow-up reply.")
+    await expect.poll(gap).toBeLessThanOrEqual(2)
+  })
+}

@@ -3358,9 +3358,9 @@ loading the sheet, saving a project) is a toast portaled onto `document.body`
 (`frontend/src/components/app/toast-stack.tsx`, `.toast-layer` above dialog
 `z-50`) so the error is visible while the page is scrolled to the control.
 Those pages used to paint the error at the top of their own scrollport.
-A live thought is a 10-line scrolling box (`frontend/src/lib/thought-scroll.ts`)
-that follows new tokens and fades at the top once earlier lines have left the
-viewport; the **Thinking** label uses a static `Brain` icon and `MarqueeText`
+User view renders the whole thought inline. Developer and Agents views keep
+a ten-line scroller with its own follow and top fade (`frontend/src/lib/thought-scroll.ts`).
+The **Thinking** label uses a static `Brain` icon and `MarqueeText`
 shimmer (no spinner). Both user view and developer/Agents inspection surfaces
 stream live thoughts open and smoothly collapse them (`ThoughtCollapse` WAAPI
 grid-row + opacity transition; instant under `prefers-reduced-motion: reduce`)
@@ -3424,7 +3424,14 @@ so a live token cannot yank the viewport back to the bottom.
 The transcript follows the live edge until the reader wheels up
 (`frontend/src/lib/follow-scroll.ts`). After that, new tokens stay put and a
 jump-to-latest control appears; clicking it (or scrolling back to the bottom)
-re-pins. The scroll listener binds when `loaded` becomes true — the first paint
+re-pins. The hook owns three mutually exclusive modes: automatic follow,
+reading and returning. A new human message or thread resets follow. An
+automatic continuation preserves reading and resets the previous turn’s
+explicit bottom target. In user view a single animation follows the moving bottom. When
+new prose would scroll its own beginning away, the hook holds the opening
+until the reader scrolls or requests the latest text. A reader who left the
+live edge keeps running process rows open until returning.
+The scroll listener binds when `loaded` becomes true — the first paint
 is a skeleton with no scroller. Opening a conversation resets the pin and
 ignores the layout `scroll` at 0 that a fresh overflow box fires, otherwise a
 switch would paint the top of the history and never offer the jump control.

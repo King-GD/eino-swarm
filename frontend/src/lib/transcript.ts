@@ -111,6 +111,8 @@ export interface Block {
   /** Still being streamed. Complete blocks stop showing a cursor and can be
    *  collapsed. */
   streaming?: boolean
+  /** Answer kept from a failed attempt before Retry started new work. */
+  priorAttempt?: boolean
   /** A review the user asked not to see in the transcript. It still exists
    *  so the Trace tab's Full log and resume point do not lose the event. */
   quiet?: boolean
@@ -673,13 +675,17 @@ export function reduceEvent(
       break
 
     case "failure_continued": {
+      const wasFailed = next.turns.some((turn) => turn.id === ev.turn_id && turn.status === "error")
       next.running = true
       upsertTurn(next, ev.turn_id, { status: "running", error: undefined })
       const manager = touchAgent(next, MANAGER_ID)
       manager.status = "running"
       // Retry replaces the failed chat segment. Prior error cards, generation
       // receipts and continue notices for this turn are chat chrome, not Trace.
-      manager.blocks = dropFailedTurnChatTraces(manager.blocks, ev.turn_id)
+      manager.blocks = dropFailedTurnChatTraces(manager.blocks, ev.turn_id, {
+        all: wasFailed,
+        beforeSeq: ev.seq > 0 ? ev.seq : undefined,
+      })
       if (ev.text) append(manager, block(ev, "notice", ev.text))
       break
     }
@@ -918,15 +924,27 @@ function isFailureContinuedNotice(block: Block): boolean {
 export function dropFailedTurnChatTraces(
   blocks: Block[],
   turnId: string,
+  markPrior?: { all?: boolean; beforeSeq?: number },
 ): Block[] {
-  return blocks.filter((block) => {
-    if (block.turnId !== turnId) return true
-    if (block.kind === "error") return false
-    if (block.generation || block.retryNotice) return false
-    if (block.kind === "notice" && block.backoff && block.backoff.scope !== "schedule_answer") return false
-    if (isFailureContinuedNotice(block)) return false
-    return true
-  })
+  const out: Block[] = []
+  for (const block of blocks) {
+    if (block.turnId !== turnId) {
+      out.push(block)
+      continue
+    }
+    if (block.kind === "error") continue
+    if (block.generation || block.retryNotice) continue
+    if (block.kind === "notice" && block.backoff && block.backoff.scope !== "schedule_answer") continue
+    if (isFailureContinuedNotice(block)) continue
+    const prior = Boolean(
+      markPrior &&
+      block.kind === "answer" &&
+      !block.priorAttempt &&
+      (markPrior.all || (markPrior.beforeSeq !== undefined && block.seq > 0 && block.seq < markPrior.beforeSeq)),
+    )
+    out.push(prior ? { ...block, priorAttempt: true } : block)
+  }
+  return out
 }
 
 /** Once the stream has continued, new diagnostics belong to the new attempt. */
@@ -947,7 +965,7 @@ export function resumeFailedTurnTranscript(state: TranscriptState, turnId: strin
       [MANAGER_ID]: {
         ...manager,
         status: "running",
-        blocks: dropFailedTurnChatTraces(manager.blocks, turnId),
+        blocks: dropFailedTurnChatTraces(manager.blocks, turnId, { all: true }),
       },
     },
   }
