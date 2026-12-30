@@ -8,6 +8,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Soften final answers and brighten unselected sidebar labels in FOFA One dark mode.
+
 - In FOFA mode with the zwai palette, the desktop welcome screen now shows
   browser sign-in progress and lets you reopen the same verification link
   without starting over.
