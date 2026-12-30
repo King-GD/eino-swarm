@@ -339,8 +339,7 @@ export function Transcript({
         className={cn(
           // Hidden X: a GFM table's min-content used to stretch this flex
           // item under the side panel. Tables scroll inside .md-table.
-          "wb-thread-scroll content-gutter thin-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-6 pb-composer",
-          (pinned || historyLoading) && "[overflow-anchor:none]",
+          "wb-thread-scroll content-gutter thin-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto [overflow-anchor:none] pt-6 pb-composer",
           navItems.length >= TURN_NAV_MIN && "wb-turn-rail",
         )}
       >

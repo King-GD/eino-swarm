@@ -258,13 +258,20 @@ export function useTranscriptFollow({
 
   const unpin = useCallback(() => {
     stop()
-    // Navigation may write the viewport before the next scroll event.
-    writtenTop.current = undefined
+    // Keep the last programmatic scrollTop so an already-queued scroll echo
+    // from an in-flight followRaf write cannot re-pin the transcript.
+    writtenTop.current = scrollerRef.current?.scrollTop
     missedFollow.current = false
     answer.current = null
     settledAnswer.current = undefined
     dispatchFollow({ type: "user-up" })
-  }, [dispatchFollow, stop])
+  }, [dispatchFollow, scrollerRef, stop])
+
+  useLayoutEffect(() => {
+    if (follow.mode === "read" && scrollerRef.current) {
+      writtenTop.current = scrollerRef.current.scrollTop
+    }
+  }, [follow.mode, scrollerRef])
 
   const markSkippedIfOverflowing = useCallback((el: HTMLElement | null): boolean => {
     const currentAnswerId = answerIdRef.current
@@ -349,7 +356,6 @@ export function useTranscriptFollow({
       if (e.deltaY >= 0) return
       if (eventIsFromNestedScroller(e.target, el)) return
       unpin()
-      writtenTop.current = el.scrollTop
     }
     const beginUser = () => {
       cancelResume()

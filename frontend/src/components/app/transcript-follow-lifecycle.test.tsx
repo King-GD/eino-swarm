@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Transcript } from "./transcript"
 import { emptyTranscript, reduceEvents, resumeFailedTurnTranscript, type TranscriptState } from "@/lib/transcript"
+import { useApp } from "@/store/app"
 import {
   goalView,
   mockAssistantRects,
@@ -443,5 +444,84 @@ describe("Transcript follow lifecycle (tools, errors, retries, reopen, cloud del
     const process = screen.getByTestId("turn-process")
     expect(process).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByTestId("thought-toggle")).toBeNull()
+  })
+
+  it("keeps TurnNav unpinned when a queued smooth-follow scroll event lands near bottom, and keeps overflow-anchor disabled while reading", async () => {
+    const tail = reduceEvents(emptyTranscript(), [
+      { thread_id: "t", turn_id: "t2", agent_id: "manager", seq: 5, kind: "agent_message", message_id: "m2", text: "Long reloaded answer", created_at: "2026-12-30T00:00:05Z" },
+      { thread_id: "t", turn_id: "t2", agent_id: "manager", seq: 6, kind: "done", text: "Long reloaded answer", created_at: "2026-12-30T00:00:06Z" },
+    ])
+    const full = reduceEvents(emptyTranscript(), [
+      { thread_id: "t", turn_id: "t2", agent_id: "manager", seq: 4, kind: "user_message", text: "Explain markup", created_at: "2026-12-30T00:00:04Z" },
+      { thread_id: "t", turn_id: "t2", agent_id: "manager", seq: 5, kind: "agent_message", message_id: "m2", text: "Long reloaded answer", created_at: "2026-12-30T00:00:05Z" },
+      { thread_id: "t", turn_id: "t2", agent_id: "manager", seq: 6, kind: "done", text: "Long reloaded answer", created_at: "2026-12-30T00:00:06Z" },
+    ])
+    let resolveLoad: ((found: boolean) => void) | undefined
+    const loadUntilTurn = vi.fn(() => new Promise<boolean>((resolve) => { resolveLoad = resolve }))
+    act(() => useApp.setState({
+      activeId: "t",
+      turns: [
+        { id: "t1", thread_id: "t", seq: 1, status: "done", user_text: "Earlier turn", final: "", provider_id: "mock", model: "mock", started_at: "2026-12-30T00:00:01Z", duration_ms: 10 },
+        { id: "t2", thread_id: "t", seq: 4, status: "done", user_text: "Explain markup", final: "Long reloaded answer", provider_id: "mock", model: "mock", started_at: "2026-12-30T00:00:04Z", duration_ms: 10 },
+      ],
+      historyHasMore: true,
+      historyLoading: false,
+      loadUntilTurn,
+    }))
+
+    const view = render(<Transcript state={tail} loaded onSelectAgent={() => {}} />)
+    const root = screen.getByTestId("transcript")
+    setScrollBox(root, { scrollHeight: 1119, clientHeight: 858 })
+    await paint()
+    expect(root.scrollTop).toBeGreaterThanOrEqual(261)
+
+    // Simulate a post-open chunk resize that nudges smooth followRaf near bottom:
+    // JSDOM does not clamp scrollTop on write, so place it at the browser-clamped
+    // bottom (261) and trigger growth so followRaf takes one partial step toward 277.
+    root.scrollTop = 261
+    setScrollBox(root, { scrollHeight: 1135, clientHeight: 858 })
+    view.rerender(<Transcript state={reduceEvents(tail, [{ thread_id: "t", turn_id: "t2", agent_id: "manager", seq: 7, kind: "notice", text: "Late notice", created_at: "2026-12-30T00:00:07Z" }])} loaded onSelectAgent={() => {}} />)
+    await new Promise((r) => window.requestAnimationFrame(r))
+    const midTop = root.scrollTop
+    expect(midTop).toBeGreaterThan(261)
+    expect(1135 - midTop - 858).toBeLessThanOrEqual(24)
+
+    // User clicks TurnNav while Turn 2's user row is still unloaded; queued scroll from
+    // the in-flight followRaf write arrives at the exact same scrollTop immediately after.
+    fireEvent.click(screen.getByTestId("turn-nav").querySelector('button[aria-label="Explain markup"]')!)
+    fireEvent.scroll(root)
+    await paint()
+
+    // While reading with historyLoading=false, overflow-anchor must stay none so
+    // browser scroll anchoring cannot double-compensate alongside useHistoryWindow.
+    expect(root.className).toContain("[overflow-anchor:none]")
+
+    // Turn 2's user bubble arrives; TurnNav must park at the user bubble (not m2's opening).
+    setScrollBox(root, { scrollHeight: 1211, clientHeight: 858 })
+    const origGetRect = HTMLElement.prototype.getBoundingClientRect
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this === root) return { top: 0, bottom: 858, left: 0, right: 800, width: 800, height: 858, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+      if (this.dataset.turnNav === "t2") return { top: 42 - root.scrollTop, bottom: 90 - root.scrollTop, left: 0, right: 800, width: 800, height: 48, x: 0, y: 42 - root.scrollTop, toJSON: () => ({}) } as DOMRect
+      if (this.dataset.slot === "assistant-message") return { top: 150 - root.scrollTop, bottom: 1150 - root.scrollTop, left: 0, right: 800, width: 800, height: 1000, x: 0, y: 150 - root.scrollTop, toJSON: () => ({}) } as DOMRect
+      return origGetRect.call(this)
+    })
+    try {
+      view.rerender(<Transcript state={full} loaded onSelectAgent={() => {}} />)
+      await act(async () => {
+        resolveLoad?.(true)
+        await Promise.resolve()
+      })
+      await paint()
+      expect(root.scrollTop).toBeLessThan(100)
+      // Still genuinely unpinned (read mode, historyLoading=false): overflow-anchor stays none.
+      expect(root.className).toContain("[overflow-anchor:none]")
+      // Manual scroll back to the bottom still re-pins as expected.
+      root.scrollTop = 1211 - 858
+      fireEvent.scroll(root)
+      await paint()
+      expect(screen.queryByTestId("jump-to-latest")).toBeNull()
+    } finally {
+      rectSpy.mockRestore()
+    }
   })
 })
