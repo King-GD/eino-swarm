@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, test } from "@playwright/test"
 
-import { composer, freshConversation, reloadOpenConversation } from "./session"
+import { expectEditorText, composer, freshConversation, reloadOpenConversation } from "./session"
 
 test.skip(process.env.ZWAI_E2E_IMAGE_GENERATION !== "1", "requires the isolated image gateway fixture")
 
@@ -9,7 +9,7 @@ test("a command animates then displays the original image after reopening", asyn
   await freshConversation(page)
   await composer(page).fill("/im")
   await page.getByTestId("slash-command-image").click()
-  await expect(composer(page)).toHaveValue("/image ")
+  await expectEditorText(composer(page), "/image ")
   await composer(page).fill("/image An abstract field of color")
   await composer(page).press("Enter")
 
@@ -97,7 +97,7 @@ test("OCR reads only current attachments, preserves page order and survives relo
   await box.press("Enter")
   await expect(page.getByText(/No OCR model available/).first()).toBeVisible()
   await expect(box).toBeEditable()
-  await expect(box).toHaveValue("/ocr process")
+  await expectEditorText(box, "/ocr process")
   await box.press("Enter")
   await expect(region).toHaveCount(2)
   await expect(page.getByText(/No OCR model available/)).toHaveCount(0)

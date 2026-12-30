@@ -1,3 +1,4 @@
+import { draftText, setDraftText } from "@/test/lexical"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { Composer } from "./composer"
@@ -14,14 +15,14 @@ describe("Composer engine restoration", () => {
     const onSend = vi.fn()
     const view = renderComposer({ onSend })
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "preserved draft" } })
+    setDraftText(input, "preserved draft")
     view.rerender(composerElement({ onSend, restoring: true }))
     fireEvent.keyDown(input, { key: "Enter" })
     expect(screen.getByLabelText("Send")).toBeDisabled()
-    expect(input).toHaveValue("preserved draft")
+    expect(draftText(input)).toBe("preserved draft")
     expect(onSend).not.toHaveBeenCalled()
     view.rerender(composerElement({ onSend, restoring: false }))
-    expect(input).toHaveValue("preserved draft")
+    expect(draftText(input)).toBe("preserved draft")
     expect(screen.getByLabelText("Send")).toBeEnabled()
   })
 })
@@ -33,7 +34,8 @@ it("offers a clickable Stop for the selected restoring conversation even when it
   const stop = screen.getByRole("button", { name: /^Stop$/ })
   expect(stop).toBeEnabled()
   expect(stop).toHaveClass("pointer-events-auto")
-  expect(screen.getByTestId("composer-input")).toBeDisabled()
+  expect(screen.getByTestId("composer-input")).toHaveAttribute("contenteditable", "false")
+  expect(screen.getByTestId("composer-input")).toHaveAttribute("aria-disabled", "true")
   fireEvent.click(stop)
   expect(onStop).toHaveBeenCalledOnce()
   frame.rerender(composerElement({ restoring: true, canStopWhileRestoring: false, onStop }))

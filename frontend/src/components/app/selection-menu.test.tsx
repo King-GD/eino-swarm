@@ -6,9 +6,9 @@ import { defaultSpeechSettings, type SpeechSnapshot } from "@/lib/speech-types"
 import * as speechAPI from "@/lib/speech-api"
 import { speechPlayback } from "@/lib/speech-media"
 import { TERMINAL_SELECTION_EVENT, type TerminalSelection } from "@/lib/terminal"
-import type { Meta, Thread } from "@/lib/types"
+import type { Meta } from "@/lib/types"
 import { useApp } from "@/store/app"
-import { ACTIVE_HIGHLIGHT_KEY, SelectionMenu, selectionSpeechKey } from "./selection-menu"
+import { SelectionMenu, selectionSpeechKey } from "./selection-menu"
 
 function selectAll(el: HTMLElement) {
   const range = document.createRange()
@@ -29,9 +29,6 @@ function speechReady(): SpeechSnapshot {
 }
 
 describe("SelectionMenu", () => {
-  it("uses the highlight name styled for the retained selection", () => {
-    expect(ACTIVE_HIGHLIGHT_KEY).toBe("zwai-quote-active")
-  })
 
   beforeEach(() => {
     useApp.setState({ locale: "en", meta: { product_mode: "local", model_policy: { mode: "local", configurable: true, ready: true, scope: "local" } } as Meta })
@@ -67,9 +64,8 @@ describe("SelectionMenu", () => {
     // Another hidden terminal's cleanup cannot dismiss this terminal's menu.
     terminalSelection(document.createElement("div"), null)
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    fireEvent.keyDown(screen.getByTestId("selection-note-input"), { key: "Enter" })
     expect(onAdd).toHaveBeenCalledTimes(1)
-    expect(onAdd).toHaveBeenCalledWith("terminal provenance\noutput", "")
+    expect(onAdd).toHaveBeenCalledWith("terminal provenance\noutput")
     expect(clear).toHaveBeenCalledOnce()
     expect(screen.queryByRole("menuitem")).toBeNull()
 
@@ -78,8 +74,7 @@ describe("SelectionMenu", () => {
     fireEvent.mouseDown(screen.getByText("transcript"))
     fireEvent.mouseUp(screen.getByText("transcript"))
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    fireEvent.keyDown(screen.getByTestId("selection-note-input"), { key: "Enter" })
-    expect(onAdd).toHaveBeenLastCalledWith("transcript", "")
+    expect(onAdd).toHaveBeenLastCalledWith("transcript")
   })
 
   it.each([
@@ -96,8 +91,7 @@ describe("SelectionMenu", () => {
     expect(translate).toHaveBeenCalledWith("th", { text: "status", translation_mode: mode }, expect.any(AbortSignal), expect.any(Function))
     expect(await screen.findByText("状态")).toBeVisible()
     fireEvent.click(screen.getByRole("menuitem", { name: add }))
-    fireEvent.click(screen.getByTestId("selection-note-confirm"))
-    expect(onAdd).toHaveBeenCalledWith(quote, "")
+    expect(onAdd).toHaveBeenCalledWith(quote)
   })
 
   it("keeps terminal snapshots on programmatic scroll but dismisses on user movement or escape", () => {
@@ -142,8 +136,7 @@ describe("SelectionMenu", () => {
     expect(screen.queryByRole("menuitem", { name: "Translate" })).toBeNull()
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    fireEvent.keyDown(screen.getByTestId("selection-note-input"), { key: "Enter" })
-    expect(onAdd).toHaveBeenCalledWith("alpha beta", "")
+    expect(onAdd).toHaveBeenCalledWith("alpha beta")
     expect(screen.queryByRole("menuitem", { name: "Add to chat" })).toBeNull()
   })
 
@@ -375,8 +368,7 @@ describe("SelectionMenu", () => {
     fireEvent.wheel(result)
     fireEvent.scroll(result)
     fireEvent.click(screen.getByRole("menuitem", { name: "加入对话" }))
-    fireEvent.click(screen.getByTestId("selection-note-confirm"))
-    expect(onAdd).toHaveBeenCalledWith("book", "")
+    expect(onAdd).toHaveBeenCalledWith("book")
   })
 
   it("keeps the original translation when streaming prose grows during a passive scroll", async () => {
@@ -441,9 +433,7 @@ describe("SelectionMenu", () => {
     await waitFor(() => expect(screen.getByRole("status", { name: "Translation" }).textContent).toBe("First line\n第二行"))
     expect(onAdd).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    expect(onAdd).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByTestId("selection-note-confirm"))
-    expect(onAdd).toHaveBeenCalledWith(text, "")
+    expect(onAdd).toHaveBeenCalledWith(text)
   })
 
   it("drops a pending bilingual result on locale change and respects the feature switch", async () => {
@@ -506,94 +496,4 @@ describe("SelectionMenu", () => {
     expect(screen.queryByRole("menu")).toBeNull()
   })
 
-  it("lets the user attach a per-quote prompt inline from the selection popover without losing drafts on scroll or outside click", () => {
-    const onAdd = vi.fn()
-    render(<><div data-quote-source="">important finding</div><SelectionMenu onAdd={onAdd} /></>)
-    selectAll(screen.getByText("important finding"))
-    fireEvent.mouseUp(document)
-
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    const input = screen.getByTestId("selection-note-input")
-    expect(input).toHaveFocus()
-    expect(screen.queryByRole("menuitem", { name: "Add to chat" })).toBeNull()
-
-    fireEvent.change(input, { target: { value: "verify this claim" } })
-    // Scrolling or clicking outside while a non-empty note is open must not drop it.
-    fireEvent.wheel(document)
-    fireEvent.mouseUp(document)
-    expect(screen.getByTestId("selection-note-input")).toHaveValue("verify this claim")
-
-    fireEvent.keyDown(input, { key: "Enter" })
-    expect(onAdd).toHaveBeenCalledWith("important finding", "verify this claim")
-    expect(screen.queryByTestId("selection-menu")).toBeNull()
-  })
-
-  it("supports multi-line comments in the pill via Shift+Enter without premature submit", () => {
-    const onAdd = vi.fn()
-    render(<><div data-quote-source="">multi line target</div><SelectionMenu onAdd={onAdd} /></>)
-    selectAll(screen.getByText("multi line target"))
-    fireEvent.mouseUp(document)
-
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    const input = screen.getByTestId("selection-note-input")
-    fireEvent.keyDown(input, { key: "Enter", shiftKey: true })
-    expect(onAdd).not.toHaveBeenCalled()
-    fireEvent.change(input, { target: { value: "line one\nline two" } })
-    expect(screen.getByTestId("selection-menu").className).toMatch(/\brounded-2xl\b/)
-    fireEvent.keyDown(input, { key: "Enter" })
-    expect(onAdd).toHaveBeenCalledWith("multi line target", "line one\nline two")
-  })
-
-  it.each(["Escape", "Process"])("keeps the draft after IME %s and a late Escape keyup", async key => {
-    render(<><div data-quote-source="">passage</div><SelectionMenu onAdd={vi.fn()} /></>)
-    selectAll(screen.getByText("passage"))
-    fireEvent.mouseUp(document)
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    const input = screen.getByTestId("selection-note-input")
-    fireEvent.change(input, { target: { value: "draft" } })
-    fireEvent.compositionStart(input)
-    fireEvent.keyDown(input, { key, code: "Escape", keyCode: 229 })
-    fireEvent.compositionEnd(input)
-    await new Promise(requestAnimationFrame)
-    fireEvent.keyUp(document, { key: "Escape" })
-    expect(screen.getByTestId("selection-note-input")).toHaveValue("draft")
-    fireEvent.keyDown(input, { key: "Escape" })
-    expect(screen.queryByTestId("selection-note-input")).toBeNull()
-  })
-
-  it("preserves a pending comment when switching providers in the same conversation", () => {
-    const { threads } = useApp.getState()
-    const switchTo = (provider_id: string) => act(() => {
-      useApp.setState({ threads: [{ id: "thread", provider_id } as Thread] })
-    })
-    const onAdd = vi.fn()
-    try {
-      switchTo("first")
-      render(<><div data-quote-source="">passage</div><SelectionMenu threadId="thread" onAdd={onAdd} /></>)
-      selectAll(screen.getByText("passage"))
-      fireEvent.mouseUp(document)
-      fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-      fireEvent.change(screen.getByTestId("selection-note-input"), { target: { value: "draft" } })
-      switchTo("second")
-      fireEvent.click(screen.getByTestId("selection-note-confirm"))
-      expect(onAdd).toHaveBeenCalledExactlyOnceWith("passage", "draft")
-    } finally {
-      act(() => useApp.setState({ threads }))
-    }
-  })
-
-  it("keeps an unfinished annotation through resize and commits it once", () => {
-    const onAdd = vi.fn()
-    render(<><div data-quote-source="">selected passage</div><SelectionMenu onAdd={onAdd} /></>)
-    selectAll(screen.getByText("selected passage"))
-    fireEvent.mouseUp(document)
-    fireEvent.click(screen.getByRole("menuitem", { name: "Add to chat" }))
-    const input = screen.getByTestId("selection-note-input")
-    fireEvent.change(input, { target: { value: "unfinished note" } })
-    fireEvent.resize(window)
-    expect(input).toHaveFocus()
-    expect(input).toHaveValue("unfinished note")
-    fireEvent.keyDown(input, { key: "Enter" })
-    expect(onAdd).toHaveBeenCalledExactlyOnceWith("selected passage", "unfinished note")
-  })
 })

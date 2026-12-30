@@ -315,7 +315,7 @@ describe("DesktopUpdateControl", () => {
     render(
       <>
         <DesktopUpdateControl />
-        <textarea data-slot="composer-input" />
+        <div contentEditable role="textbox" data-slot="composer-input" />
       </>,
     )
     const notice = await screen.findByTestId("desktop-update-popover")

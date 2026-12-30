@@ -97,10 +97,25 @@ export async function reloadOpenConversation(page: Page) {
 export const composer = (page: Page) => page.getByTestId("composer-input")
 export const statusBadge = (page: Page) => page.getByTestId("status-badge")
 
+/** Keep significant whitespace and real line breaks, excluding Lexical's caret spacer. */
+export function editorText(input: Locator) {
+  return input.evaluate(el => {
+    const copy = el.cloneNode(true) as HTMLElement
+    copy.querySelectorAll("[data-testid=inline-quote-pill]").forEach(atom => atom.replaceWith("\uFFFC"))
+    copy.querySelectorAll("[data-lexical-managed-linebreak]").forEach(br => br.remove())
+    copy.querySelectorAll("br").forEach(br => br.replaceWith("\n"))
+    return copy.textContent
+  })
+}
+
+export async function expectEditorText(input: Locator, text: string, options?: { timeout: number }) {
+  await expect.poll(() => editorText(input), options).toBe(text)
+}
+
 /** Saved input stays visually quiet. Wait for the current scope's actual
  *  persistence acknowledgement, rather than treating absent UI as a save. */
 export async function waitForDraftSaved(page: Page) {
-  const text = await composer(page).inputValue()
+  const text = await editorText(composer(page))
   const key = await page.evaluate(() => (window as Window & {
     __zwaiRecoveryAttribution?: { draft_key: string }
   }).__zwaiRecoveryAttribution?.draft_key)
@@ -113,7 +128,8 @@ export async function waitForDraftSaved(page: Page) {
     const response = await page.request.get(`/api/composer/drafts/${encodeURIComponent(key!)}`)
     if (!response.ok()) return false
     const { draft } = await response.json()
-    return draft.text === text && draft.revision === acknowledged.draft_revision
+    const content = draft.text + (draft.quotes ?? []).map((q: { note?: string }) => "\uFFFC" + (q.note ?? "")).join("")
+    return content === text && draft.revision === acknowledged.draft_revision
   }).toBe(true)
 }
 

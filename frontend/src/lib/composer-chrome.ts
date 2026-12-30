@@ -50,7 +50,7 @@ export function clearComposerPad(from: HTMLElement | null): void {
 export const COMPOSER_AREA_MAX_PX = 200
 
 export function resizeComposerArea(
-  el: HTMLTextAreaElement | null,
+  el: HTMLElement | null,
   opts?: { composing?: boolean; maxPx?: number; suggestionHeight?: number },
 ): boolean | null {
   if (!el || opts?.composing) return null

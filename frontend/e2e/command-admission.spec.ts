@@ -1,7 +1,7 @@
 import { expect, request as createRequest, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test"
 import { writeFile } from "node:fs/promises"
 
-import { composer, freshConversation, openSavedConversation, reloadOpenConversation, waitForDraftSaved } from "./session"
+import { expectEditorText, composer, freshConversation, openSavedConversation, reloadOpenConversation, waitForDraftSaved } from "./session"
 
 const selectedThread = (page: Page) => page.locator('[data-testid="thread-row"][aria-current="true"]')
 const threadPath = (id: string) => `/api/threads/${id}`
@@ -95,7 +95,7 @@ test("a plan arriving after another turn starts keeps its draft and never answer
     expect(response.status()).toBe(409)
     expect(response.request().postDataJSON()).toEqual(payload)
     const rejection = await response.json()
-    await expect(composer(page)).toHaveValue(command)
+    await expectEditorText(composer(page), command)
     await expect.poll(async () => (await (await request.get(draftPath(id))).json()).draft.state).toBe("uncertain")
     const draft = (await (await request.get(draftPath(id))).json()).draft
     expect(draft.text).toBe(command)
@@ -103,7 +103,7 @@ test("a plan arriving after another turn starts keeps its draft and never answer
     expect(after.snapshot.thread).toMatchObject({ plan_mode: true, goal: "" })
     expect(observed).toEqual([{ path: `${threadPath(id)}/turns`, body: payload }])
     await reloadOpenConversation(page)
-    await expect(composer(page)).toHaveValue(command)
+    await expectEditorText(composer(page), command)
     await expect(page.getByTestId("ask-card")).toBeVisible()
     await page.screenshot({ path: info.outputPath("plan-race-draft-retained.png"), animations: "disabled" })
     await retainEvidence(info, { id, command, observed, original, draft, after, rejection })
@@ -178,7 +178,7 @@ test("a captured goal target entering a question keeps that question and leaves 
     await page.locator(`[data-testid="thread-row"][data-id="${id}"]`).getByTestId("row-label").click()
     await expect(page.getByTestId("ask-card")).toBeVisible()
     await expect(page.getByTestId("goal-banner")).toContainText(objective)
-    await expect(composer(page)).toHaveValue("")
+    await expectEditorText(composer(page), "")
     await page.screenshot({ path: info.outputPath("goal-race-question-retained.png"), animations: "disabled" })
     await retainEvidence(info, { id, selected, command, observed, metadata, original, after, other })
   } finally {

@@ -1,3 +1,5 @@
+import { useToasts } from "@/store/toasts"
+import { draftText, setDraftText } from "@/test/lexical"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Composer } from "./composer"
@@ -48,7 +50,7 @@ describe("Composer speech", () => {
     await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "camera-mic" })))
   })
 
-  it("keeps edits made during recognition and never sends automatically", async () => {
+  it.each(["append", "replace"])("keeps edits during recognition without sending (%s)", async mode => {
     enabled()
     const stop = vi.fn(async () => new Blob(["captured"], { type: "audio/wav" }))
     vi.spyOn(media, "startSpeechRecording").mockResolvedValue({ stop, cancel: vi.fn() })
@@ -57,17 +59,22 @@ describe("Composer speech", () => {
     const send = vi.fn()
     render(element({ onSend: send }))
     const input = screen.getByTestId("composer-input")
-    fireEvent.change(input, { target: { value: "before" } })
+    setDraftText(input, mode === "append" ? "edited" : "before")
     fireEvent.click(screen.getByLabelText("Start voice input"))
     await screen.findByLabelText("Finish and transcribe")
     expect(screen.getByLabelText("Send")).toBeDisabled()
     fireEvent.click(screen.getByLabelText("Finish and transcribe"))
     await waitFor(() => expect(speechAPI.transcribeSpeech).toHaveBeenCalledOnce())
-    fireEvent.change(input, { target: { value: "edited while waiting" } })
+    setDraftText(input, "edited while waiting")
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(send).not.toHaveBeenCalled()
     await act(async () => { recognize("recognized words") })
-    await waitFor(() => expect(input).toHaveValue("edited while waiting recognized words"))
+    if (mode === "append") {
+      await waitFor(() => expect(draftText(input)).toBe("edited while waiting recognized words"))
+    } else {
+      expect(draftText(input)).toBe("edited while waiting")
+      expect(useToasts.getState().toasts.at(-1)?.message).toBe("recognized words")
+    }
     expect(send).not.toHaveBeenCalled()
     expect(stop).toHaveBeenCalledOnce()
   })
@@ -84,10 +91,10 @@ describe("Composer speech", () => {
     fireEvent.click(await screen.findByLabelText("Finish and transcribe"))
     await waitFor(() => expect(signal).toBeDefined())
     view.rerender(element({ draftKey: "thread:second" }))
-    fireEvent.change(screen.getByTestId("composer-input"), { target: { value: "second draft" } })
+    setDraftText(screen.getByTestId("composer-input"), "second draft")
     expect(signal.aborted).toBe(true)
     await act(async () => { resolve("late words") })
-    expect(screen.getByTestId("composer-input")).toHaveValue("second draft")
+    expect(draftText(screen.getByTestId("composer-input"))).toBe("second draft")
   })
 
   it("uses Escape to discard recording without calling ASR", async () => {

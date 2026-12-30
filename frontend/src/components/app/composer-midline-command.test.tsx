@@ -1,3 +1,4 @@
+import { setDraftText } from "@/test/lexical"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 
@@ -23,7 +24,7 @@ it.each(["hello /goal keep going", "hello /plan keep going", "hello /compact kee
     const onSetPlan = vi.fn()
     const onCompact = vi.fn()
     const input = renderComposer({ onSend, onSetGoal, onSetPlan, onCompact })
-    fireEvent.change(input, { target: { value: text } })
+    setDraftText(input, text)
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 })
     expect(onSend).toHaveBeenCalledWith(text.trim(), undefined, expect.anything())
     expect(onSetGoal).not.toHaveBeenCalled()
@@ -34,7 +35,7 @@ it.each(["hello /goal keep going", "hello /plan keep going", "hello /compact kee
 
 it("does not offer plan after existing text", () => {
   const input = renderComposer()
-  fireEvent.change(input, { target: { value: "hello /" } })
+  setDraftText(input, "hello /")
   expect(screen.getByTestId("slash-command-goal")).toBeTruthy()
   expect(screen.getByTestId("slash-command-compact")).toBeTruthy()
   expect(screen.queryByTestId("slash-command-plan")).toBeNull()

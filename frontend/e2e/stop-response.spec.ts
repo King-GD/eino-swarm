@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { composer, freshConversation, send, statusBadge } from "./session"
+import { expectEditorText, composer, freshConversation, send, statusBadge } from "./session"
 
 for (const alreadyStopped of [false, true]) {
   test(`Stop responds and catches up when the live stream misses cancellation (${alreadyStopped ? "already idle" : "accepted"})`, async ({ page, request }) => {
@@ -38,7 +38,8 @@ for (const alreadyStopped of [false, true]) {
     try {
       await page.getByRole("button", { name: "Stop", exact: true }).click({ timeout: 3000 })
       await expect(page.getByRole("button", { name: "Stopping…" })).toBeDisabled({ timeout: 3000 })
-      await expect(composer(page)).toHaveAttribute("placeholder", "Stopping…")
+      await expect(page.getByTestId("lex-hint")).toBeVisible()
+      await expect(page.getByTestId("lex-hint")).toHaveText("Stopping…")
       await expect.poll(() => stopStatus).toBe(alreadyStopped ? 409 : 202)
       await expect(statusBadge(page)).toContainText("Working")
       await composer(page).fill("Keep this unsent draft")
@@ -48,7 +49,7 @@ for (const alreadyStopped of [false, true]) {
     await expect(statusBadge(page)).toContainText("Idle", { timeout: 8000 })
     expect(streams).toBe(2)
     await expect(page.getByTestId("transcript")).toContainText(prompt)
-    await expect(composer(page)).toHaveValue("Keep this unsent draft")
+    await expectEditorText(composer(page), "Keep this unsent draft")
     const { turns } = await (await request.get(`/api/threads/${thread}/turns`)).json()
     expect(turns).toMatchObject([{ status: "cancelled" }])
   })

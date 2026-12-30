@@ -173,21 +173,21 @@ html[data-palette=fofa].dark [data-workspace-sidebar] {
   overflow: auto; background: var(--wb-paper);
 }
 [data-composer-stage]:has(.wb-welcome):has(.wb-home-earth):has(
-  [data-slot=composer-input]:not(:placeholder-shown),
+  [data-slot=composer-input]:not([data-empty=true]),
   [data-slot=composer-selection],
   [data-slot=composer-quotes]
 ) {
   grid-template-rows: minmax(calc(50% - 61.5px), min-content) auto minmax(16px, 1fr);
 }
 [data-composer-stage]:has(.wb-welcome):has(.wb-home-earth):has(
-  [data-slot=composer-input]:not(:placeholder-shown),
+  [data-slot=composer-input]:not([data-empty=true]),
   [data-slot=composer-selection],
   [data-slot=composer-quotes]
 ) .wb-ideas {
   display: none; opacity: 0; visibility: hidden; pointer-events: none;
 }
 [data-composer-stage]:has(.wb-welcome):has(.wb-home-earth):has(
-  [data-slot=composer-input]:not(:placeholder-shown),
+  [data-slot=composer-input]:not([data-empty=true]),
   [data-slot=composer-selection],
   [data-slot=composer-quotes]
 ) .wb-home-earth {

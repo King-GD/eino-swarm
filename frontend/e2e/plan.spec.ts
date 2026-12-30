@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { composer, freshConversation, reloadOpenConversation, statusBadge, waitForIdle } from "./session"
+import { expectEditorText, composer, freshConversation, reloadOpenConversation, statusBadge, waitForIdle } from "./session"
 
 test("plan command drafts then implements", async ({ page }) => {
   await freshConversation(page)
@@ -37,7 +37,7 @@ test("plan command drafts then implements", async ({ page }) => {
   await expect(ask).toHaveCount(0)
   await expect(page.getByText(/Answer temporarily unavailable/)).toHaveCount(0)
   await waitForIdle(page)
-  await expect(composer(page)).toHaveValue("Draft for later")
+  await expectEditorText(composer(page), "Draft for later")
   const plan = page.getByTestId("plan-text")
   await expect(plan.getByRole("heading", { name: "Plan" })).toBeVisible()
   await page.getByRole("button", { name: "Edit plan", exact: true }).click()
