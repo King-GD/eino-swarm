@@ -1,6 +1,6 @@
 import { showLoginGate } from "@/lib/account-models"
 import { api } from "@/lib/api"
-import { RemoteStatusOwner } from "@/lib/remote-status-owner"
+import { RemoteStatusOwner, type RemoteStatusSnapshot } from "@/lib/remote-status-owner"
 import { desktopShell } from "@/lib/shell"
 import type { Meta } from "@/lib/types"
 
@@ -9,7 +9,7 @@ import { useApp } from "./app"
 export const desktopAccount = new RemoteStatusOwner((signal) => api.remoteStatus(signal), () => {
   const meta = useApp.getState().meta
   return desktopShell() && showLoginGate(meta) ? meta : undefined
-})
+}, refreshMetaAndModels)
 
 let session = 0
 let latestRefresh = 0
@@ -104,11 +104,12 @@ export function beginCatalogRead() {
  *  overwrite a newer one: after sign-out it would bring the server's models
  *  back into the picker. Return the receipt only for a published, matching
  *  pair so a manual retry cannot act on an older cached rejection. */
-export async function refreshMetaAndModels(): Promise<Meta | undefined> {
+export async function refreshMetaAndModels(retry?: RemoteStatusSnapshot): Promise<Meta | undefined> {
   const mine = ++latestRefresh
   const read = beginCatalogRead()
   const baseline = useApp.getState().models
   const [meta, listed] = await Promise.all([api.meta(), api.models()])
+  if (retry && retry !== desktopAccount.getSnapshot()) return
   if (mine !== latestRefresh || !read.canPublish(meta)) return
   const current = useApp.getState()
   if (current.models !== baseline && current.modelsRevision !== listed.models_revision) return

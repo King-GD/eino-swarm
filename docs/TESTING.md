@@ -1637,6 +1637,12 @@ Exhaust the bounded refresh with list failures. Without changing focus,
 check that sidebar sync retries a cached rejection until a matching pair
 is accepted. Metadata alone, a mismatched list and a list from another
 read must not enable retry. Confirm that only a click starts sign-in again.
+Drop the initial sign-in reply and skip the pending state. Retry from either
+entry before the next status read. Check that a pending login resumes and
+that a delayed ready catalog prevents a second POST. Repeat with an
+undelivered request. A fresh status and matching rejection must allow a
+manual retry. Change configuration while the list is outstanding and verify
+that the old pair cannot publish or start another request.
 Drop the cancellation reply after the host restores the saved sign-in.
 Check that a fresh pending read can restore
 its link, a manual retry checks for approval first, and a new account

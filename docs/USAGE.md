@@ -265,9 +265,9 @@ If the app cannot read the sign-in status, it keeps the current screen and
 disables the controls until the status is available again.
 If the gateway rejects this computer’s saved sign-in, the welcome screen
 offers **Sign in** again. Choose it to request authorization in your browser.
-If you cancel while approval is in progress, the app may be unable to
-confirm the result. You can choose **Sign in** again. The app checks for
-access before starting another request.
+If the app cannot confirm what happened when you started or cancelled
+sign-in, choose **Sign in** again. The app can resume a pending request
+and checks for access before starting another one.
 
 An ordinary gateway account shows model settings and permits personal
 providers; a managed third-party account hides all

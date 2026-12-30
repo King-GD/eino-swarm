@@ -1568,6 +1568,12 @@ bounded refresh stops first, sidebar sync can confirm the rejection. It
 reads the list even at a cached revision while confirmation is outstanding.
 A usable catalog, sign-out or change of authority ends the attempt.
 
+A missing start reply leaves the result unknown. A manual retry from either
+entry first reads status under the same mutation fence. An active login
+resumes. Otherwise the retry checks a fresh catalog pair against the current
+account snapshot. A saved authorization alone cannot distinguish a lost
+reply from an undelivered request.
+
 Cancellation can restore the saved authorization, and approval can win the
 race with cancellation. Both can return the same status. The shared reader
 withdraws the link during cancellation and rechecks status after a lost

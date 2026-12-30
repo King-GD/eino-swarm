@@ -38,7 +38,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   the account loads before the rest of the workspace. Sign-in progress and
   the welcome screen stay visible while the desktop catches up after recovery.
   If the gateway rejects a saved device sign-in, you can sign in again
-  from the welcome screen even if the cancellation reply was lost.
+  from the welcome screen even if the cancellation reply was lost. If the
+  initial sign-in reply is lost, retrying checks for an existing request
+  or restored access before starting another sign-in.
 
 - Long build versions now fit in the app menu. Hover to see the full version.
 

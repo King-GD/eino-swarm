@@ -8,7 +8,6 @@ import { cancelDesktopSignIn, signInInFlight } from "@/lib/remote-status-owner"
 import type { RemoteStatus } from "@/lib/types"
 import { useDesktopAccount } from "@/lib/use-remote-status"
 import { useT } from "@/lib/use-t"
-import { refreshMetaAndModels } from "@/store/app-models"
 import { useApp } from "@/store/app"
 
 import { LoginVerificationLink } from "./login-verification-link"
@@ -28,7 +27,6 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
   const { status, unavailable, busy, cancelRequested, attempt } = connection
   const [localFailure, setLocalFailure] = useState(false)
   const welcomeFailure = useWelcomeFailure()
-  const failed = welcome ? welcomeFailure : localFailure
   useEffect(() => {
     if (welcome) return () => useWelcomeFailure.setState(false)
   }, [welcome])
@@ -40,12 +38,16 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
   const meta = useApp((s) => welcome ? s.meta : undefined)
   const revision = meta?.models_revision
   const rejected = meta?.account_models?.state === "signed_out" && meta.account_models.reason === "rejected"
-  const uncertain = welcome && rejected && !!attempt && !!cancelRequested && layoutState === "authorized"
+  const uncertain = welcome && rejected && (connection.startUncertain ||
+    (attempt && cancelRequested && layoutState === "authorized"))
   const replacing = !uncertain && revision !== undefined && attempt?.revision !== undefined
   const finishing = welcome && layoutState === "authorized" && (!rejected || replacing)
   const needsSignIn = rejected && !active && !finishing
   const showCancel = active || finishing
   const waiting = welcome && showCancel
+  const failed = welcome
+    ? (welcomeFailure === "cancel" ? active : welcomeFailure === "start" && !waiting)
+    : localFailure
   const canAct = !!status?.login_available && !unavailable && !busy && state !== "signing_out" && !finishing
   const failure = welcome && login?.error_code === "browser_unavailable"
     ? "welcome.browserUnavailable"
@@ -53,18 +55,8 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
   const run = (action: () => Promise<RemoteStatus>) => {
     if (welcome) useWelcomeFailure.setState(false)
     else setLocalFailure(false)
-    const retry = async () => {
-      // Approval may already have won while the old rejection was on screen.
-      const current = await refreshMetaAndModels()
-      if (!connection.isCurrent() || !current || current !== useApp.getState().meta ||
-        current.product_mode !== "fofa" ||
-        current.account_models?.state !== "signed_out" || current.account_models.reason !== "rejected" ||
-        current.models_revision !== revision) return
-      return action()
-    }
     const start = action === startAccountSignIn
-    const perform = uncertain && start ? retry : action
-    void connection.perform(perform, undefined, welcome && start ? "sign-in" : undefined).catch(() => {
+    void connection.perform(action, undefined, welcome && start ? "sign-in" : undefined).catch(() => {
       if (welcome) useWelcomeFailure.setState(action === cancelDesktopSignIn ? "cancel" : "start")
       else setLocalFailure(true)
     })
@@ -85,7 +77,7 @@ export function AccountSignIn({ compact = false, welcome = false }: { compact?: 
           ? <p className={settingsHintClass}>{t("settings.remote.login.desktopRequired")}</p>
           : null}
       </div>
-      {failed && (failed !== "cancel" || active) ? <p role="alert" className="text-(length:--chrome-font-size) text-destructive">{t("desktopAccount.actionFailed")}</p> : null}
+      {failed ? <p role="alert" className="text-(length:--chrome-font-size) text-destructive">{t("desktopAccount.actionFailed")}</p> : null}
     </>
   )
   const actions = !welcome && state === "authorized" ? null : (

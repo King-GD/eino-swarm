@@ -1,9 +1,10 @@
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
-import { api } from "@/lib/api"
+import { api, ApiError } from "@/lib/api"
 import { desktopAccountEn } from "@/lib/messages-desktop-account"
 import * as capabilities from "@/lib/refresh-capabilities"
+import { remoteAuthorityKey } from "@/lib/remote-status-owner"
 import type { Meta, RemoteStatus } from "@/lib/types"
 import { ACCOUNT_MODELS_POLL_MAX, ACCOUNT_MODELS_POLL_MS } from "@/lib/use-account-models-sync"
 import { useDesktopAccount } from "@/lib/use-remote-status"
@@ -51,6 +52,139 @@ async function mountAccount() {
   await read()
   return read
 }
+
+async function loseStart(menu = false) {
+  if (menu) vi.mocked(api.remoteStatus).mockResolvedValue({ ...local, has_token: false, login: { state: "signed_out" } })
+  vi.mocked(api.startRemoteLogin).mockRejectedValueOnce(new TypeError("lost reply"))
+  const read = await mountAccount()
+  await clickStart(menu)
+  expect(screen.getByRole("alert")).toBeVisible()
+  return read
+}
+
+async function clickStart(menu = false) {
+  if (menu) fireEvent.keyDown(screen.getByTestId("desktop-account-trigger"), { key: "ArrowDown" })
+  const button = menu ? screen.getByRole("menuitem", { name: "Sign in" }) : signIn()
+  await act(async () => fireEvent.click(button))
+}
+
+it.each(["ready", "same rejection", "new rejection"])("rechecks a lost start before retrying (%s)", async (result) => {
+  const read = await loseStart()
+  await read()
+  expect(signIn()).toBeEnabled()
+  vi.mocked(api.remoteStatus).mockClear()
+  const revision = result === "same rejection" ? 13 : 15
+  vi.mocked(api.meta).mockResolvedValue(result === "ready" ? { ...ready, models_revision: 15 } : rejected(revision))
+  let release!: () => void
+  vi.mocked(api.models).mockImplementationOnce(() => new Promise((resolve) => {
+    release = () => resolve({ models: [], models_revision: revision, default: "", mock: false })
+  }))
+  await clickStart()
+  expect(api.remoteStatus).toHaveBeenCalledOnce()
+  expect(api.remoteStatus).toHaveBeenCalledBefore(vi.mocked(api.meta))
+  expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+  expect(signIn()).toBeDisabled()
+  await act(async () => release())
+  if (result === "ready") {
+    expect(screen.queryByTestId("login-required")).toBeNull()
+    expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+    return
+  }
+  if (revision === 15) {
+    expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+    vi.mocked(api.models).mockResolvedValue({ models: [], models_revision: revision, default: "", mock: false })
+    await clickStart()
+  }
+  expect(api.startRemoteLogin).toHaveBeenCalledTimes(2)
+  expect(cancel()).toBeEnabled()
+})
+
+it.each([[true, false], [false, true], [true, true]])(
+  "resumes a pending request before the next watch tick (menu start %s, menu retry %s)", async (start, retry) => {
+    if (!start) vi.mocked(api.remoteStatus).mockResolvedValue({ ...local, has_token: false, login: { state: "signed_out" } })
+    await loseStart(start)
+    vi.mocked(api.remoteStatus).mockResolvedValueOnce(pending)
+    await clickStart(retry)
+    expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(cancel()).toBeEnabled()
+    expect(screen.getByRole("link")).toHaveAttribute("href", pending.login?.verification_uri)
+    expect(api.meta).not.toHaveBeenCalled()
+  },
+)
+
+it.each(["status", "permission", "authority", "list", "mismatch", "superseded"])(
+  "does not repeat a lost start on a failed or stale check (%s)", async (reason) => {
+    const read = await loseStart()
+    if (reason === "status") vi.mocked(api.remoteStatus).mockRejectedValueOnce(new Error("offline"))
+    if (reason === "permission") vi.mocked(api.remoteStatus).mockResolvedValueOnce({ ...local, login_available: false })
+    if (reason === "authority") vi.mocked(api.remoteStatus).mockResolvedValueOnce({ ...local, hub_url: "https://next.example" })
+    if (reason === "list") vi.mocked(api.models).mockRejectedValueOnce(new Error("offline"))
+    if (reason === "mismatch") vi.mocked(api.models).mockResolvedValueOnce({ models: [], models_revision: 14, default: "", mock: false })
+    if (reason === "superseded") vi.mocked(api.meta).mockImplementationOnce(async () => {
+      await refreshMetaAndModels()
+      return rejected(13)
+    })
+    await clickStart()
+    expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+    await read()
+    expect(signIn()).toBeEnabled()
+    await clickStart()
+    expect(api.startRemoteLogin).toHaveBeenCalledTimes(2)
+  },
+)
+
+it("drops a retry catalog that belongs to a previous configuration", async () => {
+  await loseStart()
+  let release!: () => void
+  vi.mocked(api.meta).mockResolvedValueOnce(ready)
+  vi.mocked(api.models).mockImplementationOnce(() => new Promise((resolve) => {
+    release = () => resolve({ models: [], models_revision: 14, default: "", mock: false })
+  }))
+  await clickStart()
+  const next = { ...local, hub_url: "https://next.example" }
+  vi.mocked(api.remoteStatus).mockResolvedValue(next)
+  renderHook(() => useDesktopAccount(remoteAuthorityKey(next)))
+  await act(async () => release())
+  expect(api.startRemoteLogin).toHaveBeenCalledOnce()
+  expect(useApp.getState().meta).toEqual(rejected(13))
+  expect(screen.queryByText(uncertain)).toBeNull()
+  expect(signIn()).toBeEnabled()
+})
+
+it("can retry an undelivered start with a fresh unversioned pair", async () => {
+  useApp.setState({ meta: rejected() })
+  await loseStart()
+  vi.mocked(api.meta).mockResolvedValueOnce(rejected())
+  vi.mocked(api.models).mockResolvedValueOnce({ models: [], default: "", mock: false })
+  await clickStart()
+  expect(api.models).toHaveBeenCalledOnce()
+  expect(api.startRemoteLogin).toHaveBeenCalledTimes(2)
+  expect(cancel()).toBeEnabled()
+})
+
+it("keeps manual recovery for a signed-out host without account catalog fields", async () => {
+  const legacy = { product_mode: "fofa" } as Meta
+  useApp.setState({ meta: legacy })
+  await loseStart(true)
+  vi.mocked(api.meta).mockResolvedValueOnce(legacy)
+  vi.mocked(api.models).mockResolvedValueOnce({ models: [], default: "", mock: false })
+  await clickStart()
+  expect(api.models).toHaveBeenCalledOnce()
+  expect(api.startRemoteLogin).toHaveBeenCalledTimes(2)
+  expect(cancel()).toBeEnabled()
+})
+
+it("allows retry after the host explicitly refuses the start", async () => {
+  vi.mocked(api.startRemoteLogin).mockRejectedValueOnce(new ApiError("busy", 409, "remote_login_unavailable"))
+  await mountAccount()
+  await clickStart()
+  expect(screen.getByRole("alert")).toBeVisible()
+  expect(screen.queryByText(uncertain)).toBeNull()
+  await clickStart()
+  expect(api.startRemoteLogin).toHaveBeenCalledTimes(2)
+  expect(api.meta).not.toHaveBeenCalled()
+})
 
 async function publishRejection(revision: number) {
   vi.mocked(api.meta).mockResolvedValueOnce(rejected(revision))
