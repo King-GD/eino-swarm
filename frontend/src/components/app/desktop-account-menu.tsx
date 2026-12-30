@@ -7,19 +7,25 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { showLoginGate } from "@/lib/account-models"
 import { api } from "@/lib/api"
-import { errorMessage, toastError } from "@/store/toasts"
-import { refreshMetaAndModels } from "@/store/app-models"
+import { errorMessage, toastError, useToasts } from "@/store/toasts"
+import { invalidateSignedOutCatalog, refreshMetaAndModels } from "@/store/app-models"
 import { accountAvatarURL } from "@/lib/avatar-url"
 import type { MessageKey } from "@/lib/i18n"
+import { cancelDesktopSignIn } from "@/lib/remote-status-owner"
 import { remoteAccountName } from "@/lib/remote-account-name"
+import { desktopShell } from "@/lib/shell"
 import { defaultRemoteSettings, type RemoteLoginStatus, type RemoteStatus } from "@/lib/types"
 import { useDesktopAccount } from "@/lib/use-remote-status"
 import { useT, type Translate } from "@/lib/use-t"
 import { useApp } from "@/store/app"
 import { manageConversationShares } from "@/store/conversation-export"
 import { openSettings } from "@/store/settings-sheet"
+import { startAccountSignIn, useWelcomeFailure } from "./account-sign-in"
 import { RemoteLoginSection } from "./settings-remote-login"
+
+const accountActionError = "desktop-account-action"
 
 const summaries: Record<RemoteLoginStatus["state"], MessageKey> = {
   signed_out: "desktopAccount.local",
@@ -79,7 +85,7 @@ export function DesktopAccountMenu() {
   const connection = useDesktopAccount()
   const { status, unavailable, busy } = connection
   const [open, setOpen] = useState(false)
-  const [dialog, setDialog] = useState(false)
+  const [dialog, setDialog] = useState<boolean | "signing-out">(false)
   const [pendingMode, setPendingMode] = useState<"local" | "fofa">()
   useEffect(() => { if (!dialog) setPendingMode(undefined) }, [dialog])
   const [failed, setFailed] = useState(false)
@@ -131,7 +137,46 @@ export function DesktopAccountMenu() {
     await api.saveSettings({ remote: { ...defaultRemoteSettings(current.remote), enabled } })
     return api.remoteStatus()
   })
-  const logout = () => run(api.logoutRemote)
+  const accountAction = (action: "login" | "logout") => {
+    const logout = action === "logout"
+    const desktop = desktopShell()
+    let meta = useApp.getState().meta
+    let panel = !!dialog
+    setFailed(false)
+    useToasts.getState().dismiss(accountActionError)
+    if (logout && dialog && desktop) setDialog("signing-out")
+    void connection.perform(async () => {
+      // The account can be ready while boot still waits for models or threads.
+      if (desktop && !meta) {
+        const snapshot = await api.meta()
+        if (!connection.isCurrent()) throw new Error("Account changed")
+        const current = useApp.getState().meta
+        meta = current ?? snapshot
+        // Keep recovery write protection even if the account action is refused.
+        const restoring = snapshot.product_mode === "fofa" && snapshot.startup === "restoring"
+        if (!current && (restoring || (!logout && showLoginGate(snapshot)))) {
+          useApp.setState({ meta: snapshot })
+        }
+      }
+      if (desktop && meta?.product_mode === "fofa") {
+        if (!logout) useWelcomeFailure.setState(false)
+      } else if (!panel) {
+        panel = true
+        showDialog()
+      }
+      return logout ? api.logoutRemote() : startAccountSignIn()
+    }, (receipt) => {
+      if (!logout || !desktop || meta?.product_mode !== "fofa") return
+      if (receipt.auth_mode !== "account" || receipt.login?.state !== "signed_out") return
+      invalidateSignedOutCatalog(meta)
+      // Escape and reopening the panel do not cancel the account operation.
+      setDialog((current) => current === "signing-out" ? false : current)
+    }).catch(() => {
+      if (panel) setFailed(true)
+      else if (!logout && showLoginGate(useApp.getState().meta)) useWelcomeFailure.setState("start")
+      else toastError(t("desktopAccount.actionFailed"), { id: accountActionError })
+    })
+  }
   const onPortraitClick = () => {
     if (pendingMode) return
     clicks.current += 1
@@ -212,7 +257,7 @@ export function DesktopAccountMenu() {
               <UserRound aria-hidden="true" />{t("desktopAccount.details")}
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem disabled={!ready} onSelect={() => { showDialog(); start(false) }}>
+            <DropdownMenuItem disabled={!ready} onSelect={() => accountAction("login")}>
               <LogIn aria-hidden="true" />{t("settings.remote.login.start")}
             </DropdownMenuItem>
           )}
@@ -232,7 +277,7 @@ export function DesktopAccountMenu() {
             <Settings2 aria-hidden="true" />{t("desktopAccount.settings")}
           </DropdownMenuItem>
           {logoutLabel ? (
-            <DropdownMenuItem data-tone="danger" disabled={busy} onSelect={() => { showDialog(); logout() }}>
+            <DropdownMenuItem data-tone="danger" disabled={busy} onSelect={() => accountAction("logout")}>
               <LogOut aria-hidden="true" />{logoutLabel}
             </DropdownMenuItem>
           ) : null}
@@ -311,7 +356,7 @@ export function DesktopAccountMenu() {
               unavailable={unavailable}
               busy={busy}
               onStart={start}
-              onCancel={() => run(api.cancelRemoteLogin)}
+              onCancel={() => run(fofa && desktopShell() ? cancelDesktopSignIn : api.cancelRemoteLogin)}
               onConnectionChange={setConnection}
             />
             <div className="wb-account-actions flex flex-wrap gap-2">
@@ -322,7 +367,7 @@ export function DesktopAccountMenu() {
                 <Settings2 aria-hidden="true" />{t("desktopAccount.settings")}
               </Button>
               {logoutLabel ? (
-                <Button type="button" variant="outline" size="sm" data-tone="danger" disabled={busy} onClick={logout}>
+                <Button type="button" variant="outline" size="sm" data-tone="danger" disabled={busy} onClick={() => accountAction("logout")}>
                   <LogOut aria-hidden="true" />{logoutLabel}
                 </Button>
               ) : null}

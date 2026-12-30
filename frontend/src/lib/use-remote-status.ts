@@ -19,7 +19,8 @@ export function useDesktopAccount(authority?: string) {
     return owner.subscribe(listener)
   }, [authority])
   const snapshot = useSyncExternalStore(subscribe, owner.getSnapshot)
-  return { ...snapshot, refresh: owner.refresh, perform: owner.perform }
+  const isCurrent = () => owner.getSnapshot().status === snapshot.status
+  return { ...snapshot, refresh: owner.refresh, perform: owner.perform, isCurrent }
 }
 
 /** Phone drafts can lead the saved configuration. Only its exact status echo

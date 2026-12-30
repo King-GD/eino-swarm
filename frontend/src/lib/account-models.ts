@@ -1,4 +1,5 @@
 import type { MessageKey } from "./i18n"
+import { desktopShell } from "./shell"
 import type { AccountModels, Meta, ModelInfo, ModelSource, RemoteLoginStatus } from "./types"
 
 const reasons: Record<string, MessageKey> = {
@@ -29,7 +30,9 @@ export function showWelcome(meta?: Meta): boolean {
 /** FOFA with nobody signed in. The main column is covered; the account
  *  button stays outside that column so sign-in is still reachable. */
 export function showLoginGate(meta?: Meta): boolean {
-  if (!meta || meta.startup === "restoring" || meta.product_mode !== "fofa") return false
+  if (meta?.product_mode !== "fofa") return false
+  // A desktop account action can finish before the next readiness read.
+  if (meta.startup === "restoring" && !desktopShell()) return false
   const state = meta.account_models?.state
   return !state || state === "signed_out"
 }

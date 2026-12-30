@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useLayoutEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -13,6 +13,7 @@ import { dismissWelcome } from "@/store/app-models"
 import { openSettings } from "@/store/settings-sheet"
 
 import { AccountSignIn } from "./account-sign-in"
+import { HomeEarth } from "./home-earth"
 
 /** First run with nothing to run: lead with the server account, keep the
  *  person's own model service one click away, and never trap them. Signing in
@@ -26,11 +27,19 @@ export function WelcomeGate() {
 function LoginRequired() {
   const t = useT()
   const palette = useApp((s) => s.palette)
-  const desktopWelcome = desktopShell() && palette === "zwai"
+  const desktopWelcome = desktopShell()
+  useLayoutEffect(() => {
+    // Recovery can focus the composer just before sign-out. Inert alone
+    // may leave that focus in place until the following frame.
+    const active = document.activeElement
+    if (desktopWelcome && active instanceof HTMLElement && active.closest("[data-composer-stage][inert]")) {
+      active.blur()
+    }
+  }, [desktopWelcome])
   return (
     <div
       className={desktopWelcome
-        ? "absolute inset-0 z-30 overflow-y-auto bg-background p-6 pb-12"
+        ? "wb-login-screen absolute inset-0 z-30 overflow-y-auto bg-background p-6 pb-12"
         : "absolute inset-0 z-30 flex items-center justify-center bg-background p-6"}
       data-testid="login-required-screen"
     >
@@ -40,7 +49,7 @@ function LoginRequired() {
         aria-labelledby="login-required-title"
         data-testid="login-required"
         className={desktopWelcome
-          ? "mx-auto h-full max-w-2xl text-center"
+          ? "relative z-10 mx-auto h-full max-w-2xl text-center"
           : "grid w-full max-w-lg gap-4 rounded-lg border bg-background p-6 shadow-lg"}
       >
         {desktopWelcome ? <AccountSignIn welcome /> : (
@@ -51,6 +60,7 @@ function LoginRequired() {
           </>
         )}
       </div>
+      {desktopWelcome && palette === "fofa" && <HomeEarth />}
     </div>
   )
 }

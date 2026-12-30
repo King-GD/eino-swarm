@@ -4,6 +4,7 @@ import { api } from "@/lib/api"
 import { ENGINE_RESTORING_EVENT } from "@/lib/engine-startup"
 import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
+import { catalogReadGuard } from "@/store/app-models"
 
 /** Engine reads and presence stay available while unfinished work is restored. */
 export function EngineStartupBanner() {
@@ -22,8 +23,9 @@ export function EngineStartupBanner() {
       if (stopped || pending || document.hidden) return
       pending = true
       try {
+        const canPublish = catalogReadGuard()
         const snapshot = await api.meta()
-        if (!stopped) useApp.setState({ meta: snapshot })
+        if (!stopped && canPublish(snapshot)) useApp.setState({ meta: snapshot })
       } catch {
         // A dropped read cannot establish readiness or authorize resubmission.
       } finally { pending = false }

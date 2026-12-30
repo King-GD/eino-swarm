@@ -245,7 +245,8 @@ Change the interface language in **Settings → General** or the app menu at the
 bottom of the icon rail. Agents still answer in the language you
 are using. Theme is System / Light / Dark, then **Color theme** ZWAI (default)
 or FOFA. That same menu flips light / dark, conversation width, and developer
-view, and it shows the build version plus which other shells are open. Font
+view, and it shows the build version plus which other shells are open. Hover
+over a shortened version to see the full value. You can still select and copy it. Font
 and size are **Settings → General**. Size scales the conversation; the chrome
 stays the same.
 
@@ -253,12 +254,20 @@ stays the same.
 project's instruction is the business context; when the two conflict, the
 project wins.
 
-A new install requires gateway sign-in. On the FOFA desktop welcome screen
-with the zwai palette, choose **Sign in** and finish in your browser.
+A new install requires gateway sign-in. On the FOFA desktop welcome screen,
+choose **Sign in** and finish in your browser. The FOFA palette shows a
+globe on both the welcome and waiting screens. FOFA One omits the globe.
 **Reopen browser** becomes available when the sign-in link is ready.
 Use it to continue the same request if the browser did not open. You can
 choose **Cancel sign-in** even while the link is being prepared. After
 sign-in, both buttons are disabled and the workspace opens automatically.
+If the app cannot read the sign-in status, it keeps the current screen and
+disables the controls until the status is available again.
+If the gateway rejects this computer’s saved sign-in, the welcome screen
+offers **Sign in** again. Choose it to request authorization in your browser.
+If you cancel while approval is in progress, the app may be unable to
+confirm the result. You can choose **Sign in** again. The app checks for
+access before starting another request.
 
 An ordinary gateway account shows model settings and permits personal
 providers; a managed third-party account hides all
@@ -1952,9 +1961,11 @@ supports this explicit switch. Switching closes the old phone page/connection.
 
 
 The circular **Account** button at the bottom of the left rail opens the
-account menu, even when the conversation list is hidden. **Sign in with
-Gateway** starts sign-in in its own account dialog. The desktop app can open the
-system browser. In Web, including a NAS, container or other headless host, choose
+account menu, even when the conversation list is hidden. In FOFA desktop
+mode, **Sign in** starts the same browser request as the welcome button.
+Progress appears in the main window. Choose **Account details** to inspect
+a pending request. In Local mode and on Web, sign-in opens the account
+dialog. In Web, including a NAS, container or other headless host, choose
 **Open sign-in page** or copy the displayed link into your own browser. Missing host browser support
 does not stop authorization polling. Opening the menu does not start sign-in. Compare the public code and the PC fingerprint
 before authorizing the device. Explicit sign-in enables Gateway and phone
@@ -1986,7 +1997,12 @@ revocation before removing the corresponding local private credential. During
 confirmation retains private credentials for **Retry sign-out**. An older
 Gateway without device logout must be upgraded first. Successful sign-out preserves local
 conversations, model configuration, device identity, and unrelated Hub
-credentials. It does not sign out every device or the browser account.
+credentials. In FOFA mode on desktop, signing out from the menu returns you
+to the welcome screen without opening account details. If it fails, retry
+from the menu. If you started from account details, that panel closes on
+success and stays open for retry on failure. Closing or reopening it does
+not cancel the request. Signing out here does not sign out other devices
+or the browser account.
 **Cancel sign-in** stops the current attempt. If you cancel **Reconnect as a
 new device**, the previous account stays signed in when its credential is
 still available for this server. The PC reconnects automatically if enabled.
