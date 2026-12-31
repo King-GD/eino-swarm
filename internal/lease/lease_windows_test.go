@@ -83,7 +83,7 @@ func TestWindowsLeaseRejectsPIDsOutsideTheKernelRange(t *testing.T) {
 		if pid > 0 && uint64(pid) <= 1<<32-1 {
 			continue
 		}
-		if pidAlive(pid) || !errors.Is(signalKill(pid), os.ErrInvalid) {
+		if pidAlive(pid) || !errors.Is(Kill(pid), os.ErrInvalid) {
 			t.Fatalf("invalid PID could be truncated to another process: %d", pid)
 		}
 	}
@@ -91,5 +91,36 @@ func TestWindowsLeaseRejectsPIDsOutsideTheKernelRange(t *testing.T) {
 	missing := ^uint32(0)
 	if int(missing) > 0 && pidAlive(int(missing)) {
 		t.Fatal("a missing process was reported as live")
+	}
+}
+
+func TestWindowsReplacementUsesOnlyTheReservedHandle(t *testing.T) {
+	// The wait-only handle cannot end the holder. The original child handle
+	// stays available for cleanup.
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), "ZWAI_LEASE_HOLD=1", "ZWAI_LEASE_DIR="+t.TempDir())
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(cmd.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Replacement{pid: cmd.Process.Pid, handle: h}
+	if err := r.stop(0); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("missing stop error: %v", err)
+	}
+	r.Close()
+	if err := r.stop(0); !errors.Is(err, windows.ERROR_INVALID_HANDLE) {
+		t.Fatalf("closed handle: %v", err)
+	}
+	if missing := int(^uint32(0)); missing > 0 {
+		if _, err := OpenReplacement(missing); !errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+			t.Fatalf("missing process: %v", err)
+		}
+		if err := Kill(missing); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

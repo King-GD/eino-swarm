@@ -29,6 +29,12 @@ var quietNow = time.Now
 var quietSleep = time.Sleep
 
 func replaceEngine(ctx context.Context, rec lease.Record) error {
+	// Do not freeze the old engine if this launcher cannot stop it.
+	target, err := lease.OpenReplacement(rec.PID)
+	if err != nil {
+		return err
+	}
+	defer target.Close()
 	log.Print("saving task progress before restarting the engine (30s budget)")
 	handoff, cancel := context.WithTimeout(ctx, handoffBudget)
 	legacy, err := requestEngineHandoff(handoff, rec.URL)
@@ -52,7 +58,7 @@ func replaceEngine(ctx context.Context, rec lease.Record) error {
 	if err := engineContextError(owner); err != nil {
 		return fmt.Errorf("engine restart: %w", err)
 	}
-	return lease.Kill(rec.PID)
+	return target.Kill()
 }
 
 func requestEngineHandoff(ctx context.Context, base string) (bool, error) {

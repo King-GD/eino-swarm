@@ -12167,6 +12167,19 @@ between enumeration and copy.
 
 ### Windows lease replacement
 
+Run `TestWindowsHandoffReservesStopBeforeFreezingWork` in `cmd/zwai` on
+Windows with debug privilege disabled so the private child's process ACL
+applies. Grant only terminate and synchronize, then separately deny termination
+and verify no restart request reaches the holder. Change access during the
+checkpoint and verify the originally held handle still works. Failed
+acknowledgement and cancellation must leave the holder running. The
+`windows-late-stop-access` model case shows how opening after acknowledgement
+can strand a frozen engine.
+
+A loopback health failure may fit within one Windows clock tick. Its measured
+duration must be nonnegative and bounded by the enclosing call. The delayed
+header and body tests still enforce the 500 ms budget and a positive duration.
+
 `internal/lease/lease_windows_test.go` holds a real process handle while a
 private engine fixture exits. Both Stop and the acknowledged handoff must
 observe exit and lock release. A child that returns 259 must also be considered

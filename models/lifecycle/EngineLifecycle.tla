@@ -29,6 +29,7 @@ ModelModeAdmission(active, admissions, restoring, frozen) ==
 
 CONSTANTS
     DeadlineKillsChild,     \* the handoff deadline also bounds the replacement child
+    LateStopAccess,         \* Windows discovers missing termination rights after ACK
     OpenHandleMeansAlive,  \* an exited Windows process still has an open handle
     RestoreBeforeListen,    \* the replacement restores before publishing its lease
     StopRacesRestore,       \* Stop is not serialized with one conversation's restoration
@@ -62,7 +63,7 @@ Watched == {"restoring", "serving", "frozen"}   \* the idle watcher runs once th
    cancellation still fences the replacement. *)
 WorkStates == {"none", "running", "finishing", "parked"}
 LauncherStates == {"start", "handoff", "acked", "spawned", "reserved",
-                   "opened", "closed", "failed", "cancelled", "relaunch"}
+                   "opened", "closed", "failed", "denied", "cancelled", "relaunch"}
 
 VARIABLES
     eng,          \* process state of each engine
@@ -230,6 +231,15 @@ StopBeforeRestore ==
 BeginHandoff ==
     /\ launcher = "start" /\ target = "new" /\ lease = "old"
     /\ launcher' = "handoff"
+    /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
+                   checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
+
+(* Windows reserves termination and wait rights before asking the engine  *)
+(* to freeze. With late acquisition a denial strands the frozen engine.    *)
+StopAccessDenied ==
+    /\ target = "new" /\ lease = "old"
+    /\ IF LateStopAccess THEN launcher = "acked" ELSE launcher = "start"
+    /\ launcher' = "denied"
     /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
 
@@ -526,7 +536,7 @@ LifecycleStep ==
     \/ \E ownerMatches \in BOOLEAN : StartParkedSuccessor(ownerMatches) \/ RefuseParkedSuccessor(ownerMatches)
     \/ BeginFinish \/ EndFinish \/ WorkerDone
     \/ StopLive \/ StopBeforeRestore
-    \/ BeginHandoff \/ Ack \/ OldAlreadyGone \/ HandoffTimesOut
+    \/ BeginHandoff \/ StopAccessDenied \/ Ack \/ OldAlreadyGone \/ HandoffTimesOut
     \/ OldExits \/ Spawn \/ DeadlineExpires \/ DeadlineKillsReplacement
     \/ HumanCancelsLaunch
     \/ Publish \/ SkipSettledRecovery \/ ReadCheckpoint \/ OccupyRuntime \/ RefuseForeignRuntime \/ RefusePanelRecovery
@@ -581,6 +591,8 @@ StopIsFinal == stopAcked => work = "none"
 
 ReadyHasNoPendingCheckpoint ==
     (eng["new"] = "serving" /\ restorePhase = "done") => checkpoint = "none"
+
+StopDenialPreservesService == launcher = "denied" => eng["old"] # "frozen"
 
 (* A privately held parked Registry must still be counted by its runtime. *)
 RegistryAlwaysAccounted == successor = "detached" => work # "none"
