@@ -252,6 +252,16 @@ func Discover(dataDir string, mock bool) (Record, error) {
 
 // DiscoverContext applies the caller's cancellation to the metadata probe.
 func DiscoverContext(ctx context.Context, dataDir string, mock bool) (Record, error) {
+	rec, err := Published(dataDir)
+	if err != nil {
+		return Record{}, err
+	}
+	return probe(ctx, dataDir, mock, rec)
+}
+
+// Published reads only the on-disk identity. It can invalidate a previously
+// verified holder while its listener is closing, never authorize a new one.
+func Published(dataDir string) (Record, error) {
 	body, err := atomicfile.ReadFile(filepath.Join(dataDir, fileName))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -263,6 +273,10 @@ func DiscoverContext(ctx context.Context, dataDir string, mock bool) (Record, er
 	if err := json.Unmarshal(body, &rec); err != nil || rec.PID <= 0 || rec.URL == "" {
 		return Record{}, ErrNotRunning
 	}
+	return rec, nil
+}
+
+func probe(ctx context.Context, dataDir string, mock bool, rec Record) (Record, error) {
 	if !pidAlive(rec.PID) {
 		return Record{}, ErrNotRunning
 	}

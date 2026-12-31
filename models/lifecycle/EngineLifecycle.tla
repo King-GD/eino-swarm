@@ -29,6 +29,8 @@ ModelModeAdmission(active, admissions, restoring, frozen) ==
 
 CONSTANTS
     DeadlineKillsChild,     \* the handoff deadline also bounds the replacement child
+    AutoForce,              \* timeout alone forces a stalled cooperative exit
+    EarlyForce,             \* a click can force the old process before 30 seconds
     LateStopAccess,         \* Windows discovers missing termination rights after ACK
     OpenHandleMeansAlive,  \* an exited Windows process still has an open handle
     RestoreBeforeListen,    \* the replacement restores before publishing its lease
@@ -63,7 +65,7 @@ Watched == {"restoring", "serving", "frozen"}   \* the idle watcher runs once th
    cancellation still fences the replacement. *)
 WorkStates == {"none", "running", "finishing", "parked"}
 LauncherStates == {"start", "handoff", "acked", "spawned", "reserved",
-                   "opened", "closed", "failed", "denied", "cancelled", "relaunch"}
+                   "opened", "closed", "failed", "force", "unattended", "denied", "cancelled", "relaunch"}
 
 VARIABLES
     eng,          \* process state of each engine
@@ -301,13 +303,24 @@ HandoffTimesOut ==
     /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
 
+(* After ACK the Windows desktop requests cooperative exit. An older
+   engine can still use the ordinary acknowledged replacement protocol.
+   The fallback for a stalled exit additionally needs time and a click. *)
+ForceChoice(clicked) ==
+    /\ launcher = "acked" /\ eng["old"] = "frozen" /\ lease = "old"
+    /\ deadline \/ EarlyForce
+    /\ clicked \/ AutoForce
+    /\ launcher' = IF clicked THEN "force" ELSE "unattended"
+    /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
+                   checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
+
 (* A kernel handle may outlive the old process. Treating a successful     *)
 (* OpenProcess as liveness makes the launcher abandon a saved checkpoint *)
 (* after ACK even when the old engine has already released the lease.    *)
 OldExits ==
-    /\ launcher = "acked" /\ eng["old"] = "frozen"
+    /\ launcher \in {"acked", "force"} /\ eng["old"] = "frozen"
     /\ eng' = [eng EXCEPT !["old"] = "exited"]
-    /\ launcher' = IF OpenHandleMeansAlive THEN "failed" ELSE launcher
+    /\ launcher' = IF OpenHandleMeansAlive THEN "failed" ELSE "acked"
     /\ lease' = IF lease = "old" THEN "none" ELSE lease
     /\ updateHold' = FALSE
     /\ UNCHANGED <<stopping, sampled, hold, target, deadline, work, owner,
@@ -537,6 +550,7 @@ LifecycleStep ==
     \/ BeginFinish \/ EndFinish \/ WorkerDone
     \/ StopLive \/ StopBeforeRestore
     \/ BeginHandoff \/ StopAccessDenied \/ Ack \/ OldAlreadyGone \/ HandoffTimesOut
+    \/ ForceChoice(TRUE) \/ ForceChoice(FALSE)
     \/ OldExits \/ Spawn \/ DeadlineExpires \/ DeadlineKillsReplacement
     \/ HumanCancelsLaunch
     \/ Publish \/ SkipSettledRecovery \/ ReadCheckpoint \/ OccupyRuntime \/ RefuseForeignRuntime \/ RefusePanelRecovery
@@ -591,6 +605,11 @@ StopIsFinal == stopAcked => work = "none"
 
 ReadyHasNoPendingCheckpoint ==
     (eng["new"] = "serving" /\ restorePhase = "done") => checkpoint = "none"
+
+ForceRequiresConsent ==
+    /\ launcher # "unattended"
+    /\ launcher = "force" => deadline /\ lease = "old" /\ eng["old"] = "frozen"
+                             /\ handoffPhase \in {"saved", "saved_unknown"}
 
 StopDenialPreservesService == launcher = "denied" => eng["old"] # "frozen"
 

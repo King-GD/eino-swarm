@@ -12167,6 +12167,16 @@ between enumeration and copy.
 
 ### Windows lease replacement
 
+Run the Windows tests below in an isolated guest. Set
+`ZWAI_TEST_WINDOWS_RESTART_DIALOG=1` only for the native dialog test.
+`TestWindowsDesktopUpgradeDialog` stalls a private engine after checkpoint,
+sends an early command, waits a real 30 seconds, checks the native button,
+clicks it and verifies the successor lease and desktop presence. Session
+zero can check control styles, text and actions. Pixel visibility requires
+an interactive desktop. `TestWindowsDesktopUpgradeCooperative` denies
+termination and checks clean exit through the per-engine event. Run the
+other `TestWindowsDesktopUpgrade` cases for the failure and identity guards.
+
 Run `TestWindowsHandoffReservesStopBeforeFreezingWork` in `cmd/zwai` on
 Windows with debug privilege disabled so the private child's process ACL
 applies. Grant only terminate and synchronize, then separately deny termination

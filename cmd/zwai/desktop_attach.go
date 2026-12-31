@@ -26,7 +26,7 @@ func ensureDesktopEngine(dataDir string, mock bool) (string, *desktopPresence, *
 		if !deadline.IsZero() && !time.Now().Before(deadline) {
 			return "", nil, cfg, previous
 		}
-		holder, err := ensureEngineRecord(cfg.DataDir(), "127.0.0.1:0", mock)
+		holder, err := ensureEngineWith(cfg.DataDir(), "127.0.0.1:0", mock, desktopReplacer(cfg.DataDir(), cfg.UI.Locale))
 		if err != nil {
 			return "", nil, cfg, err
 		}

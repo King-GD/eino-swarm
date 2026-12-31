@@ -2050,7 +2050,14 @@ Separate installations can update independently. Windows amd64 and arm64 builds 
 `zwai.exe` with the app icon to open the desktop without an extra console.
 The window needs the WebView2 runtime.
 
-On Windows, if the old window stays open and asks you to finish restarting,
+On Windows, a slow restart opens a countdown. You can minimize it while
+the previous version exits. The new version opens automatically. After
+30 seconds you can still wait or choose **Force stop and start new version**.
+This can interrupt work in progress. The launcher checks that the old
+engine saved its progress before it stops the process. If Windows denies
+permission, close the old app and leave the launcher open to continue.
+
+If the old window stays open and asks you to finish restarting,
 open the updated `zwai.exe` from its installation folder. If you started it
 from the command line, reuse the same arguments.
 
