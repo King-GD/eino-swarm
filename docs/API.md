@@ -2397,8 +2397,12 @@ task turn with `graph_replay_mode: "semantic_basic"`. It first writes named
 subjects from original source excerpts and then adds explicit relationships
 between stored subjects. Both stages cite the original event. An interrupted
 relationship stage leaves completed subject writes visible and can resume
-on a later run. It uses the same admission rules and response as detailed
-enrichment.
+on a later run. The turn result includes counts of unsupported proposals
+when any are skipped. The `graph_enrichment_review` Trace event identifies
+the source and proposal index with section `subjects` or `links`, verdict
+`unsupported` and reason `unsupported_identity` or `missing_endpoint_evidence`.
+Such items do not prevent stage completion. The endpoint uses the same
+admission rules and response as detailed enrichment.
 
 `POST /api/threads/:id/graph/enrich` without a mode starts a detailed additive semantic turn
 (`graph_replay_mode: "semantic"`) under the same admission rules. It uses the

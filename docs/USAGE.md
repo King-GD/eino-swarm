@@ -1501,7 +1501,11 @@ cannot reconstruct.
 
 Use **Subjects and relationships** to find named subjects and explicit relationships in
 the task's saved messages. Subjects appear first. If relationship extraction
-fails, the saved subjects stay visible. **Enrich from text** also handles
+fails, the saved subjects stay visible. A pattern can be too vague to
+identify a subject. A relationship needs a quote naming both subjects.
+Open **Trace** to see which proposals lacked this evidence. Running the
+action again skips excerpts that have completed both stages.
+**Enrich from text** also handles
 changes to existing relationships and to-dos. The two enrichment actions use
 the conversation's selected model and cite the original messages. Replay and
 enrichment require an idle, writable conversation.

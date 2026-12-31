@@ -713,17 +713,18 @@ func generateGraphRelationshipReviews(ctx context.Context, chat model.BaseChatMo
 	return decisions, nil
 }
 
+type graphReviewItem struct {
+	Source    int64  `json:"source"`
+	Section   string `json:"section"`
+	Index     int    `json:"index"`
+	Operation string `json:"operation"`
+	Verdict   string `json:"verdict,omitempty"`
+	Primary   int    `json:"primary_proofs,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+}
+
 func (e *Engine) recordGraphReview(turn *store.Turn, candidates []graphReviewCandidate, decisions map[int]graphReviewVerdict, status string) {
-	type item struct {
-		Source    int64  `json:"source"`
-		Section   string `json:"section"`
-		Index     int    `json:"index"`
-		Operation string `json:"operation"`
-		Verdict   string `json:"verdict,omitempty"`
-		Primary   int    `json:"primary_proofs,omitempty"`
-		Reason    string `json:"reason,omitempty"`
-	}
-	items := make([]item, 0, len(candidates))
+	items := make([]graphReviewItem, 0, len(candidates))
 	for _, candidate := range candidates {
 		verdict := ""
 		if candidate.rejection != "" {
@@ -740,11 +741,15 @@ func (e *Engine) recordGraphReview(turn *store.Turn, candidates []graphReviewCan
 		} else if candidate.edit {
 			section = "link_edits"
 		}
-		items = append(items, item{candidate.source, section, candidate.index, candidate.Operation, verdict, len(decisions[candidate.ID].proof), candidate.rejection})
+		items = append(items, graphReviewItem{candidate.source, section, candidate.index, candidate.Operation, verdict, len(decisions[candidate.ID].proof), candidate.rejection})
 	}
+	e.recordGraphReviewItems(turn, items, status)
+}
+
+func (e *Engine) recordGraphReviewItems(turn *store.Turn, items []graphReviewItem, status string) {
 	body, _ := json.Marshal(struct {
-		Status string `json:"status"`
-		Items  []item `json:"items"`
+		Status string            `json:"status"`
+		Items  []graphReviewItem `json:"items"`
 	}{status, items})
 	e.record(store.Event{ThreadID: turn.ThreadID, TurnID: turn.ID, Kind: KindGraphEnrichmentReview, Text: string(body)})
 }

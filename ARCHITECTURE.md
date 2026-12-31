@@ -3676,7 +3676,12 @@ graph update path refreshes clients. The write does not start a model turn.
 Basic enrichment commits supported subjects before requesting explicit
 relationships for those stored identities and their original source. Its
 receipts distinguish subject and relationship stages so a later replay can
-resume incomplete work. Detailed enrichment uses its existing receipts for
+resume incomplete work. A unique exact display name can resolve a relationship
+endpoint within the offered set. Aliases only help verify the quote. An exact
+excerpt with an unsupported identity or missing endpoint evidence yields a
+redacted review item and permits stage completion. Malformed responses and
+write failures keep the affected stage open for retry.
+Detailed enrichment uses its existing receipts for
 facts, revisions and to-dos. Both modes use the conversation's selected model.
 
 Writes are ordered against settings changes and turn removal. The ordinary

@@ -22,11 +22,11 @@ import (
 const graphStageMaxItems = 32
 
 const graphStageSubjectPrompt = `Extract the explicitly named subjects relevant to the recorded work. Return only {"subjects":[{"kind":"...","attrs":{...},"quote":"..."}]}.
-Include each distinct subject once, with a catalog identity taken literally from the text and one unique verbatim excerpt containing that identity. Use only the required identity attribute(s). When an explicit alias names the same thing, keep its full identifying name once. Preserve names in their original language and spelling. Keep a named actor or recipient of an explicit work action even when named only once. Include explicitly recorded standalone entries, including catalog or inventory entries that have no relation. Keep a full URL and a separately identified host or domain as distinct subjects when the text explicitly states both. For a repository owner/name with no observed host, use its path. Ignore only people or items incidental to the recorded work. Do not invent subjects or a parent directory from a file path. An empty result is {"subjects":[]}.
+Include each distinct subject once, with a catalog identity taken literally from the text and one unique verbatim excerpt containing that identity. Use only the required identity attribute(s). Omit wildcard patterns and incomplete identifiers. When an explicit alias names the same thing, keep its full identifying name once. Preserve names in their original language and spelling. Keep a named actor or recipient of an explicit work action even when named only once. Include explicitly recorded standalone entries, including catalog or inventory entries that have no relation. Keep a full URL and a separately identified host or domain as distinct subjects when the text explicitly states both. For a repository owner/name with no observed host, use its path. Ignore only people or items incidental to the recorded work. Do not invent subjects or a parent directory from a file path. An empty result is {"subjects":[]}.
 Kinds and their identity attribute(s): `
 
 const graphStageLinkPrompt = `Find the direct, affirmative relationships explicitly stated in the original text between the supplied subjects. Return only {"links":[{"from":"s1","rel":"short relation","to":"s2","quote":"exact original excerpt"}]}.
-Use only supplied subject handles. The phrase must read from the acting subject to the receiving subject. Keep one edge for each distinct affirmative clause. Cite the complete, unique verbatim excerpt that states the relationship and independently names both subjects, using explicitly introduced aliases if needed. Do not connect subjects solely because they share a text. Leave out negated, hypothetical, or speculative relationships. If no relationship is stated, return {"links":[]}. `
+Copy each endpoint from the supplied handle field, never the name field. The phrase must read from the acting subject to the receiving subject. Keep one edge for each distinct affirmative clause. Cite the complete, unique verbatim excerpt that states the relationship and independently names both subjects, using explicitly introduced aliases if needed. A pronoun or implied reference cannot stand in for a name. If another passage states the same relationship and names both subjects, cite that passage instead. Do not connect subjects solely because they share a text. Leave out negated, hypothetical, or speculative relationships. If no relationship is stated, return {"links":[]}. `
 
 const graphStageSubjectSchema = `{"type":"object","required":["subjects"],"additionalProperties":false,"properties":{"subjects":{"type":"array","items":{"type":"object","required":["kind","attrs","quote"],"additionalProperties":false,"properties":{"kind":{"type":"string"},"attrs":{"type":"object","additionalProperties":{"type":"string"}},"quote":{"type":"string"}}}}}}`
 const graphStageLinkSchema = `{"type":"object","required":["links"],"additionalProperties":false,"properties":{"links":{"type":"array","items":{"type":"object","required":["from","to","rel","quote"],"additionalProperties":false,"properties":{"from":{"type":"string"},"to":{"type":"string"},"rel":{"type":"string"},"quote":{"type":"string"}}}}}}`
@@ -52,12 +52,24 @@ type graphStageOption struct {
 
 type graphStageEndpoint struct {
 	id    string
+	name  string
 	names []string
 }
 
 type graphStageLinkInput struct {
 	Text     string             `json:"text"`
 	Subjects []graphStageOption `json:"subjects"`
+}
+
+// Unsupported proposals have an exact citation but cannot establish a
+// catalog identity or both endpoints. Only malformed proposals need repair.
+type graphStageChecks struct {
+	invalid int
+	skipped []graphReviewItem
+}
+
+type graphStageSkips struct {
+	subjects, links int
 }
 
 func (rt *runtime) enrichGraphBasic(ctx context.Context, turn *store.Turn) (string, error) {
@@ -67,6 +79,7 @@ func (rt *runtime) enrichGraphBasic(ctx context.Context, turn *store.Turn) (stri
 	var cursor int64
 	var chat model.BaseChatModel
 	var incomplete error
+	var skipped graphStageSkips
 	written, reviewed := 0, 0
 	for {
 		if err := context.Cause(ctx); err != nil {
@@ -89,7 +102,7 @@ func (rt *runtime) enrichGraphBasic(ctx context.Context, turn *store.Turn) (stri
 					return "", err
 				}
 			}
-			changed, err := e.enrichBasicRound(ctx, turn, chat, round)
+			changed, err := e.enrichBasicRound(ctx, turn, chat, round, &skipped)
 			reviewed++
 			if changed {
 				written++
@@ -108,10 +121,14 @@ func (rt *runtime) enrichGraphBasic(ctx context.Context, turn *store.Turn) (stri
 	if reviewed == 0 {
 		return "No completed answer excerpts need subject and relationship enrichment.", nil
 	}
-	return fmt.Sprintf("Recorded subjects and relationships from %d of %d answer excerpts.", written, reviewed), incomplete
+	summary := fmt.Sprintf("Updated work records from %d of %d answer excerpts.", written, reviewed)
+	if skipped.subjects+skipped.links > 0 {
+		summary += fmt.Sprintf(" Skipped %d subject and %d relationship proposals without sufficient evidence. See Trace for details.", skipped.subjects, skipped.links)
+	}
+	return summary, incomplete
 }
 
-func (e *Engine) enrichBasicRound(ctx context.Context, turn *store.Turn, chat model.BaseChatModel, round store.GraphSemanticRound) (bool, error) {
+func (e *Engine) enrichBasicRound(ctx context.Context, turn *store.Turn, chat model.BaseChatModel, round store.GraphSemanticRound, skipped *graphStageSkips) (bool, error) {
 	source := store.GraphCitationSource{ThreadID: turn.ThreadID, TurnID: round.TurnID, Seq: round.Seq, Text: round.Text}
 	caller := store.GraphCaller{ThreadID: turn.ThreadID, TurnID: turn.ID}
 	subjects, found, err := e.store.GraphSemanticStageResult(ctx, turn.ThreadID, round.ID, store.GraphSemanticSubjects)
@@ -131,20 +148,24 @@ func (e *Engine) enrichBasicRound(ctx context.Context, turn *store.Turn, chat mo
 		if drafts.Subjects == nil || len(drafts.Subjects) > graphStageMaxItems {
 			return false, graphStageFailure(ctx, source.Seq, fmt.Errorf("%w: missing or unbounded subjects", graph.ErrInvalid))
 		}
-		batches, invalid := graphStageSubjects(source, drafts.Subjects)
+		batches, checks := graphStageSubjects(source, drafts.Subjects)
+		if len(checks.skipped) > 0 {
+			e.recordGraphReviewItems(turn, checks.skipped, "completed")
+			skipped.subjects += len(checks.skipped)
+		}
 		var refused int
-		subjects, refused, changed, err = e.applyGraphStage(ctx, caller, round.ID, source, store.GraphSemanticSubjects, batches, invalid == 0)
+		subjects, refused, changed, err = e.applyGraphStage(ctx, caller, round.ID, source, store.GraphSemanticSubjects, batches, checks.invalid == 0)
 		if err != nil {
 			return false, graphStageFailure(ctx, source.Seq, err)
 		}
-		if invalid += refused; invalid > 0 {
+		if invalid := checks.invalid + refused; invalid > 0 {
 			subjectsComplete = false
 			partial = graphStageFailure(ctx, source.Seq, fmt.Errorf("%w: refused %d subject proposals", graph.ErrInvalid, invalid))
 		}
 	}
 	options, known := graphStageOptions(source.Text, subjects.Subjects)
 	var batches []graph.Batch
-	invalid := 0
+	var checks graphStageChecks
 	if len(options) >= 2 {
 		wire, err := json.Marshal(graphStageLinkInput{Text: source.Text, Subjects: options})
 		if err != nil {
@@ -159,13 +180,17 @@ func (e *Engine) enrichBasicRound(ctx context.Context, turn *store.Turn, chat mo
 		if drafts.Links == nil || len(drafts.Links) > graphStageMaxItems {
 			return changed, graphStageFailure(ctx, source.Seq, errors.Join(partial, fmt.Errorf("%w: missing or unbounded relationships", graph.ErrInvalid)))
 		}
-		batches, invalid = graphStageLinks(source, known, drafts.Links)
+		batches, checks = graphStageLinks(source, known, drafts.Links)
+		if len(checks.skipped) > 0 {
+			e.recordGraphReviewItems(turn, checks.skipped, "completed")
+			skipped.links += len(checks.skipped)
+		}
 	}
-	_, refused, linked, err := e.applyGraphStage(ctx, caller, round.ID, source, store.GraphSemanticRelationships, batches, subjectsComplete && invalid == 0)
+	_, refused, linked, err := e.applyGraphStage(ctx, caller, round.ID, source, store.GraphSemanticRelationships, batches, subjectsComplete && checks.invalid == 0)
 	if err != nil {
 		return changed, graphStageFailure(ctx, source.Seq, err)
 	}
-	if invalid += refused; invalid > 0 {
+	if invalid := checks.invalid + refused; invalid > 0 {
 		partial = errors.Join(partial, graphStageFailure(ctx, source.Seq, fmt.Errorf("%w: refused %d relationship proposals", graph.ErrInvalid, invalid)))
 	}
 	return changed || linked, partial
@@ -221,26 +246,26 @@ func (e *Engine) applyGraphStage(ctx context.Context, caller store.GraphCaller, 
 	return e.store.ApplyGraphSemanticStage(ctx, caller, sourceID, source, stage, batches, complete)
 }
 
-func graphStageSubjects(source store.GraphCitationSource, drafts []graphStageSubject) ([]graph.Batch, int) {
+func graphStageSubjects(source store.GraphCitationSource, drafts []graphStageSubject) ([]graph.Batch, graphStageChecks) {
 	var subjects []graph.SubjectInput
 	var named []string
-	invalid := 0
+	var checks graphStageChecks
 	cat := graph.MustDefault()
-	for _, draft := range drafts {
+	for i, draft := range drafts {
 		kind := cat.Kind(draft.Kind)
 		if kind == nil || !graphStageQuote(source.Text, draft.Quote) {
-			invalid++
+			checks.invalid++
 			continue
 		}
 		public, _ := cat.PublicAttrs(kind.ID, draft.Attrs)
 		if len(public) != len(draft.Attrs) {
-			invalid++
+			checks.invalid++
 			continue
 		}
 		public = graphStageRepoPath(kind.ID, public)
 		name := kind.DisplayName(public)
 		if name == "" || !strings.Contains(strings.ToLower(draft.Quote), strings.ToLower(name)) {
-			invalid++
+			checks.invalid++
 			continue
 		}
 		subject := graph.SubjectInput{
@@ -249,11 +274,15 @@ func graphStageSubjects(source store.GraphCitationSource, drafts []graphStageSub
 		classified := graph.ClassifyRepositorySubject(subject)
 		classifiedKind := cat.Kind(classified.Kind)
 		clean, err := classifiedKind.Clean(classified.Attrs)
-		if err == nil {
-			_, err = classifiedKind.IdentityKeys(clean)
-		}
 		if err != nil {
-			invalid++
+			checks.invalid++
+			continue
+		}
+		if _, err := classifiedKind.IdentityKeys(clean); err != nil {
+			checks.skipped = append(checks.skipped, graphReviewItem{
+				Source: source.Seq, Section: "subjects", Index: i, Operation: "extract",
+				Verdict: "unsupported", Reason: "unsupported_identity",
+			})
 			continue
 		}
 		// Preserve the pre-classification body of previously accepted items.
@@ -272,7 +301,7 @@ func graphStageSubjects(source store.GraphCitationSource, drafts []graphStageSub
 		}
 		batches = append(batches, graph.Batch{StrictEvidence: true, Subjects: []graph.SubjectInput{subject}})
 	}
-	return batches, invalid
+	return batches, checks
 }
 
 // Collapse an expressly declared alias only when the canonical subject is
@@ -351,21 +380,49 @@ func graphStageOptions(source string, subjects []graph.SubjectResult) ([]graphSt
 		}
 		handle := fmt.Sprintf("s%d", len(options)+1)
 		seen[subject.ID] = true
-		known[handle] = graphStageEndpoint{id: subject.ID, names: graphStageNames(source, subject.Name)}
+		known[handle] = graphStageEndpoint{id: subject.ID, name: subject.Name, names: graphStageNames(source, subject.Name)}
 		options = append(options, graphStageOption{Handle: handle, Kind: subject.Kind, Name: subject.Name})
 	}
 	return options, known
 }
 
-func graphStageLinks(source store.GraphCitationSource, known map[string]graphStageEndpoint, drafts []graphStageLink) ([]graph.Batch, int) {
+// Some responses echo display names instead of handles. Accept an exact
+// unambiguous name from this stage only. Never resolve a name through aliases.
+func graphStageResolve(known map[string]graphStageEndpoint, ref string) graphStageEndpoint {
+	if endpoint, ok := known[ref]; ok {
+		return endpoint
+	}
+	// An out-of-range handle must not redirect to a similarly named subject.
+	if ref == "" || (len(ref) > 1 && ref[0] == 's' && strings.Trim(ref[1:], "0123456789") == "") {
+		return graphStageEndpoint{}
+	}
+	var match graphStageEndpoint
+	for _, endpoint := range known {
+		if endpoint.name == ref {
+			if match.id != "" {
+				return graphStageEndpoint{}
+			}
+			match = endpoint
+		}
+	}
+	return match
+}
+
+func graphStageLinks(source store.GraphCitationSource, known map[string]graphStageEndpoint, drafts []graphStageLink) ([]graph.Batch, graphStageChecks) {
 	var batches []graph.Batch
-	invalid := 0
+	var checks graphStageChecks
 	seen := make(map[[3]string]bool, len(drafts))
-	for _, draft := range drafts {
-		from, to, rel := known[draft.From], known[draft.To], strings.TrimSpace(draft.Rel)
-		if from.id == "" || to.id == "" || from.id == to.id || rel == "" || !graphStageQuote(source.Text, draft.Quote) ||
-			!graphStageMentionsBoth(draft.Quote, from.names, to.names) {
-			invalid++
+	for i, draft := range drafts {
+		from, to, rel := graphStageResolve(known, draft.From), graphStageResolve(known, draft.To), strings.TrimSpace(draft.Rel)
+		if from.id == "" || to.id == "" || from.id == to.id || rel == "" || !graphStageQuote(source.Text, draft.Quote) {
+			checks.invalid++
+			continue
+		}
+		if !graphStageMentionsBoth(draft.Quote, from.names, to.names) {
+			checks.skipped = append(checks.skipped, graphReviewItem{
+				Source: source.Seq, Section: "links", Index: i, Operation: "assert",
+				Verdict: "unsupported", Reason: "missing_endpoint_evidence",
+			})
 			continue
 		}
 		key := [3]string{from.id, strings.ToLower(rel), to.id}
@@ -377,7 +434,7 @@ func graphStageLinks(source store.GraphCitationSource, known map[string]graphSta
 			{From: from.id, To: to.id, Rel: rel, Citations: []graph.Citation{{SourceRef: source.Seq, Quote: draft.Quote}}},
 		}})
 	}
-	return batches, invalid
+	return batches, checks
 }
 
 // Read an alias only when the original text explicitly introduces it just
