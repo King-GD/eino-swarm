@@ -162,9 +162,9 @@ export class RealtimeCall {
       const encoder = this.encoder = new PCMEncoder(context.sampleRate, audio => {
         this.send({ type: "input_audio_buffer.append", audio })
       }, desktop ? this.playback : undefined)
-      this.replaceSource = await connectMic(context, mic, data => {
+      this.replaceSource = await connectMic(context, mic, (data, end) => {
         if (this.state.phase !== "live" || signal.aborted) return
-        encoder.push(data, this.state.muted)
+        encoder.push(data, this.state.muted, end)
         if (desktop && !this.receivedSignal && !this.state.muted && data.some(v => Math.abs(v) >= 1 / 32768)) {
           this.receivedSignal = true
           if (this.state.silent) this.update({ silent: false })
@@ -289,6 +289,7 @@ export class RealtimeCall {
         break
       case "response.created":
         this.response = event.response?.id
+        if (this.response) this.playback?.beginResponse(this.response)
         this.update({ caption: "" })
         break
       case "response.output_audio.delta":
@@ -314,7 +315,11 @@ export class RealtimeCall {
           }
           this.caption(event.response.id, event.response.output.map(item => messageText(item, "assistant")).join(""), true)
         }
-        if (event.response?.status === "cancelled") this.playback?.interrupt(event.response.id)
+        if (event.response?.id) this.playback?.finishResponse(event.response.id)
+        if (event.response?.status === "cancelled") {
+          this.transcript.interrupted(event.response.id)
+          if (event.response.id === this.response) this.playback?.interrupt(event.response.id)
+        }
         if (event.response?.id === this.response) this.response = undefined
         break
       case "error": this.stop("connection")
@@ -376,6 +381,7 @@ export class RealtimeCall {
     void this.native?.interrupt().catch(() => this.stop("connection"))
     const id = this.response
     if (id) {
+      this.transcript.interrupted(id)
       this.discarded = id
       this.response = undefined
       this.send({ type: "response.cancel", response_id: id })

@@ -1,4 +1,5 @@
 const en = {
+  interrupted: "Interrupted",
   agent: "Ask the main agent", typedAgent: "Send typed text to the main agent",
   confirmTask: "This task will be saved in chat. The call model will receive the agent’s answer.",
   runTask: "Run with agent", declineTask: "Cancel", runningTask: "Agent working. Check the chat for approval requests.",
@@ -34,6 +35,7 @@ const en = {
   media: "Video stopped. Check the camera or screen sharing permission and try again.",
 }
 const zh: Record<keyof typeof en, string> = {
+  interrupted: "已打断",
   agent: "交给主智能体", typedAgent: "将输入的文字交给主智能体",
   confirmTask: "任务将保存在对话中，主智能体的答复会发给通话模型。",
   runTask: "交给主智能体", declineTask: "取消", runningTask: "主智能体正在处理，可最小化通话查看审批请求。",

@@ -14,8 +14,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
-- Desktop and web live calls now check for sustained speech locally during
-  replies. Speaker echo and background noise are less likely to interrupt
+- Desktop and web calls now check for sustained speech locally even before
+  the first audio arrives. Interrupted captions are marked. Speaker echo and background noise are less likely to interrupt
   playback. You can still speak over a reply or click **Interrupt**.
 
 - **Subjects and relationships** now keeps supported entries when an excerpt

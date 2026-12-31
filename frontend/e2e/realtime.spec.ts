@@ -36,6 +36,26 @@ test("live call uses the dictation microphone, detects silence and changes both 
       const id = (constraints.deviceId as ConstrainDOMStringParameters)?.exact as string
       ids.push(id)
       if (id === "busy") throw new DOMException("busy", "NotReadableError")
+      // Chromium's periodic beep is shorter than the voice confirmation
+      // window. Use a continuous input for the replacement microphone so
+      // the actual track's mute, pause and stop still control delivery.
+      if (id === "headset") {
+        const ctx = new AudioContext()
+        const output = ctx.createMediaStreamDestination()
+        const tone = ctx.createOscillator()
+        const gain = ctx.createGain()
+        tone.frequency.value = 420
+        gain.gain.value = .12
+        tone.connect(gain).connect(output)
+        tone.start()
+        await ctx.resume()
+        const track = output.stream.getAudioTracks()[0]
+        Object.defineProperty(track, "label", { value: id })
+        const stop = track.stop.bind(track)
+        track.stop = () => { stop(); void ctx.close() }
+        tracks.push(track)
+        return output.stream
+      }
       const stream = await get({ audio: !!options?.audio, video: !!options?.video })
       const track = stream.getTracks()[0]
       Object.defineProperty(track, "label", { value: id })

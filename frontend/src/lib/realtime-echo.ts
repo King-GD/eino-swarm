@@ -35,6 +35,19 @@ function echo(input: Float32Array, power: number, reference: Float32Array) {
   return false
 }
 
+// A sudden broadband burst can score as speech for two packets, especially
+// when mixed with a quiet speaker return. In loud, uncorrelated noise the
+// first difference has about twice the energy of the original signal.
+// Check only the confirmation packet so an initial consonant can survive.
+function broadbandBurst(block: Int16Array) {
+  let energy = 0, change = 0
+  for (let i = 1; i < block.length; i++) {
+    energy += block[i] ** 2
+    change += (block[i] - block[i - 1]) ** 2
+  }
+  return energy > block.length * 320 ** 2 && change > 1.5 * energy
+}
+
 type SpeechDetector = (pcm: Int16Array) => number | undefined
 export type SpeechDetectorFactory = (signal: AbortSignal) => SpeechDetector
 
@@ -53,7 +66,8 @@ export class PlaybackInput {
 
   schedule(samples: Float32Array, at: number, now: number) {
     // Playback may continue even if the microphone stops producing packets.
-    this.prune(Math.round(now * rate) - packet - lookback)
+    // Leave one second for worklet messages already queued by a busy UI.
+    this.prune(Math.round(now * rate) - packet - lookback - rate)
     this.reference.push({ start: Math.round(at * rate), data: downsample(samples) })
   }
 
@@ -67,17 +81,18 @@ export class PlaybackInput {
     this.resetInput()
   }
 
-  filter(block: Int16Array, encoded: string, now: number, playing: boolean, emit: (data: string) => void) {
+  filter(block: Int16Array, encoded: string, now: number, responding: boolean, emit: (data: string) => void) {
     const end = Math.round(now * rate)
     const start = end - packet - lookback
     this.prune(start)
     let suppress = false
-    if (playing || this.reference.length) {
+    let audible = 0
+    if (responding || this.reference.length) {
       const input = downsample(block)
       // Require at least two 20 ms windows above the floor per packet.
       // A click spanning a packet boundary must not count twice.
       const frame = rate / 50
-      let power = 0, audible = 0
+      let power = 0
       for (let i = 0; i < packet; i += frame) {
         let energy = 0
         for (let j = i; j < i + frame; j++) energy += input[j] ** 2
@@ -92,13 +107,20 @@ export class PlaybackInput {
         }
         suppress = echo(input, power, reference)
       }
-      if (playing) {
-        // Don't train the recurrent detector on the speaker's voice.
-        // Keep a tentative onset, then require a confident second packet.
-        const score = this.speech?.(suppress ? silentBlock : block)
-        const threshold = this.pending || this.confirmed ? .6 : .2
-        suppress ||= power === 0 || (score === undefined ? audible < 2 : score < threshold)
-      }
+      if (responding && !power) suppress = true
+    }
+    // Keep the detector warm while listening. Otherwise persistent room
+    // noise reaches remote VAD before the first response even exists.
+    const score = this.speech?.(suppress ? silentBlock : block)
+    const filter = responding || score !== undefined
+    if (score !== undefined) {
+      // Be more permissive when listening, including quiet word endings.
+      const threshold = responding ? (this.pending || this.confirmed ? .6 : .2)
+        : this.confirmed ? .06 : this.pending ? .35 : .1
+      suppress ||= score < threshold
+      if (responding && this.pending) suppress ||= broadbandBurst(block)
+    } else if (responding) {
+      suppress ||= audible < 2
     }
     // One isolated packet can trigger server VAD. Hold just that packet,
     // then forward both in order for real speech, retaining the first syllable.
@@ -108,8 +130,8 @@ export class PlaybackInput {
       this.pending = undefined
       this.confirmed = accepted
     }
-    if (!playing || suppress) this.confirmed = false
-    if (playing && !suppress && !this.confirmed) this.pending = encoded
+    if (!filter || suppress) this.confirmed = false
+    if (filter && !suppress && !this.confirmed) this.pending = encoded
     else emit(suppress ? silence : encoded)
   }
 }

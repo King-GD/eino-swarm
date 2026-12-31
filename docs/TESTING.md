@@ -12588,12 +12588,19 @@ Hide and restore text, then confirm hangup clears the transcript.
 Run `npx vitest run realtime speech-media` in the frontend.
 
 Run `npx vitest run realtime-echo realtime-speech-detector` in the frontend.
+Replay a caption followed by a one-second delay before the first audio
+buffer. Inject a broadband noise burst after the caption. Expect clocked
+silence, no cancellation, and audio playback. Repeat with sustained speech
+and expect interruption. Verify an interrupted row has a label, no extra
+caption is invented, and a late completion cannot disable the next reply's
+protection. Report first audio separately from a reply with no audio.
 Cover real local classification of broadband noise, delayed speaker return,
 a click spanning two packets, quiet speech with its onset intact, the fallback
 while loading, mute, manual interruption and detector cleanup on hangup.
 Check that the device panel has no interruption switch before or during a call.
 Feed a delayed and attenuated copy of playback into a synthetic microphone.
-Repeat with independent noise mixed in. Check for complete playback without a
+Delay UI delivery by 900 ms and confirm each packet uses its capture clock.
+Repeat with independent noise mixed in, including a burst with two high speech scores. Check for complete playback without a
 second speech start. Then speak a separate question during playback and check
 for cancellation followed by an answer to the new question, even without
 input transcript events. Verify zero additional transcription requests.

@@ -98,3 +98,76 @@ it("keeps recognized speaker echo out of the local speech history", () => {
   expect(score.mock.calls[0][0].every(x => x === 0)).toBe(true)
   expect(microphone[0].every(x => x === 0)).toBe(true)
 })
+
+it("does not send a noise onset in the gap between the first caption and audio", () => {
+  const detector = vi.fn().mockReturnValueOnce(.48).mockReturnValue(.02)
+  const { playback, microphone, capture } = duplex(detector)
+  playback.interrupt("one")
+  playback.beginResponse("two")
+  for (let i = 0; i < 7; i++) capture(signal(2400, i + 10), .1 * (i + 1))
+  expect(microphone).toHaveLength(7)
+  expect(microphone.every(packet => packet.every(x => !x))).toBe(true)
+  detector.mockReturnValue(.95)
+  // Harmonic voiced input. The synthetic uncorrelated noise above must
+  // remain distinguishable even if the detector assigns it a high score.
+  const voice = Float32Array.from({ length: 2400 }, (_, i) => .12 * Math.cos(i * .045) + .04 * Math.cos(i * .09))
+  capture(voice, .8)
+  capture(voice, .9)
+  expect(microphone[7][0]).toBeCloseTo(voice[0], 4)
+  expect(microphone[8][0]).toBeCloseTo(voice[0], 4)
+})
+
+it("keeps the idle clock running through persistent non-speech without dropping a quiet voice", () => {
+  const detector = vi.fn(() => .02)
+  const { playback, microphone, capture } = duplex(detector)
+  playback.interrupt("one")
+  for (let i = 0; i < 60; i++) capture(signal(2400, i + 10), .1 * (i + 1))
+  expect(microphone).toHaveLength(60)
+  expect(microphone.every(packet => packet.every(x => !x))).toBe(true)
+  const quiet = signal(2400, 75).map(x => x / 100)
+  detector.mockReturnValue(.45)
+  capture(quiet, 6.1)
+  capture(quiet, 6.2)
+  expect(microphone[60][0]).toBeCloseTo(quiet[0], 4)
+  expect(microphone[61][0]).toBeCloseTo(quiet[0], 4)
+})
+
+it("uses the fallback before the first audio and releases it only for the matching reply", () => {
+  const { playback, microphone, capture } = duplex()
+  playback.interrupt("one")
+  playback.beginResponse("next")
+  playback.finishResponse("one")
+  capture(signal(2400, 2), .1)
+  capture(new Float32Array(2400), .2)
+  expect(microphone.every(packet => packet.every(x => !x))).toBe(true)
+  playback.finishResponse("next")
+  capture(signal(2400, 3), .3)
+  expect(microphone[2].some(x => !!x)).toBe(true)
+})
+
+it("matches speaker echo at capture time even if the UI processes multiple packets late", () => {
+  const { capture, reply, microphone, encoder } = duplex(() => .99)
+  // Advance the UI clock, keeping a 75 ms acoustic return. A worklet posts
+  // the end of its captured block in AudioContext seconds.
+  capture(new Float32Array(0), 1.65)
+  encoder.push(reply.slice(0, 16800).map(x => x * .16), false, .04 + .7 + .075)
+  expect(microphone).toHaveLength(7)
+  expect(microphone.every(packet => packet.every(x => !x))).toBe(true)
+})
+
+it("rejects a loud broadband onset over weak speaker return even if speech confidence spikes twice", () => {
+  const { playback, reply, microphone, capture } = duplex(() => .95)
+  playback.beginResponse("one")
+  for (let i = 0; i < 4; i++) {
+    const noise = signal(2400, 40 + i)
+    const mixed = noise.map((v, j) => .25 * v + .015 * reply[i * 2400 + j])
+    capture(mixed, (i + 1) / 10 + .075)
+  }
+  expect(microphone).toHaveLength(4)
+  expect(microphone.every(block => block.every(v => !v))).toBe(true)
+  const voice = Float32Array.from({ length: 2400 }, (_, i) => .025 * Math.sin(i * .05))
+  capture(voice, .575)
+  capture(voice, .675)
+  expect(microphone[4][30]).toBeCloseTo(voice[30], 4)
+  expect(microphone[5][30]).toBeCloseTo(voice[30], 4)
+})
