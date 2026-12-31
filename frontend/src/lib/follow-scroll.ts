@@ -222,8 +222,9 @@ export function useTranscriptFollow({
     if (start?.isConnected) {
       const { topPadding, answerTop, overflows } = answerMetrics(el, start)
       if (overflows) {
+        const passiveClamp = writtenTop.current !== undefined && el.scrollTop < writtenTop.current && isClampedAtBottom(el)
         if (followRef.current.mode === "follow" && followRef.current.target === "opening" &&
-          writtenTop.current !== undefined && el.scrollTop !== writtenTop.current) {
+          writtenTop.current !== undefined && el.scrollTop !== writtenTop.current && !passiveClamp) {
           return
         }
         stop()
@@ -412,6 +413,9 @@ export function useTranscriptFollow({
       if (upward && isClampedAtBottom(el)) {
         writtenTop.current = el.scrollTop
         gestureTop.current = el.scrollTop
+        if (followRef.current.mode === "follow" && followRef.current.target === "opening") {
+          scrollToLatest()
+        }
         return
       }
       const wasPinned = followRef.current.mode !== "read"

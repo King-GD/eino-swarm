@@ -952,4 +952,44 @@ describe("Transcript returning to the live edge", () => {
       }
     },
   )
+
+  it.each(["resize-before-scroll", "scroll-only-after-clamp", "user-up-before-scroll", "user-down-to-bottom"] as const)(
+    "re-anchors opening after passive process-collapse clamp without overriding real user scrolls (%s)",
+    async (mode) => {
+      let state = reduceEvents(emptyTranscript(), [
+        { thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", seq: 1, kind: "user_message", text: "Explain", created_at: "2026-12-31T00:00:01Z" },
+      ])
+      const view = render(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      const root = screen.getByTestId("transcript")
+      let answerTop = 900
+      setScrollBox(root, { clientHeight: 500, scrollHeight: 1600 })
+      mockAssistantRects(root, () => ({ top: answerTop, height: 700 }))
+      const push = (events: Array<Record<string, unknown>>) => {
+        state = reduceEvents(state, events.map((ev) => ({ thread_id: "scroll-test", turn_id: "t1", agent_id: "manager", created_at: "2026-12-31T00:00:05Z", ...ev })) as Parameters<typeof reduceEvents>[1])
+        view.rerender(<Transcript state={state} loaded onSelectAgent={() => {}} />)
+      }
+      await paint()
+      push([{ seq: 2, kind: "reasoning", message_id: "m1", text: "Checking" }, { seq: 0, kind: "delta", message_id: "m1", text: "Long streamed answer" }])
+      await paint()
+      expect(root.scrollTop).toBe(900)
+      const done = [{ seq: 3, kind: "agent_message", message_id: "m1", text: "Long streamed answer" }, { seq: 4, kind: "done", text: "Long streamed answer" }]
+      if (mode === "resize-before-scroll" || mode === "scroll-only-after-clamp") {
+        answerTop = 500
+        setScrollBox(root, { clientHeight: 500, scrollHeight: 1200 })
+        root.scrollTop = 700
+        if (mode === "resize-before-scroll") push(done)
+        fireEvent.scroll(root)
+        await paint()
+        expect(root.scrollTop).toBe(500)
+        expect(screen.getByTestId("jump-to-latest")).toBeInTheDocument()
+      } else {
+        root.scrollTop = mode === "user-up-before-scroll" ? 700 : 1100
+        push(done)
+        fireEvent.scroll(root)
+        await paint()
+        expect(root.scrollTop).toBe(mode === "user-up-before-scroll" ? 700 : 1100)
+        expect(Boolean(screen.queryByTestId("jump-to-latest"))).toBe(mode === "user-up-before-scroll")
+      }
+    },
+  )
 })
