@@ -1,8 +1,6 @@
 const en = {
   show: "Show text", hide: "Hide text", me: "You", assistant: "Assistant",
-  sendingText: "Transcribing…", missed: "Couldn’t transcribe this turn.",
-  speechNotice: "Showing text also sends your speech to", recognition: "Voice input",
-  replyOnly: "Voice input is unavailable. Only model captions will appear.",
+  captionNotice: "Your speech appears only if the call returns a transcript.",
   write: "Message in this call", send: "Send", tooLong: "Shorten the message to 2,048 bytes.",
   devices: "Microphone and camera",
   micInput: "Microphone", videoInput: "Camera input", system: "System default", saved: "Selected device",
@@ -27,9 +25,7 @@ const en = {
 }
 const zh: Record<keyof typeof en, string> = {
   show: "显示文字", hide: "隐藏文字", me: "我", assistant: "助手",
-  sendingText: "正在转写…", missed: "这一段语音未能转写。",
-  speechNotice: "显示文字时，你的发言也会发送至", recognition: "语音识别模型",
-  replyOnly: "语音输入不可用，仅显示模型返回的字幕。",
+  captionNotice: "通话服务返回你的发言文字时，才会显示在右侧。",
   write: "在通话中输入消息", send: "发送", tooLong: "消息过长，请缩短至 2048 字节以内。",
   devices: "麦克风和摄像头",
   micInput: "麦克风", videoInput: "摄像头", system: "系统默认", saved: "已选设备",

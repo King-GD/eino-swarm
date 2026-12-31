@@ -5,7 +5,7 @@ export class PCMEncoder {
   private sum = 0
   private offset = 0
   private pcm = new DataView(new ArrayBuffer(4800))
-  constructor(private readonly rate: number, private readonly emit: (base64: string, block: Uint8Array) => void) {
+  constructor(private readonly rate: number, private readonly emit: (base64: string) => void) {
     if (!Number.isSafeInteger(rate) || rate < 8000 || rate > 384000) throw new Error("sample_rate")
   }
   push(input: Float32Array, muted = false) {
@@ -23,7 +23,7 @@ export class PCMEncoder {
         this.offset += 2
         if (this.offset === this.pcm.byteLength) {
           const block = new Uint8Array(this.pcm.buffer)
-          this.emit(btoa(String.fromCharCode(...block)), block)
+          this.emit(btoa(String.fromCharCode(...block)))
           this.offset = 0
         }
       }

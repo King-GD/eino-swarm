@@ -6,7 +6,6 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dia
 import { initialCall, RealtimeCall, type CallModel, type NativeDuplex, type Ticket } from "../../lib/realtime-call"
 import type { ScreenCapture } from "../../lib/realtime-video"
 import { CallDevices, type DeviceSelection } from "./realtime-devices"
-import type { SpeechRecognition } from "../../lib/realtime-transcript"
 import { CallInput, CallTranscript, VoiceOrb } from "./realtime-conversation"
 import { callLabels } from "../../lib/realtime-labels"
 import "../../styles/realtime.css"
@@ -19,7 +18,6 @@ type Props = {
   installBack?: (handler: () => boolean) => () => void
   screen?: ScreenCapture
   preferredMic?: string
-  recognition?: SpeechRecognition
   phone?: boolean
   showLabel?: boolean
   createNative?: () => NativeDuplex
@@ -45,7 +43,7 @@ function Clock({ start }: { start: number }) {
   return <span className="rt-time">{Math.floor(seconds / 60).toString().padStart(2, "0")}:{(seconds % 60).toString().padStart(2, "0")}</span>
 }
 
-export function RealtimePanel({ locale, models, issue, disabled, installBack, phone, preferredMic, recognition, showLabel, screen, createNative, onOpen }: Props) {
+export function RealtimePanel({ locale, models, issue, disabled, installBack, phone, preferredMic, showLabel, screen, createNative, onOpen }: Props) {
   const t = callLabels[locale]
   const [open, setOpen] = useState(false)
   const [text, setText] = useState(false)
@@ -141,7 +139,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
       }
     }, screen, createNative?.())
     current.current = call
-    if (text && !phone) call.showText(true, recognition)
+    if (text && !phone) call.showText(true)
     void call.start(model.model, signal => issue(model, signal), devices.microphone, !phone)
   }
   const choose = async (kind: keyof DeviceSelection, id: string) => {
@@ -171,20 +169,19 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
   const label = starting ? t.connecting : !live ? t.ready : state.speaking ? t.speaking
     : state.muted ? t.muted : state.silent ? t.noSignal : state.listening ? t.sending : t.idle
   const toggleText = () => {
-    if (!phone && active) current.current?.showText(!text, recognition)
+    if (!phone && active) current.current?.showText(!text)
     setText(!text)
   }
   const action = <Action label={t.hangup} onClick={close} danger><PhoneOff /></Action>
   const canShare = createNative || screen || typeof navigator.mediaDevices?.getDisplayMedia === "function"
   const showDevices = !phone && (settings || !active)
-  const notice = recognition ? t.speechNotice + " " + (recognition.label || t.recognition) : t.replyOnly
   const content = <>
     <header>
       {phone ? <DialogTitle>{t.title}</DialogTitle> : <h2>{t.title}</h2>}
       <div className="rt-tools">
         {live && state.startedAt !== undefined && <Clock start={state.startedAt} />}
         <Button type="button" variant="ghost" size="sm" className="rt-text-toggle"
-          aria-pressed={text} title={phone ? undefined : notice} onClick={toggleText}>
+          aria-pressed={text} title={phone ? undefined : t.captionNotice} onClick={toggleText}>
           <Captions />{text ? t.hide : t.show}
         </Button>
         {live && <Action label={t.minimize} onClick={() => setSmall(true)}><Minimize2 /></Action>}
@@ -195,7 +192,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
       : <div className="rt-intro">
         {!active && <p>{t.consent}</p>}
         {hasVideo && <p>{t.videoNotice}</p>}
-        {(!active || !text || !recognition) && <p>{notice}</p>}
+        {!active && text && <p>{t.captionNotice}</p>}
       </div>}
     {!phone && text && live && <CallTranscript state={state} t={t} />}
     <div className="rt-main" data-compact={!phone && text && live}>

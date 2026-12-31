@@ -4,8 +4,9 @@ import { previewMedia } from "./audio-preview"
 /** A fragment, not a custom protocol: the markdown renderer drops unknown
  * schemes before the link component can see them. */
 const FILE_HREF = "#zwai-file:"
-// Include a drive prefix so validation rejects the whole reference, including drive-relative paths.
-const TOKEN = /(?:[A-Za-z]:)?(?:\.[\\/])*[\p{L}\p{N}._+\-~]*[\p{L}\p{N}_+\-~](?:[\\/][\p{L}\p{N}._+\-~]*[\p{L}\p{N}_+\-~])*/gu
+// Keep separators, colons and embedded control characters in the candidate.
+// Validating fragments separately could link unrelated files in the workspace.
+const TOKEN = /[\p{L}\p{N}._+\-~\\/:\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]+/gu
 const PREVIEW_NAME = /\.(md|markdown|mdx|txt|log|csv|tsv|json|jsonl|ndjson|ya?ml|toml|ini|conf|cfg|xml|svg|go|mod|sum|py|rb|rs|[ch]|cc|cpp|hpp|java|kt|swift|mm?|sh|bash|zsh|fish|ps1|bat|sql|tsx?|jsx?|css|scss|sass|less|html?|vue|svelte|png|jpe?g|gif|webp|docx|xlsx|pptx|epub)$/i
 
 type MdNode = {
@@ -20,11 +21,9 @@ export function workspaceFileHref(path: string): string {
 }
 
 export function workspaceFileFromHref(href: string | null | undefined): string | null {
-  if (!href) return null
-  const at = href.indexOf(FILE_HREF)
-  if (at < 0) return null
+  if (!href?.startsWith(FILE_HREF)) return null
   try {
-    return workspaceFilePath(decodeURIComponent(href.slice(at + FILE_HREF.length)))
+    return workspaceFilePath(decodeURIComponent(href.slice(FILE_HREF.length)))
   } catch {
     return null
   }
@@ -73,23 +72,15 @@ export function chooseWorkspaceFile(requested: string, hits: readonly ListedPath
   return { status: "one", path: requested }
 }
 
-function breaksPath(ch: string | undefined, side: "before" | "after"): boolean {
-  if (!ch) return true
-  if (ch === "/" || ch === "\\") return false
-  if (side === "before" && /[\p{L}\p{N}._+\-~]/u.test(ch)) return false
-  if (side === "after" && /[\p{L}\p{N}_+\-~]/u.test(ch)) return false
-  return true
-}
-
 export function splitWorkspaceFileText(value: string): MdNode[] {
   const out: MdNode[] = []
   let last = 0
   for (const match of value.matchAll(TOKEN)) {
-    const token = match[0]
+    // A sentence can end in a period or introduce details with a colon.
+    let end = match[0].length
+    while (end && (match[0][end - 1] === "." || match[0][end - 1] === ":")) end--
+    const token = match[0].slice(0, end)
     const index = match.index ?? 0
-    const before = index === 0 ? undefined : value[index - 1]
-    const after = value[index + token.length]
-    if (!breaksPath(before, "before") || !breaksPath(after, "after")) continue
     const path = workspaceFilePath(token)
     if (!path) continue
     if (index > last) out.push({ type: "text", value: value.slice(last, index) })

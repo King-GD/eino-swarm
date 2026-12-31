@@ -8,13 +8,15 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
-- Desktop live calls open in the conversation column. A blue orb responds
-  to sound. Show both speakers' text, send a typed message during a call,
-  or hide text to stop additional transcription.
+- Live calls follow the theme. Desktop and web calls stay in the conversation
+  column. Show text to see replies, typed messages and any speech captions
+  the call supplies. Live calls no longer upload audio to a second recognizer
+  or show transcription progress and errors as chat messages.
 
 - Desktop and web live calls now start with the microphone chosen for voice
   input. Choose a microphone and camera before or during the call. A warning
-  appears if the unmuted microphone delivers no signal for five seconds.
+  appears if a newly opened microphone delivers no signal in its first five
+  unmuted seconds. Pauses after speaking leave the controls alone.
 
 ### Changed
 
@@ -126,6 +128,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   files. (#4181, #4197)
 
 ### Fixed
+
+- External links with a `#zwai-file:` fragment now open their original URL.
+  Windows paths containing a named stream no longer produce two unrelated
+  file preview links in an answer.
 
 - Relative Windows file paths in completed answers now open a preview on
   desktop, Web and paired phones, including files saved under **Working

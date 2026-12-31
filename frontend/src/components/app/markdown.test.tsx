@@ -390,6 +390,13 @@ describe("MemoMarkdown", () => {
     expect(open).toHaveBeenCalledWith("results/目录/清单.csv", { returnFocus: links[1] })
   })
 
+  it("preserves external links whose fragments resemble workspace file references", () => {
+    const href = "https://example.invalid/guide#zwai-file:results%5Crows.csv"
+    render(<WorkspaceFileOpenProvider open={vi.fn()}><MemoMarkdown text={`[guide](${href})`} /></WorkspaceFileOpenProvider>)
+    expect(screen.queryByTestId("workspace-file-link")).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "guide" })).toHaveAttribute("href", href)
+  })
+
   it("leaves a path as text while the answer is still streaming", () => {
     const open = vi.fn()
     const text = "Saved report/list/out.md."

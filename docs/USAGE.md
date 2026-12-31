@@ -12,12 +12,13 @@ if offered. Press **Start call**, then allow microphone access. Speak naturally
 while the model responds. To stop the current answer, speak over it or press
 **Interrupt**. **Mute** keeps playback on.
 
-Desktop and web calls occupy the current conversation column. The blue orb
-responds to microphone and playback levels. Choose **Show text** to move the
-orb above the call input and read replies on the left and your turns on the
-right. With voice input available, this also sends speech segments to your
-configured recognition service for transcription at pauses. **Hide text**
-stops that extra transcription. The last 32 lines are temporary and clear on
+Desktop and web calls occupy the current conversation column. The orb follows
+the theme and responds to microphone and playback levels. Choose **Show text**
+to move it above the call input. Replies appear on the left. Typed messages
+and any transcripts of your speech supplied by the call appear on the right.
+Some models provide only reply captions. Voice input settings still select
+the microphone. Calls never start a separate transcription request.
+Choose **Hide text** to hide the last 32 temporary lines. They clear on
 hangup. Type in the call input and press Enter to message the live model
 without editing the chat draft. Open **Microphone and camera** in the toolbar
 to change devices.
@@ -27,7 +28,7 @@ Choose a different microphone or **Camera input** before or during a call.
 Switching applies to this call only and keeps mute on if you muted the call.
 Camera selection alone leaves video off. Some browsers show device names only
 after you grant access. If the selected input is missing, choose another device
-or **System default**. After five seconds without a microphone signal, check
+or **System default**. If a newly opened microphone gives no signal for five seconds, check
 the selected device or use an external microphone with a closed laptop.
 
 **Camera** and **Share screen** start separately. After you select a display
@@ -1326,7 +1327,9 @@ restores its compact width once all file tabs are closed.
 In a completed answer, click a relative file path written with either
 `\` or `/` to open the same preview. If **Results** is empty, the link
 can still find a file under **Working files**. When several paths match
-and none matches exactly, choose the intended file. HTML opens in
+and none matches exactly, choose the intended file. External web links keep
+their original destinations, even when the URL contains a file preview
+fragment. Windows named streams stay plain text. HTML opens in
 a sandbox without access to the app origin and can switch back to source. CSV
 and TSV open as tables. DOCX, XLSX, PPTX, and EPUB show their saved package
 content. SVG stays source. Images offer zoom, actual size, and fit to window.

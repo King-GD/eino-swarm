@@ -63,7 +63,21 @@ export async function callFixture(page: Page, expect: typeof check, origin: stri
   return async function verify(mobile = false) {
     const button = (name: string) => page.getByRole("button", { name, exact: true })
     await button(mobile ? "实时通话" : "Live call").click()
-    if (!mobile) await button("Show text").click()
+    if (mobile) {
+      const panel = page.locator(".rt-panel")
+      await expect(panel).toBeVisible()
+      const colors = await panel.evaluate(el => {
+        const html = document.documentElement
+        const snapshot = () => [getComputedStyle(el).backgroundColor, getComputedStyle(el.querySelector(".rt-orb")!).backgroundImage]
+        const before = snapshot()
+        html.classList.toggle("dark")
+        const after = snapshot()
+        html.classList.toggle("dark")
+        return { before, after }
+      })
+      expect(colors.after[0]).not.toBe(colors.before[0])
+      expect(colors.after[1]).not.toBe(colors.before[1])
+    } else await button("Show text").click()
     await button(mobile ? "开始通话" : "Start call").click()
     await expect(page.getByText("Welcome", { exact: true })).toBeVisible()
     await expect.poll(() => cancelled).toBe(true)

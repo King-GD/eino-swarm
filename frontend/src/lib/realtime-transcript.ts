@@ -1,52 +1,72 @@
-import { monoWAV } from "./pcm-wav"
+export type Line = { id: string; speaker: "user" | "model"; text: string }
 
-export type SpeechRecognition = {
-  recognize: (wav: Blob, signal: AbortSignal) => Promise<string>
-  maxSeconds: number
-  maxBytes: number
-  label?: string
+type Part = { type: string; text?: string; transcript?: string }
+type Item = { id?: string; type: string; role: string; content?: Part[] }
+
+export type CallEvent = {
+  type: string
+  item_id?: string
+  item?: Item
+  transcript?: string
+  text?: string
+  session?: { model?: string }
+  response_id?: string
+  response?: { id: string; status: string; output?: Item[] }
+  delta?: string
 }
-export type Line = { id: string; speaker: "user" | "model"; text: string; status?: "pending" | "failed" }
 
-// Only the visible transcript can send speech to dictation. Keep a short
-// pre-roll for the round trip to the server's speech detector. No second mic.
+// Only visible message content is a caption. Never treat a tool payload or
+// the model's answer as a transcript of the caller.
+export function messageText(item: Item | undefined, role: "assistant" | "user") {
+  if (item?.type !== "message" || item.role !== role || !Array.isArray(item.content)) return ""
+  return item.content.map(part => {
+    if (role === "assistant" && part?.type === "output_text" && typeof part.text === "string") return part.text
+    if (part?.type === (role === "assistant" ? "output_audio" : "input_audio") && typeof part.transcript === "string") return part.transcript
+    return ""
+  }).join("")
+}
+
+// Captions are a projection of this socket. A VAD event only reserves order
+// for an asynchronous transcript. It never creates a visible row on its own.
 export class LiveTranscript {
-  private lines: Line[] = []
-  private blocks: Uint8Array[] = []
-  private turn = ""
-  private part = 0
-  private recognition?: SpeechRecognition
+  private rows = new Map<string, Line | undefined>()
   private active = false
-  private jobs = new Map<string, AbortController>()
-  private limit = 0
-  private nativeInput = false
   constructor(private readonly publish: (lines: Line[]) => void) {}
 
-  enable(recognition?: SpeechRecognition) {
+  private visible() {
+    return Array.from(this.rows.values()).filter((row): row is Line => !!row)
+  }
+
+  enable() {
     this.active = true
-    this.publish(this.lines)
-    this.recognition = recognition
-    this.limit = recognition ? Math.floor(Math.min(150, recognition.maxSeconds * 10, (recognition.maxBytes - 44) / 4800)) : 0
+    this.publish(this.visible())
   }
 
   disable(clear = false) {
     this.active = false
-    this.recognition = undefined
-    this.blocks = []
-    this.turn = ""
-    for (const job of this.jobs.values()) job.abort()
-    this.jobs.clear()
-    this.lines = clear ? [] : this.lines.filter(row => row.status !== "pending")
+    if (clear) this.rows.clear()
+    else for (const [id, row] of this.rows) if (!row) this.rows.delete(id)
     this.publish([])
+  }
+
+  start(item: string) {
+    const id = "user:" + item
+    if (!this.active || !item || this.rows.has(id)) return
+    // Bound unheard turns separately so background noise cannot evict text.
+    const waiting = [...this.rows].filter(([, row]) => !row)
+    if (waiting.length >= 32) this.rows.delete(waiting[0][0])
+    this.rows.set(id, undefined)
   }
 
   private set(line: Line, append = false) {
     if (!this.active) return
-    const i = this.lines.findIndex(row => row.id === line.id)
-    const text = ((append && i >= 0 ? this.lines[i].text : "") + line.text).slice(-4096)
-    const next = { ...line, text }
-    this.lines = i < 0 ? [...this.lines.slice(-31), next] : this.lines.map(row => row.id === line.id ? next : row)
-    this.publish(this.lines)
+    const previous = this.rows.get(line.id)?.text
+    const text = ((append ? previous ?? "" : "") + line.text).slice(-4096)
+    if (!text.trim() || text === previous) return
+    this.rows.set(line.id, { ...line, text })
+    const visible = this.visible()
+    if (visible.length > 32) this.rows.delete(visible.shift()!.id)
+    this.publish(visible)
   }
 
   typed(text: string) {
@@ -58,55 +78,6 @@ export class LiveTranscript {
   }
 
   input(item: string, text: string, final = false) {
-    if (!this.active) return
-    this.nativeInput = true
-    this.blocks = []
-    const id = "user:" + item
-    this.jobs.get(id)?.abort()
-    this.jobs.delete(id)
-    this.set({ id, speaker: "user", text }, !final)
-  }
-
-  start(item: string) {
-    if (!this.active || !item) return
-    this.turn = "user:" + item
-    this.part = 0
-    if (this.recognition && !this.nativeInput) this.set({ id: this.turn, speaker: "user", text: "", status: "pending" })
-  }
-
-  audio(block: Uint8Array) {
-    if (!this.active || !this.recognition || this.nativeInput || !(this.limit > 0)) return
-    this.blocks.push(block.slice())
-    if (!this.turn && this.blocks.length > Math.min(this.limit, 8)) this.blocks.shift()
-    if (this.turn && this.blocks.length >= this.limit) this.flush()
-  }
-
-  end() {
-    if (this.turn && this.recognition && !this.nativeInput) this.flush()
-    this.turn = ""
-    this.blocks = []
-  }
-
-  private flush() {
-    const recognition = this.recognition
-    if (!recognition) return
-    const blocks = this.blocks
-    this.blocks = []
-    if (this.part && !blocks.length) return
-    const id = this.part ? this.turn + "/" + this.part : this.turn
-    this.part++
-    const update = (text: string, status?: Line["status"]) => this.set({ id, speaker: "user", text, ...(status && { status }) })
-    if (!blocks.length || this.jobs.size >= 2) { update("", "failed"); return }
-    const data = monoWAV(blocks.length * 2400, 24000)
-    const pcm = new Uint8Array(data, 44)
-    blocks.forEach((block, index) => pcm.set(block, index * 4800))
-    const job = new AbortController()
-    this.jobs.set(id, job)
-    update("", "pending")
-    void recognition.recognize(new Blob([data], { type: "audio/wav" }), job.signal).then(text => {
-      if (!job.signal.aborted) update(text)
-    }).catch(() => {
-      if (!job.signal.aborted) update("", "failed")
-    }).finally(() => { if (this.jobs.get(id) === job) this.jobs.delete(id) })
+    this.set({ id: "user:" + item, speaker: "user", text }, !final)
   }
 }

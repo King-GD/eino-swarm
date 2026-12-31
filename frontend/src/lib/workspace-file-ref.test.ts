@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { chooseWorkspaceFile, workspaceFilePath } from "./workspace-file-ref"
+import { chooseWorkspaceFile, splitWorkspaceFileText, workspaceFilePath } from "./workspace-file-ref"
 
 describe("workspace file paths in an answer", () => {
   it("accepts a relative previewable file and a bare name", () => {
@@ -24,6 +24,13 @@ describe("workspace file paths in an answer", () => {
       "..\\rows.csv", "docs\\..\\rows.csv", "docs/..\\rows.csv", ".\\..\\rows.csv",
       "docs\\a\0b.csv", "docs\\\\rows.csv", "docs\\/rows.csv", "docs\\.\\rows.csv", "docs\\rows.csv:stream.csv",
     ]) expect(workspaceFilePath(path), path).toBeNull()
+  })
+
+  it("never turns fragments of an invalid Windows path into separate preview links", () => {
+    for (const value of ["docs\\rows.csv:stream.csv", "docs\\a\0b.csv", "C:\\dir\\local.csv", "dir\\..\\up.csv"]) {
+      expect(splitWorkspaceFileText(value), value).toEqual([{ type: "text", value }])
+    }
+    expect(splitWorkspaceFileText("docs\\rows.csv: details")[0]).toMatchObject({ type: "link", url: "#zwai-file:docs%2Frows.csv" })
   })
 
   it("rejects urls, directories, traversal and names the preview cannot open", () => {

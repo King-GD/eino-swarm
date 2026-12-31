@@ -29,7 +29,7 @@ export function CallTranscript({ state, t }: { state: CallState; t: Labels }) {
   }}>
     {state.lines?.map(row => <div key={row.id} className="rt-row" data-speaker={row.speaker}>
       <span className="sr-only">{row.speaker === "user" ? t.me : t.assistant}</span>
-      <p dir="auto">{row.status === "pending" ? t.sendingText : row.status === "failed" ? t.missed : row.text}</p>
+      <p dir="auto" className={row.speaker === "user" ? "wb-user-message" : undefined}>{row.text}</p>
     </div>)}
   </div>
 }

@@ -12565,14 +12565,19 @@ restart-inbox tests retain their original independent-role/roster assertions.
 Run `go test -race ./internal/{remote,provider,server,desktop} -run 'TestRealtime|TestDiscoveryFailure'` and `python3 -B tools/model_check.py --fetch live-call-current live-call-scope live-call-late-grant live-call-consent live-call-retain live-call-barge live-call-reach-both live-call-reach-ended`. Verify denial after a source change, the legacy projection and refusal of stale captures. Run `npx vitest run realtime` and `npm run e2e -- realtime.spec.ts` in frontend and mobile against the offline fixture. The browser tests exercise simultaneous capture and playback, video composition, interruption, mute, minimization and teardown with synthetic media.
 
 Verify the desktop view is a region within the composer stage without a dialog.
-Exercise the text toggle, speech recognition over bounded WAV segments, both
-speaker rows, typed input, hiding and restoring text, and cancellation of late
-recognition. Run `npx vitest run realtime speech-media` in the frontend.
+Enable voice input and show text. Speech detection alone must create no row
+and trigger zero transcription uploads. Verify late input captions keep their
+place, final output corrects the streamed reply in place, and typed input
+survives a palette change. Compare the caller bubble to a chat message and
+the orb in both palettes and modes. Switch the phone theme before dialing.
+Hide and restore text, then confirm hangup clears the transcript.
+Run `npx vitest run realtime speech-media` in the frontend.
 
 The desktop call test also supplies a preferred audio input through the speech
 snapshot, simulates digital silence and a busy device, and switches inputs
 during one ticket. Check that the muted replacement remains muted, audio
-resumes on unmute, the camera stays off until enabled, old tracks stop, and
+resumes on unmute, six seconds of silence after speech raise no warning,
+the camera stays off until enabled, old tracks stop, and
 reopening restores the saved preference. On a Mac with an external microphone,
 check the selected input with the lid closed and confirm speech and playback.
 
