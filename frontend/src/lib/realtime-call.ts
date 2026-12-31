@@ -33,7 +33,7 @@ export function validateTicket(ticket: Ticket, model: string) {
 export type IssueTicket = (signal: AbortSignal) => Promise<Ticket>
 
 export type NativeEvent =
-  | { type: "live" | "screenEnded" }
+  | { type: "live" | "screenEnded" | "background" }
   | { type: "ended"; error?: CallError }
   | { type: "state"; speaking?: boolean; listening?: boolean; level?: number; caption?: string }
 
@@ -128,6 +128,7 @@ export class RealtimeCall {
       await native.prepare(event => {
         if (signal.aborted) return
         if (event.type === "ended") return this.stop(event.error ?? "ended")
+        if (event.type === "background") return this.video.disable("camera")
         if (event.type === "screenEnded") return this.video.disable("screen")
         if (event.type === "live" && this.state.phase === "connecting") this.live()
         if (event.type !== "state" || this.state.phase !== "live") return

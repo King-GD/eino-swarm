@@ -69,3 +69,39 @@ describe("duplex audio and images", () => {
     } finally { vi.unstubAllGlobals() }
   })
 })
+
+it("releases camera when native sharing moves to the background without ending the screen or the call", async () => {
+  let notify!: Parameters<import("./realtime-call").NativeDuplex["prepare"]>[0]
+  const stop = vi.fn()
+  const ended = vi.fn()
+  const stopScreen = vi.fn(async () => {})
+  const lens = { stop }
+  const camera = { getTracks: () => [lens], getVideoTracks: () => [lens] }
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined)
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {})
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async () => camera } })
+  const states = vi.fn()
+  const call = new RealtimeCall(states, undefined, {
+    prepare: async f => { notify = f }, connect: async () => notify({ type: "live" }),
+    image: vi.fn(), interrupt: vi.fn(), mute: vi.fn(), close: ended,
+    screen: { background: true, start: async () => {}, stop: stopScreen, frame: vi.fn() },
+  })
+  try {
+    await call.start("omni", async () => ({
+      url: "wss://gateway.example/v1/realtime?model=omni", value: "ek_" + "a".repeat(64), expires_at: 42,
+    }))
+    await call.video.enable("screen")
+    await call.video.enable("camera")
+    expect(states).toHaveBeenLastCalledWith(expect.objectContaining({ phase: "live", camera: true, screen: true }))
+    notify({ type: "background" })
+    expect(stop).toHaveBeenCalledOnce()
+    expect(states).toHaveBeenLastCalledWith(expect.objectContaining({ phase: "live", camera: false, screen: true }))
+    expect(stopScreen).not.toHaveBeenCalled()
+    expect(ended).not.toHaveBeenCalled()
+  } finally {
+    call.stop()
+    play.mockRestore()
+    pause.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})

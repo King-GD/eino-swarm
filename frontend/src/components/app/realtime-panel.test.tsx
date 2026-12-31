@@ -44,11 +44,13 @@ it("keeps elapsed time while minimized and stops capture immediately if the mode
     connect,close,interrupt:vi.fn(),image:vi.fn(),mute:vi.fn(),screen:{start:vi.fn(),stop:vi.fn(),frame:vi.fn()},
   })
   try {
-    const {rerender} = render(<RealtimePanel locale="en" models={models} createNative={createNative} issue={issue} />)
+    const {rerender} = render(<RealtimePanel phone locale="en" models={models} createNative={createNative} issue={issue} />)
     const button = (name:string) => screen.getByRole("button",{name})
     fireEvent.click(button("Live call"))
     fireEvent.click(button("Start call"))
     await screen.findByText("00:00")
+    // Never move End call under a finger when switching cameras.
+    expect(button("Switch camera")).toBeDisabled()
     fireEvent.click(button("Minimize"))
     clock.mockReturnValue(origin + 17000)
     fireEvent.click(button("Go ahead"))

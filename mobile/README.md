@@ -17,11 +17,13 @@ an app or your screen. On older iOS versions select the app's broadcast
 extension in the system sheet. Hide private content first. With both camera
 and sharing enabled, the visible app sends the two views together about once
 a second. While showing another app, the native service streams the shared
-screen and audio. The system may suspend the camera. Stop sharing with the
+screen and audio. The phone turns off the camera when you leave the app.
+To show it again, return to the call and turn it on. Stop sharing with the
 system control or return to the call and tap **Stop sharing**. Leaving the
 app without an active screen share ends the native call. **End call** closes
-the connection and releases all capture. The Android sharing notification
-also provides an end action.
+the connection and releases all capture. On Android 13 and later, allow
+notifications when first sharing to get an **End call** action in the
+notification shade. Screen sharing still works if you decline.
 
 ## Dictation
 

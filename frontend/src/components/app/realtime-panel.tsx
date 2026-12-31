@@ -176,7 +176,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
               <Action label={state.camera ? t.cameraOff : t.camera} selected={state.camera} disabled={!!busy} onClick={() => void toggleVideo("camera")}>
                 {busy === "camera" ? <LoaderCircle className="motion-safe:animate-spin" /> : state.camera ? <Video /> : <VideoOff />}
               </Action>
-              {state.camera && phone && <Action label={t.flip} disabled={!!busy} onClick={() => void toggleVideo("camera", true)}><SwitchCamera /></Action>}
+              {phone && <Action label={t.flip} disabled={!state.camera || !!busy} onClick={() => void toggleVideo("camera", true)}><SwitchCamera /></Action>}
               {canShare && <Action label={state.screen ? t.screenOff : screen?.inApp ? t.app : t.screen} selected={state.screen} disabled={!!busy} onClick={() => void toggleVideo("screen")}>
                 {busy === "screen" ? <LoaderCircle className="motion-safe:animate-spin" /> : state.screen ? <ScreenShareOff /> : <ScreenShare />}
               </Action>}

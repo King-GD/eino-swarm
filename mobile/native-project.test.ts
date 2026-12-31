@@ -17,10 +17,15 @@ describe("native phone apps", () => {
     const android = "android/app/src/main/"
     const manifest = read(android + "AndroidManifest.xml")
     expect(manifest).toMatch(/RealtimeShareService"[^>]*android:exported="false"[^>]*android:foregroundServiceType="mediaProjection\|microphone"/)
-    for (const permission of ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION", "FOREGROUND_SERVICE_MICROPHONE"]) {
+    for (const permission of ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION", "FOREGROUND_SERVICE_MICROPHONE", "POST_NOTIFICATIONS"]) {
       expect(manifest).toContain('android.permission.' + permission + '"')
     }
     expect(read(android + "java/com/lubyruffy/zwai/MainActivity.java")).toContain("registerPlugin(RealtimePlugin.class)")
+    const realtime = read(android + "java/com/lubyruffy/zwai/RealtimePlugin.java")
+    const share = realtime.slice(realtime.indexOf("void startScreen("), realtime.indexOf("void screenGrant("))
+    expect(share).toContain('requestPermissionForAlias("notice"')
+    expect(share).toContain('getPermissionState("notice") == PermissionState.PROMPT')
+    expect(share).toContain('manager.createScreenCaptureIntent()')
     const app = "ios/App/App/"
     const info = read(app + "Info.plist")
     expect(info).toMatch(/UIBackgroundModes<\/key>\s*<array>\s*<string>audio<\/string>/)

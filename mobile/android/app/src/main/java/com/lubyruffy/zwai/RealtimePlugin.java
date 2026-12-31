@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.media.projection.MediaProjectionManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -19,7 +20,8 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 @CapacitorPlugin(name = "Realtime", permissions = {
-    @Permission(alias = "voice", strings = {Manifest.permission.RECORD_AUDIO})
+    @Permission(alias = "voice", strings = {Manifest.permission.RECORD_AUDIO}),
+    @Permission(alias = "notice", strings = {Manifest.permission.POST_NOTIFICATIONS})
 })
 public final class RealtimePlugin extends Plugin implements RealtimeSocket.Events {
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -110,11 +112,23 @@ public final class RealtimePlugin extends Plugin implements RealtimeSocket.Event
             if (background || picking != null || screen != null) { call.reject("media"); return; }
             picking = call;
             try {
-                MediaProjectionManager manager = getContext().getSystemService(MediaProjectionManager.class);
-                startActivityForResult(call, manager.createScreenCaptureIntent(), "screenGrant");
                 main.postDelayed(() -> { if (picking == call) stopSharing(); }, 90000);
+                // The end action in the notification shade is optional. Only
+                // ask at the user's first deliberate request to share a screen.
+                if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notice") == PermissionState.PROMPT) {
+                    requestPermissionForAlias("notice", call, "chooseScreen");
+                } else chooseScreen(call);
             } catch (RuntimeException e) { stopSharing(); }
         });
+    }
+
+    @PermissionCallback private void chooseScreen(PluginCall call) {
+        if (!owner(call) || picking != call) return;
+        if (background || socket == null || !socket.live()) { stopSharing(); return; }
+        try {
+            MediaProjectionManager manager = getContext().getSystemService(MediaProjectionManager.class);
+            startActivityForResult(call, manager.createScreenCaptureIntent(), "screenGrant");
+        } catch (RuntimeException e) { stopSharing(); }
     }
 
     @ActivityCallback private void screenGrant(PluginCall call, ActivityResult result) {
@@ -222,6 +236,7 @@ public final class RealtimePlugin extends Plugin implements RealtimeSocket.Event
     @Override protected void handleOnStop() {
         background = true;
         if (screen == null && picking == null) end("ended");
+        else if (screen != null) send("background", new JSObject());
     }
     @Override protected void handleOnResume() {
         heartbeat = SystemClock.elapsedRealtime();

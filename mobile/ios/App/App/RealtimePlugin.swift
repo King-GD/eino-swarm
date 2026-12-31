@@ -184,6 +184,7 @@ public final class RealtimePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc private func didLeave() {
         background = true
         if screen == nil || picker != nil { end("ended") }
+        else { emit("background") }
     }
 
     @objc private func didReturn() {
