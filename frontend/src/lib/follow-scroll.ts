@@ -179,11 +179,11 @@ export function useTranscriptFollow({
   const missedFollow = useRef(false)
   const answer = useRef<HTMLElement | null>(null)
   const currentAnswer = answerIdentity ?? (answerId ? { id: answerId, turnId } : undefined)
-  const currentLatestAnswer = latestAnswerIdentity ?? (latestAnswerId ? { id: latestAnswerId, turnId } : currentAnswer)
+  const existingAnswer = currentAnswer ?? latestAnswerIdentity ?? (latestAnswerId ? { id: latestAnswerId, turnId } : undefined)
   const answerIdentityRef = useRef<AnswerIdentity | undefined>(currentAnswer)
   answerIdentityRef.current = currentAnswer
-  const latestAnswerIdentityRef = useRef<AnswerIdentity | undefined>(currentLatestAnswer)
-  latestAnswerIdentityRef.current = currentLatestAnswer
+  const existingAnswerRef = useRef<AnswerIdentity | undefined>(existingAnswer)
+  existingAnswerRef.current = existingAnswer
   const answerStreamingRef = useRef(answerStreaming)
   answerStreamingRef.current = answerStreaming
   const onUserScrollRef = useRef(onUserScroll)
@@ -233,8 +233,7 @@ export function useTranscriptFollow({
     const finish = () => {
       write(el.scrollHeight)
       if (followRef.current.mode === "return") {
-        const active = answerIdentityRef.current ?? latestAnswerIdentityRef.current
-        const skip = sameAnswerIdentity(settledAnswer.current, active)
+        const skip = sameAnswerIdentity(settledAnswer.current, existingAnswerRef.current)
         dispatchFollow({ type: "arrive", latest: skip })
         return
       }
@@ -326,11 +325,11 @@ export function useTranscriptFollow({
   }, [clearSmooth, dispatchFollow, stop])
 
   const markSkippedIfOverflowing = useCallback((el: HTMLElement | null): boolean => {
-    const active = answerIdentityRef.current ?? latestAnswerIdentityRef.current
+    const existing = existingAnswerRef.current
     const fromOpening = followRef.current.mode === "follow" && followRef.current.target === "opening"
-    const row = el ? findAnswerRow(el, active?.id) : null
+    const row = el ? findAnswerRow(el, existing?.id) : null
     const skip = fromOpening || Boolean(el && row && answerMetrics(el, row).overflows)
-    settledAnswer.current = skip && active ? active : undefined
+    settledAnswer.current = skip && existing ? existing : undefined
     return skip
   }, [])
 
@@ -527,7 +526,7 @@ export function useTranscriptFollow({
     openingRaf.current = window.requestAnimationFrame(() => {
       openingRaf.current = 0
       scrollToLatest()
-      const initial = answerIdentityRef.current
+      const initial = existingAnswerRef.current
       const initialRow = initial ? findAnswerRow(el, initial.id) : null
       if (initial && (!answerStreamingRef.current || Boolean(initialRow && answerMetrics(el, initialRow).overflows))) {
         settledAnswer.current = initial
@@ -562,9 +561,10 @@ export function useTranscriptFollow({
     // its row again before following growth, including a terminal batch.
     let current = followRef.current
     const active = answerIdentityRef.current
-    if (active && !openingRef.current && settledAnswer.current) {
-      if (sameAnswerIdentity(settledAnswer.current, active)) {
-        settledAnswer.current = active
+    const existing = existingAnswerRef.current
+    if (existing && !openingRef.current && settledAnswer.current) {
+      if (sameAnswerIdentity(settledAnswer.current, existing)) {
+        settledAnswer.current = existing
       } else {
         settledAnswer.current = undefined
         if (current.mode === "follow" && current.target === "latest") {
@@ -586,7 +586,7 @@ export function useTranscriptFollow({
     }
     dispatchFollow({ type: "content" })
     scrollToLatest()
-  }, [answerId, currentAnswer?.messageId, currentAnswer?.seq, turnId, growthKey, loaded, dispatchFollow, scrollerRef, scrollToLatest])
+  }, [answerId, existingAnswer?.id, existingAnswer?.messageId, existingAnswer?.seq, turnId, growthKey, loaded, dispatchFollow, scrollerRef, scrollToLatest])
 
   return {
     showJump: shouldShowJump(follow),

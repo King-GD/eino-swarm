@@ -272,8 +272,9 @@ export function Transcript({
   const answerId = latestItems
     ? openingAnswerId(latestItems, latestAnswer, { running: latestLive, status: latestTurn?.status })
     : latestAnswer
+  const trackedAnswerId = answerId ?? latestAnswer
   const answerStreaming = Boolean(
-    answerId && latestItems?.some((item) => item.type === "block" && item.block.id === answerId && item.block.streaming),
+    trackedAnswerId && latestItems?.some((item) => item.type === "block" && item.block.id === trackedAnswerId && item.block.streaming),
   )
   const [heldTurns, setHeldTurns] = useState<string[]>([])
   const holdTurn = useCallback((id: string) => {
