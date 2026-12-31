@@ -6,6 +6,7 @@ import { useConversationSpeech } from "@/lib/use-conversation-speech"
 import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
 import { nativeDesktopScreen } from "@/lib/realtime-screen"
+import { createSpeechDetector } from "@/lib/realtime-speech-detector"
 import { RealtimePanel } from "./realtime-panel"
 
 async function issue(model: CallModel, signal: AbortSignal): Promise<Ticket> {
@@ -40,5 +41,5 @@ export function DesktopRealtime({ disabled, scope }: { disabled?: boolean; scope
     return () => pending.abort()
   }, [signature, available])
   if (!available) return null
-  return <RealtimePanel preferredMic={snapshot?.input?.device_id ?? ""} screen={screen} key={scope} models={models} issue={issue} disabled={disabled} locale={t.locale} />
+  return <RealtimePanel createSpeechDetector={createSpeechDetector} preferredMic={snapshot?.input?.device_id ?? ""} screen={screen} key={scope} models={models} issue={issue} disabled={disabled} locale={t.locale} />
 }

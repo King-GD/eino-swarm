@@ -8,9 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
-- Desktop and web live calls filter speaker echo and short noises during
-  replies. Turn off **Interrupt by speaking** for this call if background
-  sounds still interrupt playback. The **Interrupt** button remains available.
+- Desktop and web live calls now check for sustained speech locally during
+  replies. Speaker echo and background noise are less likely to interrupt
+  playback. You can still speak over a reply or click **Interrupt**.
 
 - **Subjects and relationships** now keeps supported entries when an excerpt
   also contains an unusable identifier or fails to name both ends of a

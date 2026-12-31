@@ -1,3 +1,4 @@
+import { PlaybackInput, type SpeechDetectorFactory } from "./realtime-echo"
 import { LiveTranscript, messageText, type CallEvent, type Line } from "./realtime-transcript"
 import { audioLevel, connectMic, PCMEncoder, Playback } from "./realtime-audio"
 import { VideoInputs, type ScreenCapture, type VideoState } from "./realtime-video"
@@ -60,7 +61,6 @@ export class RealtimeCall {
   private microphone?: MediaStream
   private encoder?: PCMEncoder
   private playback?: Playback
-  private voiceInterrupt = true
   private socket?: WebSocket
   private response?: string
   private discarded?: string
@@ -83,7 +83,8 @@ export class RealtimeCall {
   private silenceTimer?: number
   private micGeneration = 0
 
-  constructor(private readonly notify: (state: CallState) => void, screen?: ScreenCapture, private readonly native?: NativeDuplex) {
+  constructor(private readonly notify: (state: CallState) => void, screen?: ScreenCapture, private readonly native?: NativeDuplex,
+    private readonly createSpeechDetector?: SpeechDetectorFactory) {
     this.video = new VideoInputs(change => this.update(change), native?.screen ?? screen)
   }
 
@@ -151,7 +152,8 @@ export class RealtimeCall {
       this.installMic(mic)
       if (!await resumed) throw new Error("audio_context")
       if (signal.aborted) return
-      this.playback = new Playback(context, speaking => this.update({ speaking }), desktop ? this.voiceInterrupt : undefined)
+      const input = desktop ? new PlaybackInput(this.createSpeechDetector?.(signal)) : undefined
+      this.playback = new Playback(context, speaking => this.update({ speaking }), input)
       const encoder = this.encoder = new PCMEncoder(context.sampleRate, audio => {
         this.send({ type: "input_audio_buffer.append", audio })
       }, desktop ? this.playback : undefined)
@@ -357,11 +359,6 @@ export class RealtimeCall {
     this.encoder?.silence()
     this.signalCheckStarted = performance.now()
     this.update({ muted, level: 0, silent: false })
-  }
-
-  allowVoiceInterrupt(enabled: boolean) {
-    this.voiceInterrupt = enabled
-    this.playback?.allowVoiceInterrupt(enabled)
   }
 
   interrupt() {

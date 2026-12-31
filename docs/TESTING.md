@@ -12578,15 +12578,16 @@ the orb in both palettes and modes. Switch the phone theme before dialing.
 Hide and restore text, then confirm hangup clears the transcript.
 Run `npx vitest run realtime speech-media` in the frontend.
 
-Run `npx vitest run realtime-echo` in the frontend. Cover attenuated and
-delayed speaker return, a click spanning two packets, independent speech
-with its first packet intact, mute, manual interruption and quiet input
-after playback. In a desktop call, feed a delayed and attenuated copy of
-scheduled playback into a synthetic mic. Check for a completed reply without
-a second speech start. Repeat with a separate spoken question during playback
-and check for cancellation followed by an answer to the new question.
-Keep automatic interruption on for both checks. Verify the per-call switch
-before dialing and during the call.
+Run `npx vitest run realtime-echo realtime-speech-detector` in the frontend.
+Cover real local classification of broadband noise, delayed speaker return,
+a click spanning two packets, quiet speech with its onset intact, the fallback
+while loading, mute, manual interruption and detector cleanup on hangup.
+Check that the device panel has no interruption switch before or during a call.
+Feed a delayed and attenuated copy of playback into a synthetic microphone.
+Repeat with independent noise mixed in. Check for complete playback without a
+second speech start. Then speak a separate question during playback and check
+for cancellation followed by an answer to the new question, even without
+input transcript events. Verify zero additional transcription requests.
 
 Simulate a browser that hides microphone IDs until an audio track is live.
 Check that opening the panel never captures media, **Show microphones** uses

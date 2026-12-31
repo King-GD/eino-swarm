@@ -4,7 +4,8 @@
 const rate = 4000
 const packet = rate / 10
 const lookback = rate / 2
-const silence = btoa(String.fromCharCode(...new Uint8Array(4800)))
+const silentBlock = new Int16Array(2400)
+const silence = btoa(String.fromCharCode(...new Uint8Array(silentBlock.buffer)))
 
 type Reference = { start: number; data: Float32Array }
 
@@ -34,11 +35,15 @@ function echo(input: Float32Array, power: number, reference: Float32Array) {
   return false
 }
 
+type SpeechDetector = (pcm: Int16Array) => number | undefined
+export type SpeechDetectorFactory = (signal: AbortSignal) => SpeechDetector
+
 export class PlaybackInput {
   private reference: Reference[] = []
   private pending?: string
   private confirmed = false
-  private automatic = true
+
+  constructor(private readonly speech?: SpeechDetector) {}
 
   private prune(before: number) {
     while (this.reference.length && this.reference[0].start + this.reference[0].data.length <= before) {
@@ -50,11 +55,6 @@ export class PlaybackInput {
     // Playback may continue even if the microphone stops producing packets.
     this.prune(Math.round(now * rate) - packet - lookback)
     this.reference.push({ start: Math.round(at * rate), data: downsample(samples) })
-  }
-
-  allow(automatic: boolean) {
-    this.automatic = automatic
-    this.resetInput()
   }
 
   resetInput() {
@@ -71,8 +71,8 @@ export class PlaybackInput {
     const end = Math.round(now * rate)
     const start = end - packet - lookback
     this.prune(start)
-    let suppress = playing && !this.automatic
-    if (!suppress && this.reference.length) {
+    let suppress = false
+    if (playing || this.reference.length) {
       const input = downsample(block)
       // Require at least two 20 ms windows above the floor per packet.
       // A click spanning a packet boundary must not count twice.
@@ -84,14 +84,20 @@ export class PlaybackInput {
         if (energy >= frame * .004 ** 2) audible++
         power += energy
       }
-      suppress = playing && audible < 2
-      if (!suppress && power > 0) {
+      if (power > 0) {
         const reference = new Float32Array(packet + lookback)
         for (const r of this.reference) {
           const from = Math.max(start, r.start), to = Math.min(end, r.start + r.data.length)
           if (from < to) reference.set(r.data.subarray(from - r.start, to - r.start), from - start)
         }
         suppress = echo(input, power, reference)
+      }
+      if (playing) {
+        // Don't train the recurrent detector on the speaker's voice.
+        // Keep a tentative onset, then require a confident second packet.
+        const score = this.speech?.(suppress ? silentBlock : block)
+        const threshold = this.pending || this.confirmed ? .6 : .2
+        suppress ||= power === 0 || (score === undefined ? audible < 2 : score < threshold)
       }
     }
     // One isolated packet can trigger server VAD. Hold just that packet,
