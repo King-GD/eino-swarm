@@ -24,7 +24,9 @@ test("Windows desktop links preview and download a CSV from a task with empty Re
     await waitForIdle(page)
     const files = await openFiles(page)
     await expect(files.getByText("No deliverables yet", { exact: true })).toBeVisible()
-    const link = page.locator("[data-final-answer]").getByRole("button", { name: `Preview results/${name}`, exact: true })
+    // Both worker reports also quote the path. Click the manager's request paragraph.
+    const link = page.locator('[data-final-answer="true"]').getByRole("paragraph")
+      .filter({ hasText: /^Request:/ }).getByRole("button", { name: `Preview results/${name}`, exact: true })
     await expect(link).toHaveText(`results\\${name}`)
     await link.click()
     const preview = page.getByTestId("file-preview")

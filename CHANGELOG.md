@@ -118,7 +118,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 ### Fixed
 
 - Relative Windows file paths in completed answers now open a preview on
-  desktop, Web and paired phones. The Windows desktop app also offers
+  desktop, Web and paired phones, including files saved under **Working
+  files** when **Results** is empty. The Windows desktop app also offers
   **Download** in the file tree and preview toolbar alongside access to
   the local file in Explorer.
 
