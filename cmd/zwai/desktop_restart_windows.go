@@ -38,6 +38,8 @@ const (
 	waitingExit restartPhase = iota
 	stoppingOld
 	needPermission
+	consentCancelled
+	consentUnavailable
 	needCheckpoint
 )
 
@@ -73,14 +75,23 @@ func desktopReplacer(dir, locale string) engineReplacer {
 func (w *restartWait) run(ctx context.Context, dir string, rec lease.Record) error {
 	// Keep the exact process object across the wait, even when Windows
 	// refuses termination. Never rediscover a force target by name or URL.
-	var wait windows.Handle
+	pin, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(rec.PID))
+	canWait := err == nil
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		// A query-only handle can still pin the original kernel object for
+		// comparison, although the launcher cannot wait on it.
+		pin, err = windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(rec.PID))
+	}
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil
+	}
+	if pin != 0 {
+		defer windows.CloseHandle(pin)
+	}
 	var target *lease.Replacement
 	defer func() {
 		if target != nil {
 			target.Close()
-		}
-		if wait != 0 {
-			windows.CloseHandle(wait)
 		}
 	}()
 	signal, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, restartExitName(rec))
@@ -94,33 +105,39 @@ func (w *restartWait) run(ctx context.Context, dir string, rec lease.Record) err
 		if err := engineContextError(ctx); err != nil {
 			return err
 		}
-		if wait == 0 {
-			wait, err = windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(rec.PID))
-			if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		if canWait {
+			if state, err := windows.WaitForSingleObject(pin, 0); err == nil && state == windows.WAIT_OBJECT_0 {
 				return nil
 			}
-		}
-		if wait != 0 {
-			if state, err := windows.WaitForSingleObject(wait, 0); err == nil && state == windows.WAIT_OBJECT_0 {
-				return nil
-			}
-		}
-		if wait == 0 && !lease.Busy(dir) {
+		} else if !lease.Busy(dir) || errors.Is(samePublishedEngine(dir, rec), errHolderChanged) {
 			return nil
 		}
 		if first || force {
 			first = false
-			current, readErr := lease.Published(dir)
-			if readErr == nil && (!sameLeaseHolder(current, rec) || current.URL != rec.URL || current.Mock != rec.Mock) {
+			readErr := samePublishedEngine(dir, rec)
+			if errors.Is(readErr, errHolderChanged) {
 				return nil // let the caller validate the successor from scratch
 			}
-			if target == nil && wait != 0 {
+			if target == nil && pin != 0 {
 				target, err = lease.OpenReplacement(rec.PID)
 			}
 			switch {
 			case readErr != nil:
 				w.phase.Store(int32(needCheckpoint))
-			case wait == 0 || (target == nil && (signal == 0 || force)):
+			case pin == 0:
+				w.phase.Store(int32(consentUnavailable))
+			case force && target == nil && errors.Is(err, windows.ERROR_ACCESS_DENIED):
+				err = consentToStop(ctx, dir, rec, pin, &acked)
+				switch {
+				case err == nil, errors.Is(err, errHolderChanged):
+					return nil
+				case errors.Is(err, windows.ERROR_CANCELLED):
+					w.phase.Store(int32(consentCancelled))
+				default:
+					log.Printf("Windows stop request: %v", err)
+					w.phase.Store(int32(consentUnavailable))
+				}
+			case target == nil && (signal == 0 || force):
 				w.phase.Store(int32(needPermission))
 			default:
 				stop := func() error {

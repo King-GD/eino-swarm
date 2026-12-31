@@ -2054,8 +2054,11 @@ On Windows, a slow restart opens a countdown. You can minimize it while
 the previous version exits. The new version opens automatically. After
 30 seconds you can still wait or choose **Force stop and start new version**.
 This can interrupt work in progress. The launcher checks that the old
-engine saved its progress before it stops the process. If Windows denies
-permission, close the old app and leave the launcher open to continue.
+engine saved its progress before it stops the process. If permission is
+needed, Windows asks whether to allow a one-time helper to stop the old
+engine. Choosing **No** leaves the update window open. You can wait or
+click the button again. Choosing **Yes** gives only the helper administrator
+rights. The new app and engine keep the launcher's original permissions.
 
 If the old window stays open and asks you to finish restarting,
 open the updated `zwai.exe` from its installation folder. If you started it

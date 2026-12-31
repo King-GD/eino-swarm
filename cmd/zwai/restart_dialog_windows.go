@@ -58,9 +58,19 @@ func (d *restartDialog) status(elapsed time.Duration) string {
 		return "Stopping the previous process. The new version will open automatically."
 	case needPermission:
 		if d.zh {
-			return "Windows 需要停止旧进程的权限。请关闭旧版，或在获得权限后重试。旧版退出后会自动继续。"
+			return "点击下方按钮后，Windows 会请求管理员授权。授权仅用于停止旧进程，新版仍以普通权限启动。"
 		}
-		return "Windows requires permission to stop the previous process. Close the old app or retry with permission. Setup will continue automatically."
+		return "Windows will ask for permission to stop only the previous process. The new version will open with normal permissions."
+	case consentCancelled:
+		if d.zh {
+			return "已取消授权。可以继续等待旧版退出，或再次点击按钮授权。"
+		}
+		return "Permission was cancelled. Keep waiting for the previous version to exit or click again to retry."
+	case consentUnavailable:
+		if d.zh {
+			return "暂时无法安全停止旧进程。可以重试，或请管理员协助关闭旧版。旧版退出后会自动继续。"
+		}
+		return "The previous process could not be stopped safely. Retry or ask an administrator to close it. The update will continue automatically."
 	case needCheckpoint:
 		if d.zh {
 			return "正在等待旧版确认任务已保存。点击按钮会重新确认，保存成功后才会停止旧进程。"
