@@ -15,6 +15,37 @@ struct RealtimeWire {
         return request
     }
 
+    private(set) var enabled = false
+    private var seen = Set<String>()
+    private var pending = Set<String>()
+
+    mutating func negotiate(_ session: [String: Any]) -> Bool {
+        enabled = (session["tools"] as? [Any])?.isEmpty == true && session["tool_choice"] as? String == "auto"
+        return enabled
+    }
+
+    mutating func functions(_ response: [String: Any]) -> [[String: String]] {
+        guard enabled, let id = response["id"] as? String, accepts(id),
+              response["status"] as? String == "completed", let output = response["output"] as? [Any] else { return [] }
+        var calls = [[String: String]]()
+        for case let item as [String: Any] in output {
+            guard item["type"] as? String == "function_call", item["status"] as? String == "completed",
+                  let key = item["call_id"] as? String, seen.count < 256,
+                  key.range(of: "^[a-zA-Z0-9_-]{1,128}\\z", options: .regularExpression) != nil,
+                  seen.insert(key).inserted else { continue }
+            pending.insert(key)
+            let args = item["arguments"] as? String ?? ""
+            let name = item["name"] as? String ?? ""
+            calls.append(["call_id": key, "name": name.utf8.count <= 64 ? name : "",
+                          "arguments": args.utf8.count <= 4096 ? args : ""])
+        }
+        return calls
+    }
+
+    mutating func consume(_ key: String, _ output: String) -> Bool {
+        output.utf8.count <= 8192 && pending.remove(key) != nil
+    }
+
     private var current: String?
     mutating func created(_ id: String) { current = id.isEmpty ? nil : id }
     func accepts(_ id: String) -> Bool { current == id }

@@ -7,7 +7,7 @@ public final class RealtimePlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "RealtimePlugin"
     public let jsName = "Realtime"
     public let pluginMethods: [CAPPluginMethod] = [
-        "prepare", "connect", "heartbeat", "mute", "interrupt", "image",
+        "prepare", "connect", "heartbeat", "mute", "interrupt", "toolResult", "image",
         "startScreen", "frame", "stopScreen", "close"
     ].map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
@@ -63,13 +63,14 @@ public final class RealtimePlugin: CAPPlugin, CAPBridgedPlugin {
             guard self.owns(call), self.socket == nil, self.timer != nil, !self.background,
                   let model = call.getString("model"), let url = call.getString("url"), let ticket = call.getString("ticket"),
                   let request = RealtimeWire.request(url, ticket: ticket, model: model) else { call.reject("access"); return }
-            let socket = RealtimeSocket(model: model)
+            let socket = RealtimeSocket(model: model, instructions: call.getString("instructions"), tools: call.getArray("tools") ?? [])
             self.socket = socket
             socket.onEnd = { [weak self] reason in self?.end(reason) }
             socket.onState = { [weak self] state in
                 if self?.background == false { self?.emit("state", state) }
             }
-            socket.onLive = { [weak self] in self?.emit("live") }
+            socket.onLive = { [weak self] enabled in self?.emit("live", ["toolsEnabled": enabled]) }
+            socket.onFunction = { [weak self] item in self?.emit("function", item) }
             socket.connect(request)
             call.resolve()
         }
@@ -96,6 +97,14 @@ public final class RealtimePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func interrupt(_ call: CAPPluginCall) {
         active(call) { socket in socket.interrupt(); call.resolve() }
+    }
+
+    @objc func toolResult(_ call: CAPPluginCall) {
+        active(call) { socket in
+            guard let key = call.getString("callId"), let output = call.getString("output"),
+                  socket.toolResult(key, output: output) else { call.reject("access"); return }
+            call.resolve()
+        }
     }
 
     @objc func image(_ call: CAPPluginCall) {

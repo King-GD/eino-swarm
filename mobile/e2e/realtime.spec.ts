@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test"
 import { callFixture, callSession, realtimeCapability, sampleTicket } from "../../frontend/e2e/realtime-media"
 
-async function prepareCall(page: Page, waiting: boolean) {
+async function prepareCall(page: Page, waiting: boolean, searches?: string[]) {
   const origin = "https://phone-calls.invalid", token = "agm_" + "e".repeat(64)
   const user = { id: "test", username: "caller", enabled: true, approval_status: "approved" }
   const device = { id: "phone", expires_at: "2099-01-01T00:00:00Z" }
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type,x-aigateway-model-roles", "access-control-allow-methods": "GET, POST, OPTIONS" }
-  const verify = await callFixture(page, expect, origin)
+  const verify = searches ? async (_mobile: boolean) => {} : await callFixture(page, expect, origin)
   await page.addInitScript(({session,waiting}) => {
     localStorage.setItem("zwai.phone.showChatTab", waiting ? "false" : "true")
     localStorage.setItem("zwai.phone.gateway.origin", session.origin)
@@ -23,7 +23,7 @@ async function prepareCall(page: Page, waiting: boolean) {
       expect(req.headers()["x-aigateway-model-roles"]).toBe("4")
       if (path.endsWith("/bootstrap")) return data({
         user, device, capabilities_url: origin + "/client/models/v1/capabilities",
-        models: { source_kind: "gateway", source_id: "gateway:voice", label: "通话测试", api_base_url: origin + "/v1",
+        models: { ...(searches && { profile: { label: "Call", instruction: "请用中文回答", tools: ["web_search", "read"] } }), source_kind: "gateway", source_id: "gateway:voice", label: "通话测试", api_base_url: origin + "/v1",
           catalog_url: origin + "/v1/models", execution: "phone", api_access_enabled: true, configurable: true, defaults: { conversation: "chat", realtime: "video-call" } },
         pairlink: { enabled: false, hub_url: origin, redeem_url: origin + "/pairlink/v1/pairings/redeem",
           websocket_url: origin.replace("https:", "wss:") + "/pairlink/v1/ws", info_url: origin + "/pairlink/v1/info" },
@@ -41,6 +41,11 @@ async function prepareCall(page: Page, waiting: boolean) {
       expect(req.postDataJSON()).toEqual({ session: callSession })
       return route.fulfill({ headers: cors, json: sampleTicket() })
     }
+    if (searches && path === "/v1/web/search") {
+      searches.push(req.postDataJSON().query)
+      return route.fulfill({ headers: cors, json: { success: true, data: { results: [{ title: "预报", url: "https://test.invalid", snippet: "晴天" }] } } })
+    }
+    if (searches && !path.endsWith("/heartbeat")) throw new Error("Unexpected request: " + path)
     return data({})
   })
   if (waiting) await page.addInitScript(() => {
@@ -63,4 +68,57 @@ test("a signed-in phone can call from the PC waiting screen without enabling the
   await verify(true)
   await expect(page.getByTestId("pc-wait")).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem("zwai.phone.showChatTab"))).toBe("false")
+})
+
+test("phone waiting screen approves a voice search once and declines the next without a chat turn", async ({ page }) => {
+  const searches: string[] = [], outputs: { call_id: string; output: string }[] = []
+  let resumes = 0
+  await page.routeWebSocket("wss://phone-calls.invalid/v1/realtime?model=video-call", ws => {
+    const send = (event: object) => ws.send(JSON.stringify(event))
+    const request = (id: string) => {
+      send({ type: "response.created", response: { id } })
+      const item = { type: "function_call", status: "completed", call_id: id, name: "web_search", arguments: '{"query":"北京天气"}' }
+      send({ type: "response.done", response: { id, status: "completed", output: [item, item] } })
+    }
+    ws.onMessage(raw => {
+      const event = JSON.parse(raw.toString())
+      if (event.type === "session.update") {
+        expect(event.session.instructions).toBe("请用中文回答")
+        expect(event.session.tools.map((t: { name: string }) => t.name)).toEqual(["web_search"])
+        expect(event.session.tool_choice).toBe("auto")
+        expect(raw.toString()).not.toMatch(/tool_session|agm_|gateway:voice/)
+        send({ type: "session.updated", session: callSession })
+        request("a")
+      } else if (event.type === "conversation.item.create") {
+        expect(event.item.type).toBe("function_call_output")
+        outputs.push(event.item)
+      } else if (event.type === "response.create") {
+        expect(outputs).toHaveLength(++resumes)
+        if (resumes === 1) request("b")
+        else {
+          send({ type: "response.created", response: { id: "answer" } })
+          send({ type: "response.output_audio_transcript.delta", response_id: "answer", delta: "北京是晴天" })
+        }
+      }
+    })
+    send({ type: "session.created", session: { ...callSession, tools: [], tool_choice: "auto" } })
+  })
+  await prepareCall(page, true, searches)
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  await button("实时通话").click()
+  await button("开始通话").click()
+  await expect(page.getByText('web_search {"query":"北京天气"}')).toBeVisible()
+  expect(searches).toEqual([])
+  await button("最小化").click()
+  await button("工具调用待确认").click()
+  await button("允许本次调用").click()
+  await expect.poll(() => resumes).toBe(1)
+  await button("拒绝").click()
+  await expect(page.getByText("北京是晴天")).toBeVisible()
+  expect(searches).toEqual(["北京天气"])
+  expect(outputs.map(o => o.call_id)).toEqual(["a", "b"])
+  expect(outputs[0].output).toContain("晴天")
+  expect(outputs[1].output).toContain("declined")
+  await button("挂断").click()
+  await expect(page.getByTestId("pc-wait")).toBeVisible()
 })

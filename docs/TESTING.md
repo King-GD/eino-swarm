@@ -12567,6 +12567,17 @@ restart-inbox tests retain their original independent-role/roster assertions.
 
 ## Live calls (F-183 / C-067)
 
+In `mobile`, run `npm test -- realtime gateway-account openai-client-web-tools`
+and `npm run e2e -- realtime.spec.ts`. Check preset allowlists, native Gateway
+Web permission, disabled Web, revocation during execution, bounded UTF-8
+results, stale sockets and matching IDs. The waiting-page case verifies
+approval after minimization, refusal and continuation without a chat request.
+The Swift protocol test runs on macOS. Run `./gradlew :app:testDebugUnitTest
+--tests '*RealtimeProtocolTest'` under `mobile/android`. Build both native
+clients after syncing Capacitor. On physical devices test microphone audio,
+one approval, one refusal, background sharing and hangup while waiting.
+A browser fixture or a socket probe alone cannot verify device audio.
+
 Use `internal/server/realtime_test.go` for ordered guidance, source restrictions,
 a real file read and write, plan mode, revocation, replay and teardown. Run
 `go test -race ./internal/engine -run TestVoiceTool` for schema projection.

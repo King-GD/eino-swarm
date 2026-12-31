@@ -77,6 +77,15 @@ export function currentGatewayImageModel(session: GatewaySession, sourceID: stri
   return bootstrap && gatewayImageModel(bootstrap, sourceID)
 }
 
+export function realtimePolicy(session: GatewaySession, sourceID: string) {
+  const boot = bootstrapFor(session)
+  if (!boot || !gatewayCapabilityAllows(session, sourceID, "realtime")) return
+  if (sourceID === boot.models.source_id) return { profile: boot.models.profile, web: "public" as const }
+  if (sourceID === boot.gateway_models?.source_id) {
+    return { web: boot.capabilities?.sources.gateway?.gateway_web_tools === true ? "gateway" as const : undefined }
+  }
+}
+
 export function realtimeCatalog(session: GatewaySession) {
   const boot = bootstrapFor(session)
   const caps = boot?.capabilities

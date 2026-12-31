@@ -172,7 +172,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
     try { await call.toggleVideo(kind, flip, phone ? undefined : devices.camera) }
     finally { if (call === current.current) setBusy(undefined) }
   }
-  const label = starting ? t.connecting : !live ? t.ready : state.speaking ? t.speaking
+  const label = starting ? t.connecting : !live ? t.ready : state.task?.phase === "confirm" ? t.pendingTask : state.speaking ? t.speaking
     : state.muted ? t.muted : state.silent ? t.noSignal : state.listening ? t.sending : t.idle
   const toggleText = () => {
     if (!phone && active) current.current?.showText(!text)
@@ -194,7 +194,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
         {!active && <Action label={t.close} onClick={close}><X /></Action>}
       </div>
     </header>
-    {phone ? <DialogDescription className="rt-intro">{active ? t.videoNotice : t.phoneConsent}</DialogDescription>
+    {phone ? <DialogDescription className="rt-intro">{active ? t.videoNotice : t.phoneConsent + (createToolRunner ? t.toolConsent : "")}</DialogDescription>
       : <div className="rt-intro">
         {!active && <p>{t.consent}{createToolRunner && t.toolConsent}</p>}
         {hasVideo && <p>{t.videoNotice}</p>}
@@ -209,7 +209,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
       {switchFailed && <p role="alert" className="rt-error">{t.switchFailed}</p>}
       {appSharing && <p>{t.sharingApp}</p>}
       {phone && text && state.caption && <p ref={caption} className="rt-caption" dir="auto">{state.caption}</p>}
-      {state.error && <p role="alert" className="rt-error">{t[state.error]}</p>}
+      {state.error && <p role="alert" className="rt-error">{phone && state.error === "instructions" ? t.phoneInstructions : t[state.error]}</p>}
       {live && state.speaking && <Button type="button" variant="ghost" size="sm" className="rt-interrupt" onClick={() => current.current?.interrupt()}>{t.interrupt}</Button>}
     </div>
     <footer>
@@ -276,6 +276,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
       <button type="button" onClick={() => setSmall(false)}>
         {state.screen ? <ScreenShare /> : state.camera ? <Video /> : state.muted ? <MicOff /> : <AudioLines />}
         {state.screen ? t.sharing : label}
+        {state.screen && state.task?.phase === "confirm" && " · " + t.pendingTask}
       </button>
       {action}
     </div>, document.body)}

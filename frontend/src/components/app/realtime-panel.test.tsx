@@ -45,7 +45,7 @@ it("keeps elapsed time while minimized and stops capture immediately if the mode
   const issue = vi.fn(async () => ({url:"wss://gateway.test/v1/realtime?model=voice",value:"ek_"+"a".repeat(64),expires_at:Math.floor(origin/1000)+45}))
   const createNative = () => ({
     prepare:async (listen:(event:{type:"live"})=>void) => { connect.mockImplementation(async () => listen({type:"live"})) },
-    connect,close,interrupt:vi.fn(),image:vi.fn(),mute:vi.fn(),screen:{start:vi.fn(),stop:vi.fn(),frame:vi.fn()},
+    connect,close,toolResult:vi.fn(),interrupt:vi.fn(),image:vi.fn(),mute:vi.fn(),screen:{start:vi.fn(),stop:vi.fn(),frame:vi.fn()},
   })
   try {
     const {rerender} = render(<RealtimePanel phone locale="en" models={models} createNative={createNative} issue={issue} />)

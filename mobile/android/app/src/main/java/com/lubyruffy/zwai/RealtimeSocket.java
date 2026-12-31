@@ -10,11 +10,13 @@ import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 /** The ephemeral bearer is never put in a URL, redirect, retry or log. */
 final class RealtimeSocket extends WebSocketListener implements RealtimeAudio.Listener {
     interface Events {
-        void live();
+        void live(boolean enabled);
+        void function(JSObject item);
         void state(JSObject data);
         void ended(String reason);
     }
@@ -23,7 +25,8 @@ final class RealtimeSocket extends WebSocketListener implements RealtimeAudio.Li
         .pingInterval(15, TimeUnit.SECONDS).build();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final RealtimeProtocol turn = new RealtimeProtocol();
-    private final String model;
+    private final String model, instructions;
+    private final JSONArray tools;
     private final Events events;
     private final RealtimeAudio audio;
     private final WebSocket socket;
@@ -34,7 +37,10 @@ final class RealtimeSocket extends WebSocketListener implements RealtimeAudio.Li
     private volatile boolean muted;
     private final String silence = android.util.Base64.encodeToString(new byte[4800], android.util.Base64.NO_WRAP);
 
-    RealtimeSocket(android.content.Context context, Events events, String url, String ticket, String model) {
+    RealtimeSocket(android.content.Context context, Events events, String url, String ticket, String model,
+                   String instructions, JSONArray tools) {
+        this.instructions = instructions;
+        this.tools = tools;
         this.model = model;
         this.events = events;
         this.audio = new RealtimeAudio(context, this);
@@ -56,11 +62,20 @@ final class RealtimeSocket extends WebSocketListener implements RealtimeAudio.Li
                     if (!model.equals(event.getJSONObject("session").getString("model"))) { failed("access"); return; }
                     if (!initialized && name.equals("session.created")) {
                         initialized = true;
-                        send("{\"type\":\"session.update\",\"session\":{\"type\":\"realtime\",\"output_modalities\":[\"audio\"],\"audio\":{\"input\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}},\"output\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}}}}}");
+                        JSONObject info = event.getJSONObject("session");
+                        JSONArray remote = info.optJSONArray("tools");
+                        JSONObject format = new JSONObject().put("format", new JSONObject().put("type", "audio/pcm").put("rate", 24000));
+                        JSONObject config = new JSONObject().put("type", "realtime").put("instructions", instructions)
+                            .put("output_modalities", new JSONArray().put("audio"))
+                            .put("audio", new JSONObject().put("input", format).put("output", format));
+                        if (tools != null && tools.length() > 0 && remote != null && turn.negotiate(remote.length(), info.opt("tool_choice"))) {
+                            config.put("tools", tools).put("tool_choice", "auto");
+                        }
+                        send(new JSONObject().put("type", "session.update").put("session", config).toString());
                     } else if (initialized && !live && name.equals("session.updated")) {
                         try { audio.start(); } catch (RuntimeException e) { failed("microphone"); return; }
                         live = true;
-                        events.live();
+                        events.live(turn.enabled());
                     } else failed("connection");
                     return;
                 }
@@ -94,11 +109,34 @@ final class RealtimeSocket extends WebSocketListener implements RealtimeAudio.Li
                         String id = response.getString("id");
                         if (turn.acceptsDelta(id) && "cancelled".equals(response.optString("status"))) audio.interrupt();
                         if ("failed".equals(response.optString("status"))) failed("connection");
+                        JSONArray output = response.optJSONArray("output");
+                        if (turn.enabled() && output != null) {
+                            for (int i = 0; i < output.length(); ++i) {
+                                JSONObject item = output.optJSONObject(i);
+                                if (item == null || !(item.opt("call_id") instanceof String)) continue;
+                                String key = item.getString("call_id");
+                                if (!turn.register(id, response.optString("status"), item.optString("type"), item.optString("status"), key)) continue;
+                                events.function(new JSObject().put("call_id", key).put("name", bounded(item.opt("name"), 64))
+                                    .put("arguments", bounded(item.opt("arguments"), 4096)));
+                            }
+                        }
                         turn.done(id);
                         break;
                 }
             } catch (Exception ex) { failed("connection"); }
         });
+    }
+
+    private static String bounded(Object raw, int limit) {
+        return raw instanceof String && ((String) raw).length() <= limit ? (String) raw : "";
+    }
+
+    boolean toolResult(String key, String output) {
+        if (!live() || !turn.consume(key, output)) return false;
+        JSObject item = new JSObject().put("type", "function_call_output").put("call_id", key).put("output", output);
+        send(new JSObject().put("type", "conversation.item.create").put("item", item).toString());
+        send("{\"type\":\"response.create\"}");
+        return true;
     }
 
     private void send(String message) {

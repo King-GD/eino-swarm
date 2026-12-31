@@ -6,6 +6,9 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-067 Live calls require a current device grant and explicit media choices
 
+- 手机浏览器、Android 和 iOS 使用相同的工具协商和逐次确认。仅允许手机网页设置启用的 `web_search` 与 `web_fetch`。预设来源取账号名单交集，仅该来源可发送账号指令，超过 4096 UTF-8 字节时不签发。原生网关来源须有 `gateway_web_tools:true`，只用该来源的 Web 端点。配对不转移电脑的工具、指令或凭据。请求前及返回结果前重新校验手机账号、设备、模型、来源、工具和设置。
+- 原生连接只接收临时票据、模型、地址、可选指令和函数定义。仅处理当前回复完成的函数调用，按连接及调用编号去重。原生结果接口只接受该连接未答复的编号，最多 8192 UTF-8 字节。先送 `function_call_output`，再送 `response.create`。拒绝时不访问网页。未协商工具时继续纯语音。手机工具调用不创建电脑工作区或启动聊天轮次。
+
 - 桌面和 Web 的 `POST /api/realtime/client_secrets` 可携带互斥的 `thread_id` 或 `project_id`。本机按所选来源、个人、项目的顺序组装指令。超过 4096 UTF-8 字节返回 422。首次 `session.update` 携带指令，不附聊天记录、项目提案或额外转写。
 - 桌面和 Web 可提交 `direct_tools:true`。本机返回兼容的 `tools` 和仅供本机使用的 `tool_session`。只有 `session.created` 声明空 `tools` 及 `tool_choice:auto` 时才通过 `session.update` 注册函数。最多 16 个、共 16 KiB，仅支持扁平标量参数。已发现且启用的 MCP 工具也要满足相同约束。不得删除必填参数或放宽其约束。
 - 仅处理已完成的 `response.done` 中已完成的 `function_call`。每次展示名称及参数，用户同意后才向本机 `POST /api/realtime/tools/invoke`。逐次校验会话、对话、项目、当前来源权限、计划模式、工具开关、绑定和参数。新对话在首次许可后建立工作区。每次连接最多记住 256 个调用编号，串行执行，参数上限 4096 字节，执行超时 60 秒。本机最多保留 32 个工具会话，有效期 30 分钟。
@@ -279,7 +282,7 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 - 身份：`profile` 缺失时目录行为不变。存在时客户端只保留服务器给出的 `label`，对话模型字段固定为别名 `account`，不请求、不保存、不转发真实模型 id。档案、指导和工具名单只在内存中，退出登录或档案消失后清除。`models.account_model` 里已有的具体名称保留，档案生效期间不显示、不发送。非法档案不发布半份目录，账号进入现有 `unavailable` / `unsafe_response`：空名称、名称超过 64 个字符、指导超过 8 KiB、未知工具、去重后仍无法识别的工具、非正数 `context_window`。JSON `null` 的 `tools` 同样拒绝。缺省 `tools` 不额外限制；空数组表示限制且没有工作区工具。
 - 展示：托管权限以 gateway 为准，旧 `models.account_presentation`（official／full）只保留兼容解析，不能解锁任何其他模型，也没有普通切换入口。新会话及保存着个人模型的历史会话在托管状态下都使用该预置；原个人选择保留供 LOCAL 恢复。设置与项目 API 隐藏个人模型和端点。已配对手机只接收 PC 的 model_policy 和过滤目录；手机不投影网关直连模型，也不保存第二个展示开关。
 - 回合：指导和工具名单只在该回合的 provider 是账号来源时生效，`official` 下解析到的别名也算。指导追加在代码固定的主管提示词之后、人格和项目指令之前，不替换委派、等待和作答规则。工具名单与本机开关取交集，模型看不到被排除工具的 schema。协调工具保持挂载。名单存在时该回合不挂 MCP。`context_window` 只供压缩估计，缺省沿用未知窗口。标题、压缩、侧栏、日程和女娲在 `official` 下使用同一别名。
-- 可见性：`/api/meta` 的 `account_models.profile` 含 `presentation`、`instruction` 布尔值和名单中的工具名，不含指导正文。指导正文不进入设置、普通历史或单独事件。`account_profile` 记录名称、别名、工具名单和指导字节数。日志不打印凭据或指导正文。手机不保存指导；名单由 PC 引擎执行。
+- 可见性：`/api/meta` 的 `account_models.profile` 含 `presentation`、`instruction` 布尔值和名单中的工具名，不含指导正文。指导正文不进入设置、普通历史或单独事件。`account_profile` 记录名称、别名、工具名单和指导字节数。日志不打印凭据或指导正文。手机不持久化指导。配对聊天由 PC 引擎执行名单。手机实时通话仅在内存中使用对应来源的指导和名单，见 `C-067`。
 - 实现 `internal/remote/account_profile.go`、`internal/provider/account_profile.go`、`internal/engine/prompt.go`、`internal/engine/history_tool.go`。`models/account/DefaultSourceChoice.tla` 检查 `OfficialStartsOnServer` 与 `OfficialHidesOwnProviders`；`OfficialKeepsOwnProviders` 与 `OfficialListsOwnProviders` 各自违反其一。证据：`internal/config/default_source_test.go`、`internal/provider/account_profile_test.go`、`internal/remote/account_profile_test.go`、`internal/remote/composer_model_test.go`、`internal/engine/account_profile_test.go`、`internal/server/account_models_http_test.go`、`frontend/src/components/app/account-models-card.test.tsx`、`frontend/src/components/app/model-picker.test.tsx`、`frontend/e2e/official-profile.spec.ts`、`mobile/src/lib/gateway-account.test.ts`、`mobile/src/components/gateway-account-shell.test.tsx`、`mobile/src/components/provider-sheet.test.tsx`、`mobile/src/components/composer.test.tsx`。
 
 ## C-039 The PC composer can suggest up to three next messages

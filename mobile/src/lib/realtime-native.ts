@@ -1,12 +1,13 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core"
-import type { NativeDuplex, NativeEvent as CallEvent } from "../../../frontend/src/lib/realtime-call"
+import type { Ticket, NativeDuplex, NativeEvent as CallEvent } from "../../../frontend/src/lib/realtime-call"
 
 type ID = { id: string }
 export type NativeEvent = ID & CallEvent
 interface Bridge {
   addListener(name: "call", listener: (event: NativeEvent) => void): Promise<PluginListenerHandle>
   prepare(call: ID): Promise<void>
-  connect(call: ID & { url: string; ticket: string; model: string }): Promise<void>
+  connect(call: ID & { url: string; ticket: string; model: string; tools?: Ticket["tools"]; instructions?: string }): Promise<void>
+  toolResult(call: ID & { callId: string; output: string }): Promise<void>
   mute(call: ID & { muted: boolean }): Promise<void>
   interrupt(call: ID): Promise<void>
   heartbeat(call: ID): Promise<void>
@@ -45,8 +46,12 @@ export function createNativeCall(plugin: Bridge, id: string): NativeDuplex {
     },
     async connect(ticket, model) {
       if (closed || !ticket.url.startsWith("wss://")) throw new Error("access")
-      await plugin.connect({ id, url: ticket.url, ticket: ticket.value, model })
+      await plugin.connect({ id, url: ticket.url, ticket: ticket.value, model,
+        ...(ticket.instructions && { instructions: ticket.instructions }),
+        ...(ticket.tool_session && ticket.tools?.length && { tools: ticket.tools }),
+      })
     },
+    toolResult: (callId, output) => plugin.toolResult({ id, callId, output }),
     mute: muted => plugin.mute({ id, muted }),
     interrupt: () => plugin.interrupt({ id }),
     image: image => plugin.image({ id, image }),

@@ -14,11 +14,18 @@ final class RealtimeSocket: NSObject, URLSessionWebSocketDelegate, @unchecked Se
     private(set) var live = false
     private(set) var caption = ""
     private(set) var listening = false
-    var onLive: (() -> Void)?
+    private let instructions: String?
+    private let tools: [Any]
+    var onLive: ((Bool) -> Void)?
+    var onFunction: (([String: String]) -> Void)?
     var onState: (([String: Any]) -> Void)?
     var onEnd: ((String) -> Void)?
 
-    init(model: String) { self.model = model }
+    init(model: String, instructions: String?, tools: [Any]) {
+        self.model = model
+        self.instructions = instructions
+        self.tools = tools
+    }
 
     func connect(_ request: URLRequest) {
         let config = URLSessionConfiguration.ephemeral
@@ -72,15 +79,20 @@ final class RealtimeSocket: NSObject, URLSessionWebSocketDelegate, @unchecked Se
             if !started && name == "session.created" {
                 started = true
                 let format: [String: Any] = ["format": ["type": "audio/pcm", "rate": 24000]]
-                let config: [String: Any] = ["type": "realtime", "output_modalities": ["audio"],
+                var config: [String: Any] = ["type": "realtime", "output_modalities": ["audio"],
                                              "audio": ["input": format, "output": format]]
+                config["instructions"] = instructions
+                if !tools.isEmpty && turn.negotiate(info) {
+                    config["tools"] = tools
+                    config["tool_choice"] = "auto"
+                }
                 send(["type": "session.update", "session": config])
             } else if started && !live && name == "session.updated" {
                 audio.send = { [weak self] data, level in self?.append(data, level: level) }
                 audio.fail = { [weak self] in self?.onEnd?("microphone") }
                 do { try audio.start() } catch { onEnd?("microphone"); return }
                 live = true
-                onLive?()
+                onLive?(turn.enabled)
             } else { onEnd?("connection") }
             return
         }
@@ -109,6 +121,9 @@ final class RealtimeSocket: NSObject, URLSessionWebSocketDelegate, @unchecked Se
             let status = response?["status"] as? String
             if status == "cancelled" && turn.accepts(id) { audio.interrupt() }
             if status == "failed" { onEnd?("connection") }
+            if let response = response {
+                for call in turn.functions(response) { onFunction?(call) }
+            }
             turn.done(id)
         default: break
         }
@@ -129,6 +144,13 @@ final class RealtimeSocket: NSObject, URLSessionWebSocketDelegate, @unchecked Se
         if let id = turn.interrupt() { send(["type": "response.cancel", "response_id": id]) }
     }
 
+    func toolResult(_ key: String, output: String) -> Bool {
+        guard live, turn.consume(key, output) else { return false }
+        send(["type": "conversation.item.create", "item": ["type": "function_call_output", "call_id": key, "output": output]])
+        send(["type": "response.create"])
+        return true
+    }
+
     func image(_ url: String) {
         guard live, pending < 384000, url.utf8.count <= 1398100, url.hasPrefix("data:image/jpeg;base64,") else { return }
         let item: [String: Any] = ["type": "message", "role": "user", "content": [["type": "input_image", "image_url": url]]]
@@ -144,6 +166,7 @@ final class RealtimeSocket: NSObject, URLSessionWebSocketDelegate, @unchecked Se
         onEnd = nil
         onState = nil
         onLive = nil
+        onFunction = nil
         audio.stop()
     }
 

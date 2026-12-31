@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Phone calls can use the selected account's instructions and request web
+  searches and page reads by voice. Review each request on the phone and
+  return its result to the same call, even without a connected computer.
+
 - Desktop and web calls use account, personal and project guidance. A compatible
   voice model can request a tool directly. Review the tool and its arguments
   in the call and approve one execution to return the result to that model.
