@@ -11,8 +11,8 @@ a PC. The audio stream and video frames go directly to the selected Gateway.
 The PC receives no phone audio, picture or temporary key. Live calls do not
 modify the current chat or change the device's direct-chat setting.
 
-The blue orb responds to your input and model playback. Use the text control
-to hide or show the current model caption.
+The orb follows the system theme and responds to your input and model
+playback. Use the text control to hide or show the current model caption.
 
 Speak over an answer to interrupt. You can mute, switch cameras, minimize or
 end a call. Turn on **Share screen** and confirm the system selection to show

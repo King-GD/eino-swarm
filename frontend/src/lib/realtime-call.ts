@@ -1,4 +1,4 @@
-import { LiveTranscript, type Line, type SpeechRecognition } from "./realtime-transcript"
+import { LiveTranscript, messageText, type CallEvent, type Line } from "./realtime-transcript"
 import { audioLevel, connectMic, PCMEncoder, Playback } from "./realtime-audio"
 import { VideoInputs, type ScreenCapture, type VideoState } from "./realtime-video"
 
@@ -67,14 +67,11 @@ export class RealtimeCall {
   private frameTimer?: number
   private nextMeter = 0
   private readonly transcript = new LiveTranscript(lines => this.update({ lines }))
-  private item = ""
-  private turnCount = 0
   private captionId = ""
 
-  showText(visible: boolean, recognition?: SpeechRecognition) {
+  showText(visible: boolean) {
     if (visible) {
-      this.transcript.enable(recognition)
-      if (this.state.listening && this.item) this.transcript.start(this.item)
+      this.transcript.enable()
       if (this.state.caption && this.captionId) this.transcript.answer(this.captionId, this.state.caption, true)
     } else this.transcript.disable()
   }
@@ -154,9 +151,8 @@ export class RealtimeCall {
       if (!await resumed) throw new Error("audio_context")
       if (signal.aborted) return
       this.playback = new Playback(context, speaking => this.update({ speaking }))
-      const encoder = this.encoder = new PCMEncoder(context.sampleRate, (audio, block) => {
+      const encoder = this.encoder = new PCMEncoder(context.sampleRate, audio => {
         this.send({ type: "input_audio_buffer.append", audio })
-        if (!this.state.muted) this.transcript.audio(block)
       })
       this.replaceSource = await connectMic(context, mic, data => {
         if (this.state.phase !== "live" || signal.aborted) return
@@ -240,7 +236,16 @@ export class RealtimeCall {
     try { this.socket.send(JSON.stringify(event)) } catch { this.stop("connection") }
   }
 
-  private handle(event: {type: string; item_id?: string; transcript?: string; session?: {model?: string}; response_id?: string; response?: {id: string; status: string}; delta?: string}, model: string) {
+  private caption(id: string | undefined, text: string | undefined, final = false) {
+    if (!id || id === this.discarded || typeof text !== "string" || !text || (final && !text.trim())) return
+    const previous = this.captionId === id && !final ? this.state.caption : ""
+    this.captionId = id
+    this.transcript.answer(id, text, final)
+    const caption = (previous + text).slice(-1200)
+    if (caption !== this.state.caption) this.update({ caption })
+  }
+
+  private handle(event: CallEvent, model: string) {
     switch (event.type) {
       case "session.created": {
         if (this.state.phase !== "connecting" || event.session?.model !== model) return this.stop("access")
@@ -258,14 +263,17 @@ export class RealtimeCall {
       case "conversation.item.input_audio_transcription.completed":
         if (event.item_id && typeof event.transcript === "string") this.transcript.input(event.item_id, event.transcript, true)
         break
+      case "conversation.item.done": {
+        const text = messageText(event.item, "user")
+        if (event.item?.id && text) this.transcript.input(event.item.id, text, true)
+        break
+      }
       case "input_audio_buffer.speech_started":
-        this.item = event.item_id || String(++this.turnCount)
-        this.transcript.start(this.item)
+        if (event.item_id) this.transcript.start(event.item_id)
         this.update({ listening: true })
         this.interrupt()
         break
       case "input_audio_buffer.speech_stopped":
-        this.transcript.end()
         this.update({ listening: false })
         break
       case "response.created":
@@ -279,20 +287,19 @@ export class RealtimeCall {
         }
         break
       case "response.output_audio_transcript.delta":
-        if (event.response_id && event.response_id !== this.discarded && typeof event.delta === "string") {
-          this.captionId = event.response_id
-          this.transcript.answer(event.response_id, event.delta)
-          this.update({ caption: (this.state.caption + event.delta).slice(-1200) })
-        }
+      case "response.output_text.delta":
+        this.caption(event.response_id, event.delta)
         break
       case "response.output_audio_transcript.done":
-        if (event.response_id && event.response_id !== this.discarded && typeof event.transcript === "string") {
-          this.captionId = event.response_id
-          this.transcript.answer(event.response_id, event.transcript, true)
-          this.update({ caption: event.transcript.slice(-1200) })
-        }
+        this.caption(event.response_id, event.transcript, true)
+        break
+      case "response.output_text.done":
+        this.caption(event.response_id, event.text, true)
         break
       case "response.done":
+        if (event.response?.status === "completed" && Array.isArray(event.response.output)) {
+          this.caption(event.response.id, event.response.output.map(item => messageText(item, "assistant")).join(""), true)
+        }
         if (event.response?.status === "cancelled") this.playback?.interrupt(event.response.id)
         if (event.response?.id === this.response) this.response = undefined
         break

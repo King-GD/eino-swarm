@@ -68,22 +68,26 @@ test("live call uses the dictation microphone, detects silence and changes both 
   let tickets = 0, audible = 0, silent = 0, transcriptions = 0, typed = ""
   await page.route("**/api/audio/transcriptions**", async route => {
     transcriptions++
-    expect(route.request().postDataBuffer()?.includes(Buffer.from("RIFF"))).toBeTruthy()
-    await route.fulfill({ json: { text: "Can you hear me?" } })
+    await route.abort()
   })
   await page.route("**/api/realtime/client_secrets", async route => {
     tickets++
     expect(route.request().postDataJSON()).toEqual({ id: "fixed" })
     await route.fulfill({ json: { ...sampleTicket(), url: "wss://calls.test/v1/realtime?model=video-call" } })
   })
+  let emit!: (event: object) => void
   await page.routeWebSocket("wss://calls.test/v1/realtime?model=video-call", ws => {
+    emit = event => ws.send(JSON.stringify(event))
     const session = sampleTicket().session
     ws.onMessage(raw => {
       const message = JSON.parse(raw.toString())
-      if (message.type === "session.update") ws.send(JSON.stringify({ type: "session.updated", session }))
+      if (message.type === "session.update") {
+        expect(message.session.audio.input).not.toHaveProperty("transcription")
+        emit({ type: "session.updated", session })
+      }
       if (message.type === "input_audio_buffer.append") {
         if (Buffer.from(message.audio, "base64").some(v => v)) audible++
-        else silent++
+        else { silent++; return }
         if (audible === 1) ws.send(JSON.stringify({ type: "input_audio_buffer.speech_started", item_id: "first" }))
         if (audible === 4) {
           ws.send(JSON.stringify({ type: "input_audio_buffer.speech_stopped", item_id: "first" }))
@@ -123,9 +127,24 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await button("Show text").click()
   await button("Unmute").click()
   await expect.poll(() => audible).toBeGreaterThan(0)
-  await expect(surface.locator('[data-speaker="user"]')).toContainText("Can you hear me?")
   await expect(surface.locator('[data-speaker="model"]')).toContainText("Loud and clear.")
-  expect(transcriptions).toBe(1)
+  // A voice-only model can emit any number of VAD events without input text.
+  await expect(surface.locator('[data-speaker="user"]')).toHaveCount(0)
+  expect(transcriptions).toBe(0)
+  emit({ type: "response.done", response: { id: "reply", status: "completed", output: [
+    { type: "message", role: "assistant", content: [{ type: "output_audio", transcript: "Loud and clear. Hello!" }] },
+  ] } })
+  await expect(surface.locator('[data-speaker="model"]')).toHaveText(/Loud and clear\. Hello!$/)
+  // Standard asynchronous input captions may arrive after the assistant.
+  emit({ type: "conversation.item.input_audio_transcription.delta", item_id: "first", content_index: 0, delta: "Can you" })
+  await expect(surface.locator('[data-speaker="user"]')).toContainText("Can you")
+  emit({ type: "conversation.item.input_audio_transcription.completed", item_id: "first", content_index: 0, transcript: "Can you hear me?" })
+  await expect(surface.locator(".rt-row")).toHaveText([/Can you hear me\?$/, /Loud and clear\. Hello!$/])
+  emit({ type: "conversation.item.done", item: { id: "first", type: "message", role: "user",
+    content: [{ type: "input_audio", transcript: "Can you hear me now?" }] } })
+  emit({ type: "response.output_text.delta", response_id: "more", delta: "Yes" })
+  emit({ type: "response.output_text.done", response_id: "more", text: "Yes!" })
+  await expect(surface.locator(".rt-row p")).toHaveText(["Can you hear me now?", "Loud and clear. Hello!", "Yes!"])
   // A long, digitally silent pause after successful capture is not a missing input.
   const before = silent
   await page.evaluate(() => (window as unknown as { pauseSpeech: () => void }).pauseSpeech())
@@ -134,6 +153,37 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await button("Mute").click()
   await button("Unmute").click()
   await surface.getByRole("textbox").fill("One more")
+  // Exercise the same call and draft across live palette and mode changes.
+  const themes = await surface.evaluate(root => {
+    const html = document.documentElement
+    const palette = html.dataset.palette
+    const dark = html.classList.contains("dark")
+    const sample = document.createElement("p")
+    sample.className = "wb-user-message"
+    root.append(sample)
+    const colors = (el: Element) => {
+      const style = getComputedStyle(el)
+      return [style.backgroundColor, style.backgroundImage, style.color, style.boxShadow]
+    }
+    try {
+      return ["zwai", "fofa"].flatMap(name => [false, true].map(night => {
+        html.dataset.palette = name
+        html.classList.toggle("dark", night)
+        return {
+          orb: getComputedStyle(root.querySelector(".rt-orb")!).backgroundImage,
+          bubble: colors(root.querySelector('[data-speaker="user"] p')!),
+          chat: colors(sample),
+        }
+      }))
+    } finally {
+      sample.remove()
+      if (palette === undefined) delete html.dataset.palette
+      else html.dataset.palette = palette
+      html.classList.toggle("dark", dark)
+    }
+  })
+  expect(new Set(themes.map(theme => theme.orb)).size).toBe(4)
+  for (const theme of themes) expect(theme.bubble).toEqual(theme.chat)
   await surface.getByRole("textbox").press("Enter")
   await expect.poll(() => typed).toBe("One more")
   await expect(surface.getByText("One more")).toBeVisible()
@@ -155,4 +205,5 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await expect(mic).toHaveValue("desk")
   await expect(lens).toHaveValue("")
   expect(tickets).toBe(1)
+  expect(transcriptions).toBe(0)
 })

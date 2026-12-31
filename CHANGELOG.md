@@ -8,10 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
-- Desktop live calls open in the conversation column. A blue orb responds
-  to sound. Show both speakers' text, send a typed message during a call,
-  or hide text to stop additional transcription. Buffered speech counts
-  toward the upload limit even when it fills the first segment by itself.
+- Live calls follow the theme. Desktop and web calls stay in the conversation
+  column. Show text to see replies, typed messages and any speech captions
+  the call supplies. Live calls no longer upload audio to a second recognizer
+  or show transcription progress and errors as chat messages.
 
 - Desktop and web live calls now start with the microphone chosen for voice
   input. Choose a microphone and camera before or during the call. A warning
