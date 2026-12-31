@@ -163,11 +163,11 @@ On the home screen, choose a suggested task to fill the composer, or type your o
 
 The transcript is the middle. Once you have sent two messages, a tick cluster
 on its left edge lists your own turns; click one to pin that send at the top.
-A long conversation packs the ticks into a minimap. Auto-follow unpins so a
-live stream does not yank you back to the bottom. Opening another conversation
-lands at its latest message. Each request while scrolling up reaches the
-previous user input or manager answer, including another answer in the same
-turn. New tokens while you are reading light a jump-to-latest control.
+A long conversation packs the ticks into a minimap. The conversation follows
+new output smoothly. Scroll up with the wheel, touch or keyboard to keep your
+place. When new output arrives, choose **Jump to latest** or scroll to the
+bottom to resume following. Opening another conversation lands at its latest
+message. Scrolling up loads earlier messages and keeps your place in the log.
 
 Finished turns show their elapsed duration and local completion time when
 recorded. In user view, each time a turn ends, its reasoning, tool calls and
@@ -814,19 +814,22 @@ Lowering it stops the workers that took a slot last and leaves the earlier
 ones running. A stopped worker needs a free slot before it can resume.
 Workers already queued start when a slot opens.
 
-While the model is reasoning, both user view and developer view stream the
-thought open in a ten-line viewport that follows new tokens. Click the row to
-hide it while it is still running. When the thought finishes or a later tool
-step appears, it collapses smoothly to **Thought** unless you have scrolled up
-or are hovering inside the thought body to read it (moving the pointer away or
-scrolling back to the bottom resumes auto-collapse; reduced motion switches
-immediately). Chat Completions accepts both `reasoning_content` and newer
+While the model is reasoning, both user view and developer view show the full
+thought in the conversation. Long lines wrap beside the left rule. Click the
+row to hide it while it is still running. When the thought finishes or a later
+tool step appears, it collapses smoothly to **Thought**. Reading the visible
+step after scrolling up delays collapse until you return to the bottom.
+Hovering over the thought also keeps it open until you move the pointer away.
+Reduced motion switches immediately. Chat Completions accepts both `reasoning_content` and newer
 `reasoning` fields. No field-name setting is needed. **User view** (the
 default) shows live thoughts, local and cloud tools, and sub-agent progress
 directly on one chronological timeline without a separate outer activity header.
 While the turn runs, prose can appear between work rows. Once the turn finishes,
 the process rows fold under a single elapsed-time row that you can expand to
-read intermediate thoughts, tool calls, and replies. Switch to developer view
+read intermediate thoughts, tool calls, and replies. If you are reading the
+process when the turn ends, it stays open until you return to the bottom.
+Toggling a step keeps its title in place as far as the scroll range allows.
+Switch to developer view
 in Settings → General or the app menu.
 
 A background worker can keep generating while the manager ends a scheduled

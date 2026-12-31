@@ -56,7 +56,7 @@ import { GeneratedImageCard } from "@/components/app/generated-image-card"
 import { NextStepChips } from "@/components/app/next-step-chips"
 import { imageGenerationErrorKey } from "@/lib/messages-image-generation"
 import { revealBlockIds } from "@/lib/find"
-import { useTranscriptFollow } from "@/lib/follow-scroll"
+import { TranscriptViewport, useTranscriptFollow } from "@/lib/follow-scroll"
 import { useTranscriptFind } from "@/lib/use-transcript-find"
 import { useHistoryWindow } from "@/lib/use-history-window"
 import { TURN_NAV_MIN, resolveTurnNavItems } from "@/lib/turn-nav"
@@ -200,7 +200,7 @@ export function Transcript({
     return undefined
   }, [blocks])
   const growthKey = `${threadId}:${blockCount}:${lastText}`
-  const { showJump, jumpToLatest, unpin, pinned } = useTranscriptFollow({
+  const { showJump, jumpToLatest, unpin, pinned, context, recordPosition } = useTranscriptFollow({
     scrollerRef,
     loaded,
     threadId,
@@ -221,6 +221,7 @@ export function Transcript({
     pinned,
     growthKey,
     loadOlder,
+    recordPosition,
   })
   // After useHistoryWindow so a prepend restore cannot undo the jump.
   // blockCount + loading, not lastText: a live token must not keep
@@ -233,6 +234,7 @@ export function Transcript({
     unpin,
     loadUntilTurn,
     startId: navItems[0]?.id,
+    recordPosition,
   })
   const { retryInput, retryingTurn, canRetryInput } = useRetryInput({
     enabled: Boolean(onContinueFailed),
@@ -259,6 +261,7 @@ export function Transcript({
         ref={scrollerRef}
         data-testid="transcript"
         data-quote-source=""
+        tabIndex={0}
         className={cn(
           // Hidden X: a GFM table's min-content used to stretch this flex
           // item under the side panel. Tables scroll inside .md-table.
@@ -266,95 +269,94 @@ export function Transcript({
           navItems.length >= TURN_NAV_MIN && "wb-turn-rail",
         )}
       >
-        <div className="content-column flex min-w-0 flex-col gap-1">
-          {historyHasMore ? (
-            <div ref={sentinelRef} data-testid="history-sentinel" className="h-4" />
-          ) : null}
-          {groups.map(({ turnId, blocks: turnBlocks, afterCompletion, showFooter }, i) => {
-            const clockAnswerId = responseClockBlockId(turnBlocks)
-            const turn = turnById.get(turnId)
-            const split = afterCompletion ? undefined : splitTurns.get(turnId)
-            const completedAnswer = split ? split.answer : clockAnswerId
-            const finalAnswerId = !afterCompletion && turn?.status === "done" && turn.endedAt && !turn.quiet
-              ? completedAnswer : undefined
-            const inlineCompletion = showFooter && finalAnswerId !== undefined && clockAnswerId === finalAnswerId
-            const live = collapseProcess ? !afterCompletion && liveTurn === turnId : i === liveAt
-            const managed = collapseProcess && !afterCompletion && (live || (turn?.endedAt && turn.status !== "running"))
-            const durationInProcess = Boolean(
-              managed && !live && turn?.status === "done" && (split?.hasProcess ?? hasTurnProcess(turnBlocks, completedAnswer)),
-            )
-            const completion = showFooter
-              ? <TurnFooter turn={turn} inline={inlineCompletion} durationInProcess={durationInProcess} />
-              : undefined
-            // Continuing a failed turn keeps its ID. Each new terminal event
-            // starts collapsed even if the reader inspected the earlier failure.
-            const choice = JSON.stringify([threadId, turnId, live ? "live" : turn?.completedSeq || turn?.endedAt])
-            const shared = managed ? {
-              items: split?.items,
-              standaloneActivity: i === liveAt,
-              open: processOpen[choice] ?? live,
-              setOpen: (open: boolean) => {
-                // Opening is a reading gesture. Release the live edge before
-                // the rows mount, including historical details that load later.
-                if (open) unpin()
-                setProcessOpen((choices) => ({ ...choices, [choice]: open }))
-              },
-            } : undefined
-            // Prepending older messages must preserve the open panel and its
-            // pending detail request. Late slices still need distinct keys.
-            const sliceKey = renderedTurns.has(turnId) || afterCompletion
-              ? `${turnId}:${turnBlocks[0].id}` : turnId
-            renderedTurns.add(turnId)
-            return (
-              <GoalSessionTurn
-                key={sliceKey}
-                blocks={turnBlocks}
-                turn={turn}
-                live={live}
-                shared={shared}
-                activity={live ? activity : undefined}
-                completedAnswer={managed && !live ? completedAnswer : inlineCompletion ? clockAnswerId : undefined}
-                findQuery={findQuery}
-                footer={inlineCompletion ? undefined : completion}
-                renderBlock={(b, elapsed, revealHistory) => (
-                  <BlockView
-                    key={b.id}
-                    block={b}
-                    dockedQuestion={b.kind === "question"}
-                    elapsed={elapsed}
-                    collapseProcess={collapseProcess}
-                    threadId={threadId}
-                    reveal={revealHistory || revealIds.has(b.id)}
-                    onReadAnswer={unpin}
-                    finalAnswer={b.id === finalAnswerId}
-                    completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
-                    revealIds={b.gatewayChildren?.length ? revealIds : undefined}
-                    showClock={b.kind === "user" || b.id === clockAnswerId}
-                    onSelectAgent={onSelectAgent}
-                    onResendUser={currentEdit?.seq === b.seq ? resendEdit : onResendUser}
-                    onRetry={b.kind === "error" && canRetryInput(b.turnId) ? () => void retryInput(b.turnId) : undefined}
-                    retrying={retryingTurn === b.turnId}
-                    editing={currentEdit?.seq === b.seq && !rewindHidesEdit(state.rewindCut, b.seq)}
-                    editDraft={rejectedEdit?.seq === b.seq ? rejectedEdit : undefined}
-                    onBeginEdit={beginEdit}
-                    onCancelEdit={cancelEdit}
-                  />
-                )}
-                revealIds={revealIds}
-              />
-            )
-          })}
-          {liveAt < 0 && activity && <Heartbeat {...activity} />}
-          <QueuedSteers
-            blocks={queued}
-            revealIds={revealIds}
-            threadId={threadId}
-            onPreempt={() => void preempt()}
-            onRetract={(seq) => void retractSteer(seq)}
-            onEdit={onEditQueuedSteer}
-          />
-          <div ref={endRef} className="h-4" />
-        </div>
+        <TranscriptViewport.Provider value={context}>
+          <div className="content-column flex min-w-0 flex-col gap-1">
+            {historyHasMore ? (
+              <div ref={sentinelRef} data-testid="history-sentinel" className="h-4" />
+            ) : null}
+            {groups.map(({ turnId, blocks: turnBlocks, afterCompletion, showFooter }, i) => {
+              const clockAnswerId = responseClockBlockId(turnBlocks)
+              const turn = turnById.get(turnId)
+              const split = afterCompletion ? undefined : splitTurns.get(turnId)
+              const completedAnswer = split ? split.answer : clockAnswerId
+              const finalAnswerId = !afterCompletion && turn?.status === "done" && turn.endedAt && !turn.quiet
+                ? completedAnswer : undefined
+              const inlineCompletion = showFooter && finalAnswerId !== undefined && clockAnswerId === finalAnswerId
+              const live = collapseProcess ? !afterCompletion && liveTurn === turnId : i === liveAt
+              const managed = collapseProcess && !afterCompletion && (live || (turn?.endedAt && turn.status !== "running"))
+              const durationInProcess = Boolean(
+                managed && !live && turn?.status === "done" && (split?.hasProcess ?? hasTurnProcess(turnBlocks, completedAnswer)),
+              )
+              const completion = showFooter
+                ? <TurnFooter turn={turn} inline={inlineCompletion} durationInProcess={durationInProcess} />
+                : undefined
+              // Continuing a failed turn keeps its ID. Each new terminal event
+              // starts collapsed even if the reader inspected the earlier failure.
+              const choice = JSON.stringify([threadId, turnId, live ? "live" : turn?.completedSeq || turn?.endedAt])
+              const shared = managed ? {
+                items: split?.items,
+                standaloneActivity: i === liveAt,
+                open: processOpen[choice],
+                setOpen: (open: boolean) => {
+                  setProcessOpen((choices) => ({ ...choices, [choice]: open }))
+                },
+              } : undefined
+              // Prepending older messages must preserve the open panel and its
+              // pending detail request. Late slices still need distinct keys.
+              const sliceKey = renderedTurns.has(turnId) || afterCompletion
+                ? `${turnId}:${turnBlocks[0].id}` : turnId
+              renderedTurns.add(turnId)
+              return (
+                <GoalSessionTurn
+                  key={sliceKey}
+                  blocks={turnBlocks}
+                  turn={turn}
+                  live={live}
+                  shared={shared}
+                  activity={live ? activity : undefined}
+                  completedAnswer={managed && !live ? completedAnswer : inlineCompletion ? clockAnswerId : undefined}
+                  findQuery={findQuery}
+                  footer={inlineCompletion ? undefined : completion}
+                  renderBlock={(b, elapsed, revealHistory) => (
+                    <BlockView
+                      key={b.id}
+                      block={b}
+                      dockedQuestion={b.kind === "question"}
+                      elapsed={elapsed}
+                      collapseProcess={collapseProcess}
+                      threadId={threadId}
+                      reveal={revealHistory || revealIds.has(b.id)}
+                      onReadAnswer={unpin}
+                      finalAnswer={b.id === finalAnswerId}
+                      completion={inlineCompletion && b.id === finalAnswerId ? completion : undefined}
+                      revealIds={b.gatewayChildren?.length ? revealIds : undefined}
+                      showClock={b.kind === "user" || b.id === clockAnswerId}
+                      onSelectAgent={onSelectAgent}
+                      onResendUser={currentEdit?.seq === b.seq ? resendEdit : onResendUser}
+                      onRetry={b.kind === "error" && canRetryInput(b.turnId) ? () => void retryInput(b.turnId) : undefined}
+                      retrying={retryingTurn === b.turnId}
+                      editing={currentEdit?.seq === b.seq && !rewindHidesEdit(state.rewindCut, b.seq)}
+                      editDraft={rejectedEdit?.seq === b.seq ? rejectedEdit : undefined}
+                      onBeginEdit={beginEdit}
+                      onCancelEdit={cancelEdit}
+                    />
+                  )}
+                  revealIds={revealIds}
+                />
+              )
+            })}
+            {liveAt < 0 && activity && <Heartbeat {...activity} />}
+            <QueuedSteers
+              blocks={queued}
+              revealIds={revealIds}
+              threadId={threadId}
+              onPreempt={() => void preempt()}
+              onRetract={(seq) => void retractSteer(seq)}
+              onEdit={onEditQueuedSteer}
+            />
+            <div ref={endRef} className="h-4" />
+          </div>
+        </TranscriptViewport.Provider>
       </div>
       {showJump ? (
         <Button

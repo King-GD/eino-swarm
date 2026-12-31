@@ -49,13 +49,13 @@ test("jump to latest supersedes an earlier turn jump when later live blocks arri
   await expect(jump).toBeVisible()
   await jump.click()
   await expect(jump).toBeHidden()
-  expect(await transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24)
+  await expect.poll(() => transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1)
 
   // The next SSE connection releases a separate block after the click. It
   // must follow the latest view rather than re-apply the old rail selection.
   releaseSecond()
   await expect(transcript).toContainText("Live finding batch 2 is available.")
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await expect.poll(() => transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1)
   await page.screenshot({ path: info.outputPath("jump-latest-after-late-block.png") })
   expect(await transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24)
   await expect(jump).toBeHidden()

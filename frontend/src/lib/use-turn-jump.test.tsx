@@ -247,14 +247,18 @@ describe("useTurnJump", () => {
     expect(calls).toEqual([0])
   })
 
-  it("stops following a jump once the reader wheels", () => {
+  it.each(["wheel", "touch", "key", "click"])("stops following a jump once the reader uses %s", input => {
     const loadUntilTurn = vi.fn(async () => false)
     const view = render(
       <Harness ids={["tn_early", "tn_late"]} loadUntilTurn={loadUntilTurn} />,
     )
     const calls = watchScrollTop(screen.getByTestId("scroller"))
     fireEvent.click(screen.getByRole("button", { name: "jump" }))
-    fireEvent.wheel(screen.getByTestId("scroller"), { deltaY: -40 })
+    const root = screen.getByTestId("scroller")
+    if (input === "wheel") fireEvent.wheel(root, { deltaY: -40 })
+    if (input === "touch") fireEvent.touchMove(root, { touches: [{ clientY: 60 }] })
+    if (input === "key") fireEvent.keyDown(root, { key: "PageUp" })
+    if (input === "click") fireEvent.click(root)
     calls.length = 0
 
     view.rerender(

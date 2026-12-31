@@ -106,9 +106,6 @@
     --titlebar-control: 28px;
     --titlebar-icon: 16px;
 
-    /* Visible lines of a live thought. Keep THOUGHT_VISIBLE_LINES in sync. */
-    --thought-lines: 10;
-
     /* Space the transcript leaves under the last line so it is not hiding
        behind the composer. The composer overwrites this from its own height;
        the fallback is only the first paint and jsdom. */
@@ -267,7 +264,7 @@
     --brand-mark: 180 95% 37%;
     /* The reader's own turn reads as a tinted panel rather than a second
        assistant paragraph. */
-    --user-bubble-fill: color-mix(in srgb, hsl(var(--primary)) 15%, hsl(var(--card)));
+    --user-bubble-fill: hsl(var(--muted));
     --user-bubble-ink: hsl(var(--foreground));
 
     /* Match the subtle light rail of Settings against the white card canvas. */

@@ -3358,15 +3358,14 @@ loading the sheet, saving a project) is a toast portaled onto `document.body`
 (`frontend/src/components/app/toast-stack.tsx`, `.toast-layer` above dialog
 `z-50`) so the error is visible while the page is scrolled to the control.
 Those pages used to paint the error at the top of their own scrollport.
-A live thought is a 10-line scrolling box (`frontend/src/lib/thought-scroll.ts`)
-that follows new tokens and fades at the top once earlier lines have left the
-viewport; the **Thinking** label uses a static `Brain` icon and `MarqueeText`
-shimmer (no spinner). Both user view and developer/Agents inspection surfaces
-stream live thoughts open and smoothly collapse them (`ThoughtCollapse` WAAPI
-grid-row + opacity transition; instant under `prefers-reduced-motion: reduce`)
-once finished or superseded by a later local/cloud tool, pausing auto-collapse
-while the reader is scrolled up or hovering inside the thought body and
-resuming once the pointer leaves or the reader scrolls back to the bottom.
+A live thought wraps in the transcript column with an indented left rule.
+The **Thinking** label uses a static `Brain` icon and `MarqueeText` shimmer.
+User view and developer/Agents inspection surfaces stream thoughts open.
+`ProcessRows` animates both thought and process height and opacity with WAAPI
+and switches instantly under `prefers-reduced-motion: reduce`. A finished or
+superseded thought stays open while the reader is viewing it away from the
+live edge or hovering inside it. Returning to the edge releases the reading
+hold. A completed process also waits for the reader to leave it.
 Finished thoughts and tool details start collapsed; an explicit toggle click
 always wins, and streaming must preserve the user's disclosure choice.
 `ui.transcript_mode` (`user` default, `developer`) changes what the main
@@ -3418,16 +3417,18 @@ scroller still pin the latest tick. A click sticks until the reader wheels again
 and the jump stays pending across a lazy history prepend — clearing it
 on the first scrollIntoView used to lose the click when the sentinel
 page landed.
-A thought's top fade stays inside that thought's stacking context so it cannot
-cover the ticks. Jumping cancels auto-follow in the same click
-so a live token cannot yank the viewport back to the bottom.
-The transcript follows the live edge until the reader wheels up
-(`frontend/src/lib/follow-scroll.ts`). After that, new tokens stay put and a
-jump-to-latest control appears; clicking it (or scrolling back to the bottom)
-re-pins. The scroll listener binds when `loaded` becomes true — the first paint
-is a skeleton with no scroller. Opening a conversation resets the pin and
-ignores the layout `scroll` at 0 that a fresh overflow box fires, otherwise a
-switch would paint the top of the history and never offer the jump control.
+Jumping to a turn cancels auto-follow in the same click. The transcript
+(`frontend/src/lib/follow-scroll.ts`) tracks the live edge with one animation
+frame loop that retargets as output grows. A wheel, touch or keyboard gesture
+away from the edge stops the loop immediately. New content then offers
+**Jump to latest**. Clicking it or scrolling back to the bottom resumes
+following. The listener binds to the loaded scroller and resets on a switch.
+The viewport compares scroll events with the last written position and the
+current scroll range to recognize browser clamping and layout adjustments.
+During a fold, it compensates for height lost above the viewport and counts
+nested rows once. A manually toggled title or a visible step being read
+anchors the viewport within the available range. History prepends and turn
+jumps record their own scroll writes.
 Opening a sub-agent in the Agents tab uses the same hook on `agent-scroller`
 (keyed by worker id): the log lands on the latest line, follows while the
 reader stays at the edge, and offers the same jump control after a wheel-up.

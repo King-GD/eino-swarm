@@ -243,11 +243,9 @@ test("stays put when the reader scrolls up mid-stream and offers a jump back", a
   await expect(jump).toBeVisible()
   await jump.click()
   await expect(jump).toBeHidden()
-  expect(
-    await transcript.evaluate(
-      (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
-    ),
-  ).toBeLessThan(40)
+  await expect.poll(() => transcript.evaluate(
+    (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+  )).toBeLessThanOrEqual(1)
 })
 
 test("switching conversations lands at the latest turn", async ({ page }) => {

@@ -1455,6 +1455,15 @@ button with two separately gated SSE blocks, checking bottom distance, button
 visibility and the active tick after the later delivery. The old implementation
 was observed to return to the first turn on that second delivery.
 
+`frontend/src/lib/follow-scroll.test.ts` drives animation frames, wheel,
+touch and keyboard input and both scroll/resize callback orders. It covers
+browser clamping, height lost above the reader, growth during a fold and
+programmatic history restoration. `frontend/e2e/transcript-follow.spec.ts`
+uses a local mock server and controlled stream events. Run it headlessly in
+Chromium and WebKit. Check wrapping, the FOFA light bubble, title position
+through an interrupted transition, the reading hold through completion,
+return to the live edge and the visible answer position during collapse.
+
 Native WKWebView acceptance repeats that rail/button sequence inside an isolated
 `ci-macOS` case, with a keyless loopback model gating independent tool/message
 blocks before and after the button press. Retain the later event identities,
@@ -9450,8 +9459,8 @@ Several things are tested here, some as pure logic and some in jsdom:
   after the turn ends. The id parser
   behind the roll-up is also unit tested for half-streamed and malformed
   arguments. A streaming answer (manager transcript and a worker's panel) is a
-  heading, not raw hashes. A live thought is a 10-line scrolling box that
-  follows new tokens and fades at the top once earlier lines have left; the
+  heading, not raw hashes. A live thought wraps in the transcript alongside an
+  indented left rule. The
   **Thinking** label sweeps (`MarqueeText`) with a static `Brain` icon until it
   smoothly collapses to **Thought**. Clicking the row hides it while tokens
   still arrive; later deltas do not force it back open. User mode
@@ -9482,8 +9491,7 @@ Several things are tested here, some as pure logic and some in jsdom:
   `e2e/conversation.spec.ts` covers the real compact API and inline disclosure.
   Each user send carries `data-turn-nav` so the rail can jump (the thought
   fold is not inside that target); one turn
-  keeps the rail hidden, two turns show it. A live thought's top fade is
-  trapped in its own stacking context so it cannot cover the rail.   Unread steering is pinned below
+  keeps the rail hidden, two turns show it. Unread steering is pinned below
   the heartbeat (`queued-steers`), not above the working line; a steer the
   manager has already read stays in the turn body. That pin has Interrupt
   (all unread), a pencil that hands one caption to the composer, and
@@ -9495,13 +9503,11 @@ Several things are tested here, some as pure logic and some in jsdom:
   scroll at 0 while the scroller is opening does not unpin.
 - **`src/lib/follow-scroll.ts`**: whether the reader is at the live edge, whether
   a jump control should show (only after content arrived while unpinned), and
-  whether a wheel started in a nested scroller (a thought, a tool payload)
+  whether a wheel started in a nested tool scroller
   should leave the transcript pinned. `reset` restores the initial pin when the
   open conversation (or the open sub-agent) changes.
-- **`src/lib/thought-scroll.ts`**: whether the top fade should show, whether
-  new tokens should pin the box to the bottom — the same "do not yank a reader
-  who scrolled up" contract as the transcript scroller — and whether a live
-  thought stays open (`thoughtExpanded`: the reader's click wins over streaming).
+- **`src/lib/thought-scroll.ts`**: `thoughtExpanded` honors the reader's
+  explicit choice while streaming and during a reading hold.
 - **`src/lib/ime.ts`**: Enter sends only when composition is settled. An IME
   Process key (`keyCode` 229), a live `isComposing` flag, or composition that
   ended in this frame (WebKit fires compositionend *before* the confirming

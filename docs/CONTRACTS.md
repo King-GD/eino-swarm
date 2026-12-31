@@ -389,10 +389,10 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 ## C-022 Single PC work rows use one disclosure
 
 - 状态：active；类型：lifecycle / compatibility；作用范围：PC 主对话用户视图；关联功能：`F-130`。
-- 契约内容：在可见的执行过程内，连续工作区块只有一段思考或一个可见工具调用时，直接渲染该条自身的折叠，不增加工作组聚合；从单项增长为多项时保持组件层级稳定，不重置正在阅读的思考正文滚动位置与保护状态。运行中的用户视图直接按时间线展示过程行，不额外包裹外层运行折叠标题；整轮结束后，中间说明和工作折叠进耗时或过程详情入口，最终回答和待处理的人工操作保持可见。独立未完成的多项工作保留计数聚合，回答与主管说明按流或回放顺序分隔工作区块。流式思考自动展开并在结束或被后续工具取代时平滑收起（滚屏或悬停正文时暂缓），已完成思考与工具正文默认收起；同一行内容追加保留手动选择，Find 可临时展开命中内容。开发者与 Agents 检查视图不增加用户视图的聚合。
+- 契约内容：在可见的执行过程内，连续工作区块只有一段思考或一个可见工具调用时，直接渲染该条自身的折叠，不增加工作组聚合；从单项增长为多项时保持组件层级稳定，保留对话视口中的阅读位置与保护状态。运行中的用户视图直接按时间线展示过程行，不额外包裹外层运行折叠标题；整轮结束后，中间说明和工作折叠进耗时或过程详情入口，最终回答和待处理的人工操作保持可见。独立未完成的多项工作保留计数聚合，回答与主管说明按流或回放顺序分隔工作区块。流式思考在对话列完整展开并自然换行，结束或被后续工具取代时平滑收起。上翻阅读中的可见思考和过程延后收起，悬停正文也会延后思考收起。手动展收以所点标题为锚，滚动范围不足时取最近可达位置，已完成思考与工具正文默认收起；同一行内容追加保留手动选择，Find 可临时展开命中内容。开发者与 Agents 检查视图不增加用户视图的聚合。
 - 计数和 Find 只选能显示的正文。静默行、没有自身正文的注册表调用、提问工具原始调用和成功生图回执不得抢占首个正文命中。生图工具的执行错误、错误前缀或顶层布尔 `ok: false` 保留失败行；嵌套字段和字符串不是失败凭据。该投影不改写事件、图片卡或 Trace。`models/desktop/WorkDisclosure.tla` 验证一条工具、思考、可选第二行、人工操作与两次内容更新；不模拟 DOM、解析器或组件重挂载。
 - 允许行为：开发者视图继续逐条显示；禁止行为：单项需要先打开聚合再打开内容；失败语义：单个失败工具保留错误标记与可展开结果；不变量：事件顺序、Trace、正文可见性与 Find 展开不变；边界条件：忽略隐藏元数据后计数，单项增长为多项时保持思考实例不卸载；自身没有可见工具行的 pending `spawn_agent` / `close_agent` 及步骤空档保留单行 `live-activity` 状态；手机折叠不在本契约范围内。
-- 证据：实现 `frontend/src/components/app/work-fold.tsx`, `frontend/src/components/app/transcript-reasoning.tsx`；测试 `frontend/src/components/app/transcript-reasoning.test.tsx`, `frontend/src/components/app/transcript-fold.test.tsx`, `frontend/src/components/app/work-fold.test.tsx`, `frontend/e2e/work-fold.spec.ts`；变更规则：同步用户文档、渲染回归和 UI E2E；来源：用户 2026-10-08 单项工作区块无需两次展开的要求。
+- 证据：实现 `frontend/src/components/app/work-fold.tsx`, `frontend/src/components/app/transcript-reasoning.tsx`；测试 `frontend/src/components/app/transcript-reasoning.test.tsx`, `frontend/src/components/app/transcript-fold.test.tsx`, `frontend/src/components/app/work-fold.test.tsx`, `frontend/e2e/work-fold.spec.ts`, `frontend/e2e/transcript-follow.spec.ts`；变更规则：同步用户文档、渲染回归和 UI E2E；来源：用户 2026-10-08 单项工作区块无需两次展开的要求。
 
 ## C-001 One engine per data directory
 

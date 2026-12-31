@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Reasoning } from "./transcript-reasoning"
+import { TranscriptViewport } from "@/lib/follow-scroll"
 import type { Block } from "@/lib/transcript"
 import { useApp } from "@/store/app"
 
@@ -21,9 +22,14 @@ function thoughtBlock(text: string, streaming: boolean): Block {
   }
 }
 
-function mockScrollBox(el: HTMLElement, metrics: { scrollHeight: number; clientHeight: number }) {
-  Object.defineProperty(el, "scrollHeight", { value: metrics.scrollHeight, configurable: true })
-  Object.defineProperty(el, "clientHeight", { value: metrics.clientHeight, configurable: true })
+function visibleThought(pinned: boolean, streaming: boolean) {
+  const scroller = document.createElement("div")
+  scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300)
+  return (
+    <TranscriptViewport.Provider value={{ pinned, scrollerRef: { current: scroller }, trackFold: () => () => {} }}>
+      <Reasoning block={thoughtBlock("first line\nsecond line", streaming)} />
+    </TranscriptViewport.Provider>
+  )
 }
 
 describe("Reasoning smooth collapse and reading protection", () => {
@@ -35,56 +41,29 @@ describe("Reasoning smooth collapse and reading protection", () => {
     vi.restoreAllMocks()
   })
 
-  it("keeps a live thought open after finish while the reader scrolled up, until explicitly collapsed", () => {
-    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
-    const el = screen.getByTestId("thought-scroll")
-    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
-    el.scrollTop = 12
-    fireEvent.scroll(el)
-
-    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
+  it.each(["manual close", "return to latest"])("keeps the thought open until %s", action => {
+    const view = render(visibleThought(true, true))
+    const body = screen.getByTestId("thought-scroll")
+    body.closest<HTMLElement>("[data-slot=thought-collapse]")!.getBoundingClientRect = () => new DOMRect(0, 20, 400, 240)
+    view.rerender(visibleThought(false, true))
+    view.rerender(visibleThought(false, false))
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByTestId("thought-scroll")).toBeInTheDocument()
-
-    fireEvent.click(screen.getByTestId("thought-toggle"))
+    expect(screen.getByTestId("thought-scroll")).toBe(body)
+    if (action === "manual close") fireEvent.click(screen.getByTestId("thought-toggle"))
+    else view.rerender(visibleThought(true, false))
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
   })
 
-  it("resumes auto-collapse once the reader scrolls back to the bottom before finish", () => {
-    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
-    const el = screen.getByTestId("thought-scroll")
-    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
-    el.scrollTop = 12
-    fireEvent.scroll(el)
-    el.scrollTop = 160
-    fireEvent.scroll(el)
-
-    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
-    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByTestId("thought-scroll")).toBeNull()
-  })
-
-  it("auto-collapses once the reader scrolls back to the bottom after streaming has ended", () => {
-    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
-    const el = screen.getByTestId("thought-scroll")
-    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
-    el.scrollTop = 12
-    fireEvent.scroll(el)
-
-    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
-    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByTestId("thought-scroll")).toBeInTheDocument()
-
-    el.scrollTop = 160
-    fireEvent.scroll(el)
-    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+  it("does not reopen already collapsed thoughts on a later scroll", () => {
+    const view = render(visibleThought(true, false))
+    view.rerender(visibleThought(false, false))
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
   })
 
   it("holds open while the pointer hovers a live thought and collapses on leave", () => {
     const { rerender } = render(<Reasoning block={thoughtBlock("short live thought", true)} />)
-    const bodyWrap = screen.getByTestId("thought-scroll").parentElement!.parentElement!
+    const bodyWrap = screen.getByTestId("thought-scroll")
     fireEvent.pointerEnter(bodyWrap)
 
     rerender(<Reasoning block={thoughtBlock("short live thought", false)} />)
@@ -96,25 +75,16 @@ describe("Reasoning smooth collapse and reading protection", () => {
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
   })
 
-  it("tracks upward scrolling after a hovered thought finishes so pointer leave does not collapse it", () => {
-    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
-    const el = screen.getByTestId("thought-scroll")
-    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
-    const bodyWrap = el.parentElement!.parentElement!
-
-    fireEvent.pointerEnter(bodyWrap)
-    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
+  it("keeps an upward reading hold after a hovered thought finishes and the pointer leaves", () => {
+    const view = render(visibleThought(true, true))
+    const body = screen.getByTestId("thought-scroll")
+    body.closest<HTMLElement>("[data-slot=thought-collapse]")!.getBoundingClientRect = () => new DOMRect(0, 40, 400, 240)
+    fireEvent.pointerEnter(body)
+    view.rerender(visibleThought(true, false))
+    view.rerender(visibleThought(false, false))
+    fireEvent.pointerLeave(body)
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
-
-    el.scrollTop = 24
-    fireEvent.scroll(el)
-    fireEvent.pointerLeave(bodyWrap)
-    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByTestId("thought-scroll")).toBeInTheDocument()
-
-    el.scrollTop = 160
-    fireEvent.scroll(el)
-    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    view.rerender(visibleThought(true, false))
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
   })
 

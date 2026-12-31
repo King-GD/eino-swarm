@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { Transcript } from "./transcript"
@@ -69,8 +69,7 @@ describe("Transcript returning to the live edge", () => {
       // Metadata arriving later also retries rail navigation, even without
       // a new token to trigger the transcript's follow effect.
       act(() => useApp.setState({ historyLoading: true }))
-      await paint()
-      expect(root.scrollTop).toBeGreaterThanOrEqual(2000)
+      await waitFor(() => expect(root.scrollTop).toBeGreaterThanOrEqual(2000))
       blocks.push(answer("Later update"))
       view.rerender(<Transcript state={transcript(blocks)} loaded onSelectAgent={() => {}} />)
       await paint()

@@ -18,6 +18,7 @@ export function useTurnJump({
   unpin,
   loadUntilTurn,
   startId,
+  recordPosition,
 }: {
   scrollerRef: RefObject<HTMLElement | null>
   growthKey: string
@@ -29,6 +30,7 @@ export function useTurnJump({
   /** Earliest human turn. That jump opens the top of the log instead of
    *  pinning the bubble over whatever sits above it. */
   startId?: string
+  recordPosition?: () => void
 }) {
   const pending = useRef<string | null>(null)
 
@@ -36,10 +38,11 @@ export function useTurnJump({
     (id: string) => {
       const root = scrollerRef.current
       if (!root) return false
-      if (startId && id === startId) return scrollTurnToStart(root, id)
-      return scrollTurnIntoView(root, id, true)
+      const moved = startId && id === startId ? scrollTurnToStart(root, id) : scrollTurnIntoView(root, id, true)
+      if (moved) recordPosition?.()
+      return moved
     },
-    [scrollerRef, startId],
+    [scrollerRef, startId, recordPosition],
   )
 
   useLayoutEffect(() => {
@@ -56,11 +59,19 @@ export function useTurnJump({
   useLayoutEffect(() => {
     const root = scrollerRef.current
     if (!root) return
-    const onWheel = () => {
+    const cancel = () => {
       pending.current = null
     }
-    root.addEventListener("wheel", onWheel, { passive: true })
-    return () => root.removeEventListener("wheel", onWheel)
+    root.addEventListener("wheel", cancel, { passive: true })
+    root.addEventListener("touchmove", cancel, { passive: true })
+    root.addEventListener("keydown", cancel)
+    root.addEventListener("click", cancel, true)
+    return () => {
+      root.removeEventListener("wheel", cancel)
+      root.removeEventListener("touchmove", cancel)
+      root.removeEventListener("keydown", cancel)
+      root.removeEventListener("click", cancel, true)
+    }
   }, [scrollerRef, threadId])
 
   useLayoutEffect(() => {

@@ -141,6 +141,32 @@ describe("late post-turn events", () => {
     expect(screen.getAllByTestId("single-work")).toHaveLength(2)
   })
 
+  it.each(["click", "End"])("holds both slices when only the later one is visible, then closes both on %s", (action) => {
+    const events = [
+      ...history().filter((row) => row.seq <= 5),
+      { ...event(6, "next", "tool_call", 'read({"file_path":"first.txt"})'), tool_call_id: "one" },
+      event(7, "first", "memory_review", JSON.stringify({ changed: false, err: "late review" })),
+      { ...event(8, "next", "tool_call", 'read({"file_path":"second.txt"})'), tool_call_id: "two" },
+    ]
+    const view = render(transcript(events))
+    const scroller = screen.getByTestId("transcript")
+    const rows = scroller.querySelectorAll("[data-slot=process-rows]")
+    expect(rows).toHaveLength(2)
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300)
+    rows[0].getBoundingClientRect = () => new DOMRect(0, -150, 400, 100)
+    rows[1].getBoundingClientRect = () => new DOMRect(0, 50, 400, 100)
+    fireEvent.wheel(scroller, { deltaY: -100 })
+    view.rerender(transcript([...events, event(9, "next", "agent_message", "result"), event(10, "next", "done", "result")]))
+
+    const heading = screen.getByTestId("turn-process")
+    expect(heading).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getAllByTestId("single-work")).toHaveLength(2)
+    if (action === "click") fireEvent.click(heading)
+    else fireEvent.keyDown(scroller, { key: "End" })
+    expect(heading).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryAllByTestId("single-work")).toHaveLength(0)
+  })
+
   it("keeps one successful duration if the last process record follows a late review", () => {
     const events = history().filter((row) => row.seq <= 5)
     events.push(event(6, "next", "agent_message", "latest answer"),

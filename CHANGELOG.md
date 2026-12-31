@@ -36,6 +36,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- Desktop and web show live thoughts in full, with wrapped lines and a
+  subtle left rule. The conversation follows new output smoothly. Reading
+  a step delays its collapse, and toggling a process keeps its title in place
+  where the scroll range allows. Use **Jump to latest** to resume following.
+  FOFA light mode uses the muted theme surface for user messages.
+
 - Web icon buttons default to a minimum 24 px target. Phone buttons and
   single-line inputs default to 44 px at the standard text scale. Disabled
   phone fields now dim like buttons.

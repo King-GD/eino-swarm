@@ -2,7 +2,7 @@ import { Brain, ChevronRight, Loader2 } from "lucide-react"
 import { useContext, useMemo, useState, type ReactNode } from "react"
 
 import { ToolPathContext } from "./tool-paths"
-import { ProcessRows } from "./process-rows"
+import { ProcessRows, useReadingHold } from "./process-rows"
 import { Heartbeat, type TurnActivity } from "./heartbeat"
 import { SwapLine } from "@/components/app/swap-line"
 import { Button } from "@/components/ui/button"
@@ -33,7 +33,7 @@ const EMPTY_REVEAL = new Set<string>()
 export interface SharedTurnFold {
   items?: ReturnType<typeof foldTurnItems>
   standaloneActivity?: boolean
-  open: boolean
+  open?: boolean
   setOpen: (open: boolean) => void
 }
 
@@ -65,7 +65,7 @@ export function TurnBlockList({
   const planningTail = planningTailAfterAnswer(processItems, running)
   const liveItem = processItems[liveAt]
   const t = useT()
-  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState<boolean>()
   const turnFold = view === "user" && (running || Boolean(completedAnswer || completedWithoutAnswer))
   // Until completion, the last piece of prose may be the final answer. Once
   // another action follows it, it belongs to the execution history.
@@ -84,7 +84,8 @@ export function TurnBlockList({
     (item.type === "work"
       ? item.blocks.some((block) => matchesProcessFind(block, needle, revealIds, t.locale))
       : matchesProcessFind(item.block, needle, revealIds, t.locale))))
-  const expanded = running || opened || found
+  const reading = useReadingHold(running, "process-rows", shared ? blocks[0]?.turnId : undefined)
+  const expanded = running || found || (opened ?? reading.held)
   const setOpen = shared?.setOpen ?? setHistoryOpen
   const paths = useContext(ToolPathContext)
   const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale, paths)[0] : undefined
@@ -143,11 +144,14 @@ export function TurnBlockList({
     if (id === anchor && !running) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
         testId="turn-process" className="wb-thread-work"
+        hint={t(expanded ? "transcript.hideProcess" : "transcript.showProcess")}
         summary={<><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
     }
     const start = i
     while (i + 1 < items.length && isProcess(items[i + 1])) i++
-    rows.push(<ProcessRows key={id} open={expanded}>{items.slice(start, i + 1).map((row) => renderItem(row, true))}</ProcessRows>)
+    rows.push(<ProcessRows key={id} open={expanded} split={Boolean(shared?.items)}>
+      {items.slice(start, i + 1).map((row) => renderItem(row, true))}
+    </ProcessRows>)
   }
   const liveThinking = frame?.kind === "thinking" || (!frame && !planningTail)
   const liveActivityText = liveThinking
@@ -155,7 +159,7 @@ export function TurnBlockList({
         ? `${t("transcript.thinking")} · ${frame.detail.trim()}`
         : t("transcript.thinking"))
     : (frame ? formatWorkTicker(frame, t) : t("transcript.planningMoves"))
-  return <div className="contents">
+  return <div ref={reading.root} className="contents">
     {rows}
     {showLiveActivity && (
       <div

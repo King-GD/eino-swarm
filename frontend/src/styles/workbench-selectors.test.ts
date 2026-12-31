@@ -46,6 +46,17 @@ describe("workbench stylesheets", () => {
     expect(sheets[0][1].match(/--wb-ink:[^;]+;/g)).toEqual(["--wb-ink: hsl(var(--interaction-foreground));"])
   })
 
+  it("uses FOFA light theme tokens for the user bubble and the gradient edge", () => {
+    const palettes = readFileSync(path.resolve(__dirname, "palettes.css"), "utf8")
+    const fofa = palettes.match(/html\[data-palette="fofa"\]\s*\{([^}]*)\}/)?.[1]
+    expect(fofa).toContain("--user-bubble-fill: hsl(var(--muted));")
+    expect(fofa).toContain("--user-bubble-ink: hsl(var(--foreground));")
+    const bubble = sheets[0][1].match(/html\[data-palette=fofa\]:not\(\.dark\) \.wb-user-message \{([^}]*)\}/)?.[1]
+    expect(bubble).toContain("var(--user-bubble-fill)")
+    expect(bubble).toContain("var(--brand-from)")
+    expect(bubble).toContain("var(--brand-to)")
+  })
+
   it("keeps the FOFA light sidebar tinted rather than pure white", () => {
     const palettes = readFileSync(path.resolve(__dirname, "palettes.css"), "utf8")
     const fofaLight = palettes.match(/html\[data-palette="fofa"\]\s*\{[\s\S]*?\n  \}/)?.[0]

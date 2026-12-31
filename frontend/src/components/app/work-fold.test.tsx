@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import { CloudToolNotice } from "./cloud-tool-notice"
 import { Reasoning } from "./transcript-reasoning"
 import { WorkFold, TurnBlockList } from "./work-fold"
+import { TranscriptViewport } from "@/lib/follow-scroll"
 import { revealBlockIds } from "@/lib/find"
 import { foldTurnItems } from "@/lib/work-fold"
 import { emptyTranscript, MANAGER_ID, reduceEvent, type Block } from "@/lib/transcript"
@@ -110,7 +111,7 @@ describe("WorkFold live ticker", () => {
     expect(grid?.firstElementChild).toHaveClass("min-w-0")
     expect(grid?.querySelector(":scope > div > .flex")).toHaveClass("min-w-0")
     for (const row of screen.getAllByTestId("single-work")) expect(row).toHaveClass("min-w-0")
-    const css = readFileSync(join(process.cwd(), "src/styles/workbench.css"), "utf8")
+    const css = readFileSync(join(import.meta.dirname, "../../styles/workbench.css"), "utf8")
     expect(css).toMatch(/\[data-slot=process-rows\] \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
   })
 
@@ -740,35 +741,25 @@ describe("TurnBlockList live ticker", () => {
     const renderReal = (b: Block) =>
       b.kind === "reasoning" ? <Reasoning block={b} /> : paint(b)
 
-    // Scroll reading hold across single-work -> multi-work transition.
-    const { rerender, unmount } = render(
-      <TurnBlockList running mode="user" blocks={[thought]} renderBlock={renderReal} />,
+    const scroller = document.createElement("div")
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300)
+    const renderStep = (pinned: boolean, blocks: Block[]) => (
+      <TranscriptViewport.Provider value={{ pinned, scrollerRef: { current: scroller }, trackFold: () => () => {} }}>
+        <TurnBlockList running mode="user" blocks={blocks} renderBlock={renderReal} />
+      </TranscriptViewport.Provider>
     )
+    const { rerender, unmount } = render(renderStep(true, [thought]))
     expect(screen.getByTestId("single-work")).toBeVisible()
-    const scroller = screen.getByTestId("thought-scroll")
-    Object.defineProperty(scroller, "scrollHeight", { value: 480, configurable: true })
-    Object.defineProperty(scroller, "clientHeight", { value: 180, configurable: true })
-    scroller.scrollTop = 100
-    fireEvent.scroll(scroller)
-
-    rerender(
-      <TurnBlockList
-        running
-        mode="user"
-        blocks={[{ ...thought, streaming: false }, localTool]}
-        renderBlock={renderReal}
-      />,
-    )
+    const body = screen.getByTestId("thought-scroll")
+    body.closest<HTMLElement>("[data-slot=thought-collapse]")!.getBoundingClientRect = () => new DOMRect(0, 0, 400, 480)
+    rerender(renderStep(false, [thought]))
+    const next = [{ ...thought, streaming: false }, localTool]
+    rerender(renderStep(false, next))
     expect(screen.queryByTestId("single-work")).toBeNull()
     expect(screen.getByTestId("row-t-first")).toBeVisible()
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
-    // Exact same DOM scroller stays mounted with reader scroll position preserved.
-    expect(screen.getByTestId("thought-scroll")).toBe(scroller)
-    expect(screen.getByTestId("thought-scroll").scrollTop).toBe(100)
-
-    // Scrolling back to bottom releases the hold and collapses the finished thought.
-    scroller.scrollTop = 300
-    fireEvent.scroll(scroller)
+    expect(screen.getByTestId("thought-scroll")).toBe(body)
+    rerender(renderStep(true, next))
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
     unmount()
 
@@ -776,8 +767,8 @@ describe("TurnBlockList live ticker", () => {
     const hoverView = render(
       <TurnBlockList running mode="user" blocks={[thought]} renderBlock={renderReal} />,
     )
-    const body = screen.getByTestId("thought-scroll").parentElement!.parentElement!
-    fireEvent.pointerEnter(body)
+    const hoverBody = screen.getByTestId("thought-scroll")
+    fireEvent.pointerEnter(hoverBody)
     hoverView.rerender(
       <TurnBlockList
         running
@@ -787,7 +778,7 @@ describe("TurnBlockList live ticker", () => {
       />,
     )
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
-    fireEvent.pointerLeave(body)
+    fireEvent.pointerLeave(hoverBody)
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
   })
 
