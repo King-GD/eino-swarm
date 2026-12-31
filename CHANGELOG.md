@@ -36,6 +36,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Changed
 
+- In user view the transcript follows new output smoothly and keeps the
+  process open while you read it. Thoughts retain their ten-line scrolling
+  window. Chinese user view shows **查看最新** for returning to the latest
+  message. The default FOFA One light theme uses a neutral light-gray user
+  message bubble.
+
 - Web icon buttons default to a minimum 24 px target. Phone buttons and
   single-line inputs default to 44 px at the standard text scale. Disabled
   phone fields now dim like buttons.

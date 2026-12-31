@@ -825,9 +825,13 @@ immediately). Chat Completions accepts both `reasoning_content` and newer
 `reasoning` fields. No field-name setting is needed. **User view** (the
 default) shows live thoughts, local and cloud tools, and sub-agent progress
 directly on one chronological timeline without a separate outer activity header.
-While the turn runs, prose can appear between work rows. Once the turn finishes,
-the process rows fold under a single elapsed-time row that you can expand to
-read intermediate thoughts, tool calls, and replies. Switch to developer view
+While the turn runs, prose can appear between work rows. The view follows new
+output smoothly. Scroll up to read a running process and keep its steps open
+through completion. Return to the bottom or choose **Jump to latest**
+(**查看最新** in Chinese user view) to resume following. A new message you send
+also resumes following. Completed steps fold under a single elapsed-time row
+that you can expand to read intermediate thoughts, tool calls, and replies.
+Switch to developer view
 in Settings → General or the app menu.
 
 A background worker can keep generating while the manager ends a scheduled

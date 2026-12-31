@@ -189,7 +189,7 @@ export function scrollRangeIntoView(
   scroller: HTMLElement,
   range: Range,
   win: Window = window,
-): void {
+): number | void {
   const rect =
     typeof range.getBoundingClientRect === "function"
       ? range.getBoundingClientRect()
@@ -215,4 +215,5 @@ export function scrollRangeIntoView(
     return
   }
   scroller.scrollTo({ top: next, behavior: "smooth" })
+  return Math.min(next, Math.max(0, scroller.scrollHeight - scroller.clientHeight))
 }

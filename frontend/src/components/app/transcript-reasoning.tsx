@@ -1,5 +1,5 @@
 import { Brain, ChevronRight } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import { MarqueeText } from "@/components/app/marquee"
 import { Disclosure } from "@/components/ui/collapsible"
@@ -12,24 +12,36 @@ import type { Block } from "@/lib/transcript"
 import { useT } from "@/lib/use-t"
 import { cn } from "@/lib/utils"
 
-const collapsedThought = { gridTemplateRows: "0fr", opacity: 0, transform: "translateY(-4px)" }
-const expandedThought = { gridTemplateRows: "1fr", opacity: 1, transform: "translateY(0)" }
+const collapsedThought = { gridTemplateRows: "0fr", opacity: 0 }
+const expandedThought = { gridTemplateRows: "1fr", opacity: 1 }
 
-export function Reasoning({ block, reveal, elapsed }: {
+export const ReadingTranscript = createContext(false)
+
+export function Reasoning({ block, reveal, elapsed, inline, onRead }: {
   block: Block
   reveal?: boolean
   elapsed?: ReactNode
-  defaultCollapsed?: boolean
+  inline?: boolean
+  onRead?: (pendingGrowth: number) => void
 }) {
   const t = useT()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const onReadRef = useRef(onRead)
+  onReadRef.current = onRead
   const [choice, setChoice] = useState<boolean | null>(null)
   const [readingScrolled, setReadingScrolled] = useState(false)
   const [hovering, setHovering] = useState(false)
   const streaming = Boolean(block.streaming)
+  const reading = useContext(ReadingTranscript)
+  const held = useRef(false)
+  useLayoutEffect(() => {
+    if (!reading) held.current = false
+    else if (inline && streaming) held.current = true
+  }, [reading, inline, streaming])
   // Live thoughts stream open and collapse smoothly once finished unless the
   // reader scrolled up or is hovering the body; a manual click always wins,
   // and Find still reveals matching text.
-  const expanded = thoughtExpanded(streaming, choice, readingScrolled || hovering) || Boolean(reveal)
+  const expanded = thoughtExpanded(streaming, choice, readingScrolled || hovering || (reading && held.current)) || Boolean(reveal)
   const handleToggle = (next: boolean) => {
     setChoice(next)
     if (!next) {
@@ -37,8 +49,14 @@ export function Reasoning({ block, reveal, elapsed }: {
       setHovering(false)
     }
   }
+  useLayoutEffect(() => {
+    if (choice !== true) return
+    const collapse = rootRef.current?.querySelector<HTMLElement>("[data-slot=thought-collapse]")
+    const contentHeight = collapse ? Math.max(collapse.scrollHeight, collapse.firstElementChild?.scrollHeight ?? 0) : 0
+    onReadRef.current?.(collapse ? Math.max(0, contentHeight - collapse.offsetHeight) : 0)
+  }, [choice])
   return (
-    <div className="min-w-0">
+    <div ref={rootRef} className="min-w-0">
       <Disclosure
         open={expanded}
         onOpenChange={handleToggle}
@@ -91,7 +109,11 @@ function ThoughtCollapse({ open, children }: { open: boolean; children: ReactNod
     previous.current = open
     retain(true)
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")
-    if (!el.animate || reduced?.matches) {
+    const parentClosing = !open && Boolean(el.closest("[data-slot=process-rows][inert]"))
+    const pane = !open ? el.closest<HTMLElement>(".wb-thread-scroll") : null
+    const contentHeight = Math.max(el.offsetHeight, el.firstElementChild?.scrollHeight ?? 0)
+    const oversized = Boolean(pane && pane.clientHeight > 0 && contentHeight > pane.clientHeight * 0.6)
+    if (!el.animate || reduced?.matches || parentClosing || oversized) {
       motion.current?.cancel()
       motion.current = null
       retain(open)
@@ -102,11 +124,8 @@ function ThoughtCollapse({ open, children }: { open: boolean; children: ReactNod
     if (animation && animation.playState !== "finished") {
       animation.reverse()
     } else {
-      const frames = open ? [collapsedThought, expandedThought] : [
-        expandedThought, { offset: 0.25, gridTemplateRows: "1fr" },
-        { offset: 0.75, opacity: 0, transform: collapsedThought.transform }, collapsedThought,
-      ]
-      animation = el.animate(frames, { duration: open ? 220 : 200, easing: open ? "ease-out" : "ease-in" })
+      const frames = open ? [collapsedThought, expandedThought] : [expandedThought, collapsedThought]
+      animation = el.animate(frames, { duration: open ? 220 : 210, easing: open ? "ease-out" : "ease-in-out" })
       motion.current = animation
     }
     animation.onfinish = () => {

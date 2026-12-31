@@ -23,6 +23,7 @@ export function useHistoryWindow({
   pinned,
   growthKey,
   loadOlder,
+  onLayoutScroll,
 }: {
   scrollerRef: RefObject<HTMLDivElement | null>
   loaded: boolean
@@ -31,6 +32,7 @@ export function useHistoryWindow({
   pinned: boolean
   growthKey: string
   loadOlder: (clientHeight?: number) => Promise<void>
+  onLayoutScroll?: (before: number) => void
 }) {
   const sentinelRef = useRef<HTMLDivElement>(null)
   const anchor = useRef<ScrollAnchor | undefined>(undefined)
@@ -84,8 +86,10 @@ export function useHistoryWindow({
     const row = Array.from(el.querySelectorAll<HTMLElement>(MESSAGE)).find(
       (candidate) => candidate.dataset.historyMessage === previous.id,
     )
+    const before = el.scrollTop
     el.scrollTop += row ? offsetInScroller(row, el) - previous.top : el.scrollHeight - previous.height
-  }, [growthKey, loading, pinned, scrollerRef])
+    onLayoutScroll?.(before)
+  }, [growthKey, loading, onLayoutScroll, pinned, scrollerRef])
 
   useEffect(() => {
     if (!loaded) {

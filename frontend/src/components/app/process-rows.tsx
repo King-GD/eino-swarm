@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
-const collapsed = { gridTemplateRows: "0fr", opacity: 0, transform: "translateY(-8px)" }
-const expanded = { gridTemplateRows: "1fr", opacity: 1, transform: "translateY(0)" }
+const collapsed = { gridTemplateRows: "0fr", opacity: 0 }
+const expanded = { gridTemplateRows: "1fr", opacity: 1 }
 
 /** Animate contiguous rows together. Rows between them that need a response
  * stay available, and closing never initiates another history request. */
@@ -17,7 +17,10 @@ export function ProcessRows({ open, children }: { open: boolean; children: React
     previous.current = open
     retain(true)
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")
-    if (!el.animate || reduced?.matches) {
+    const pane = !open ? el.closest<HTMLElement>(".wb-thread-scroll") : null
+    const contentHeight = Math.max(el.offsetHeight, el.firstElementChild?.scrollHeight ?? 0)
+    const oversized = Boolean(pane && pane.clientHeight > 0 && contentHeight > pane.clientHeight * 0.6)
+    if (!el.animate || reduced?.matches || oversized) {
       motion.current?.cancel()
       motion.current = null
       retain(open)
@@ -28,12 +31,8 @@ export function ProcessRows({ open, children }: { open: boolean; children: React
     if (animation && animation.playState !== "finished") {
       animation.reverse()
     } else {
-      // Give the content a short head start fading out before its space closes.
-      const frames = open ? [collapsed, expanded] : [
-        expanded, { offset: 0.25, gridTemplateRows: "1fr" },
-        { offset: 0.75, opacity: 0, transform: collapsed.transform }, collapsed,
-      ]
-      animation = el.animate(frames, { duration: open ? 220 : 200, easing: open ? "ease-out" : "ease-in" })
+      const frames = open ? [collapsed, expanded] : [expanded, collapsed]
+      animation = el.animate(frames, { duration: open ? 220 : 200, easing: open ? "ease-out" : "ease-in-out" })
       motion.current = animation
     }
     animation.onfinish = () => {

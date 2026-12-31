@@ -171,6 +171,28 @@ describe("Reasoning smooth collapse and reading protection", () => {
     }
   })
 
+  it("skips the collapse animation when the thought is taller than most of the transcript viewport", () => {
+    const animateMock = vi.fn()
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animateMock
+    try {
+      const pane = document.createElement("div")
+      pane.className = "wb-thread-scroll"
+      Object.defineProperty(pane, "clientHeight", { configurable: true, value: 600 })
+      document.body.appendChild(pane)
+      const { rerender, unmount } = render(<Reasoning inline block={thoughtBlock("long thought", true)} />, { container: pane })
+      const collapse = screen.getByTestId("thought-scroll").closest("[data-slot=thought-collapse]") as HTMLElement
+      Object.defineProperty(collapse, "offsetHeight", { configurable: true, value: 1200 })
+      rerender(<Reasoning inline block={thoughtBlock("long thought", false)} />)
+      expect(animateMock).not.toHaveBeenCalled()
+      expect(screen.queryByTestId("thought-scroll")).toBeNull()
+      unmount()
+      pane.remove()
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+    }
+  })
+
   it("keeps the workbench CSS grid collapse and full-width wait row rules aligned", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../../styles/workbench.css"), "utf8")
     expect(css).toMatch(/\[data-slot=thought-collapse\] \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
