@@ -6,7 +6,7 @@ import { MemoMarkdown } from "./markdown"
 import { WorkspaceFilePreview } from "./workspace-file-preview"
 import { api } from "@/lib/api"
 import { readFilePreview } from "@/lib/file-preview"
-import type { FileEntry } from "@/lib/types"
+import type { FileEntry, Meta } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { useSettingsSheet } from "@/store/settings-sheet"
 import { useWorkspaceWorkbench } from "@/store/workspace-workbench"
@@ -275,6 +275,33 @@ afterEach(() => {
 })
 
 describe("answer file links open the workspace preview", () => {
+  it("previews and downloads the resolved Windows path even when Results is empty", async () => {
+    const previous = window.location.href
+    window.history.replaceState({}, "", "?shell=desktop")
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Win32")
+    try {
+      const resolved = "work/results/清单.csv"
+      vi.mocked(api.searchFiles).mockResolvedValue({
+        workspace: "C:\\task",
+        file_view: { root: "task-root", isolated: true, has_project: false },
+        files: [file(resolved)],
+      })
+      vi.mocked(readFilePreview).mockResolvedValue({ kind: "text", text: "id,label\n1,测试\n" })
+      useApp.setState({ meta: { capabilities: { reveal: true } } as Meta })
+      render(<WorkspaceFilePreview><MemoMarkdown text={"`results\\清单.csv`"} /></WorkspaceFilePreview>)
+      fireEvent.click(screen.getByRole("button", { name: "Preview results/清单.csv" }))
+      expect(await screen.findByTestId("table-preview")).toHaveTextContent("测试")
+      expect(api.searchFiles).toHaveBeenCalledWith("th_1", "results/清单.csv", undefined)
+      expect(readFilePreview).toHaveBeenCalledWith("th_1", resolved, expect.any(AbortSignal), { scope: "task", root: "task-root" })
+      expect(screen.getByRole("button", { name: "Show file in file manager" })).toBeVisible()
+      const download = screen.getByRole("link", { name: "Download" })
+      expect(download).toHaveAttribute("download")
+      expect(download).toHaveAttribute("href", "/api/threads/th_1/download/work/results/%E6%B8%85%E5%8D%95.csv?file_root=task-root")
+    } finally {
+      window.history.replaceState({}, "", previous)
+    }
+  })
+
   it("opens the task file when the answer used a work-relative path", async () => {
     render(
       <WorkspaceFilePreview>

@@ -14,6 +14,12 @@ export function desktopShell(): boolean {
   return desktopShellFrom(window.location.search, w._wails != null)
 }
 
+/** Windows WebView2 and browsers can download the same workspace attachment.
+ * Other desktop shells expose the local file through the file manager. */
+export function canDownloadWorkspaceFile(): boolean {
+  return !desktopShell() || /^Win/.test(navigator.platform) || /Windows NT/.test(navigator.userAgent)
+}
+
 /** The native launcher publishes its window PID so an update can close that
  *  window after starting the replacement. A browser has no native PID. */
 export function desktopProcessID(search: string): number | undefined {

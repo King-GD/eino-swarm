@@ -16,6 +16,16 @@ describe("workspace file paths in an answer", () => {
     expect(workspaceFilePath("results/recording.MP3")).toBe("results/recording.MP3")
   })
 
+  it("normalizes Windows separators before validating the complete relative path", () => {
+    expect(workspaceFilePath("results\\清单_01.csv")).toBe("results/清单_01.csv")
+    expect(workspaceFilePath(".\\reports/今年\\rows.CSV")).toBe("reports/今年/rows.CSV")
+    for (const path of [
+      "C:\\files\\rows.csv", "C:rows.csv", "\\\\share\\files\\rows.csv", "\\rows.csv",
+      "..\\rows.csv", "docs\\..\\rows.csv", "docs/..\\rows.csv", ".\\..\\rows.csv",
+      "docs\\a\0b.csv", "docs\\\\rows.csv", "docs\\/rows.csv", "docs\\.\\rows.csv", "docs\\rows.csv:stream.csv",
+    ]) expect(workspaceFilePath(path), path).toBeNull()
+  })
+
   it("rejects urls, directories, traversal and names the preview cannot open", () => {
     expect(workspaceFilePath("https://example.invalid/docs/guide.md")).toBeNull()
     expect(workspaceFilePath("example.com/docs/guide.md")).toBeNull()

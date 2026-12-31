@@ -313,8 +313,26 @@ describe("Files tab", () => {
     await waitFor(() => expect(onSearch).toHaveBeenCalledWith("hidden"))
   })
 
-  it("hides the row download link in the native desktop shell", () => {
+  it("offers the scoped file download in a Windows desktop file row", () => {
+    const previous = window.location.href
+    const platform = vi.spyOn(window.navigator, "platform", "get").mockReturnValue("Win32")
+    window.history.replaceState({}, "", "?shell=desktop")
+    try {
+      renderTab([entry("rows.csv")], { fileView: { root: "selected", isolated: true, has_project: false } })
+      const row = screen.getByRole("treeitem", { name: "rows.csv" })
+      const download = within(row).getByTitle("Download")
+      expect(download).toHaveAttribute("download")
+      expect(download).toHaveAttribute("href", "/api/threads/th_1/download/rows.csv?file_root=selected")
+    } finally {
+      platform.mockRestore()
+      window.history.replaceState({}, "", previous)
+    }
+  })
+
+  it("hides the row download link in other desktop shells", () => {
     const prev = window.location.search
+    const platform = vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel")
+    const agent = vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mac OS X")
     window.history.replaceState({}, "", "?shell=desktop")
     try {
       renderTab([entry("readme.md")])
@@ -322,6 +340,8 @@ describe("Files tab", () => {
       expect(within(row).queryByTitle("Download")).not.toBeInTheDocument()
       expect(within(row).getByTitle("Delete")).toBeInTheDocument()
     } finally {
+      platform.mockRestore()
+      agent.mockRestore()
       window.history.replaceState({}, "", prev || "/")
     }
   })

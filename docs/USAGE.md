@@ -1279,10 +1279,10 @@ the manager is instructed to omit formatting and extra commentary.
 Existing project conversations use their original shared folder and links.
 Renaming or moving a new task, or editing its project's workdir, does not move
 its files. Deletion only cleans up app-managed task files; external workdirs
-and their tasks stay on disk. The **Files** tab is a collapsible tree: filter at
-the top, directories expand, download on hover in Web mode (the native desktop
-app hides browser download buttons and keeps **Show in file manager** because
-files are already local). In the desktop app the toolbar
+and their tasks stay on disk. Filter the **Files** tree at the top or expand
+a directory. On Web and Windows desktop, hover over a file or open its
+preview and choose **Download** to save a copy. Desktop users can also use
+**Show in file manager** to locate the original. The desktop toolbar
 opens the workspace in the file manager. The selected directory keeps a button
 to open that folder. Click a file or press Enter to preview it in the right-hand
 **Files** workbench without blocking the conversation or composer. Below
@@ -1305,7 +1305,10 @@ expands into the modal (pressing `Esc` returns focus into the workbench with
 open tabs intact). The right panel auto-widens for reading, remembers its
 dragged width, and leaves at least 360 px for the conversation when docked. It
 restores its compact width once all file tabs are closed.
-The same preview opens from a workspace path in an answer. HTML opens in
+In a completed answer, click a relative file path written with either
+`\` or `/` to open the same preview. If **Results** is empty, the link
+can still find a file under **Working files**. When several paths match
+and none matches exactly, choose the intended file. HTML opens in
 a sandbox without access to the app origin and can switch back to source. CSV
 and TSV open as tables. DOCX, XLSX, PPTX, and EPUB show their saved package
 content. SVG stays source. Images offer zoom, actual size, and fit to window.

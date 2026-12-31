@@ -37,7 +37,7 @@ import {
   type FileTreeNode,
 } from "@/lib/file-tree"
 import type { FileEntry, FileLocation, FileScope, FileView } from "@/lib/types"
-import { desktopShell } from "@/lib/shell"
+import { canDownloadWorkspaceFile } from "@/lib/shell"
 import { isWorkbenchViewport } from "@/lib/panel-width"
 import { cn, formatBytes } from "@/lib/utils"
 import { useT } from "@/lib/use-t"
@@ -511,7 +511,7 @@ function FileRow({
   onDelete?: (path: string) => void
 }) {
   const t = useT()
-  const showDownload = !desktopShell()
+  const showDownload = canDownloadWorkspaceFile()
   const expanded = node.dir ? filtering || open : undefined
   const title = node.dir
     ? node.path

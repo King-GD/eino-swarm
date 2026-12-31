@@ -1,7 +1,45 @@
-import { expectEditorText } from "./session"
-import { mkdir, writeFile } from "node:fs/promises"
+import { expectEditorText, openConversationList, openFiles, selectConversation, send, waitForIdle } from "./session"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { expect, test } from "@playwright/test"
+
+test("Windows desktop links preview and download a CSV from a task with empty Results", async ({ page, request }, info) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "Win32" }))
+  const created = await request.post("/api/threads", { data: { title: info.title } })
+  await expect(created).toBeOK()
+  const { thread } = await created.json()
+  const task = `/api/threads/${thread.id}`
+  const name = "目录_01.csv"
+  const bytes = Buffer.from("id,label\r\n1,已完成\r\n")
+  try {
+    const { workspace } = await (await request.get(`${task}/files`)).json()
+    const dir = join(workspace, "work", "results")
+    await mkdir(dir, { recursive: true, mode: 0o700 })
+    await writeFile(join(dir, name), bytes, { mode: 0o600 })
+    await page.goto("/?shell=desktop")
+    await openConversationList(page)
+    await page.getByTestId("dest-chats").click()
+    await selectConversation(page, thread.id)
+    await send(page, `Saved \`results\\${name}\`.`)
+    await waitForIdle(page)
+    const files = await openFiles(page)
+    await expect(files.getByText("No deliverables yet", { exact: true })).toBeVisible()
+    const link = page.locator("[data-final-answer]").getByRole("button", { name: `Preview results/${name}`, exact: true })
+    await expect(link).toHaveText(`results\\${name}`)
+    await link.click()
+    const preview = page.getByTestId("file-preview")
+    await expect(preview.getByTestId("table-preview")).toContainText("已完成")
+    await expect(preview.getByTestId("file-preview-path")).toHaveText(`work/results/${name}`)
+    const downloading = page.waitForEvent("download")
+    await preview.getByRole("link", { name: "Download", exact: true }).click()
+    const download = await downloading
+    expect(download.suggestedFilename()).toBe(name)
+    expect(await readFile(await download.path())).toEqual(bytes)
+    await expect(preview).toBeVisible()
+  } finally {
+    await request.delete(task)
+  }
+})
 
 test("opens task results first and reads shared project files only after switching", async ({ page, request }) => {
   const created = await request.post("/api/projects", { data: { name: "Workspace scope acceptance" } })
