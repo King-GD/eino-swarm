@@ -12600,7 +12600,7 @@ while loading, mute, manual interruption and detector cleanup on hangup.
 Check that the device panel has no interruption switch before or during a call.
 Feed a delayed and attenuated copy of playback into a synthetic microphone.
 Delay UI delivery by 900 ms and confirm each packet uses its capture clock.
-Repeat with independent noise mixed in. Check for complete playback without a
+Repeat with independent noise mixed in, including a burst with two high speech scores. Check for complete playback without a
 second speech start. Then speak a separate question during playback and check
 for cancellation followed by an answer to the new question, even without
 input transcript events. Verify zero additional transcription requests.

@@ -108,7 +108,9 @@ it("does not send a noise onset in the gap between the first caption and audio",
   expect(microphone).toHaveLength(7)
   expect(microphone.every(packet => packet.every(x => !x))).toBe(true)
   detector.mockReturnValue(.95)
-  const voice = signal(2400, 111)
+  // Harmonic voiced input. The synthetic uncorrelated noise above must
+  // remain distinguishable even if the detector assigns it a high score.
+  const voice = Float32Array.from({ length: 2400 }, (_, i) => .12 * Math.cos(i * .045) + .04 * Math.cos(i * .09))
   capture(voice, .8)
   capture(voice, .9)
   expect(microphone[7][0]).toBeCloseTo(voice[0], 4)
@@ -151,4 +153,21 @@ it("matches speaker echo at capture time even if the UI processes multiple packe
   encoder.push(reply.slice(0, 16800).map(x => x * .16), false, .04 + .7 + .075)
   expect(microphone).toHaveLength(7)
   expect(microphone.every(packet => packet.every(x => !x))).toBe(true)
+})
+
+it("rejects a loud broadband onset over weak speaker return even if speech confidence spikes twice", () => {
+  const { playback, reply, microphone, capture } = duplex(() => .95)
+  playback.beginResponse("one")
+  for (let i = 0; i < 4; i++) {
+    const noise = signal(2400, 40 + i)
+    const mixed = noise.map((v, j) => .25 * v + .015 * reply[i * 2400 + j])
+    capture(mixed, (i + 1) / 10 + .075)
+  }
+  expect(microphone).toHaveLength(4)
+  expect(microphone.every(block => block.every(v => !v))).toBe(true)
+  const voice = Float32Array.from({ length: 2400 }, (_, i) => .025 * Math.sin(i * .05))
+  capture(voice, .575)
+  capture(voice, .675)
+  expect(microphone[4][30]).toBeCloseTo(voice[30], 4)
+  expect(microphone[5][30]).toBeCloseTo(voice[30], 4)
 })

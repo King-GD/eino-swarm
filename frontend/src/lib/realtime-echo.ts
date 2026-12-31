@@ -35,6 +35,19 @@ function echo(input: Float32Array, power: number, reference: Float32Array) {
   return false
 }
 
+// A sudden broadband burst can score as speech for two packets, especially
+// when mixed with a quiet speaker return. In loud, uncorrelated noise the
+// first difference has about twice the energy of the original signal.
+// Check only the confirmation packet so an initial consonant can survive.
+function broadbandBurst(block: Int16Array) {
+  let energy = 0, change = 0
+  for (let i = 1; i < block.length; i++) {
+    energy += block[i] ** 2
+    change += (block[i] - block[i - 1]) ** 2
+  }
+  return energy > block.length * 320 ** 2 && change > 1.5 * energy
+}
+
 type SpeechDetector = (pcm: Int16Array) => number | undefined
 export type SpeechDetectorFactory = (signal: AbortSignal) => SpeechDetector
 
@@ -105,6 +118,7 @@ export class PlaybackInput {
       const threshold = responding ? (this.pending || this.confirmed ? .6 : .2)
         : this.confirmed ? .06 : this.pending ? .35 : .1
       suppress ||= score < threshold
+      if (responding && this.pending) suppress ||= broadbandBurst(block)
     } else if (responding) {
       suppress ||= audible < 2
     }
