@@ -1326,7 +1326,9 @@ restores its compact width once all file tabs are closed.
 In a completed answer, click a relative file path written with either
 `\` or `/` to open the same preview. If **Results** is empty, the link
 can still find a file under **Working files**. When several paths match
-and none matches exactly, choose the intended file. HTML opens in
+and none matches exactly, choose the intended file. External web links keep
+their original destinations, even when the URL contains a file preview
+fragment. Windows named streams stay plain text. HTML opens in
 a sandbox without access to the app origin and can switch back to source. CSV
 and TSV open as tables. DOCX, XLSX, PPTX, and EPUB show their saved package
 content. SVG stays source. Images offer zoom, actual size, and fit to window.

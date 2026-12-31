@@ -128,6 +128,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- External links with a `#zwai-file:` fragment now open their original URL.
+  Windows paths containing a named stream no longer produce two unrelated
+  file preview links in an answer.
+
 - Relative Windows file paths in completed answers now open a preview on
   desktop, Web and paired phones, including files saved under **Working
   files** when **Results** is empty. The Windows desktop app also offers
