@@ -39,3 +39,17 @@ it("bounds the visible history and never duplicates the last delta on completion
   expect(view.mock.lastCall![0].at(-2).text.length).toBe(4096)
   expect(view.mock.lastCall![0].at(-1).text).toBe("final")
 })
+
+it("marks a cancelled caption without inventing an answer or marking the following turn", () => {
+  const view = vi.fn()
+  const text = new LiveTranscript(view)
+  text.enable()
+  text.answer("a", "Hello")
+  text.interrupted("a")
+  text.interrupted("missing")
+  text.answer("b", "Next")
+  expect(view.mock.lastCall![0]).toEqual([
+    { id: "model:a", speaker: "model", text: "Hello", interrupted: true },
+    { id: "model:b", speaker: "model", text: "Next" },
+  ])
+})

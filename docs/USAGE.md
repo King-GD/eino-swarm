@@ -32,7 +32,9 @@ while the model responds. To stop the current answer, speak over it or press
 **Interrupt**. **Mute** keeps playback on.
 
 To interrupt a reply on desktop or web, start speaking or click **Interrupt**.
-The app filters speaker echo and checks for speech on your device. You can
+The app filters speaker echo and checks for speech on your device, including
+the gap between the first words on screen and the first sound. A reply marked
+**Interrupted** has stopped and will not play later. You can
 interrupt even when the model does not provide a transcript. Calls do not
 send audio to a separate transcription service.
 

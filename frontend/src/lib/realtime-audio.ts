@@ -10,8 +10,9 @@ export class PCMEncoder {
   constructor(private readonly rate: number, private readonly emit: (base64: string) => void, private readonly playback?: Playback) {
     if (!Number.isSafeInteger(rate) || rate < 8000 || rate > 384000) throw new Error("sample_rate")
   }
-  push(input: Float32Array, muted = false) {
-    for (const sample of input) {
+  push(input: Float32Array, muted = false, capturedUntil?: number) {
+    for (let i = 0; i < input.length; i++) {
+      const sample = input[i]
       let left = 24000
       while (left > 0) {
         const span = Math.min(this.rate - this.phase, left)
@@ -26,8 +27,13 @@ export class PCMEncoder {
         if (this.offset === this.pcm.byteLength) {
           const block = new Uint8Array(this.pcm.buffer)
           const encoded = btoa(String.fromCharCode(...block))
-          if (this.playback) this.playback.filterInput(new Int16Array(block.buffer), encoded, this.emit)
-          else this.emit(encoded)
+          if (this.playback) {
+            // Track the end of this specific packet, even when a worklet
+            // message crosses a packet boundary or the UI thread stalls.
+            const end = capturedUntil === undefined ? undefined
+              : capturedUntil - (input.length - i - 1 + left / 24000) / this.rate
+            this.playback.filterInput(new Int16Array(block.buffer), encoded, this.emit, end)
+          } else this.emit(encoded)
           this.offset = 0
         }
       }
@@ -58,6 +64,18 @@ export function audioLevel(samples: Float32Array) {
 
 export class Playback {
   private until = 0
+  private responding?: string
+
+  // A caption can arrive a full model step before PCM. Keep protecting
+  // the response through gaps between buffers, without claiming playback.
+  beginResponse(id: string) {
+    this.responding = id
+  }
+
+  finishResponse(id: string) {
+    if (this.responding === id) this.responding = undefined
+  }
+
   private active = new Set<AudioBufferSourceNode>()
   private cancelled = new Set<string>()
   private meter?: AnalyserNode
@@ -72,9 +90,9 @@ export class Playback {
 
   resetInput() { this.input?.resetInput() }
 
-  filterInput(block: Int16Array, encoded: string, emit: (data: string) => void) {
+  filterInput(block: Int16Array, encoded: string, emit: (data: string) => void, end = this.context.currentTime) {
     if (!this.input) { emit(encoded); return }
-    this.input.filter(block, encoded, this.context.currentTime, this.active.size > 0, emit)
+    this.input.filter(block, encoded, end, !!this.responding || this.active.size > 0, emit)
   }
 
   level() {
@@ -107,6 +125,7 @@ export class Playback {
   }
 
   interrupt(id?: string) {
+    if (!id || id === this.responding) this.responding = undefined
     if (id) {
       this.cancelled.add(id)
       if (this.cancelled.size > 64) this.cancelled.delete(this.cancelled.values().next().value!)
@@ -129,9 +148,9 @@ const processor = [
   "  constructor() { super(); this.chunk = new Float32Array(1024); this.at = 0 }",
   "  process(inputs) {",
   "    const samples = inputs[0]?.[0]",
-  "    if (samples) for (const value of samples) {",
-  "      this.chunk[this.at++] = value",
-  "      if (this.at === this.chunk.length) { this.port.postMessage(this.chunk); this.at = 0 }",
+  "    if (samples) for (let i = 0; i < samples.length; i++) {",
+  "      this.chunk[this.at++] = samples[i]",
+  "      if (this.at === this.chunk.length) { this.port.postMessage({ chunk: this.chunk, end: (currentFrame + i + 1) / sampleRate }); this.at = 0 }",
   "    }",
   "    return true",
   "  }",
@@ -139,7 +158,7 @@ const processor = [
   "registerProcessor('duplex-input', DuplexInput)",
 ].join("\n")
 
-export async function connectMic(context: AudioContext, stream: MediaStream, onChunk: (data: Float32Array) => void, signal: AbortSignal) {
+export async function connectMic(context: AudioContext, stream: MediaStream, onChunk: (data: Float32Array, end?: number) => void, signal: AbortSignal) {
   let source = context.createMediaStreamSource(stream)
   const sink = context.createGain()
   sink.gain.value = 0
@@ -149,7 +168,7 @@ export async function connectMic(context: AudioContext, stream: MediaStream, onC
     try {
       await context.audioWorklet.addModule(url)
       const node = new AudioWorkletNode(context, "duplex-input")
-      node.port.onmessage = ({ data }) => { if (!signal.aborted) onChunk(data) }
+      node.port.onmessage = ({ data }) => { if (!signal.aborted) onChunk(data.chunk, data.end) }
       return node
     } finally { URL.revokeObjectURL(url) }
   }

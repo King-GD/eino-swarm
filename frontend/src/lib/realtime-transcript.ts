@@ -1,4 +1,4 @@
-export type Line = { id: string; speaker: "user" | "model"; text: string }
+export type Line = { id: string; speaker: "user" | "model"; text: string; interrupted?: boolean }
 
 type Part = { type: string; text?: string; transcript?: string }
 type Item = { id?: string; type: string; role?: string; name?: string; arguments?: string; call_id?: string; status?: string; content?: Part[] }
@@ -67,6 +67,13 @@ export class LiveTranscript {
     const visible = this.visible()
     if (visible.length > 32) this.rows.delete(visible.shift()!.id)
     this.publish(visible)
+  }
+
+  interrupted(id: string) {
+    const current = this.rows.get("model:" + id)
+    if (!current || current.interrupted) return
+    this.rows.set(current.id, { ...current, interrupted: true })
+    if (this.active) this.publish(this.visible())
   }
 
   typed(text: string) {

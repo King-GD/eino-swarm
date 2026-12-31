@@ -110,6 +110,7 @@ export async function callFixture(page: Page, expect: typeof check, origin: stri
     await button(mobile ? "开始通话" : "Start call").click()
     await expect(page.getByText("Welcome", { exact: true })).toBeVisible()
     await expect.poll(() => cancelled).toBe(true)
+    if (!mobile) await expect(page.getByText("Interrupted", { exact: true })).toBeVisible()
     await expect(page.getByText(/STALE/)).toHaveCount(0)
     await button(mobile ? "打开摄像头" : "Camera").click()
     await expect.poll(() => image.startsWith("data:image/jpeg;base64,")).toBe(true)

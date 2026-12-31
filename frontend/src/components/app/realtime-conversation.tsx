@@ -29,7 +29,9 @@ export function CallTranscript({ state, t }: { state: CallState; t: Labels }) {
   }}>
     {state.lines?.map(row => <div key={row.id} className="rt-row" data-speaker={row.speaker}>
       <span className="sr-only">{row.speaker === "user" ? t.me : t.assistant}</span>
-      <p dir="auto" className={row.speaker === "user" ? "wb-user-message" : undefined}>{row.text}</p>
+      <p dir="auto" className={row.speaker === "user" ? "wb-user-message" : undefined}>{row.text}
+        {row.interrupted && <small className="ml-2 text-muted-foreground">{t.interrupted}</small>}
+      </p>
     </div>)}
   </div>
 }
