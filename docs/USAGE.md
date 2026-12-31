@@ -12,16 +12,17 @@ your personal instructions and the current project’s saved instructions with
 the call model. If they exceed 4,096 UTF-8 bytes in total, shorten them first.
 Chat history stays with the main agent.
 
-For work that needs chat context or tools, type a task in the call input,
-click the wrench, review the text and choose **Run with agent**. Pressing Enter
-sends text to the call model instead. Models with function support can also
-propose a task by voice. You can dismiss a proposal without starting work.
+When **Tools available** appears, ask for a task by voice or type it in the
+call. The model receives the names, descriptions and parameters of compatible
+tools. Check the proposed tool and exact arguments before choosing **Allow
+once**. This permits the operation and shares its result with the voice model,
+including any private content the tool returns. **Decline** skips the operation.
+The first approved request in a new chat creates its workspace. Tool calls do
+not start a text conversation turn. Hanging up stops sharing results and
+requests cancellation. Check any side effects before trying again.
 
-A confirmed task is saved in the current chat, or starts a chat if needed.
-Minimize the call to handle normal tool approvals. The public answer appears
-in the call. Short answers also go to the call model for a spoken summary.
-Hanging up stops sharing results. Check the chat for work already started,
-including any task still pending after five minutes.
+**Tools unavailable** means this call has no compatible tools. Voice and text
+still work. You can use the regular conversation separately.
 
 Choose **Live call** beside the composer. Select an available source or model
 if offered. If device names are hidden, choose **Show microphones** and

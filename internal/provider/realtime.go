@@ -175,3 +175,17 @@ func (s *AccountSource) realtimeClientSecret(ctx context.Context, model string) 
 	u.RawQuery = url.Values{"model": {model}}.Encode()
 	return RealtimeTicket{Value: result.Value, URL: u.String(), ExpiresAt: result.ExpiresAt}, nil
 }
+
+// RealtimeToolPolicy is checked both at offer and at execution. A thread
+// may be using a different source with a more permissive profile.
+func (p *Pool) RealtimeToolPolicy(id string) (bool, []string, error) {
+	for _, src := range p.realtimeSources() {
+		for _, m := range src.realtimeModels() {
+			if m.ID == id {
+				restricted, names := src.ToolAllow()
+				return restricted, names, nil
+			}
+		}
+	}
+	return false, nil, ErrModelPolicy
+}

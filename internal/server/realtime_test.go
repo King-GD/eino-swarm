@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/LubyRuffy/eino-swarm/internal/config"
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
+	"github.com/LubyRuffy/eino-swarm/internal/mcpclient"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
 	"github.com/LubyRuffy/eino-swarm/internal/store"
 )
@@ -137,30 +140,127 @@ func TestRealtimeDeviceTicketNegotiatedSourceAndRevocation(t *testing.T) {
 	if !strings.Contains(got, ticket) || !strings.Contains(got, strings.Replace(gateway.URL, "http", "ws", 1)+"/client/desktop/v1/realtime?model=omni") {
 		t.Fatal("missing socket ticket")
 	}
-	turn := &store.Turn{ThreadID: "live-thread", UserText: "private task"}
-	if err := st.CreateTurn(turn); err != nil {
+	// A native call owns its tool selection. No chat turn or language
+	// model is required to read an actual file in this conversation.
+	voiceThread, err := eng.CreateThread("Call", "", "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	result := "threads/live-thread/turns/" + turn.ID
-	if raw := request(result, "", 200); strings.Contains(raw, "private") || !strings.Contains(raw, "running") {
-		t.Error("leaked pending input")
+	dir := cfg.WorkspaceDir(voiceThread.ID)
+	if voiceThread.TaskWorkspace != "" {
+		dir = filepath.Join(cfg.DataDir(), voiceThread.TaskWorkspace, "work")
 	}
-	request("threads/different/turns/"+turn.ID, "", 404)
-	if err := st.FinishTurn(turn.ID, store.TurnDone, "public result", "private failure"); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if raw := request(result, "", 200); !strings.Contains(raw, "public result") || strings.Contains(raw, "private") {
-		t.Error("incorrect answer projection")
+	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("voice evidence"), 0600); err != nil {
+		t.Fatal(err)
 	}
+	dial := func() string {
+		raw := request("client_secrets", withScope(`"direct_tools":true,"thread_id":"`+voiceThread.ID+`"`), 200)
+		var offer struct {
+			Session string `json:"tool_session"`
+			Tools   []struct {
+				Name       string
+				Type       string
+				Parameters map[string]any
+			}
+		}
+		if json.Unmarshal([]byte(raw), &offer) != nil || offer.Session == "" || strings.Contains(raw, "ask_agent") || strings.Contains(raw, "voice evidence") {
+			t.Fatal("missing or unsafe offer")
+		}
+		names := map[string]bool{}
+		for _, d := range offer.Tools {
+			if d.Type != "function" || d.Parameters["type"] != "object" {
+				t.Fatal("invalid tool")
+			}
+			names[d.Name] = true
+		}
+		if !names[mcpclient.DirectToolName("reports", "lookup")] || strings.Contains(raw, "local-credential") || strings.Contains(raw, "/mcp") {
+			t.Fatal("invalid direct catalog", names)
+		}
+		if !names["read"] || !names["web_search"] || names["query_history"] || strings.Contains(raw, `"env":`) {
+			t.Fatal(names)
+		}
+		return offer.Session
+	}
+	remote := config.MCPServer{ID: "reports", Enabled: true, Transport: "streamable_http", URL: gateway.URL + "/mcp", Headers: map[string]string{"X-Key": "local-credential"}}
+	catalog := mcpclient.Catalog{ServerID: remote.ID, Tools: []mcpclient.ToolDescriptor{{Name: "lookup", OriginalName: "lookup", Description: "Find report", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}}}}}
+	if err := mcpclient.SaveCatalog(cfg.DataDir(), remote, catalog); err != nil {
+		t.Fatal(err)
+	}
+	cfg.MCP.Servers = []config.MCPServer{remote}
+	session := dial()
+	invoke := func(id, name, thread, args string, status int) string {
+		data, _ := json.Marshal(map[string]any{"tool_session": session, "thread_id": thread, "call_id": id, "name": name, "arguments": args})
+		return request("tools/invoke", string(data), status)
+	}
+	const args = `{"file_path":"note.txt"}`
+	if got := invoke("call_ok", "read", voiceThread.ID, args, 200); !strings.Contains(got, "voice evidence") {
+		t.Fatal("did not return real read result")
+	}
+	const writeArgs = `{"file_path":"from_voice.txt","content":"confirmed"}`
+	if err := st.UpdateThread(voiceThread.ID, map[string]any{"plan_mode": true}); err != nil {
+		t.Fatal(err)
+	}
+	invoke("call_plan", "write", voiceThread.ID, writeArgs, 403)
+	if _, err := os.Stat(filepath.Join(dir, "from_voice.txt")); !os.IsNotExist(err) {
+		t.Fatal("wrote in plan mode")
+	}
+	if err := st.UpdateThread(voiceThread.ID, map[string]any{"plan_mode": false}); err != nil {
+		t.Fatal(err)
+	}
+	invoke("call_confirmed", "write", voiceThread.ID, writeArgs, 200)
+	if b, err := os.ReadFile(filepath.Join(dir, "from_voice.txt")); err != nil || string(b) != "confirmed" {
+		t.Fatal("missing tool side effect")
+	}
+	if turns, err := srv.engine.Store().ListTurns(voiceThread.ID); err != nil || len(turns) != 0 {
+		t.Fatal("tool invocation started a conversation turn")
+	}
+	invoke("call_ok", "read", voiceThread.ID, args, 403)
+	invoke("call_scope", "read", "live-thread", args, 403)
+	invoke("call_bad", "ask_agent", voiceThread.ID, args, 403)
+	invoke("call_args", "read", voiceThread.ID, `{"file_path":"note.txt","extra":true}`, 403)
+	invoke("call_type", "read", voiceThread.ID, `{"file_path":12}`, 403)
+	remoteName := mcpclient.DirectToolName("reports", "lookup")
+	cfg.MCP.Servers[0].DisabledTools = []string{"lookup"}
+	invoke("remote_disabled", remoteName, voiceThread.ID, `{}`, 403)
+	cfg.MCP.Servers[0].DisabledTools = nil
+	changed := remote
+	changed.URL += "/replacement"
+	if err := mcpclient.SaveCatalog(cfg.DataDir(), changed, catalog); err != nil {
+		t.Fatal(err)
+	}
+	cfg.MCP.Servers[0] = changed
+	invoke("remote_changed", remoteName, voiceThread.ID, `{}`, 403)
+	cfg.MCP.Servers[0] = remote
+	cfg.Tools.Disabled = []string{"read"}
+	invoke("call_off", "read", voiceThread.ID, args, 403)
+	cfg.Tools.Disabled = nil
+	request("tools/close", `{"tool_session":"`+session+`"}`, 200)
+	invoke("call_closed", "read", voiceThread.ID, args, 403)
+	var draft struct {
+		Session string `json:"tool_session"`
+	}
+	if json.Unmarshal([]byte(request("client_secrets", withScope(`"direct_tools":true`), 200)), &draft) != nil || draft.Session == "" {
+		t.Fatal("missing draft session")
+	}
+	session = draft.Session
+	if res := invoke("call_from_draft", "read", voiceThread.ID, args, 200); !strings.Contains(res, "voice evidence") {
+		t.Fatal(res)
+	}
+	invoke("call_other_thread", "read", "live-thread", args, 403)
+	session = dial()
 	publish("realtime", true)
 	if selections(1)[0].Configurable {
 		t.Fatal("managed role can switch models")
 	}
 	request("client_secrets", extra, 403)
 	publish("unknown", false)
+	invoke("call_revoked", "read", voiceThread.ID, args, 403)
 	request("client_secrets", body, 403)
 	profile, err := provider.NewAccountProfile(id, gateway.URL+"/client/desktop/v1", credential,
-		provider.AccountProfile{Label: "Managed", Instruction: "Official account rule."})
+		provider.AccountProfile{Label: "Managed", Instruction: "Official account rule.", RestrictTools: true, Tools: []string{"read"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,18 +269,22 @@ func TestRealtimeDeviceTicketNegotiatedSourceAndRevocation(t *testing.T) {
 		"realtime": {Supported: true, Available: true, Endpoints: []string{"realtime"}},
 	}})
 	pool.SetAccountSource(profile)
+	allowed, err := eng.VoiceTools(t.Context(), selections(1)[0].ID, voiceThread.ID, "")
+	if err != nil || len(allowed) != 1 || allowed[0].Name != "read" {
+		t.Fatal("call exceeded account tool policy")
+	}
 	rule, err := pool.RealtimeInstruction(selections(1)[0].ID)
 	if err != nil || rule != "Official account rule." {
 		t.Fatal("wrong source instruction")
 	}
 	cfg.Personality.Instructions = "Personal rule."
-	ordered, err := srv.callInstructions("live-thread", "", rule)
-	if err != nil || !strings.Contains(ordered, rule) || strings.Index(ordered, rule) >= strings.Index(ordered, "Personal rule.") || strings.Index(ordered, "Personal rule.") >= strings.Index(ordered, "Answer in Italian here.") {
+	ordered, scope, err := srv.callInstructions("live-thread", "", rule)
+	if err != nil || scope != "live-project" || !strings.Contains(ordered, rule) || strings.Index(ordered, rule) >= strings.Index(ordered, "Personal rule.") || strings.Index(ordered, "Personal rule.") >= strings.Index(ordered, "Answer in Italian here.") {
 		t.Fatal("call guidance out of order")
 	}
 	pool.SetAccountSource(nil)
 	selections(0)
-	if calls.Load() != 3 {
+	if calls.Load() != 6 {
 		t.Fatal("denied or revoked selection reached gateway")
 	}
 }

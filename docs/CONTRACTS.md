@@ -7,8 +7,9 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 ## C-067 Live calls require a current device grant and explicit media choices
 
 - 桌面和 Web 的 `POST /api/realtime/client_secrets` 可携带互斥的 `thread_id` 或 `project_id`。本机按所选来源、个人、项目的顺序组装指令。超过 4096 UTF-8 字节返回 422。首次 `session.update` 携带指令，不附聊天记录、项目提案或额外转写。
-- 仅当 `session.created` 声明空 `tools` 和自动选择时，注册单个客户端函数 `ask_agent`。只接受已完成回复中已完成的调用。按 `call_id` 去重，每次连接至多记录 256 个，最多一个待确认或运行中任务。任务限 2048 字节，禁用斜杠命令。普通通话也支持手动输入任务。字幕永不触发执行。
-- 确认后调用普通对话的创建轮次接口，按原权限审批。仅从匹配对话和轮次的 `GET /api/realtime/threads/:id/turns/:turn` 获取公开终稿，禁止转发工具日志、错误详情或内部推理。按原调用编号回传 `function_call_output` 并发出 `response.create`。结果 JSON 超过 8192 字节时提示查看对话。手动任务的摘要请求超过 2048 字节时仅显示原文。结束通话停止等待和分享，不重放或取消已提交的轮次。
+- 桌面和 Web 可提交 `direct_tools:true`。本机返回兼容的 `tools` 和仅供本机使用的 `tool_session`。只有 `session.created` 声明空 `tools` 及 `tool_choice:auto` 时才通过 `session.update` 注册函数。最多 16 个、共 16 KiB，仅支持扁平标量参数。已发现且启用的 MCP 工具也要满足相同约束。不得删除必填参数或放宽其约束。
+- 仅处理已完成的 `response.done` 中已完成的 `function_call`。每次展示名称及参数，用户同意后才向本机 `POST /api/realtime/tools/invoke`。逐次校验会话、对话、项目、当前来源权限、计划模式、工具开关、绑定和参数。新对话在首次许可后建立工作区。每次连接最多记住 256 个调用编号，串行执行，参数上限 4096 字节，执行超时 60 秒。本机最多保留 32 个工具会话，有效期 30 分钟。
+- 按原编号发送 `function_call_output` 和 `response.create`。结果限 8192 UTF-8 字节，截断时附标记。拒绝或失败仅传错误代码。挂断时中止等待并请求 `POST /api/realtime/tools/close`，已发生的操作无法撤销。字幕不触发执行，不转交其他模型，不启动普通对话轮次。
 
 - `F-183` 使用本机登录凭据协商角色版本 4。来源、可用角色和端点必须同时匹配。固定角色只用已启用的别名。可编辑来源只列已授权的实时模型。切换账号、失去权限或来源改变后丢弃旧凭据和迟到的回调。签发、建连、运行中撤权由网关独立校验。
 - 桌面和 Web 通话默认关闭文字。显示时仅呈现本次连接返回的公开字幕和用户主动发送的文字。不请求额外转写，不向听写接口发送音频。语音检测事件仅用于排序和打断。按 `item_id` 合并 `conversation.item.input_audio_transcription.delta`、`conversation.item.input_audio_transcription.completed` 与用户消息的 `input_audio.transcript`。按 `response_id` 合并 `response.output_audio_transcript.delta`、`response.output_audio_transcript.done` 或 `response.output_text.delta`、`response.output_text.done`，有完整回复时使用 `response.done` 内的助手消息校正。未返回用户文字时不生成气泡。最多保留 32 行临时文本，每行最多 4096 个 UTF-16 码元，挂断清空。

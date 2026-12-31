@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { api, request } from "@/lib/api"
 import { composerDraftSession } from "@/lib/composer-draft"
-import type { AskAgent } from "@/lib/realtime-functions"
+import type { ToolRunner } from "@/lib/realtime-functions"
 import { capabilityAllows } from "@/lib/capabilities"
 import { refreshCapabilities } from "@/lib/refresh-capabilities"
 import type { CallModel, Ticket } from "@/lib/realtime-call"
@@ -20,34 +20,28 @@ function callScope(scope?: string) {
 
 // A new call remains ephemeral until the first approved task. Keep a single
 // conversation for follow-ups without navigating away from the live call.
-function callAgent(scope?: string): AskAgent {
+function callTools(scope?: string): ToolRunner {
   const { project_id, thread_id } = callScope(scope)
   let thread = thread_id
-  return async (task, signal) => {
+  return async (token, call, signal) => {
     if (!thread) {
       const choice = scope ? composerDraftSession(scope).getSnapshot().draft.selection : undefined
       const created = await api.createThread("", choice?.provider_id, project_id, choice)
       thread = created.id
+      void useApp.getState().refreshThreads()
     }
     signal.throwIfAborted()
-    const turn = await api.startTurn(thread, task)
-    if (!turn.id || turn.thread_id !== thread) throw new Error("scope")
-    void useApp.getState().refreshThreads()
-    const path = "/api/realtime/threads/" + encodeURIComponent(thread) + "/turns/" + encodeURIComponent(turn.id)
-    for (let i = 0; i < 300; i++) {
-      signal.throwIfAborted()
-      const receipt = await request<{status:string;answer?:string}>(path, { signal, cache: "no-store", redirect: "error" })
-      if (receipt.status === "done" && receipt.answer) return receipt.answer
-      if (receipt.status !== "running") break
-      await new Promise(resolve => setTimeout(resolve, 1000))
-    }
-    throw new Error("no answer")
+    const result = await request<{ output: string }>("/api/realtime/tools/invoke", {
+      method: "POST", signal, cache: "no-store", redirect: "error",
+      body: JSON.stringify({ tool_session: token, thread_id: thread, ...call }),
+    })
+    return result.output
   }
 }
 
 async function issue(model: CallModel, signal: AbortSignal, scope?: string): Promise<Ticket> {
   const response = await fetch("/api/realtime/client_secrets", {
-    method: "POST", body: JSON.stringify({ id: model.id, ...callScope(scope) }), headers: { "Content-Type": "application/json" },
+    method: "POST", body: JSON.stringify({ id: model.id, direct_tools: true, ...callScope(scope) }), headers: { "Content-Type": "application/json" },
     signal, redirect: "error", cache: "no-store",
   })
   if (response.status === 401 || response.status === 403) {
@@ -56,7 +50,16 @@ async function issue(model: CallModel, signal: AbortSignal, scope?: string): Pro
   }
   if (response.status === 422) throw new Error("instructions")
   if (!response.ok) throw new Error("connection")
-  return response.json()
+  const ticket: Ticket = await response.json()
+  if (ticket.tool_session) {
+    const close = () => void fetch("/api/realtime/tools/close", {
+      method: "POST", body: JSON.stringify({ tool_session: ticket.tool_session }), headers: { "Content-Type": "application/json" },
+      redirect: "error", keepalive: true, cache: "no-store",
+    }).catch(() => undefined)
+    if (signal.aborted) close()
+    else signal.addEventListener("abort", close, { once: true })
+  }
+  return ticket
 }
 
 export function DesktopRealtime({ disabled, scope }: { disabled?: boolean; scope?: string }) {
@@ -78,5 +81,5 @@ export function DesktopRealtime({ disabled, scope }: { disabled?: boolean; scope
     return () => pending.abort()
   }, [signature, available])
   if (!available) return null
-  return <RealtimePanel createAgent={() => callAgent(scope)} createSpeechDetector={createSpeechDetector} preferredMic={snapshot?.input?.device_id ?? ""} screen={screen} key={scope} models={models} issue={(model, signal) => issue(model, signal, scope)} disabled={disabled} locale={t.locale} />
+  return <RealtimePanel createToolRunner={() => callTools(scope)} createSpeechDetector={createSpeechDetector} preferredMic={snapshot?.input?.device_id ?? ""} screen={screen} key={scope} models={models} issue={(model, signal) => issue(model, signal, scope)} disabled={disabled} locale={t.locale} />
 }

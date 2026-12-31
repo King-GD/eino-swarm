@@ -9,7 +9,6 @@ import (
 	"github.com/LubyRuffy/eino-swarm/internal/engine"
 	"github.com/LubyRuffy/eino-swarm/internal/memory"
 	"github.com/LubyRuffy/eino-swarm/internal/provider"
-	"github.com/LubyRuffy/eino-swarm/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,6 +20,7 @@ func (s *Server) realtimeModels(c *gin.Context) {
 func (s *Server) realtimeSecret(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	var body struct {
+		Direct    bool   `json:"direct_tools"`
 		ID        string `json:"id"`
 		ThreadID  string `json:"thread_id"`
 		ProjectID string `json:"project_id"`
@@ -37,7 +37,7 @@ func (s *Server) realtimeSecret(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"code": "realtime_access_denied"})
 		return
 	}
-	instructions, err := s.callInstructions(body.ThreadID, body.ProjectID, account)
+	instructions, project, err := s.callInstructions(body.ThreadID, body.ProjectID, account)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"code": "invalid_call_scope"})
 		return
@@ -62,20 +62,33 @@ func (s *Server) realtimeSecret(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"code": "realtime_access_denied"})
 		return
 	}
+	var defs []engine.VoiceTool
+	var token string
+	if body.Direct {
+		defs, _ = s.engine.VoiceTools(c.Request.Context(), body.ID, body.ThreadID, project)
+		if len(defs) > 0 {
+			token = s.voiceCalls.open(body.ID, body.ThreadID, project, defs)
+			if token == "" {
+				defs = nil
+			}
+		}
+	}
 	c.JSON(http.StatusOK, struct {
 		provider.RealtimeTicket
-		Instructions string `json:"instructions,omitempty"`
-	}{ticket, instructions})
+		Instructions string             `json:"instructions,omitempty"`
+		Tools        []engine.VoiceTool `json:"tools,omitempty"`
+		ToolSession  string             `json:"tool_session,omitempty"`
+	}{ticket, instructions, defs, token})
 }
 
 // Keep the same precedence as an ordinary turn. A call receives only
 // published instructions, never a pending edit, workspace files or notes.
-func (s *Server) callInstructions(threadID, projectID, account string) (string, error) {
+func (s *Server) callInstructions(threadID, projectID, account string) (instructions, scope string, err error) {
 	st := s.engine.Store()
 	if threadID != "" {
 		thread, err := st.GetThread(threadID)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		projectID = thread.ProjectID
 	}
@@ -83,29 +96,10 @@ func (s *Server) callInstructions(threadID, projectID, account string) (string, 
 	if projectID != "" {
 		p, err := st.GetProject(projectID)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		project = memory.PromptSections(p.SystemPrompt, memory.Snapshot{}, nil, 0, false)
 	}
 	return engine.JoinPromptSections(engine.AccountInstructionPrompt(account),
-		engine.PersonalityPrompt(s.engine.Config().Snapshot().Personality.Instructions), project), nil
-}
-
-// A confirmed call task is a regular conversation turn. Return only its
-// terminal public answer. Never forward events, tool arguments or errors.
-func (s *Server) realtimeResult(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	if s.rejectSignedOut(c) {
-		return
-	}
-	turn, err := s.engine.Store().GetTurnContext(c.Request.Context(), c.Param("turn"))
-	if err != nil || turn.ThreadID != c.Param("id") || turn.Quiet || turn.GoalContinue || turn.ScheduleContinue {
-		c.JSON(http.StatusNotFound, gin.H{"code": "call_task_missing"})
-		return
-	}
-	out := gin.H{"status": turn.Status}
-	if turn.Status == store.TurnDone {
-		out["answer"] = turn.Final
-	}
-	c.JSON(http.StatusOK, out)
+		engine.PersonalityPrompt(s.engine.Config().Snapshot().Personality.Instructions), project), projectID, nil
 }
