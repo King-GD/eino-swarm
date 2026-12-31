@@ -316,3 +316,14 @@ func TestMockDiscoverUsesInjectedFuncOnRealPool(t *testing.T) {
 		t.Fatalf("got %v", got.Names)
 	}
 }
+
+func TestRealtimeCatalogExcludesExplicitlyDisabledModels(t *testing.T) {
+	cat, err := ParseCatalog([]byte(`{"data":[
+		{"id":"off","model_type":"realtime","enabled":false},
+		{"id":"on","model_type":"realtime","enabled":true},
+		{"id":"listed","model_type":"realtime"}
+	]}`))
+	if err != nil || strings.Join(cat.Names, ",") != "on,listed" {
+		t.Fatalf("unexpected realtime catalog: %+v, %v", cat, err)
+	}
+}

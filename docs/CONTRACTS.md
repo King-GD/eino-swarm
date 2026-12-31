@@ -6,6 +6,8 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-067 Live calls require a current device grant and explicit media choices
 
+- 可配置通话来源只列出最新授权目录中类型为 `realtime` 且未明确禁用的模型。默认值不能补回缺失的名称。固定来源仍按已协商的角色或指定默认值工作。刷新后若当前选择消失，关闭该次通话，不自动换用其他来源。手机收到签发 403 后立即移除被拒选项并刷新，不删除登录或偏好。
+
 - 手机浏览器、Android 和 iOS 使用相同的工具协商和逐次确认。仅允许手机网页设置启用的 `web_search` 与 `web_fetch`。预设来源取账号名单交集，仅该来源可发送账号指令，超过 4096 UTF-8 字节时不签发。原生网关来源须有 `gateway_web_tools:true`，只用该来源的 Web 端点。配对不转移电脑的工具、指令或凭据。请求前及返回结果前重新校验手机账号、设备、模型、来源、工具和设置。
 - 原生连接只接收临时票据、模型、地址、可选指令和函数定义。仅处理当前回复完成的函数调用，按连接及调用编号去重。原生结果接口只接受该连接未答复的编号，最多 8192 UTF-8 字节。先送 `function_call_output`，再送 `response.create`。拒绝时不访问网页。未协商工具时继续纯语音。手机工具调用不创建电脑工作区或启动聊天轮次。
 

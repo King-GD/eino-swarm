@@ -4,7 +4,7 @@ import type { ToolRunner } from "../../../frontend/src/lib/realtime-functions"
 import { presetCallGuidance, type GatewayBootstrap, type GatewaySession } from "./gateway-account"
 import { currentCloudWebTools, executeCloudWebTool, voiceWebDefinitions } from "./cloud-web-tools"
 import { sameWebAuthority } from "./web-execution"
-import { gatewayCapabilityTarget, realtimeCatalog, realtimePolicy } from "./gateway-capabilities"
+import { gatewayCapabilityTarget, realtimeCatalog, realtimePolicy, withdrawRealtimeChoice } from "./gateway-capabilities"
 import { gatewayFetch } from "./gateway-fetch"
 
 export type PhoneModel = CallModel & { sourceID: string }
@@ -24,13 +24,13 @@ export async function discoverRealtime(boot: GatewayBootstrap, read: (url: strin
     const preferred = alias ? (boot.models.roles?.some(r => r.id === "realtime" && r.enabled) ? "realtime" : undefined)
       : descriptor.defaults?.realtime
     const names = new Set<string>()
-    if (validModel(preferred)) names.add(preferred)
+    if (!configurable && validModel(preferred)) names.add(preferred)
     if (configurable) {
       try {
         const data = await read(kind === "preset" ? boot.models.client_catalog_url ?? descriptor.catalog_url : descriptor.catalog_url)
         if (Array.isArray(data)) {
           for (const row of data.slice(0, 1000)) {
-            if (row?.model_type === "realtime" && validModel(row.id)) names.add(row.id)
+            if (row?.model_type === "realtime" && row.enabled !== false && validModel(row.id)) names.add(row.id)
           }
         }
       } catch (error) {
@@ -38,7 +38,14 @@ export async function discoverRealtime(boot: GatewayBootstrap, read: (url: strin
         continue
       }
     }
-    for (const model of names) choices.push({
+    // An editable default orders the current catalog. It cannot restore a
+    // removed, reclassified or unauthorized model from an older bootstrap.
+    const ordered = [...names]
+    if (preferred && names.has(preferred)) {
+      ordered.splice(ordered.indexOf(preferred), 1)
+      ordered.unshift(preferred)
+    }
+    for (const model of ordered) choices.push({
       id: JSON.stringify([descriptor.source_id, model]), sourceID: descriptor.source_id,
       source: descriptor.label, model, configurable,
     })
@@ -90,12 +97,13 @@ export async function phoneCallTicket(session: GatewaySession, model: CallModel,
     if (instructions && new TextEncoder().encode(instructions).length > 4096) throw new Error("instructions")
     return { base, choice, instructions }
   }
-  const { base } = resolve()
+  const { base, choice } = resolve()
   const res = await fetcher(base + "/realtime/client_secrets", {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.token },
     body: JSON.stringify({ session: { type: "realtime", model: model.model } }),
     redirect: "error", credentials: "omit", cache: "no-store", signal,
   })
+  if (res.status === 403 && !signal.aborted) withdrawRealtimeChoice(session, choice)
   if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "access" : "connection")
   const raw = await res.text()
   const current = resolve()

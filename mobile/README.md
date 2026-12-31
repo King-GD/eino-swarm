@@ -5,6 +5,8 @@ examples and Android Back handling.
 
 ## Live calls
 
+The phone refreshes access when you open a call. A disabled model disappears after refresh, even if it was the default. If no call models remain, the button disappears until a model is available again.
+
 Tap **Live call** in the composer or on the computer waiting page. Choose an authorized model if offered and
 tap **Start call**. The phone uses its own Gateway login even when paired with
 a PC. The audio stream and video frames go directly to the selected Gateway.

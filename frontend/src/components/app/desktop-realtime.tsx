@@ -68,7 +68,7 @@ export function DesktopRealtime({ disabled, scope }: { disabled?: boolean; scope
   const policy = useApp(s => s.meta?.model_policy)
   const available = Object.values(policy?.account_sources ?? {}).some(src => capabilityAllows(src, "realtime"))
     || capabilityAllows(policy?.capabilities, "realtime")
-  const signature = useMemo(() => JSON.stringify([policy?.scope, policy?.mode, policy?.account_sources, policy?.functional_catalogs, policy?.defaults, policy?.roles]), [policy])
+  const signature = useMemo(() => JSON.stringify([policy?.scope, policy?.mode, policy?.capabilities, policy?.account_sources, policy?.functional_catalogs, policy?.defaults, policy?.roles]), [policy])
   const screen = useMemo(nativeDesktopScreen, [])
   const [models, setModels] = useState<CallModel[]>([])
   useEffect(() => {
@@ -81,5 +81,6 @@ export function DesktopRealtime({ disabled, scope }: { disabled?: boolean; scope
     return () => pending.abort()
   }, [signature, available])
   if (!available) return null
-  return <RealtimePanel createToolRunner={() => callTools(scope)} createSpeechDetector={createSpeechDetector} preferredMic={snapshot?.input?.device_id ?? ""} screen={screen} key={scope} models={models} issue={(model, signal) => issue(model, signal, scope)} disabled={disabled} locale={t.locale} />
+  return <RealtimePanel onOpen={() => { void refreshCapabilities().catch(() => undefined) }}
+    createToolRunner={() => callTools(scope)} createSpeechDetector={createSpeechDetector} preferredMic={snapshot?.input?.device_id ?? ""} screen={screen} key={scope} models={models} issue={(model, signal) => issue(model, signal, scope)} disabled={disabled} locale={t.locale} />
 }

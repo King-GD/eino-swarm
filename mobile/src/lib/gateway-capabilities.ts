@@ -86,6 +86,15 @@ export function realtimePolicy(session: GatewaySession, sourceID: string) {
   }
 }
 
+// Drop only the rejected choice. A delayed response must not withdraw a
+// replacement login or a choice returned by a newer catalog read.
+export function withdrawRealtimeChoice(session: GatewaySession, choice: NonNullable<GatewayBootstrap["realtime_models"]>[number]) {
+  const boot = bootstrapFor(session)
+  if (!boot?.realtime_models?.includes(choice)) return
+  publishGatewayCapabilities(session, { ...boot, realtime_models: boot.realtime_models.filter(row => row !== choice) })
+  window.dispatchEvent(new Event(GATEWAY_CAPABILITY_REFRESH_EVENT))
+}
+
 export function realtimeCatalog(session: GatewaySession) {
   const boot = bootstrapFor(session)
   const caps = boot?.capabilities

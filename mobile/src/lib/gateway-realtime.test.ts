@@ -22,6 +22,11 @@ it("uses this device's realtime catalog, honors fixed choices and revocation, an
   const ticket = await phoneCallTicket(session, models[0], signal, fetcher)
   expect(ticket.url).toBe("wss://gateway.test/v1/realtime?model=omni-b")
   expect(fetcher).toHaveBeenCalledWith(session.origin + "/v1/realtime/client_secrets", expect.objectContaining({ redirect: "error", credentials: "omit", headers: expect.objectContaining({ Authorization: "Bearer fixture" }) }))
+  const refused = vi.fn(async () => new Response("", { status: 403 }))
+  await expect(phoneCallTicket(session, models[0], signal, refused)).rejects.toThrow("access")
+  expect(phoneRealtimeModels(session).map(m => m.model)).toEqual(["omni-a"])
+  await expect(phoneCallTicket(session, models[0], signal, refused)).rejects.toThrow("access")
+  expect(refused).toHaveBeenCalledTimes(1)
   invalidateGatewayCapabilities(session)
   await expect(phoneCallTicket(session, models[0], signal, fetcher)).rejects.toThrow()
   expect(fetcher).toHaveBeenCalledTimes(1)
@@ -107,4 +112,22 @@ it("binds the offered functions to the phone's exact source, settings and live g
   })
   await expect(run(direct.tool_session!, call, signal)).rejects.toThrow("access")
   localStorage.clear()
+})
+
+it("never restores a missing default or disabled call model from bootstrap when the source still serves other models", async () => {
+  const caps = { authorized: true, available: true, configurable: true, capabilities: {
+    realtime: { supported: true, available: true, configurable: true, endpoints: ["realtime"] },
+  } }
+  const boot = {
+    capabilities: { model_roles_version: 4, sources: { preset: caps } },
+    models: { source_id: "preset", label: "Voice", api_access_enabled: true, defaults: { realtime: "old" } },
+  } as unknown as GatewayBootstrap
+  const other = { id: "other", model_type: "realtime" }
+  const old = { id: "old", model_type: "realtime" }
+  const read = async (rows: unknown[]) => (await discoverRealtime(boot, async () => rows)).map(m => m.model)
+  expect(await read([other, old])).toEqual(["old", "other"])
+  expect(await read([other])).toEqual(["other"])
+  expect(await read([{ ...old, enabled: false }, other])).toEqual(["other"])
+  expect(await read([{ ...old, model_type: "chat" }])).toEqual([])
+  expect(await read([])).toEqual([])
 })
