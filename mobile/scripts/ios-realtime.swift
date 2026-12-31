@@ -26,6 +26,21 @@ enum TestRealtime {
         precondition(wire.accepts("two"))
         wire.done("two")
         precondition(!wire.accepts("two"))
+        let item = ["type": "function_call", "status": "completed", "call_id": "abc", "arguments": "{}", "name": "web_search"]
+        let reply: [String: Any] = ["id": "turn", "status": "completed", "output": [item, item]]
+        wire.created("turn")
+        precondition(wire.functions(reply).isEmpty)
+        precondition(!wire.negotiate(["tools": [item], "tool_choice": "auto"]))
+        precondition(wire.negotiate(["tools": [], "tool_choice": "auto"]))
+        precondition(wire.functions(["id": "turn", "status": "cancelled", "output": [item]]).isEmpty)
+        precondition(wire.functions(reply).count == 1)
+        wire.done("turn")
+        precondition(!wire.consume("other", "ok"))
+        precondition(!wire.consume("abc", String(repeating: "好", count: 3000)))
+        precondition(wire.consume("abc", "ok"))
+        precondition(!wire.consume("abc", "ok"))
+        wire.created("turn")
+        precondition(wire.functions(reply).isEmpty)
         let path = "/tmp/zwcall-" + UUID().uuidString
         let ready = DispatchSemaphore(value: 0), done = DispatchSemaphore(value: 0)
         let expected = Data(repeating: 42, count: 180000)

@@ -386,8 +386,12 @@ function validateBootstrap(origin: string, bootstrap: GatewayBootstrap, session:
   else delete bootstrap.models.profile
 }
 
-// acceptAccountProfile checks the official agreement and returns it without
-// the instruction. Direct chat does not apply that text, and it is not kept.
+// Keep guidance off the serializable profile, settings and direct chat.
+// Only a live call using this exact preset can read it.
+const voiceGuidance = new WeakMap<GatewayModelProfile, string>()
+export function presetCallGuidance(profile?: GatewayModelProfile) {
+  return profile && voiceGuidance.get(profile)
+}
 function acceptAccountProfile(raw: unknown): GatewayModelProfile | undefined {
   if (raw == null) return undefined
   if (typeof raw !== "object" || Array.isArray(raw)) throw new GatewayError(0, "invalid_gateway_response")
@@ -414,11 +418,13 @@ function acceptAccountProfile(raw: unknown): GatewayModelProfile | undefined {
   if (body.context_window != null && (typeof body.context_window !== "number" || !Number.isInteger(body.context_window) || body.context_window <= 0)) {
     throw new GatewayError(0, "invalid_gateway_response")
   }
-  return {
+  const profile = {
     label,
     ...(tools ? { tools } : {}),
     ...(typeof body.context_window === "number" ? { context_window: body.context_window } : {}),
   }
+  if (typeof body.instruction === "string" && body.instruction.trim()) voiceGuidance.set(profile, body.instruction.trim())
+  return profile
 }
 
 export async function logoutGatewaySession(session: GatewaySession, fetcher: typeof fetch = gatewayFetch) {

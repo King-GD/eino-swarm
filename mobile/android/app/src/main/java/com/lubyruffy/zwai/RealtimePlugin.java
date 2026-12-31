@@ -69,7 +69,7 @@ public final class RealtimePlugin extends Plugin implements RealtimeSocket.Event
             if (!owner(call) || socket != null || background || getPermissionState("voice") != PermissionState.GRANTED ||
                 !RealtimeProtocol.accepts(url, ticket, model)) { call.reject("access"); return; }
             try {
-                socket = new RealtimeSocket(getContext(), this, url, ticket, model);
+                socket = new RealtimeSocket(getContext(), this, url, ticket, model, call.getString("instructions"), call.getArray("tools"));
                 call.resolve();
             } catch (RuntimeException error) { call.reject("connection"); }
         });
@@ -90,6 +90,13 @@ public final class RealtimePlugin extends Plugin implements RealtimeSocket.Event
 
     @PluginMethod public void interrupt(PluginCall call) {
         active(call, () -> { socket.interrupt(); call.resolve(); });
+    }
+
+    @PluginMethod public void toolResult(PluginCall call) {
+        active(call, () -> {
+            if (socket.toolResult(call.getString("callId"), call.getString("output"))) call.resolve();
+            else call.reject("access");
+        });
     }
 
     @PluginMethod public void image(PluginCall call) {
@@ -212,7 +219,8 @@ public final class RealtimePlugin extends Plugin implements RealtimeSocket.Event
         if (!background) send("state", value);
     }
 
-    @Override public void live() { send("live", new JSObject()); }
+    @Override public void live(boolean enabled) { send("live", new JSObject().put("toolsEnabled", enabled)); }
+    @Override public void function(JSObject item) { send("function", item); }
     @Override public void ended(String reason) { end(reason); }
 
     private void end(String reason) {

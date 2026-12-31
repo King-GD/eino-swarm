@@ -7,6 +7,9 @@ behavior boundaries in [FEATURES](FEATURES.md) and [CONTRACTS](CONTRACTS.md).
 
 ## Live calls
 
+For phone calls, see [phone tools and permissions](../mobile/README.md#live-calls).
+The phone uses its own web settings and asks you to approve each request.
+
 Starting a desktop or web call shares the selected account’s instructions,
 your personal instructions and the current project’s saved instructions with
 the call model. If they exceed 4,096 UTF-8 bytes in total, shorten them first.

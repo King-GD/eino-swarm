@@ -39,10 +39,17 @@ const fetchFailures = new Map<string, readonly number[]>([
 ])
 const fetchFailureStatuses = new Set([...fetchFailures.values()].flat())
 
-const definitions = [
+const definitions: {
+  name: string; description: string
+  parameters: { type: "object"; properties: Record<string, { type: string }>; required: string[]; additionalProperties: false }
+}[] = [
   { name: "web_search", description: "Search the web for current information.", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false } },
   { name: "web_fetch", description: "Read a public web page as Markdown. Request browser rendering when needed.", parameters: { type: "object", properties: { url: { type: "string" }, render: { type: "boolean" } }, required: ["url"], additionalProperties: false } },
 ]
+
+export function voiceWebDefinitions(allowed?: string[]) {
+  return definitions.filter(d => !allowed || allowed.includes(d.name)).map(d => ({ type: "function", ...d }))
+}
 
 export function cloudToolDefinitions(style: ApiStyle): Record<string, unknown>[] {
   return definitions.map((definition) => style === "chat" ? { type: "function", function: definition } : { type: "function", ...definition })

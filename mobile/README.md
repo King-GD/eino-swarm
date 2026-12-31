@@ -11,6 +11,20 @@ a PC. The audio stream and video frames go directly to the selected Gateway.
 The PC receives no phone audio, picture or temporary key. Live calls do not
 modify the current chat or change the device's direct-chat setting.
 
+If the selected account provides call instructions, the phone shares them
+with that source's voice model when you start. The limit is 4,096 UTF-8 bytes.
+The phone keeps these instructions in memory only.
+
+When **Tools available** appears, you can ask the voice model to search the
+web or read a public page. Review the query or URL on the phone. **Allow once**
+runs the request through your Gateway and sends the result back to the same
+voice model. **Decline** skips the request. Tap **Review tool request** to
+reopen a minimized call. Hanging up cancels pending work.
+
+Calls use the phone's direct web setting and the selected source's permissions.
+Pairing leaves your PC files, terminal, MCP tools and project instructions on
+the computer. With web access off or an incompatible model, you can still talk.
+
 The orb follows the system theme and responds to your input and model
 playback. Use the text control to hide or show the current model caption.
 

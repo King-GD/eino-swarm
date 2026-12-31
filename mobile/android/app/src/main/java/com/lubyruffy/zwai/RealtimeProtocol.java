@@ -1,5 +1,7 @@
 package com.lubyruffy.zwai;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.net.URI;
 import java.net.URLDecoder;
 
@@ -17,6 +19,26 @@ final class RealtimeProtocol {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private final HashSet<String> seen = new HashSet<>(), pending = new HashSet<>();
+    private boolean enabled;
+
+    boolean negotiate(int toolCount, Object choice) {
+        enabled = toolCount == 0 && "auto".equals(choice);
+        return enabled;
+    }
+
+    boolean enabled() { return enabled; }
+
+    boolean register(String id, String status, String type, String itemStatus, String key) {
+        return enabled && acceptsDelta(id) && "completed".equals(status) && "function_call".equals(type) &&
+            "completed".equals(itemStatus) && seen.size() < 256 && key.matches("[a-zA-Z0-9_-]{1,128}") &&
+            seen.add(key) && pending.add(key);
+    }
+
+    boolean consume(String key, String output) {
+        return output != null && output.getBytes(StandardCharsets.UTF_8).length <= 8192 && pending.remove(key);
     }
 
     private String response;

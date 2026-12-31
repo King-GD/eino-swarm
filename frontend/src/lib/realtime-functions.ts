@@ -42,7 +42,9 @@ export class CallFunctions {
 
   constructor(
     private readonly run: ToolRunner,
-    private readonly send: (event: object) => void,
+    private readonly send: (event:
+      | { type: "conversation.item.create"; item: { type: "function_call_output"; call_id: string; output: string } }
+      | { type: "response.create" }) => void,
     private readonly display: (value?: ToolTask) => void,
     private readonly signal: AbortSignal,
   ) {}

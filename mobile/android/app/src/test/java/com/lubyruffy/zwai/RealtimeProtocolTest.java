@@ -4,6 +4,26 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RealtimeProtocolTest {
+    @Test public void completedToolsRequireNegotiationAndSingleUse() {
+        RealtimeProtocol turn = new RealtimeProtocol();
+        turn.created("one");
+        assertFalse(turn.register("one", "completed", "function_call", "completed", "id"));
+        assertFalse(turn.negotiate(1, "auto"));
+        assertFalse(turn.negotiate(0, "none"));
+        assertTrue(turn.negotiate(0, "auto"));
+        assertFalse(turn.register("one", "cancelled", "function_call", "completed", "id"));
+        assertFalse(turn.register("one", "completed", "function_call", "in_progress", "id"));
+        assertFalse(turn.register("old", "completed", "function_call", "completed", "id"));
+        assertTrue(turn.register("one", "completed", "function_call", "completed", "id"));
+        turn.done("one");
+        assertFalse(turn.consume("other", "ok"));
+        assertFalse(turn.consume("id", "好".repeat(3000)));
+        assertTrue(turn.consume("id", "ok"));
+        assertFalse(turn.consume("id", "ok"));
+        turn.created("two");
+        assertFalse(turn.register("two", "completed", "function_call", "completed", "id"));
+    }
+
     @Test public void acceptScopedTicketsOnly() {
         String ticket = "ek_" + new String(new char[64]).replace('\0', 'a');
         String url = "wss://gate.test/v1/realtime?model=org%2Fvoice";

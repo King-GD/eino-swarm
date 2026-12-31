@@ -2,18 +2,18 @@ import { expect, it, vi } from "vitest"
 import { createNativeCall, type NativeEvent } from "./realtime-native"
 import { RealtimeCall, type CallState } from "../../../frontend/src/lib/realtime-call"
 
-function fixture() {
+function fixture(run?: import("../../../frontend/src/lib/realtime-functions").ToolRunner) {
   let listener: (value: NativeEvent) => void = () => {}
   const remove = vi.fn(async () => {})
   const op = () => vi.fn(async () => {})
   const plugin = {
     addListener: vi.fn(async (_: string, callback: typeof listener) => { listener = callback; return { remove } }),
-    prepare: op(), connect: op(), mute: op(), interrupt: op(), close: op(), image: op(), heartbeat: op(),
+    prepare: op(), toolResult: op(), connect: op(), mute: op(), interrupt: op(), close: op(), image: op(), heartbeat: op(),
     startScreen: op(), frame: vi.fn(async () => ({ image: "data:image/jpeg;base64,/9j/" })), stopScreen: op(),
   }
   const states: CallState[] = []
   const native = createNativeCall(plugin, "one")
-  const call = new RealtimeCall(state => states.push(state), undefined, native)
+  const call = new RealtimeCall(state => states.push(state), undefined, native, undefined, run)
   const notify = (event: NativeEvent) => listener(event)
   return { call, plugin, states, notify, remove }
 }
@@ -69,4 +69,38 @@ it("closes the native path on denied permission, invalid tickets, revocation or 
   await pending
   expect(closed.plugin.connect).not.toHaveBeenCalled()
   expect(closed.remove).toHaveBeenCalledTimes(1)
+})
+
+it("negotiates phone tools, requires approval, returns one matching result and ignores old sockets", async () => {
+  const run = vi.fn(async () => "weather")
+  const tools = [{ type: "function", name: "web_search", description: "Search", parameters: { properties: { query: { type: "string" } }, required: ["query"] } }]
+  const issue = async () => ({ ...ticket, instructions: "短句", tools, tool_session: "private" })
+  const proposal = { type: "function" as const, id: "one", name: "web_search", call_id: "abc", arguments: '{"query":"今天"}' }
+  for (const enabled of [false, true]) {
+    const { call, plugin, notify, states } = fixture(run)
+    await call.start("voice", issue)
+    expect(plugin.connect).toHaveBeenCalledWith({ id: "one", url: ticket.url, ticket: ticket.value, model: "voice", tools, instructions: "短句" })
+    notify({ type: "live", id: "one", toolsEnabled: enabled })
+    notify({ ...proposal, id: "previous" })
+    expect(states.at(-1)?.task).toBeUndefined()
+    notify(proposal)
+    expect(run).not.toHaveBeenCalled()
+    if (!enabled) {
+      expect(states.at(-1)?.task).toBeUndefined()
+      call.stop()
+      continue
+    }
+    expect(states.at(-1)?.task).toEqual({ phase: "confirm", task: 'web_search {"query":"今天"}' })
+    await call.functions?.approve()
+    notify(proposal)
+    expect(plugin.toolResult).toHaveBeenCalledWith({ id: "one", callId: "abc", output: "weather" })
+    expect(plugin.toolResult).toHaveBeenCalledTimes(1)
+    notify({ ...proposal, call_id: "deny" })
+    call.functions?.dismiss()
+    expect(plugin.toolResult).toHaveBeenLastCalledWith({ id: "one", callId: "deny", output: '{"error":"declined"}' })
+    notify({ ...proposal, call_id: "later" })
+    call.stop()
+    await call.functions?.approve()
+    expect(run).toHaveBeenCalledTimes(1)
+  }
 })

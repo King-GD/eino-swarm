@@ -83,7 +83,7 @@ it("releases camera when native sharing moves to the background without ending t
   const states = vi.fn()
   const call = new RealtimeCall(states, undefined, {
     prepare: async f => { notify = f }, connect: async () => notify({ type: "live" }),
-    image: vi.fn(), interrupt: vi.fn(), mute: vi.fn(), close: ended,
+    image: vi.fn(), toolResult: vi.fn(), interrupt: vi.fn(), mute: vi.fn(), close: ended,
     screen: { background: true, start: async () => {}, stop: stopScreen, frame: vi.fn() },
   })
   try {

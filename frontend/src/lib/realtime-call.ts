@@ -42,7 +42,9 @@ export function validateTicket(ticket: Ticket, model: string) {
 export type IssueTicket = (signal: AbortSignal) => Promise<Ticket>
 
 export type NativeEvent =
-  | { type: "live" | "screenEnded" | "background" }
+  | { type: "live"; toolsEnabled?: boolean }
+  | { type: "function"; name: string; call_id: string; arguments: string }
+  | { type: "screenEnded" | "background" }
   | { type: "ended"; error?: CallError }
   | { type: "state"; speaking?: boolean; listening?: boolean; level?: number; caption?: string }
 
@@ -50,6 +52,7 @@ export type NativeDuplex = {
   screen: ScreenCapture
   prepare: (listen: (event: NativeEvent) => void) => Promise<void>
   connect: (ticket: Ticket, model: string) => Promise<void>
+  toolResult: (callId: string, output: string) => Promise<void>
   image: (url: string) => Promise<void>
   interrupt: () => Promise<void>
   mute: (muted: boolean) => Promise<void>
@@ -89,7 +92,13 @@ export class RealtimeCall {
 
   constructor(private readonly notify: (state: CallState) => void, screen?: ScreenCapture, private readonly native?: NativeDuplex,
     private readonly createSpeechDetector?: SpeechDetectorFactory, run?: ToolRunner) {
-    if (run) this.functions = new CallFunctions(run, event => this.send(event), task => this.update({ task }), this.controller.signal)
+    if (run) this.functions = new CallFunctions(run, event => {
+      if (!native) return this.send(event)
+      // Native sockets send the result and response.create together.
+      if (event.type === "conversation.item.create") {
+        void native.toolResult(event.item.call_id, event.item.output).catch(() => this.stop("connection"))
+      }
+    }, task => this.update({ task }), this.controller.signal)
     this.video = new VideoInputs(change => this.update(change), native?.screen ?? screen)
   }
 
@@ -208,12 +217,20 @@ export class RealtimeCall {
     try {
       // In native phones a WebView can be suspended while the user is
       // showing another app. Media and the socket stay together in the OS.
+      let ticket: Ticket | undefined
       await native.prepare(event => {
         if (signal.aborted) return
         if (event.type === "ended") return this.stop(event.error ?? "ended")
         if (event.type === "background") return this.video.disable("camera")
         if (event.type === "screenEnded") return this.video.disable("screen")
-        if (event.type === "live" && this.state.phase === "connecting") this.live()
+        if (event.type === "live" && ticket && this.state.phase === "connecting") {
+          const offer = event.toolsEnabled && this.functions?.offer({ tools: [], tool_choice: "auto" }, ticket)
+          this.update({ functionsEnabled: !!offer && !!offer.tools })
+          this.live()
+        }
+        if (event.type === "function" && this.state.phase === "live" && this.state.functionsEnabled) {
+          this.functions?.receive([{ ...event, type: "function_call", status: "completed" }])
+        }
         if (event.type !== "state" || this.state.phase !== "live") return
         this.update({
           caption: event.caption?.slice(-1200) ?? this.state.caption,
@@ -224,11 +241,11 @@ export class RealtimeCall {
       })
       if (signal.aborted) return
       this.timeout = window.setTimeout(() => this.stop("connection"), 25000)
-      const ticket = validateTicket(await issue(signal), model)
+      ticket = validateTicket(await issue(signal), model)
       if (!signal.aborted) await native.connect(ticket, model)
     } catch (error) {
       const msg = error instanceof Error ? error.message : ""
-      this.stop(msg === "permission" || msg === "access" || msg === "microphone" ? msg : "connection")
+      this.stop(msg === "instructions" || msg === "permission" || msg === "access" || msg === "microphone" ? msg : "connection")
     }
   }
 
