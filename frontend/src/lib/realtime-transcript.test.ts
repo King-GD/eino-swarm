@@ -52,3 +52,17 @@ it("prefers native input transcripts, replaces deltas on completion and bounds t
   expect(view.mock.lastCall![0].length).toBeLessThanOrEqual(32)
   expect(view.mock.lastCall![0].at(-1).text.length).toBeLessThanOrEqual(4096)
 })
+
+it("keeps pre-roll and newly captured audio within the configured WAV byte limit", () => {
+  const recognize = vi.fn(async (_wav: Blob, _signal: AbortSignal) => "ok")
+  const text = new LiveTranscript(vi.fn())
+  const block = new Uint8Array(4800)
+  const maxBytes = 44 + 2 * block.length
+  text.enable({ recognize, maxBytes, maxSeconds: 10 })
+  text.audio(block)
+  text.audio(block)
+  text.start("short")
+  text.audio(block)
+  text.end()
+  expect(recognize.mock.calls.map(([wav]) => wav.size)).toEqual([maxBytes, 44 + block.length])
+})

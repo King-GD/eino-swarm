@@ -12567,7 +12567,9 @@ Run `go test -race ./internal/{remote,provider,server,desktop} -run 'TestRealtim
 Verify the desktop view is a region within the composer stage without a dialog.
 Exercise the text toggle, speech recognition over bounded WAV segments, both
 speaker rows, typed input, hiding and restoring text, and cancellation of late
-recognition. Run `npx vitest run realtime speech-media` in the frontend.
+recognition. When pre-roll fills the configured upload limit, check the
+first WAV and the following segment separately, including their headers.
+Run `npx vitest run realtime speech-media` in the frontend.
 
 The desktop call test also supplies a preferred audio input through the speech
 snapshot, simulates digital silence and a busy device, and switches inputs

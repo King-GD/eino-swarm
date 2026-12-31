@@ -71,7 +71,10 @@ export class LiveTranscript {
     if (!this.active || !item) return
     this.turn = "user:" + item
     this.part = 0
-    if (this.recognition && !this.nativeInput) this.set({ id: this.turn, speaker: "user", text: "", status: "pending" })
+    if (!this.recognition || this.nativeInput) return
+    // A small upload limit can already be full when speech detection arrives.
+    if (this.blocks.length && this.blocks.length >= this.limit) this.flush()
+    else this.set({ id: this.turn, speaker: "user", text: "", status: "pending" })
   }
 
   audio(block: Uint8Array) {
