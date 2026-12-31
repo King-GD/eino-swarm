@@ -1,3 +1,4 @@
+import { PlaybackInput } from "./realtime-echo"
 import { expect, it, vi } from "vitest"
 import { PCMEncoder, Playback, decodePCM } from "./realtime-audio"
 
@@ -8,14 +9,14 @@ function signal(n: number, seed: number) {
   })
 }
 
-function duplex() {
+function duplex(speech?: (pcm: Int16Array) => number) {
   let at = 0
   const audio = {
     currentTime: 0,
     createBuffer: (_: number, n: number) => ({ duration: n / 24000, copyToChannel: vi.fn() }),
     createBufferSource: () => ({ connect: vi.fn(), disconnect: vi.fn(), start: (t: number) => { at = t }, stop: vi.fn() }),
   }
-  const playback = new Playback(audio as unknown as AudioContext, vi.fn(), true)
+  const playback = new Playback(audio as unknown as AudioContext, vi.fn(), new PlaybackInput(speech))
   const microphone: Float32Array[] = []
   const encoder = new PCMEncoder(24000, data => microphone.push(decodePCM(data)), playback)
   const reply = signal(24000, 12)
@@ -55,9 +56,8 @@ it("drops tentative sound on mute and supports manual interruption without gatin
   const user = signal(2400, 62)
   capture(user, .1)
   encoder.silence()
-  playback.allowVoiceInterrupt(false)
-  capture(user, .2)
-  capture(user, .3)
+  capture(new Float32Array(2400), .2)
+  capture(new Float32Array(2400), .3)
   expect(microphone).toHaveLength(3)
   expect(microphone.every(block => block.every(v => v === 0))).toBe(true)
   playback.interrupt("one")
@@ -73,4 +73,28 @@ it("does not count a click crossing a packet boundary as two speech packets", ()
   capture(new Float32Array(2400), .4)
   expect(microphone).toHaveLength(3)
   expect(microphone.every(block => block.every(v => v === 0))).toBe(true)
+})
+
+it("rejects sustained loud non-speech and accepts a much quieter voice without requiring a transcript", () => {
+  const detector = vi.fn(() => .05)
+  const { capture, microphone } = duplex(detector)
+  for (let i = 1; i <= 4; i++) capture(signal(2400, i + 20), i / 10)
+  expect(microphone).toHaveLength(4)
+  expect(microphone.every(block => block.every(v => v === 0))).toBe(true)
+  detector.mockReturnValue(.95)
+  const quiet = signal(2400, 70).map(x => x / 60)
+  capture(quiet, .5)
+  capture(quiet, .6)
+  expect(microphone).toHaveLength(6)
+  expect(microphone[4][0]).toBeCloseTo(quiet[0], 4)
+  expect(microphone[5][0]).toBeCloseTo(quiet[0], 4)
+})
+
+it("keeps recognized speaker echo out of the local speech history", () => {
+  const score = vi.fn((_pcm: Int16Array) => .99)
+  const { reply, capture, microphone } = duplex(score)
+  capture(reply.slice(0, 2400).map(x => x * .16), .175)
+  expect(score).toHaveBeenCalledOnce()
+  expect(score.mock.calls[0][0].every(x => x === 0)).toBe(true)
+  expect(microphone[0].every(x => x === 0)).toBe(true)
 })

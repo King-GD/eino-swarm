@@ -29,6 +29,7 @@ function setup(preferredMic = "expired") {
 it("asks before inspecting masked microphones and blocks an obsolete choice until reselected", async () => {
   const { button, access, issue, stop, getUserMedia } = setup()
   const show = await access()
+  expect(screen.queryByRole("switch", { name: "语音打断" })).toBeNull()
   expect(screen.queryByText("已选设备")).toBeNull()
   expect(button("开始通话")).toBeDisabled()
   expect(getUserMedia).not.toHaveBeenCalled()

@@ -1,4 +1,4 @@
-import { PlaybackInput } from "./realtime-echo"
+import type { PlaybackInput } from "./realtime-echo"
 
 /** PCM16LE, mono, 24 kHz. Preserve fractional sample boundaries across render
  * quanta, including the common iOS 44.1 kHz clock. Send 100 ms per packet. */
@@ -57,24 +57,17 @@ export function audioLevel(samples: Float32Array) {
 }
 
 export class Playback {
-  private input?: PlaybackInput
   private until = 0
   private active = new Set<AudioBufferSourceNode>()
   private cancelled = new Set<string>()
   private meter?: AnalyserNode
   private samples = new Float32Array(1024)
-  constructor(private readonly context: AudioContext, private readonly playing: (active: boolean) => void, voiceInterrupt?: boolean) {
-    if (voiceInterrupt !== undefined) this.allowVoiceInterrupt(voiceInterrupt)
+  constructor(private readonly context: AudioContext, private readonly playing: (active: boolean) => void, private readonly input?: PlaybackInput) {
     if (context.createAnalyser) {
       this.meter = context.createAnalyser()
       this.meter.fftSize = this.samples.length
       this.meter.connect(context.destination)
     }
-  }
-
-  allowVoiceInterrupt(enabled: boolean) {
-    this.input ??= new PlaybackInput()
-    this.input.allow(enabled)
   }
 
   resetInput() { this.input?.resetInput() }
