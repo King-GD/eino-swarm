@@ -169,7 +169,7 @@ func TestWindowsDesktopUpgradeText(t *testing.T) {
 			t.Fatal(locale)
 		}
 		seen := map[string]bool{}
-		for _, phase := range []restartPhase{waitingExit, stoppingOld, needPermission, needCheckpoint} {
+		for _, phase := range []restartPhase{waitingExit, stoppingOld, needPermission, needCheckpoint, consentCancelled, consentUnavailable} {
 			d.phase.Store(int32(phase))
 			s := d.status(restartBudget)
 			if s == "" || seen[s] || strings.Contains(s, "restart Windows") {

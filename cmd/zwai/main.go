@@ -52,6 +52,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		err = runWeb(args[1:])
 	case "tui":
 		err = runTUI(args[1:])
+	case "_windows-stop-engine":
+		return runWindowsStopHelper(args[1:])
 	case "engine":
 		err = runEngine(args[1:])
 	case "host-supervise":

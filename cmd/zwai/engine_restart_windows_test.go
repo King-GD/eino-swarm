@@ -15,6 +15,10 @@ import (
 // Restrict only the private child. Keep the parent's original process handle
 // for cleanup, even when the test denies subsequent opens.
 func restrictHolder(pid int, rights string) error {
+	return limitHolderAccess(pid, rights, "")
+}
+
+func limitHolderAccess(pid int, rights, extra string) error {
 	h, err := windows.OpenProcess(windows.WRITE_DAC, false, uint32(pid))
 	if err != nil {
 		return err
@@ -24,7 +28,7 @@ func restrictHolder(pid int, rights string) error {
 	if err != nil {
 		return err
 	}
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;;" + rights + ";;;" + user.User.Sid.String() + ")")
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;;" + rights + ";;;" + user.User.Sid.String() + ")" + extra)
 	if err != nil {
 		return err
 	}

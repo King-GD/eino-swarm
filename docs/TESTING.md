@@ -12167,6 +12167,21 @@ between enumeration and copy.
 
 ### Windows lease replacement
 
+Run `TestWindowsInteractiveStopConsent` with `ZWAI_TEST_WINDOWS_UAC=1`
+on a fresh interactive Windows CI desktop with a filtered administrator
+token and normal secure-desktop UAC. Decline once, then approve. Verify
+the old engine still serves before approval, a different ready engine
+holds the lease and neither the launcher nor successor is elevated.
+`TestWindowsStopHelper` covers refusal and the commit/abort handshake
+without requiring interactive prompts. Run the private ACL cases with
+debug privilege disabled. Only in the isolated Windows CI service session,
+set `ZWAI_TEST_WINDOWS_STOP_SERVICE=1` for the already-elevated helper's
+wrong-handle, changed-lease and previously confirmed checkpoint cases.
+For an actual in-place update
+retain the installed executable's hard link, replace the image while a
+desktop presence holds the old engine, and check the new desktop. Running
+two copies without replacing a mapped image misses the NTFS deleted path.
+
 Run the Windows tests below in an isolated guest. Set
 `ZWAI_TEST_WINDOWS_RESTART_DIALOG=1` only for the native dialog test.
 `TestWindowsDesktopUpgradeDialog` stalls a private engine after checkpoint,

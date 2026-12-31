@@ -49,6 +49,9 @@ func TestDesktopURLCarriesTheWindowPIDForUpdateRestart(t *testing.T) {
 // harness, which would run the suite again. An "engine" argument means the
 // spawn is probing a child that is not the app.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "_windows-stop-engine" {
+		os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	if runLinuxArchiveUpdateFixture() {
 		return
 	}
