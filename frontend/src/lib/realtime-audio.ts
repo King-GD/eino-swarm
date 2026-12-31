@@ -1,0 +1,143 @@
+/** PCM16LE, mono, 24 kHz. Preserve fractional sample boundaries across render
+ * quanta, including the common iOS 44.1 kHz clock. Send 100 ms per packet. */
+export class PCMEncoder {
+  private phase = 0
+  private sum = 0
+  private offset = 0
+  private pcm = new DataView(new ArrayBuffer(4800))
+  constructor(private readonly rate: number, private readonly emit: (base64: string) => void) {
+    if (!Number.isSafeInteger(rate) || rate < 8000 || rate > 384000) throw new Error("sample_rate")
+  }
+  push(input: Float32Array, muted = false) {
+    for (const sample of input) {
+      let left = 24000
+      while (left > 0) {
+        const span = Math.min(this.rate - this.phase, left)
+        if (!muted) this.sum += sample * span
+        this.phase += span
+        left -= span
+        if (this.phase !== this.rate) continue
+        const value = muted ? 0 : Math.max(-32768, Math.min(32767, Math.round(this.sum * 32768 / this.rate)))
+        this.pcm.setInt16(this.offset, value, true)
+        this.phase = this.sum = 0
+        this.offset += 2
+        if (this.offset === this.pcm.byteLength) {
+          this.emit(btoa(String.fromCharCode(...new Uint8Array(this.pcm.buffer))))
+          this.offset = 0
+        }
+      }
+    }
+  }
+  silence() {
+    this.sum = 0
+    new Uint8Array(this.pcm.buffer).fill(0)
+  }
+}
+
+export function decodePCM(value: string) {
+  if (typeof value !== "string" || !value || value.length > 640000) throw new Error("pcm_size")
+  const raw = atob(value)
+  if (!raw.length || raw.length % 2) throw new Error("pcm_format")
+  const samples = new Float32Array(raw.length / 2)
+  for (let i = 0; i < raw.length; i += 2) {
+    samples[i / 2] = ((raw.charCodeAt(i) | raw.charCodeAt(i + 1) << 8) << 16 >> 16) / 32768
+  }
+  return samples
+}
+
+export class Playback {
+  private until = 0
+  private active = new Set<AudioBufferSourceNode>()
+  private cancelled = new Set<string>()
+  constructor(private readonly context: AudioContext, private readonly playing: (active: boolean) => void) {}
+
+  push(id: string, data: string) {
+    if (this.cancelled.has(id)) return
+    const samples = decodePCM(data)
+    const ctx = this.context
+    if (this.until - ctx.currentTime > 6 || this.active.size >= 256) throw new Error("playback_backlog")
+    const buffer = ctx.createBuffer(1, samples.length, 24000)
+    buffer.copyToChannel(samples, 0)
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(ctx.destination)
+    const at = Math.max(ctx.currentTime + 0.04, this.until)
+    this.until = at + buffer.duration
+    source.onended = () => {
+      source.disconnect()
+      this.active.delete(source)
+      if (!this.active.size) this.playing(false)
+    }
+    this.active.add(source)
+    source.start(at)
+    this.playing(true)
+  }
+
+  interrupt(id?: string) {
+    if (id) {
+      this.cancelled.add(id)
+      if (this.cancelled.size > 64) this.cancelled.delete(this.cancelled.values().next().value!)
+    }
+    this.until = 0
+    for (const node of this.active) {
+      node.onended = null
+      try { node.stop() } catch { /* already played */ }
+      node.disconnect()
+    }
+    this.active.clear()
+    this.playing(false)
+  }
+}
+
+// No remote code or network request. Batch render quanta off the UI thread.
+const processor = [
+  "class DuplexInput extends AudioWorkletProcessor {",
+  "  constructor() { super(); this.chunk = new Float32Array(1024); this.at = 0 }",
+  "  process(inputs) {",
+  "    const samples = inputs[0]?.[0]",
+  "    if (samples) for (const value of samples) {",
+  "      this.chunk[this.at++] = value",
+  "      if (this.at === this.chunk.length) { this.port.postMessage(this.chunk); this.at = 0 }",
+  "    }",
+  "    return true",
+  "  }",
+  "}",
+  "registerProcessor('duplex-input', DuplexInput)",
+].join("\n")
+
+export async function connectMic(context: AudioContext, stream: MediaStream, onChunk: (data: Float32Array) => void, signal: AbortSignal) {
+  const source = context.createMediaStreamSource(stream)
+  const sink = context.createGain()
+  sink.gain.value = 0
+  let capture: AudioWorkletNode | ScriptProcessorNode
+  async function worklet() {
+    const url = URL.createObjectURL(new Blob([processor], { type: "text/javascript" }))
+    try {
+      await context.audioWorklet.addModule(url)
+      const node = new AudioWorkletNode(context, "duplex-input")
+      node.port.onmessage = ({ data }) => { if (!signal.aborted) onChunk(data) }
+      return node
+    } finally { URL.revokeObjectURL(url) }
+  }
+  try {
+    capture = await worklet()
+  } catch (err) {
+    if (signal.aborted || !context.createScriptProcessor) throw err
+    // Some embedded WebViews still lack AudioWorklet or disallow blob modules.
+    const node = context.createScriptProcessor(2048, 1, 1)
+    node.onaudioprocess = event => { if (!signal.aborted) onChunk(event.inputBuffer.getChannelData(0)) }
+    capture = node
+  }
+  const release = () => {
+    source.disconnect()
+    capture.disconnect()
+    sink.disconnect()
+    if ("port" in capture) capture.port.close()
+    else capture.onaudioprocess = null
+  }
+  if (signal.aborted) return release()
+  signal.addEventListener("abort", release, { once: true })
+  source.connect(capture)
+  capture.connect(sink)
+  sink.connect(context.destination)
+}

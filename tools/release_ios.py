@@ -333,17 +333,19 @@ class IOSRelease:
 
         app_profile = profile('com.lubyruffy.zwai')
         share_profile = profile('com.lubyruffy.zwai.share')
-        if not app_profile or not share_profile or app_profile == share_profile:
-            raise ValueError('Provide separate distribution profiles for com.lubyruffy.zwai and '
-                             'com.lubyruffy.zwai.share in exportOptions.plist')
-        return options, settings, app_profile, share_profile
+        broadcast_profile = profile('com.lubyruffy.zwai.broadcast')
+        selected = (app_profile, share_profile, broadcast_profile)
+        if not all(selected) or len(set(selected)) != len(selected):
+            raise ValueError('Provide separate distribution profiles for com.lubyruffy.zwai, '
+                             'com.lubyruffy.zwai.share and com.lubyruffy.zwai.broadcast in exportOptions.plist')
+        return options, settings, *selected
 
     def build_ipa(self):
         output = home() / 'ios-signing' / f'zwai-{self.version}-{self.number}-{self.source_sha[:7]}'
         archive, exported = Path(str(output) + '.xcarchive'), Path(str(output) + '-export')
         if archive.exists() or exported.exists():
             raise ValueError('Existing archive/export needs verified recovery metadata; refusing rebuild/overwrite')
-        options, settings, app_profile, share_profile = self.export_settings()
+        options, settings, app_profile, share_profile, broadcast_profile = self.export_settings()
         run(['make', 'mobile-sync'], cwd=self.root)
         args = ['xcodebuild', '-project', 'mobile/ios/App/App.xcodeproj', '-scheme', 'App',
                 '-configuration', 'Release', '-destination', 'generic/platform=iOS',
@@ -351,6 +353,7 @@ class IOSRelease:
                 f'CURRENT_PROJECT_VERSION={self.number}', 'CODE_SIGN_STYLE=Manual',
                 f'DEVELOPMENT_TEAM={settings["teamID"]}',
                 f'ZWAI_APP_PROFILE={app_profile}', f'ZWAI_SHARE_PROFILE={share_profile}',
+                f'ZWAI_BROADCAST_PROFILE={broadcast_profile}',
                 f'CODE_SIGN_IDENTITY={settings["signingCertificate"]}']
         keychain = self.config.get('keychain')
         if keychain:

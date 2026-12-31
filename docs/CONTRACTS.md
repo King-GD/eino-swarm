@@ -4,6 +4,12 @@ Only current behavior is listed here. See [FEATURES.md](FEATURES.md) for user en
 
 The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol checks and the remaining implementation obligations for each contract.
 
+## C-067 Live calls require a current device grant and explicit media choices
+
+- `F-183` 使用本机登录凭据协商角色版本 4。来源、可用角色和端点必须同时匹配。固定角色只用已启用的别名。可编辑来源只列已授权的实时模型。切换账号、失去权限或来源改变后丢弃旧凭据和迟到的回调。签发、建连、运行中撤权由网关独立校验。
+- 只在用户开始通话后申请麦克风，摄像头和屏幕单独启动。本次系统选择只对当前通话有效。禁止在 URL、日志、历史或配对消息中传递音视频和密钥。通话内存中可显示预览和字幕。收到打断时立即停止旧播放并忽略对应的迟到音频。挂断、失权和原生会话销毁都清理采集、播放、连接与授权。
+- 实现 `frontend/src/lib/realtime-call.ts`、`mobile/src/lib/realtime-native.ts`、`internal/provider/realtime.go`。`models/account/LiveCall.tla` 验证一次签发、一次延迟授权和一次打断的交错。故障开关可重现换账号后的凭据复用、无确认采集、迟到授权、未释放采集和未打断播放。真实的 OS 回调和样本队列由实现测试验证。回归见 `internal/server/realtime_test.go`、`frontend/src/lib/realtime-media.test.ts` 和 `mobile/src/lib/realtime-native.test.ts`。
+
 ## C-066 Export and publication require a reviewed snapshot
 
 - `F-423` 只允许选取同一对话已保存的用户消息和主助手答复。预览和提交都读取同一套投影。选择项按位置严格递增，内容变化后必须重新选择。不同消息身份即使文字相同也不能合并。

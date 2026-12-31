@@ -4,4 +4,8 @@
     <string name="title_activity_main">zwai</string>
     <string name="package_name">com.lubyruffy.zwai</string>
     <string name="custom_url_scheme">com.lubyruffy.zwai</string>
+    <string name="share_channel">Live calls</string>
+    <string name="sharing_screen">Sharing your screen with zwai</string>
+    <string name="sharing_detail">Your call continues while sharing. Tap to return.</string>
+    <string name="end_call">End call</string>
 </resources>

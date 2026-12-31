@@ -133,6 +133,8 @@ func New(opts Options) (*Server, error) {
 		api.POST("/audio/transcriptions", s.transcribeAudio)
 		api.POST("/audio/speech", s.synthesizeAudio)
 		api.POST("/audio/models", s.discoverAudioModels)
+		api.GET("/realtime/models", s.realtimeModels)
+		api.POST("/realtime/client_secrets", s.realtimeSecret)
 		api.POST("/backup", s.postBackup)
 		api.GET("/backup/progress", s.getBackupProgress)
 		api.POST("/backup/preview", s.postBackupPreview)

@@ -1,7 +1,8 @@
+import { discoverRealtime, type PhoneModel } from "./gateway-realtime"
 import { discoverGatewayImageModels, type GatewayImageModels } from "./gateway-image-models"
 import { discoverGatewayVoiceModels, type GatewayVoiceModels, type GatewayAudioParameters } from "./gateway-speech"
 import { parseCapabilities, type ClientCapabilities } from "../../../frontend/src/lib/capabilities"
-import { publishGatewayCapabilities, knownGatewayVoiceModels, knownGatewayAudioParameters, knownGatewayImageModels } from "./gateway-capabilities"
+import { publishGatewayCapabilities, knownGatewayVoiceModels, knownGatewayAudioParameters, knownGatewayImageModels, realtimeCatalog } from "./gateway-capabilities"
 import { Browser } from "@capacitor/browser"
 import { AppLauncher } from "@capacitor/app-launcher"
 import { Capacitor } from "@capacitor/core"
@@ -50,6 +51,7 @@ export type GatewayBootstrap = {
   voice_parameters?: GatewayAudioParameters
   voice_models?: GatewayVoiceModels
   image_models?: GatewayImageModels
+  realtime_models?: PhoneModel[]
   ocr_models?: GatewayImageModels
   capabilities_url?: string
   capabilities?: ClientCapabilities
@@ -148,10 +150,10 @@ export function loadGatewayPending(): GatewayPending | null {
 
 export function clearGatewayPending() { localStorage.removeItem(PENDING_KEY) }
 
-async function request<T>(origin: string, path: string, fetcher: typeof fetch, token = "", body?: unknown, signal?: AbortSignal, absoluteURL?: string): Promise<{ data: T; meta?: { total?: number } }> {
+async function request<T>(origin: string, path: string, fetcher: typeof fetch, token = "", body?: unknown, signal?: AbortSignal, absoluteURL?: string, roles?: "3" | "4"): Promise<{ data: T; meta?: { total?: number } }> {
   const headers: Record<string, string> = { "Content-Type": "application/json" }
   if (token) headers.Authorization = "Bearer " + token
-  if (path === "/bootstrap") headers["X-AIGateway-Model-Roles"] = "3"
+  if (roles || path === "/bootstrap") headers["X-AIGateway-Model-Roles"] = roles ?? "4"
   const controller = new AbortController()
   const aborted = () => controller.abort()
   signal?.addEventListener("abort", aborted, { once: true })
@@ -287,19 +289,34 @@ export async function refreshGatewaySession(session: GatewaySession, fetcher: ty
   bootstrap.capability_status = "unavailable"
   delete bootstrap.capabilities
   delete bootstrap.image_models
+  delete bootstrap.realtime_models
   delete bootstrap.ocr_models
   try {
     const url = bootstrap.capabilities_url && new URL(bootstrap.capabilities_url)
     if (url && url.origin === session.origin && !url.username && !url.password && !url.search && !url.hash) {
-      const { data } = await request<unknown>(session.origin, "", fetcher, session.token, undefined, signal, url.href)
+      const { data } = await request<unknown>(session.origin, "", fetcher, session.token, undefined, signal, url.href, "4")
       bootstrap.capabilities = parseCapabilities(data)
-      if (bootstrap.capabilities) bootstrap.capability_status = "ready"
+      const caps = bootstrap.capabilities
+      if (caps?.model_roles_version === 3 && [caps.sources.preset, caps.sources.gateway].some(s => s?.capabilities.image?.available || s?.capabilities.translation?.available)) {
+        const { data: legacy } = await request<GatewayBootstrap>(session.origin, "/bootstrap", fetcher, session.token, undefined, signal, undefined, "3")
+        validateBootstrap(session.origin, legacy, current)
+        const sameSource = (a?: GatewayModelSourceDescriptor, b?: GatewayModelSourceDescriptor) =>
+          a?.source_id === b?.source_id && a?.api_access_enabled === b?.api_access_enabled &&
+          a?.configurable === b?.configurable && a?.api_base_url === b?.api_base_url && a?.catalog_url === b?.catalog_url
+        if (legacy.capabilities_url !== bootstrap.capabilities_url || legacy.models.client_catalog_url !== bootstrap.models.client_catalog_url ||
+          !sameSource(legacy.models, bootstrap.models) || !sameSource(legacy.gateway_models, bootstrap.gateway_models)) throw new GatewayError(0, "invalid_gateway_response")
+        bootstrap.models = legacy.models
+        bootstrap.gateway_models = legacy.gateway_models
+      }
+      if (caps) bootstrap.capability_status = "ready"
     }
   } catch (error) {
     if (signal?.aborted || error instanceof GatewayError && (error.status === 401 || error.status === 403)) throw error
+    delete bootstrap.capabilities
     // Discovery failure closes gateway features without discarding account PCs.
   }
   bootstrap.image_models = knownGatewayImageModels(current)
+  bootstrap.realtime_models = realtimeCatalog(current)
   bootstrap.voice_models = knownGatewayVoiceModels(current)
   bootstrap.voice_parameters = knownGatewayAudioParameters(current)
   publishGatewayCapabilities(current, bootstrap)
@@ -324,13 +341,14 @@ export async function refreshGatewayFunctionalModels(session: GatewaySession, bo
     if (target.origin !== session.origin || target.username || target.password || target.search || target.hash) throw new GatewayError(0, "invalid_gateway_response")
     return (await request<unknown>(session.origin, "", fetcher, session.token, undefined, signal, target.href)).data
   }
-  const [voice_models, image_models, ocr_models] = await Promise.all([
+  const [voice_models, image_models, ocr_models, realtime_models] = await Promise.all([
     discoverGatewayVoiceModels(bootstrap, readCatalog, voice_parameters),
     discoverGatewayImageModels(bootstrap, readCatalog),
     discoverGatewayImageModels(bootstrap, readCatalog, "ocr"),
+    discoverRealtime(bootstrap, readCatalog),
   ])
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError")
-  return { ...bootstrap, voice_models, voice_parameters, image_models, ocr_models }
+  return { ...bootstrap, voice_models, voice_parameters, image_models, ocr_models, realtime_models }
 }
 
 function validateBootstrap(origin: string, bootstrap: GatewayBootstrap, session: GatewaySession) {
@@ -345,7 +363,7 @@ function validateBootstrap(origin: string, bootstrap: GatewayBootstrap, session:
   const models = bootstrap.models
   if (typeof models.api_access_enabled !== "boolean" || (models.configurable !== undefined && typeof models.configurable !== "boolean")) invalid()
   if (models.client_catalog_url !== undefined && models.client_catalog_url !== origin + "/client/models/v1/preset/models") invalid()
-  const roleIDs = new Set(["conversation", "title", "compact", "translation", "naming", "embedding", "ocr", "decisions", "transcription", "speech", "image"])
+  const roleIDs = new Set(["conversation", "title", "compact", "translation", "naming", "embedding", "ocr", "decisions", "transcription", "speech", "image", "realtime"])
   if (models.roles !== undefined) {
     if (!Array.isArray(models.roles) || models.roles.length > roleIDs.size) invalid()
     const seen = new Set<string>()

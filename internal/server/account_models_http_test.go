@@ -79,7 +79,7 @@ func startAccountHarness(t *testing.T, signedIn, local bool, opts app.Options) *
 				roles[role] = provider.RoleCapability{Supported: true, Available: true, Configurable: ah.profile == nil, Endpoints: provider.ImplementedEndpoints(role)}
 			}
 			source := &provider.SourceCapabilities{Authorized: true, Available: true, Configurable: ah.profile == nil, Capabilities: roles}
-			_ = json.NewEncoder(w).Encode(map[string]any{"data": provider.ClientCapabilities{Version: 1, ModelRolesVersion: 3, Sources: map[string]*provider.SourceCapabilities{"preset": source, "gateway": source}}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": provider.ClientCapabilities{Version: 1, ModelRolesVersion: 4, Sources: map[string]*provider.SourceCapabilities{"preset": source, "gateway": source}}})
 		case "/client/desktop/v1/models":
 			ah.catalogHits.Add(1)
 			_, _ = io.WriteString(w, ah.catalog.Load().(string))

@@ -2,6 +2,9 @@
 
 The desktop and web apps use the FOFA One name and artwork. The command-line executable is `zwai`.
 
+[Live calls](docs/USAGE.md#live-calls) let you speak with an authorized model
+and optionally show your camera and screen from the desktop or phone.
+
 A desktop co-working app for a **swarm of agents**: you describe a task, a manager
 agent plans it, spawns sub-agents in parallel, steers them mid-flight, and reports
 back — while you watch every agent, every tool call and every file it produced.

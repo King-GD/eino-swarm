@@ -4,6 +4,9 @@ const config: CapacitorConfig = {
   appId: "com.lubyruffy.zwai",
   appName: "zwai",
   webDir: "dist",
+  // Bridge debug logging includes plugin parameters (one-use call tickets,
+  // camera and screen frames). Keep those out of native logs in all builds.
+  loggingBehavior: "none",
   // Account mode uses the configurable default Gateway; anonymous QR offers
   // carry their Hub URL. Cleartext keeps independent LAN hubs usable.
   android: {

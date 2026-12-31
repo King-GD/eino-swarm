@@ -77,7 +77,7 @@ func newAccountGateway(t *testing.T) *accountGateway {
 					capabilities[role] = provider.RoleCapability{Supported: true, Available: true, Configurable: true, Endpoints: provider.ImplementedEndpoints(role)}
 				}
 				source := &provider.SourceCapabilities{Authorized: true, Available: true, Configurable: true, Capabilities: capabilities}
-				_ = json.NewEncoder(w).Encode(map[string]any{"data": provider.ClientCapabilities{Version: 1, ModelRolesVersion: 3, Sources: map[string]*provider.SourceCapabilities{"preset": source, "gateway": source}}})
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": provider.ClientCapabilities{Version: 1, ModelRolesVersion: 4, Sources: map[string]*provider.SourceCapabilities{"preset": source, "gateway": source}}})
 				return
 			}
 			http.NotFound(w, r)
@@ -113,7 +113,7 @@ func TestAccountBootstrapRequestsExpandedRolesWithoutChangingCatalogRequests(t *
 	g := newAccountGateway(t)
 	var bootstraps, catalogs atomic.Int32
 	g.bootstrap = func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-AIGateway-Model-Roles") != "3" {
+		if r.Header.Get("X-AIGateway-Model-Roles") != "4" {
 			t.Error("bootstrap did not negotiate the expanded role set")
 		}
 		bootstraps.Add(1)

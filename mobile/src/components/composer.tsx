@@ -28,6 +28,7 @@ import type { ModelChoice } from "@/lib/rpc"
 import { ComposerAddMenu, ComposerSlashMenu } from "./composer-menu"
 import { DeliveryMenu } from "./delivery-menu"
 import { ModelPicker, ThinkingPicker, thinkingLabel } from "./model-picker"
+import { PhoneRealtime } from "./phone-realtime"
 import { SpeechCapture, type SpeechCapturePhase } from "./speech-capture"
 import { insertSpeechText } from "../../../frontend/src/lib/speech-text"
 
@@ -624,6 +625,7 @@ export function Composer({
         ) : null}
         {expanded && !groupActions ? <span className="flex-1" aria-hidden /> : null}
         <div className={groupActions ? "ms-auto flex shrink-0 items-end" : "contents"}>
+          <PhoneRealtime disabled={Boolean(disabled || pending || speechBusy)} onOpen={() => { setAddOpen(false); activeEditor.current?.blur() }} />
           <SpeechCapture disabled={disabled || pending} providerId={pick.providerId}
             onPhaseChange={setSpeechPhase}
             onStart={() => {

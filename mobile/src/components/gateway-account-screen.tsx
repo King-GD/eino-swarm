@@ -1,3 +1,4 @@
+import { PhoneRealtime } from "./phone-realtime"
 import { PhoneSettingsButton } from "./phone-settings"
 import { useEffect, useRef, useState } from "react"
 import { X } from "lucide-react"
@@ -86,6 +87,7 @@ export function GatewayAccountScreen({ account, providers, modelBusy, modelError
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("pcWait.hint")}</p>
             {account.hosts.length > 0 ? <p role="status" className="mt-2 text-sm text-muted-foreground">{t(account.hosts.some(host => host.online && host.enabled) ? "pcWait.connect" : "pcWait.offline")}</p> : null}
           </section> : null}
+          {pcRequired && !onClose ? <PhoneRealtime showLabel /> : null}
           <section className="flex flex-col gap-2">
             <h2 className="text-sm font-semibold">{t("account.pcs")}</h2>
             {!account.hosts.length ? <p className="text-sm text-muted-foreground">{t("account.empty")}</p> : <AccountPcList hosts={account.hosts} onConnect={onConnect} />}

@@ -3,6 +3,28 @@
 See the [phone component guide](../docs/COMPONENTS.md#mobile) for imports,
 examples and Android Back handling.
 
+## Live calls
+
+Tap **Live call** in the composer or on the computer waiting page. Choose an authorized model if offered and
+tap **Start call**. The phone uses its own Gateway login even when paired with
+a PC. The audio stream and video frames go directly to the selected Gateway.
+The PC receives no phone audio, picture or temporary key. Live calls do not
+modify the current chat or change the device's direct-chat setting.
+
+Speak over an answer to interrupt. You can mute, switch cameras, minimize or
+end a call. Turn on **Share screen** and confirm the system selection to show
+an app or your screen. On older iOS versions select the app's broadcast
+extension in the system sheet. Hide private content first. With both camera
+and sharing enabled, the visible app sends the two views together about once
+a second. While showing another app, the native service streams the shared
+screen and audio. The system may suspend the camera. Stop sharing with the
+system control or return to the call and tap **Stop sharing**. Leaving the
+app without an active screen share ends the native call. **End call** closes
+the connection and releases all capture. The Android sharing notification
+also provides an end action.
+
+## Dictation
+
 Automatic voice capture converts MP4/AAC, WebM/Opus and Ogg recordings to
 16 kHz mono PCM WAV before recognition. Newer iPhones may record WebM; those
 recordings use the same conversion instead of uploading an unsupported container.
@@ -1316,13 +1338,11 @@ rejects work mutations with `code: restoring`; a rejected Run now never marks
 the thread running. Stop and saved-history reads remain available. Internal
 `engine_restore` events advance replay cursors without rendering diagnostic JSON.
 
-Gateway bootstrap 请求带 `X-AIGateway-Model-Roles: 2`，声明支持十一角色列表；原有九角色响应仍兼容，模型配置权限继续由网关策略决定。
-
 Gateway discovery uses bootstrap `capabilities_url` (same origin, private device
-Bearer), capability schema 1 and `X-AIGateway-Model-Roles: 3`. Preset and native
+Bearer), capability schema 1 and `X-AIGateway-Model-Roles: 4`. A v3 manifest keeps older features and disables live calls. Preset and native
 Gateway sources have separate grants. Features need an available supported role
 and an implemented endpoint; model selectors additionally need role
 `configurable`. Legacy bootstrap booleans cannot authorize a missing manifest.
-Title, compact and translation are Chat roles; OCR gates image input. The image
-generation role is parsed but has no phone adapter. Paired capability refresh
+Title, compact and translation are Chat roles; OCR gates image input. The image and
+realtime roles have separate adapters. Paired capability refresh
 runs without blocking Stop; the desktop projects no endpoint or credential.

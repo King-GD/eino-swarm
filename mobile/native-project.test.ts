@@ -12,6 +12,25 @@ function read(rel: string): string {
 }
 
 describe("native phone apps", () => {
+  it("ships both realtime bridges with explicit background screen sharing", () => {
+    expect(read("capacitor.config.ts")).toContain('loggingBehavior: "none"')
+    const android = "android/app/src/main/"
+    const manifest = read(android + "AndroidManifest.xml")
+    expect(manifest).toMatch(/RealtimeShareService"[^>]*android:exported="false"[^>]*android:foregroundServiceType="mediaProjection\|microphone"/)
+    for (const permission of ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION", "FOREGROUND_SERVICE_MICROPHONE"]) {
+      expect(manifest).toContain('android.permission.' + permission + '"')
+    }
+    expect(read(android + "java/com/lubyruffy/zwai/MainActivity.java")).toContain("registerPlugin(RealtimePlugin.class)")
+    const app = "ios/App/App/"
+    const info = read(app + "Info.plist")
+    expect(info).toMatch(/UIBackgroundModes<\/key>\s*<array>\s*<string>audio<\/string>/)
+    for (const usage of ["Camera", "Microphone"]) {
+      expect(info).toMatch(new RegExp("NS" + usage + "UsageDescription</key>\\s*<string>[^<]*live calls"))
+    }
+    expect(read(app + "BridgeViewController.swift")).toContain("registerPluginInstance(realtimePlugin)")
+    expect(read("ios/App/App.xcodeproj/project.pbxproj")).toContain("RealtimePlugin.swift in Sources")
+  })
+
   it("ships an iOS app that asks for the camera to scan a pairing QR", () => {
     const plistPath = path.join(root, "ios/App/App/Info.plist")
     expect(existsSync(plistPath), "ios project missing — cap add ios").toBe(true)

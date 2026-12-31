@@ -110,6 +110,20 @@ class QualityScopeTests(unittest.TestCase):
             self.assertEqual(len(groups.split(", ")), len(set(groups.split(", "))), contract)
         self.assertEqual({name for _, groups in rows for name in groups.split(", ")}, set(MODELS))
 
+    def test_realtime_authority_and_native_capture_have_live_coverage(self):
+        cases = {c.name for c in CASES if c.model == "live-call"}
+        self.assertIn("live-call-current", cases)
+        self.assertIn("live-call-late-grant", cases)
+        self.assertIn("live-call-barge", cases)
+        for path in ("internal/provider/realtime.go", "internal/server/realtime.go",
+                     "internal/remote/account_models.go", "internal/desktop/realtime_screen_darwin.m",
+                     "frontend/src/lib/realtime-audio.ts", "frontend/src/components/app/realtime-panel.tsx",
+                     "mobile/src/lib/gateway-realtime.ts", "mobile/src/lib/realtime-native.ts",
+                     "mobile/android/app/src/main/java/com/lubyruffy/zwai/RealtimeAudio.java",
+                     "mobile/ios/App/App/RealtimePlugin.swift", "mobile/ios/App/BroadcastExtension/SampleHandler.swift"):
+            selected = scope({path})
+            self.assertLessEqual(cases, set(selected["model_cases"].split()), path)
+
     def test_conversation_publication_checks_consent_and_the_browser_flow(self):
         cases = {c.name for c in CASES if c.model == "conversation-share"}
         self.assertIn("conversation-share-current", cases)

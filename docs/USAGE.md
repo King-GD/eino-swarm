@@ -5,6 +5,26 @@ worked example. Keys and defaults are in [CONFIG](CONFIG.md), commands in
 [CLI](CLI.md), the phone app in [mobile/README](../mobile/README.md), and
 behavior boundaries in [FEATURES](FEATURES.md) and [CONTRACTS](CONTRACTS.md).
 
+## Live calls
+
+Choose **Live call** beside the composer. Select an available source or model
+if offered. Press **Start call**, then allow microphone access. Speak naturally
+while the model responds. To stop the current answer, speak over it or press
+**Interrupt**. **Mute** keeps playback on.
+
+**Camera** and **Share screen** start separately. After you select a display
+or window, the model receives a sampled image about once a second. When both
+are on, the preview shows the screen on the left and the camera on the right.
+Hide private information before sharing. Use the same controls to stop each
+source, or **End call** to release both and the microphone. **Minimize** keeps
+the call running. The floating control reopens or ends it.
+
+Calls have their own context. They do not send your chat history, run tools or
+save captions in the thread. If the button is absent, check that this signed-in
+device has an available live model. If video access is denied, voice remains
+available. Screen sharing needs the system picker on supported Macs or display
+capture support in the browser. For mobile, see the [phone guide](../mobile/README.md#live-calls).
+
 ## Optional AI features
 
 Open **Settings → Models → Optional AI features**. Each feature has its own

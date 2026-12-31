@@ -12515,3 +12515,9 @@ input refusals admit one lossless text-System compatibility retry. Authorization
 server/unknown errors, cancellation, non-text System messages and repeated
 refusal cannot expand that budget. Engine model-JSON, midturn-output recovery and
 restart-inbox tests retain their original independent-role/roster assertions.
+
+## Live calls (F-183 / C-067)
+
+Run `go test -race ./internal/{remote,provider,server,desktop} -run 'TestRealtime|TestDiscoveryFailure'` and `python3 -B tools/model_check.py --fetch live-call-current live-call-scope live-call-late-grant live-call-consent live-call-retain live-call-barge live-call-reach-both live-call-reach-ended`. Verify denial after a source change, the legacy projection and refusal of stale captures. Run `npx vitest run realtime` and `npm run e2e -- realtime.spec.ts` in frontend and mobile against the offline fixture. The browser tests exercise simultaneous capture and playback, video composition, interruption, mute, minimization and teardown with synthetic media.
+
+On isolated native test targets, verify a fresh microphone decision, declined camera, OS display selection, switching cameras, both inputs at once and cancellation of a pending system prompt. Confirm the platform status indicator disappears on stop. On phones, check an app switch with sharing on and off, interruption during audio output, the Android notification end action, Back, and the iOS broadcast picker. Build both the app and its extension. Native builds and mocks alone do not establish physical microphone quality, echo cancellation or system capture behavior. Keep evidence free of private media and credentials.

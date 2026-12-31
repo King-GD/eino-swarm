@@ -410,7 +410,7 @@ func (a *AccountModels) fetch(ctx context.Context, id accountIdentity) (outcome 
 		s.State, s.Reason = state, reason
 		return accountOutcome{state: s, transient: transient}
 	}
-	raw, err := a.get(ctx, id.origin+desktopModelsPrefix+"bootstrap", id.token)
+	raw, err := a.getRoles(ctx, id.origin+desktopModelsPrefix+"bootstrap", id.token, "4")
 	if err != nil {
 		return classifyAccountError(err, who)
 	}
@@ -419,8 +419,22 @@ func (a *AccountModels) fetch(ctx context.Context, id accountIdentity) (outcome 
 		return fail(AccountUnavailable, AccountReasonUnsafe, false)
 	}
 	if boot.capabilitiesURL != "" {
-		if data, err := a.get(ctx, boot.capabilitiesURL, id.token); err == nil {
+		if data, err := a.getRoles(ctx, boot.capabilitiesURL, id.token, "4"); err == nil {
 			boot.capabilities, _ = provider.ParseCapabilities(data)
+			// Older gateways treat a v4 bootstrap as a legacy request, hiding
+			// translation and image defaults. Recover their v3 projection.
+			if caps := boot.capabilities; caps != nil && caps.ModelRolesVersion == 3 && (caps.Sources["preset"].Allows("translation") || caps.Sources["preset"].Allows("image") || caps.Sources["gateway"].Allows("translation") || caps.Sources["gateway"].Allows("image")) {
+				legacy, e := a.getRoles(ctx, id.origin+desktopModelsPrefix+"bootstrap", id.token, "3")
+				if e != nil {
+					return classifyAccountError(e, who)
+				}
+				b, e := parseAccountBootstrap(legacy, id.origin)
+				if e != nil || !boot.sameCapabilitySources(b) {
+					return fail(AccountUnavailable, AccountReasonUnsafe, false)
+				}
+				boot = b
+				boot.capabilities = caps
+			}
 		}
 	}
 	defer func() {
@@ -607,6 +621,22 @@ type accountBootstrap struct {
 	gatewayCatalog                          *accountCatalogRef
 }
 
+// A v3 retry can fill in role names and defaults only. Never apply a
+// capability granted to the first bootstrap to a replacement account,
+// execution URL or source returned by the second request.
+func (b accountBootstrap) sameCapabilitySources(other accountBootstrap) bool {
+	if b.userID != other.userID || b.sourceID != other.sourceID || b.capabilitiesURL != other.capabilitiesURL ||
+		b.apiBaseURL != other.apiBaseURL || b.catalogURL != other.catalogURL || b.clientCatalogURL != other.clientCatalogURL ||
+		b.access != other.access || b.configurable() != other.configurable() {
+		return false
+	}
+	a, c := b.gatewayCatalog, other.gatewayCatalog
+	if a == nil || c == nil {
+		return a == c
+	}
+	return a.sourceID == c.sourceID && a.apiBaseURL == c.apiBaseURL && a.catalogURL == c.catalogURL && a.configurable == c.configurable
+}
+
 // withPicture adopts a bootstrap avatar only for this same account. A missing
 // or rejected address keeps the one already saved for that account.
 func (a *AccountModels) withPicture(id accountIdentity, boot accountBootstrap, who AccountModelsState) AccountModelsState {
@@ -701,7 +731,7 @@ func parseAccountRoles(raw json.RawMessage) ([]provider.AccountRole, error) {
 		return nil, nil
 	}
 	var rows []provider.AccountRole
-	if json.Unmarshal(raw, &rows) != nil || len(rows) > 11 {
+	if json.Unmarshal(raw, &rows) != nil || len(rows) > len(config.ModelRoles())+1 {
 		return nil, errAccountResponse
 	}
 	if len(rows) == 0 {
@@ -715,7 +745,7 @@ func parseAccountRoles(raw json.RawMessage) ([]provider.AccountRole, error) {
 			continue
 		}
 		switch role.ID {
-		case "conversation", "title", "compact", "translation", "embedding", "ocr", "decisions", "transcription", "speech", "image":
+		case "conversation", "title", "compact", "translation", "embedding", "ocr", "decisions", "transcription", "speech", "image", "realtime":
 		default:
 			return nil, errAccountResponse
 		}
@@ -754,14 +784,18 @@ func (e *accountStatusError) Error() string {
 }
 
 func (a *AccountModels) get(ctx context.Context, target, token string) ([]byte, error) {
+	return a.getRoles(ctx, target, token, "")
+}
+
+func (a *AccountModels) getRoles(ctx context.Context, target, token, version string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, errAccountResponse
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
-	if req.URL.Path == desktopModelsPrefix+"bootstrap" {
-		req.Header.Set("X-AIGateway-Model-Roles", "3")
+	if version != "" {
+		req.Header.Set("X-AIGateway-Model-Roles", version)
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {

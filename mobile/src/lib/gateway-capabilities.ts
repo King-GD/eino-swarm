@@ -19,7 +19,7 @@ function policyKey(value: typeof current): string {
 export function publishGatewayCapabilities(session: GatewaySession, bootstrap: GatewayBootstrap): void {
   const policyChanged = policyKey(current) !== policyKey({ session, bootstrap })
   if (policyChanged) modelPolicyRevision++
-  const changed = policyChanged || JSON.stringify([current?.bootstrap.voice_models, current?.bootstrap.voice_parameters]) !== JSON.stringify([bootstrap.voice_models, bootstrap.voice_parameters])
+  const changed = policyChanged || JSON.stringify([current?.bootstrap.voice_models, current?.bootstrap.voice_parameters, current?.bootstrap.realtime_models]) !== JSON.stringify([bootstrap.voice_models, bootstrap.voice_parameters, bootstrap.realtime_models])
   current = { session, bootstrap }
   if (changed) window.dispatchEvent(new Event(GATEWAY_CAPABILITIES_EVENT))
 }
@@ -75,6 +75,23 @@ export function knownGatewayAudioParameters(session: GatewaySession) {return boo
 export function currentGatewayImageModel(session: GatewaySession, sourceID: string) {
   const bootstrap = bootstrapFor(session)
   return bootstrap && gatewayImageModel(bootstrap, sourceID)
+}
+
+export function realtimeCatalog(session: GatewaySession) {
+  const boot = bootstrapFor(session)
+  const caps = boot?.capabilities
+  if (!boot || caps?.model_roles_version !== 4) return
+  return boot.realtime_models?.filter(choice => {
+    const preset = choice.sourceID === boot.models.source_id
+    const source = preset ? boot.models : boot.gateway_models
+    if (!source?.api_access_enabled || source.source_id !== choice.sourceID || !gatewayCapabilityAllows(session, choice.sourceID, "realtime")) return false
+    const grant = caps.sources[preset ? "preset" : "gateway"]
+    const editable = Boolean(source.configurable !== false && grant?.configurable && grant.capabilities.realtime?.configurable)
+    if (choice.configurable !== editable) return false
+    if (editable) return true
+    if (preset && boot.models.roles?.length) return choice.model === "realtime" && boot.models.roles.some(r => r.id === "realtime" && r.enabled)
+    return source.defaults?.realtime === choice.model
+  })
 }
 
 export function knownGatewayImageModels(session: GatewaySession) { return bootstrapFor(session)?.image_models }

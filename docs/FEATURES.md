@@ -34,6 +34,7 @@ This is the current user-facing capability map. The code and tests named below a
     - `F-176` External MCP tools
     - `F-180` PC text quoting
     - `F-181` Selection reading and translation
+    - `F-183` Live voice and video calls
     - `F-182` Generate images in chat
     - `F-190` Desktop updates
   - `F-200` Phone
@@ -514,6 +515,12 @@ This is the current user-facing capability map. The code and tests named below a
 
 - PC recovery verifies the saved media before confirming an interrupted image operation. Missing or mismatched output is not generated again automatically. New PC images also carry a digest checked on download and paired reads.
 - PC desktop, Web, paired phone and phone-direct chat support a natural-language image request through `generate_image` or a text-only `/image` command. Desktop, Web and paired phone users can request separate images together in ordinary chat. The selected account source needs an authorized image model and the `images` endpoint. A generation card shows pending, completed, stopped or failed state. A completed result supports preview, export and history. 入口：聊天输入框。关联契约：`C-051`。实现证据：`internal/engine/image_generation_http_test.go`、`frontend/e2e/generated-image.spec.ts`、`mobile/e2e/direct-image-generation.spec.ts`。
+
+### F-183 Live voice and video calls
+
+- 入口：已登录的桌面、Web、配对手机及直聊手机用户可在输入框点「实时通话」。手机也可在等待电脑接入页直接通话，保留隐藏的直聊标签。需要本机账号对所选来源具备 `realtime` 角色和对应端点的使用权限。固定接入只允许使用下发的角色。多个可配置模型可在开始前选择。
+- 点击「开始通话」才申请麦克风。通话中可以边听边说、打断、静音、切换镜头、共享屏幕、最小化和挂断。画面须分别授权，两路同时开启时并排采样。拒绝视频权限后仍可通话。挂断或失去授权时释放媒体。临时字幕不写入聊天记录。
+- 实现证据：`frontend/src/lib/realtime-call.ts`、`internal/provider/realtime.go`。约束见 `C-067`。两端浏览器回归见 `frontend/e2e/realtime.spec.ts` 和 `mobile/e2e/realtime.spec.ts`。原生系统授权和后台共享还需设备验证。
 
 ### F-190 Desktop updates
 
