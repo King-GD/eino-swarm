@@ -524,7 +524,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-190 Desktop updates
 
-- Windows 换版交接以实际进程退出为准。仍有其他程序保留已退出引擎的句柄时，新引擎也能接替。关联 `C-027`，验证见 `internal/lease/lease_windows_test.go` 和 `cmd/zwai/engine_startup_forward_test.go`。
+- Windows 换版交接以实际进程退出为准。只要允许停止并等待旧引擎，限制额外的进程查询不会阻断升级。缺少必要权限时，在暂停任务前提示用户关闭旧程序或重启 Windows 后重新打开新版。仍有其他程序保留已退出引擎的句柄时，新引擎也能接替。关联 `C-027`，验证见 `internal/lease/lease_windows_test.go` 和 `cmd/zwai/engine_startup_forward_test.go`。
 
 - Windows 桌面启动、每六小时及菜单检查更新时，按正在运行的架构查找较新的 ZIP。正式版点击「升级并重启」后在应用内下载、显示实际进度、校验并替换 `zwai.exe`，随后在原数据目录重启。旧版手动更新提供「下载 ZIP」。契约见 `C-024`，验证见 `internal/update/windows_desktop_test.go` 和 `frontend/e2e/desktop-update.spec.ts`。
 

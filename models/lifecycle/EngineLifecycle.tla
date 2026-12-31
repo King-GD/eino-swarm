@@ -29,6 +29,11 @@ ModelModeAdmission(active, admissions, restoring, frozen) ==
 
 CONSTANTS
     DeadlineKillsChild,     \* the handoff deadline also bounds the replacement child
+    ElevateSuccessor,      \* the stop helper starts a privileged successor
+    StopBeforeConsent,     \* freeze before UAC has actually granted stop access
+    AutoForce,              \* timeout alone forces a stalled cooperative exit
+    EarlyForce,             \* a click can force the old process before 30 seconds
+    LateStopAccess,         \* Windows discovers missing termination rights after ACK
     OpenHandleMeansAlive,  \* an exited Windows process still has an open handle
     RestoreBeforeListen,    \* the replacement restores before publishing its lease
     StopRacesRestore,       \* Stop is not serialized with one conversation's restoration
@@ -62,7 +67,7 @@ Watched == {"restoring", "serving", "frozen"}   \* the idle watcher runs once th
    cancellation still fences the replacement. *)
 WorkStates == {"none", "running", "finishing", "parked"}
 LauncherStates == {"start", "handoff", "acked", "spawned", "reserved",
-                   "opened", "closed", "failed", "cancelled", "relaunch"}
+                   "opened", "closed", "failed", "force", "unattended", "denied", "consent", "elevated", "cancelled", "relaunch"}
 
 VARIABLES
     eng,          \* process state of each engine
@@ -233,13 +238,39 @@ BeginHandoff ==
     /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
 
+(* Windows reserves termination and wait rights before asking the engine  *)
+(* to freeze. With late acquisition a denial strands the frozen engine.    *)
+StopAccessDenied ==
+    /\ target = "new" /\ lease = "old"
+    /\ IF LateStopAccess THEN launcher = "acked" ELSE launcher = "start"
+    /\ launcher' = "denied"
+    /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
+                   checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
+
+(* An access denial cannot begin a legacy handoff until the one-shot
+   helper has consent and a pinned stop handle. Cancellation is retryable.
+   The ordinary launcher still owns checkpointing and the next launch. *)
+AskForStopAccess ==
+    /\ launcher = "denied" /\ deadline /\ lease = "old"
+    /\ launcher' = "consent"
+    /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
+                   checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
+
+StopAccessResult(allowed) ==
+    /\ launcher = "consent" /\ lease = "old"
+    /\ launcher' = IF allowed THEN "handoff" ELSE "denied"
+    /\ deadline' = ~allowed
+    /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, work, owner,
+                   checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
+
 (* PrepareRestart: lockRestartFinishes under the shared deadline, then a    *)
 (* baseline checkpoint covering active and parked registries, then cancel.  *)
 Freeze ==
     LET captured == owner = "old" /\
                     (work = "running" \/ (work = "parked" /\ ~ParkedNotCheckpointed))
     IN
-    /\ launcher = "handoff" /\ eng["old"] = "serving" /\ ~deadline
+    /\ (launcher = "handoff" /\ ~deadline) \/ (StopBeforeConsent /\ launcher = "consent")
+    /\ eng["old"] = "serving"
     /\ ~stopping["old"] \/ HandoffAfterIdle
     /\ ~transfer \/ HandoffIgnoresTransfer
     /\ FinishUngated \/ ~gate
@@ -291,13 +322,24 @@ HandoffTimesOut ==
     /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
 
+(* After ACK the Windows desktop requests cooperative exit. An older
+   engine can still use the ordinary acknowledged replacement protocol.
+   The fallback for a stalled exit additionally needs time and a click. *)
+ForceChoice(clicked) ==
+    /\ launcher = "acked" /\ eng["old"] = "frozen" /\ lease = "old"
+    /\ deadline \/ EarlyForce
+    /\ clicked \/ AutoForce
+    /\ launcher' = IF clicked THEN "force" ELSE "unattended"
+    /\ UNCHANGED <<eng, lease, stopping, sampled, hold, target, deadline, work, owner,
+                   checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
+
 (* A kernel handle may outlive the old process. Treating a successful     *)
 (* OpenProcess as liveness makes the launcher abandon a saved checkpoint *)
 (* after ACK even when the old engine has already released the lease.    *)
 OldExits ==
-    /\ launcher = "acked" /\ eng["old"] = "frozen"
+    /\ launcher \in {"acked", "force"} /\ eng["old"] = "frozen"
     /\ eng' = [eng EXCEPT !["old"] = "exited"]
-    /\ launcher' = IF OpenHandleMeansAlive THEN "failed" ELSE launcher
+    /\ launcher' = IF OpenHandleMeansAlive THEN "failed" ELSE "acked"
     /\ lease' = IF lease = "old" THEN "none" ELSE lease
     /\ updateHold' = FALSE
     /\ UNCHANGED <<stopping, sampled, hold, target, deadline, work, owner,
@@ -306,12 +348,12 @@ OldExits ==
 Spawn ==
     /\ launcher = "acked" /\ eng["old"] = "exited" /\ eng["new"] = "absent"
     /\ eng' = [eng EXCEPT !["new"] = "booting"]
-    /\ launcher' = "spawned"
+    /\ launcher' = IF ElevateSuccessor THEN "elevated" ELSE "spawned"
     /\ UNCHANGED <<lease, stopping, sampled, hold, target, deadline, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
 
 DeadlineExpires ==
-    /\ launcher \in {"handoff", "acked", "spawned"} /\ ~deadline
+    /\ launcher \in {"handoff", "acked", "spawned", "denied"} /\ ~deadline
     /\ deadline' = TRUE
     /\ UNCHANGED <<eng, lease, stopping, sampled, hold, launcher, target, work, owner,
                    checkpoint, restorePhase, snapshot, stopped, stopAcked, gate, turns, successor, updateHold, transfer>>
@@ -526,7 +568,9 @@ LifecycleStep ==
     \/ \E ownerMatches \in BOOLEAN : StartParkedSuccessor(ownerMatches) \/ RefuseParkedSuccessor(ownerMatches)
     \/ BeginFinish \/ EndFinish \/ WorkerDone
     \/ StopLive \/ StopBeforeRestore
-    \/ BeginHandoff \/ Ack \/ OldAlreadyGone \/ HandoffTimesOut
+    \/ BeginHandoff \/ StopAccessDenied \/ Ack \/ OldAlreadyGone \/ HandoffTimesOut
+    \/ AskForStopAccess \/ StopAccessResult(TRUE) \/ StopAccessResult(FALSE)
+    \/ ForceChoice(TRUE) \/ ForceChoice(FALSE)
     \/ OldExits \/ Spawn \/ DeadlineExpires \/ DeadlineKillsReplacement
     \/ HumanCancelsLaunch
     \/ Publish \/ SkipSettledRecovery \/ ReadCheckpoint \/ OccupyRuntime \/ RefuseForeignRuntime \/ RefusePanelRecovery
@@ -581,6 +625,14 @@ StopIsFinal == stopAcked => work = "none"
 
 ReadyHasNoPendingCheckpoint ==
     (eng["new"] = "serving" /\ restorePhase = "done") => checkpoint = "none"
+
+ForceRequiresConsent ==
+    /\ launcher # "unattended"
+    /\ launcher = "force" => deadline /\ lease = "old" /\ eng["old"] = "frozen"
+                             /\ handoffPhase \in {"saved", "saved_unknown"}
+
+OrdinarySuccessor == launcher # "elevated"
+StopDenialPreservesService == launcher \in {"denied", "consent"} => eng["old"] # "frozen"
 
 (* A privately held parked Registry must still be counted by its runtime. *)
 RegistryAlwaysAccounted == successor = "detached" => work # "none"

@@ -4,9 +4,11 @@ package lease
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -55,21 +57,68 @@ func unlock(f *os.File) error {
 
 func fileIdentity(path string) (uint64, uint64) { return 0, 0 }
 
-func signalStop(pid int) error {
-	if pid <= 0 || uint64(pid) > math.MaxUint32 {
-		return os.ErrInvalid
-	}
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return err
-	}
-	defer p.Release()
-	return p.Kill()
+// Replacement owns a handle to the exact engine across the HTTP checkpoint.
+// A PID lookup after acknowledgement can fail or identify a different process.
+type Replacement struct {
+	pid    int
+	handle windows.Handle
 }
 
-func signalKill(pid int) error {
-	return signalStop(pid)
+// OpenReplacement reserves only the rights used by TerminateProcess and
+// WaitForSingleObject. os.FindProcess additionally requires query access.
+func OpenReplacement(pid int) (*Replacement, error) {
+	if pid <= 0 || uint64(pid) > math.MaxUint32 {
+		return nil, os.ErrInvalid
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			return nil, fmt.Errorf("Windows denied permission to stop the previous engine (PID %d). Close the previous app, then reopen the updated app. %w", pid, err)
+		}
+		return nil, fmt.Errorf("lease: open engine %d for replacement: %w", pid, err)
+	}
+	return &Replacement{pid: pid, handle: h}, nil
 }
+
+func (r *Replacement) Close() {
+	_ = windows.CloseHandle(r.handle)
+	r.handle = 0
+}
+
+// Kill is called only after the handoff permits termination. Windows has no
+// SIGTERM phase. Wait once for the original combined budget on the same handle.
+func (r *Replacement) Kill() error { return r.stop(2 * killTermWait) }
+
+func (r *Replacement) stop(timeout time.Duration) error {
+	stopErr := windows.TerminateProcess(r.handle, 1)
+	// A concurrent exit can also cause TerminateProcess to return access denied.
+	state, err := windows.WaitForSingleObject(r.handle, uint32(timeout/time.Millisecond))
+	if err != nil {
+		return fmt.Errorf("lease: wait for engine %d: %w", r.pid, err)
+	}
+	if state == windows.WAIT_OBJECT_0 {
+		return nil
+	}
+	if stopErr != nil {
+		return fmt.Errorf("lease: stop engine %d: %w", r.pid, stopErr)
+	}
+	return fmt.Errorf("lease: engine %d did not exit within %s (wait status %d)", r.pid, timeout, state)
+}
+
+func stopWindowsProcess(pid int, timeout time.Duration) error {
+	r, err := OpenReplacement(pid)
+	if err != nil {
+		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) || (errors.Is(err, windows.ERROR_ACCESS_DENIED) && !pidAlive(pid)) {
+			return nil
+		}
+		return err
+	}
+	defer r.Close()
+	return r.stop(timeout)
+}
+
+func Stop(pid int) error { return stopWindowsProcess(pid, stopWait) }
+func Kill(pid int) error { return stopWindowsProcess(pid, 2*killTermWait) }
 
 func pidAlive(pid int) bool {
 	if pid <= 0 || uint64(pid) > math.MaxUint32 {

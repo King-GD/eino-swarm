@@ -143,59 +143,6 @@ const (
 	killTermWait = 2 * time.Second
 )
 
-// Stop asks the live engine to exit and waits until the pid is gone.
-// The lock stays held until that process dies, so a second engine must not
-// start before this returns. A process that ignores the signal is left
-// running; Kill is the confirmed force path.
-func Stop(pid int) error {
-	if pid <= 0 {
-		return fmt.Errorf("lease: bad pid")
-	}
-	if err := signalStop(pid); err != nil {
-		if !pidAlive(pid) {
-			return nil
-		}
-		return fmt.Errorf("lease: stop engine: %w", err)
-	}
-	if waitUntilStopped(pid, stopWait) {
-		return nil
-	}
-	return fmt.Errorf("lease: engine %d did not exit", pid)
-}
-
-// Kill is a confirmed force replace. It asks the process to exit, then
-// ends it if that request is ignored. The next shell cannot take the lock
-// while this pid is still alive.
-func Kill(pid int) error {
-	if pid <= 0 {
-		return fmt.Errorf("lease: bad pid")
-	}
-	_ = signalStop(pid)
-	if waitUntilStopped(pid, killTermWait) {
-		return nil
-	}
-	// killProcess is signalKill except when a test has to show the
-	// failure after both signals. A live pid here still holds the lock.
-	_ = killProcess(pid)
-	if waitUntilStopped(pid, killTermWait) {
-		return nil
-	}
-	return fmt.Errorf("lease: engine %d did not exit", pid)
-}
-
-var killProcess = signalKill
-
-func waitUntilStopped(pid int, d time.Duration) bool {
-	deadline := time.Now().Add(d)
-	for time.Now().Before(deadline) {
-		if !pidAlive(pid) {
-			return true
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return !pidAlive(pid)
-}
-
 // Hold is an exclusive lock on one data directory. Release on shutdown.
 // The file stays open for the life of the hold: closing it is what unlocks.
 type Hold struct {
@@ -305,6 +252,16 @@ func Discover(dataDir string, mock bool) (Record, error) {
 
 // DiscoverContext applies the caller's cancellation to the metadata probe.
 func DiscoverContext(ctx context.Context, dataDir string, mock bool) (Record, error) {
+	rec, err := Published(dataDir)
+	if err != nil {
+		return Record{}, err
+	}
+	return probe(ctx, dataDir, mock, rec)
+}
+
+// Published reads only the on-disk identity. It can invalidate a previously
+// verified holder while its listener is closing, never authorize a new one.
+func Published(dataDir string) (Record, error) {
 	body, err := atomicfile.ReadFile(filepath.Join(dataDir, fileName))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -316,6 +273,10 @@ func DiscoverContext(ctx context.Context, dataDir string, mock bool) (Record, er
 	if err := json.Unmarshal(body, &rec); err != nil || rec.PID <= 0 || rec.URL == "" {
 		return Record{}, ErrNotRunning
 	}
+	return rec, nil
+}
+
+func probe(ctx context.Context, dataDir string, mock bool, rec Record) (Record, error) {
 	if !pidAlive(rec.PID) {
 		return Record{}, ErrNotRunning
 	}

@@ -59,7 +59,11 @@ func TestDiscoverClassifiesUnreachableHealthWithoutLeakingPeerData(t *testing.T)
 			if err := Publish(dir, record); err != nil {
 				t.Fatal(err)
 			}
+			// A local response may finish within one Windows clock tick.
+			// The delayed header/body cases below exercise positive elapsed time.
+			started := time.Now()
 			got, err := Discover(dir, false)
+			elapsed := time.Since(started)
 			if !errors.Is(err, ErrUnreachable) || got != record {
 				t.Fatalf("failure must retain an unverified record: got=%+v err=%v", got, err)
 			}
@@ -67,7 +71,7 @@ func TestDiscoverClassifiesUnreachableHealthWithoutLeakingPeerData(t *testing.T)
 				t.Fatal("wrapping lost the original unreachable category")
 			}
 			var diagnostic *UnreachableError
-			if !errors.As(err, &diagnostic) || diagnostic.Category != test.category || diagnostic.StatusCode != test.status || diagnostic.Duration <= 0 || diagnostic.ContextCategory != "" {
+			if !errors.As(err, &diagnostic) || diagnostic.Category != test.category || diagnostic.StatusCode != test.status || diagnostic.Duration < 0 || diagnostic.Duration > elapsed || diagnostic.ContextCategory != "" {
 				t.Fatalf("typed failure predicate differs: %#v", err)
 			}
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrMockMismatch) {

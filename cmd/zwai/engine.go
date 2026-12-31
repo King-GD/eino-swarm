@@ -132,6 +132,8 @@ func serveEngine(ctx context.Context, opts engineOpts) error {
 	if opts.Supervised != nil && opts.Supervised.trial {
 		record.Startup = "trial"
 	}
+	exitRequested, closeExit := listenForRestartExit(record)
+	defer closeExit()
 	if err := lease.Publish(dir, record); err != nil {
 		shut(a)
 		return err
@@ -163,6 +165,9 @@ func serveEngine(ctx context.Context, opts engineOpts) error {
 	go func() {
 		defer close(watchDone)
 		watch.Run(runCtx, started, func() (int, bool, int) {
+			if exitRequested != nil && exitRequested() && a.Engine.GetRestartStatus().Ready {
+				cancelRun()
+			}
 			phone := a.Remote != nil && a.Remote.Status().Online
 			return len(a.Server.Clients()), phone || opts.Supervised != nil, a.Server.ActiveWork()
 		})
@@ -226,6 +231,12 @@ func ensureEngine(dataDir, addr string, mock bool) (string, error) {
 }
 
 func ensureEngineRecord(dataDir, addr string, mock bool) (lease.Record, error) {
+	return ensureEngineWith(dataDir, addr, mock, replaceEngine)
+}
+
+type engineReplacer func(context.Context, lease.Record) error
+
+func ensureEngineWith(dataDir, addr string, mock bool, replace engineReplacer) (lease.Record, error) {
 	if rec, managed, err := discoverSupervisedEngine(dataDir, mock); managed || err != nil {
 		return rec, err
 	}
@@ -282,7 +293,7 @@ func ensureEngineRecord(dataDir, addr string, mock bool) (lease.Record, error) {
 				defer cancel()
 				restarting = true
 			}
-			if err := replaceEngine(ctx, rec); errors.Is(err, server.ErrEngineStopping) {
+			if err := replace(ctx, rec); errors.Is(err, server.ErrEngineStopping) {
 				if waitErr := waitEngineDeparture(ctx, dir, rec, mock); waitErr != nil {
 					return lease.Record{}, fmt.Errorf("wait for the idle engine to exit: %w", waitErr)
 				}

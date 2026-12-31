@@ -425,25 +425,6 @@ func TestKillEndsAProcessThatIgnoresStop(t *testing.T) {
 	}
 }
 
-func TestKillReportsAProcessThatSurvivesBothSignals(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("SIGTERM cannot be trapped")
-	}
-	prev := killProcess
-	t.Cleanup(func() { killProcess = prev })
-	killProcess = func(int) error { return nil }
-	cmd := exec.Command("bash", "-c", "trap '' TERM; sleep 30")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	time.Sleep(200 * time.Millisecond)
-	err := Kill(cmd.Process.Pid)
-	if err == nil || !strings.Contains(err.Error(), "did not exit") {
-		t.Fatalf("err=%v", err)
-	}
-}
-
 func TestStopGivesUpWhenTheProcessIgnoresTheSignal(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("SIGTERM cannot be trapped")
@@ -563,5 +544,44 @@ func TestDiscoverRetainsTheRecordedProcessWhenHealthIsUnreachable(t *testing.T) 
 				t.Fatalf("health failure discarded startup ownership or validated stale metadata: record=%+v err=%v", got, err)
 			}
 		})
+	}
+}
+
+func TestReplacementWaitsForExplicitKill(t *testing.T) {
+	if _, err := OpenReplacement(0); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("invalid process: %v", err)
+	}
+	dir := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), "ZWAI_LEASE_HOLD=1", "ZWAI_LEASE_DIR="+dir)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+	ready := make([]byte, 4)
+	if _, err := io.ReadFull(out, ready); err != nil || string(ready) != "held" || !Busy(dir) {
+		t.Fatalf("holder: %q %v", ready, err)
+	}
+	target, err := OpenReplacement(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.Close()
+	if !Busy(dir) {
+		t.Fatal("aborted handoff stopped the holder")
+	}
+	target, err = OpenReplacement(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	if err := target.Kill(); err != nil || Busy(dir) {
+		t.Fatalf("replacement stop: %v", err)
 	}
 }
