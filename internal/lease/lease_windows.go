@@ -73,7 +73,7 @@ func OpenReplacement(pid int) (*Replacement, error) {
 	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_TERMINATE, false, uint32(pid))
 	if err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-			return nil, fmt.Errorf("Windows denied permission to stop the previous engine (PID %d). Close the previous app or restart Windows, then reopen the updated app. %w", pid, err)
+			return nil, fmt.Errorf("Windows denied permission to stop the previous engine (PID %d). Close the previous app, then reopen the updated app. %w", pid, err)
 		}
 		return nil, fmt.Errorf("lease: open engine %d for replacement: %w", pid, err)
 	}

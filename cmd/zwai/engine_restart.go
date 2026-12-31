@@ -35,6 +35,10 @@ func replaceEngine(ctx context.Context, rec lease.Record) error {
 		return err
 	}
 	defer target.Close()
+	return handoffBeforeStop(ctx, rec, target.Kill)
+}
+
+func handoffBeforeStop(ctx context.Context, rec lease.Record, stop func() error) error {
 	log.Print("saving task progress before restarting the engine (30s budget)")
 	handoff, cancel := context.WithTimeout(ctx, handoffBudget)
 	legacy, err := requestEngineHandoff(handoff, rec.URL)
@@ -58,7 +62,7 @@ func replaceEngine(ctx context.Context, rec lease.Record) error {
 	if err := engineContextError(owner); err != nil {
 		return fmt.Errorf("engine restart: %w", err)
 	}
-	return target.Kill()
+	return stop()
 }
 
 func requestEngineHandoff(ctx context.Context, base string) (bool, error) {

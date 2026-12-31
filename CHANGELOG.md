@@ -114,8 +114,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 ### Fixed
 
 - Windows updates can now restart the engine when Windows allows stopping
-  and waiting for it but restricts process queries. If Windows denies the
-  required access, the launcher reports the cause before pausing tasks.
+  and waiting for it but restricts process queries. The Windows desktop
+  now asks compatible engines to exit after saving progress. If the old
+  process is still running after 30 seconds, the user can keep waiting or
+  choose **Force stop and start new version** in the update window.
 
 - Cancelling a side question after the model finishes no longer saves that
   answer into the conversation history. A failed history write is reported
