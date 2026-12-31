@@ -11177,6 +11177,12 @@ declared size of zero.
 `frontend/src/components/app/workspace-file-preview.test.tsx` lists every
 matching path when a finished answer names a file that exists in more than
 one place, and opens only the path you choose.
+The Windows case in `frontend/e2e/task-workspace.spec.ts` uses Chromium
+with the desktop shell flag and a Windows platform value. It leaves
+`results/` empty and follows the backslash path in the request paragraph of
+the completed answer. The worker reports repeat that path. The case opens
+the CSV under `work/results/`, checks the table, and compares the downloaded filename
+and bytes with the fixture. Verify the native download UI separately on Windows.
 `frontend/e2e/conversation.spec.ts` clicks a workspace path in a finished
 scripted answer and checks that the file preview shows that file.
 `frontend/e2e/file-preview.spec.ts` creates conversations and uploads fixture

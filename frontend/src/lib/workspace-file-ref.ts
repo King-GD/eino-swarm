@@ -4,7 +4,8 @@ import { previewMedia } from "./audio-preview"
 /** A fragment, not a custom protocol: the markdown renderer drops unknown
  * schemes before the link component can see them. */
 const FILE_HREF = "#zwai-file:"
-const TOKEN = /[\p{L}\p{N}._+\-~]*[\p{L}\p{N}_+\-~](?:\/[\p{L}\p{N}._+\-~]*[\p{L}\p{N}_+\-~])*/gu
+// Include a drive prefix so validation rejects the whole reference, including drive-relative paths.
+const TOKEN = /(?:[A-Za-z]:)?(?:\.[\\/])*[\p{L}\p{N}._+\-~]*[\p{L}\p{N}_+\-~](?:[\\/][\p{L}\p{N}._+\-~]*[\p{L}\p{N}_+\-~])*/gu
 const PREVIEW_NAME = /\.(md|markdown|mdx|txt|log|csv|tsv|json|jsonl|ndjson|ya?ml|toml|ini|conf|cfg|xml|svg|go|mod|sum|py|rb|rs|[ch]|cc|cpp|hpp|java|kt|swift|mm?|sh|bash|zsh|fish|ps1|bat|sql|tsx?|jsx?|css|scss|sass|less|html?|vue|svelte|png|jpe?g|gif|webp|docx|xlsx|pptx|epub)$/i
 
 type MdNode = {
@@ -35,8 +36,9 @@ function previewableFileName(name: string): boolean {
 
 /** A single relative workspace file, or null when the text is not one. */
 export function workspaceFilePath(raw: string): string | null {
-  let token = raw.trim()
-  if (!token || token.length > 512 || /[\s:\\]/.test(token) || token.includes("//")) return null
+  // Listings and download URLs use slashes even when the agent runs on Windows.
+  let token = raw.trim().replaceAll("\\", "/")
+  if (!token || token.length > 512 || /[\s:\x00-\x1f\x7f]/.test(token) || token.includes("//")) return null
   while (token.startsWith("./")) token = token.slice(2)
   if (!token || token.startsWith("/") || token.endsWith("/")) return null
   const parts = token.split("/")

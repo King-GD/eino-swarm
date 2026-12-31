@@ -18,7 +18,7 @@ import { HighlightedLines } from "@/lib/highlighted-lines"
 import { highlightLanguageFromPath } from "@/lib/highlighter"
 import { formatFileReference } from "@/lib/panel-width"
 import { isMarkdownPath } from "@/lib/read-result"
-import { desktopShell } from "@/lib/shell"
+import { canDownloadWorkspaceFile } from "@/lib/shell"
 import { useFilePreview } from "@/lib/use-file-preview"
 import { FilePreviewImage } from "@/components/app/file-preview-image"
 import { useT } from "@/lib/use-t"
@@ -69,7 +69,7 @@ export function FilePreviewPane({
   const source = file?.kind === "text" && file.text !== "" && !(html && mode === "preview") && !(delimiter && mode === "preview") && !(markdown && mode === "preview")
   const fill = file?.kind === "duckdb" || file?.kind === "image" || (html && mode === "preview") || (file?.kind === "document" && file.format === "epub")
   const name = path.slice(path.lastIndexOf("/") + 1)
-  const showDownload = !desktopShell()
+  const showDownload = canDownloadWorkspaceFile()
 
   return (
     <div

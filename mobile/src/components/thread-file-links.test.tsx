@@ -8,7 +8,10 @@ import { ThreadScreen } from "./thread-screen"
 describe("transcript file links", () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it("previews a file named in the transcript and returns to the same draft", async () => {
+  it.each([
+    ["draft.txt", "draft.txt"],
+    ["work\\draft.txt", "work/draft.txt"],
+  ])("previews %s from the transcript and returns to the same draft", async (label, query) => {
     setLocale("en")
     vi.stubGlobal("URL", class extends URL {
       static createObjectURL() { return "blob:paired-preview" }
@@ -28,16 +31,16 @@ describe("transcript file links", () => {
     const fileLink: RemoteLink = { rpc, path: "paired", alive: () => true, close: vi.fn(), announceDevice: vi.fn() }
     const onBack = vi.fn()
     render(<ThreadScreen detail={{ id: "t1", title: "talk" }} fileLink={fileLink}
-      blocks={[{ id: "answer", kind: "answer", text: "The draft is `draft.txt`." }]}
+      blocks={[{ id: "answer", kind: "answer", text: `The draft is \`${label}\`.` }]}
       onBack={onBack} onSend={vi.fn()} onStop={vi.fn()} onAnswer={vi.fn()} onAnswerStructured={vi.fn()} />)
 
     const composer = screen.getByRole("textbox", { name: "Message" })
     fireEvent.change(composer, { target: { value: "Unsent draft" } })
-    const link = screen.getByRole("button", { name: "draft.txt" })
+    const link = screen.getByRole("button", { name: label })
     fireEvent.click(link)
     expect(await screen.findByText(content)).toBeVisible()
     expect(rpc.mock.calls.map(([req]) => req)).toEqual([
-      expect.objectContaining({ op: OpFiles, thread_id: "t1", text: "draft.txt" }),
+      expect.objectContaining({ op: OpFiles, thread_id: "t1", text: query }),
       expect.objectContaining({ op: OpFileChunk, thread_id: "t1", file_path: path, file_root: "task-root" }),
     ])
     act(() => { expect(window.__zwaiAndroidBack?.()).toBe(true) })

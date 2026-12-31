@@ -366,6 +366,30 @@ describe("MemoMarkdown", () => {
     }))
   })
 
+  it("links whole Windows paths in prose and inline code without rewriting their labels", () => {
+    const open = vi.fn().mockResolvedValue(undefined)
+    const text = [
+      "See results\\目录\\清单.csv, `results\\目录\\清单.csv` and .\\reports/other.tsv.",
+      "",
+      "C:\\dir\\local.csv C:dir\\relative.csv `\\\\server\\share\\remote.csv` ..\\up.csv dir/..\\up.csv",
+      "",
+      "[site](https://example.invalid/files/guide.md)",
+      "",
+      "```",
+      "results\\code.csv",
+      "```",
+    ].join("\n")
+    render(<WorkspaceFileOpenProvider open={open}><MemoMarkdown text={text} /></WorkspaceFileOpenProvider>)
+    const links = screen.getAllByTestId("workspace-file-link")
+    expect(links.map((link) => link.dataset.path)).toEqual([
+      "results/目录/清单.csv", "results/目录/清单.csv", "reports/other.tsv",
+    ])
+    expect(links[0]).toHaveTextContent("results\\目录\\清单.csv")
+    expect(links[1]!.querySelector("code")).toHaveTextContent("results\\目录\\清单.csv")
+    fireEvent.click(links[1]!)
+    expect(open).toHaveBeenCalledWith("results/目录/清单.csv", { returnFocus: links[1] })
+  })
+
   it("leaves a path as text while the answer is still streaming", () => {
     const open = vi.fn()
     const text = "Saved report/list/out.md."
