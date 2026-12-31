@@ -12,6 +12,24 @@ if offered. Press **Start call**, then allow microphone access. Speak naturally
 while the model responds. To stop the current answer, speak over it or press
 **Interrupt**. **Mute** keeps playback on.
 
+Desktop and web calls occupy the current conversation column. The blue orb
+responds to microphone and playback levels. Choose **Show text** to move the
+orb above the call input and read replies on the left and your turns on the
+right. With voice input available, this also sends speech segments to your
+configured recognition service for transcription at pauses. **Hide text**
+stops that extra transcription. The last 32 lines are temporary and clear on
+hangup. Type in the call input and press Enter to message the live model
+without editing the chat draft. Open **Microphone and camera** in the toolbar
+to change devices.
+
+On desktop and web, **Microphone** starts with your voice input preference.
+Choose a different microphone or **Camera input** before or during a call.
+Switching applies to this call only and keeps mute on if you muted the call.
+Camera selection alone leaves video off. Some browsers show device names only
+after you grant access. If the selected input is missing, choose another device
+or **System default**. After five seconds without a microphone signal, check
+the selected device or use an external microphone with a closed laptop.
+
 **Camera** and **Share screen** start separately. After you select a display
 or window, the model receives a sampled image about once a second. When both
 are on, the preview shows the screen on the left and the camera on the right.

@@ -1,3 +1,4 @@
+import { monoWAV } from "./pcm-wav"
 import { speechLanguage, speechSegments, speechText } from "./speech-text"
 import type { SpeechLanguage } from "./speech-types"
 import type { SpeechAudio, SpeechAudioStream } from "./speech-stream"
@@ -206,13 +207,8 @@ async function recordingWAV(blob: Blob): Promise<Blob> {
     const buffer = await context.decodeAudioData(await blob.arrayBuffer())
     const sampleRate = 16000
     const length = Math.ceil(buffer.duration * sampleRate)
-    const data = new ArrayBuffer(44 + length * 2)
+    const data = monoWAV(length, sampleRate)
     const view = new DataView(data)
-    const word = (offset: number, text: string) => [...text].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)))
-    word(0, "RIFF"); view.setUint32(4, data.byteLength - 8, true); word(8, "WAVE")
-    word(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true)
-    view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true)
-    word(36, "data"); view.setUint32(40, length * 2, true)
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel))
     for (let i = 0; i < length; i++) {
       const position = Math.min(buffer.length - 1, i * buffer.sampleRate / sampleRate)

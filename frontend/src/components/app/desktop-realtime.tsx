@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from "react"
 import { capabilityAllows } from "@/lib/capabilities"
 import { refreshCapabilities } from "@/lib/refresh-capabilities"
 import type { CallModel, Ticket } from "@/lib/realtime-call"
+import { transcribeSpeech } from "@/lib/speech-api"
+import type { SpeechRecognition } from "@/lib/realtime-transcript"
+import { useConversationSpeech } from "@/lib/use-conversation-speech"
 import { useT } from "@/lib/use-t"
 import { useApp } from "@/store/app"
 import { nativeDesktopScreen } from "@/lib/realtime-screen"
@@ -22,6 +25,7 @@ async function issue(model: CallModel, signal: AbortSignal): Promise<Ticket> {
 
 export function DesktopRealtime({ disabled, scope }: { disabled?: boolean; scope?: string }) {
   const t = useT()
+  const { snapshot, conversation } = useConversationSpeech(scope?.startsWith("thread:") ? scope.slice("thread:".length) : undefined)
   const policy = useApp(s => s.meta?.model_policy)
   const available = Object.values(policy?.account_sources ?? {}).some(src => capabilityAllows(src, "realtime"))
     || capabilityAllows(policy?.capabilities, "realtime")
@@ -38,5 +42,11 @@ export function DesktopRealtime({ disabled, scope }: { disabled?: boolean; scope
     return () => pending.abort()
   }, [signature, available])
   if (!available) return null
-  return <RealtimePanel screen={screen} key={scope} models={models} issue={issue} disabled={disabled} locale={t.locale} />
+  const recognition: SpeechRecognition | undefined = snapshot?.input?.ready && snapshot.input.enabled ? {
+    recognize: (wav, signal) => transcribeSpeech(wav, signal, conversation),
+    maxSeconds: snapshot.input.max_duration_seconds,
+    maxBytes: snapshot.limits.input_bytes,
+    label: snapshot.input.label || snapshot.input.model,
+  } : undefined
+  return <RealtimePanel recognition={recognition} preferredMic={snapshot?.input?.device_id ?? ""} screen={screen} key={scope} models={models} issue={issue} disabled={disabled} locale={t.locale} />
 }

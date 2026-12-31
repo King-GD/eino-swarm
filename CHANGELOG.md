@@ -6,6 +6,16 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Fixed
+
+- Desktop live calls open in the conversation column. A blue orb responds
+  to sound. Show both speakers' text, send a typed message during a call,
+  or hide text to stop additional transcription.
+
+- Desktop and web live calls now start with the microphone chosen for voice
+  input. Choose a microphone and camera before or during the call. A warning
+  appears if the unmuted microphone delivers no signal for five seconds.
+
 ### Changed
 
 - Web icon buttons default to a minimum 24 px target. Phone buttons and

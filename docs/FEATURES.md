@@ -519,6 +519,8 @@ This is the current user-facing capability map. The code and tests named below a
 ### F-183 Live voice and video calls
 
 - 入口：已登录的桌面、Web、配对手机及直聊手机用户可在输入框点「实时通话」。手机也可在等待电脑接入页直接通话，保留隐藏的直聊标签。需要本机账号对所选来源具备 `realtime` 角色和对应端点的使用权限。固定接入只允许使用下发的角色。多个可配置模型可在开始前选择。
+- 桌面与 Web 使用当前对话栏。声球随输入和播放音量变化。打开「显示文字」后，自己的发言靠右，模型回复靠左。听写可用时按停顿转写，隐藏后停止额外转写。通话内也可发送文字。
+- 桌面和 Web 通话默认使用「语音输入」保存的麦克风。拨号前和通话中都能选择本次麦克风与摄像头。未静音且连续五秒无输入信号时显示切换提示。
 - 点击「开始通话」才申请麦克风。通话中可以边听边说、打断、静音、切换镜头、共享屏幕、最小化和挂断。画面须分别授权，两路同时开启时并排采样。拒绝视频权限后仍可通话。挂断或失去授权时释放媒体。临时字幕不写入聊天记录。
 - 实现证据：`frontend/src/lib/realtime-call.ts`、`internal/provider/realtime.go`。约束见 `C-067`。两端浏览器回归见 `frontend/e2e/realtime.spec.ts` 和 `mobile/e2e/realtime.spec.ts`。原生系统授权和后台共享还需设备验证。
 

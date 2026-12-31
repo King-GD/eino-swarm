@@ -60,7 +60,7 @@ the Gateway model and expose its editable parameters. In LOCAL,
 `source: account` follows the signed-in account role when no explicit binding
 overrides it. A missing login or model keeps that direction unavailable.
 
-`speech.input.device_id` is the preferred PC or Web microphone's browser audio input ID. Empty follows the operating-system default. When capture cannot find the saved device, it tries the system default once and keeps the preference for when that device returns. Selecting **System default** clears the saved ID. Phones use their own microphone.
+`speech.input.device_id` is the preferred PC or Web microphone's browser audio input ID. Empty follows the operating-system default. When dictation cannot find the saved device, it tries the system default once and keeps the preference for when that device returns. Selecting **System default** in Settings clears the saved ID. Live calls start with the saved preference and prompt you to select another input if it cannot open. Changing devices in the call leaves Settings untouched. Phones use their own microphone.
 
 Under **Advanced settings**, `speech.input.recording_format` accepts `auto`
 and `wav`. Automatic recording

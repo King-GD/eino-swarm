@@ -1,4 +1,5 @@
-import { connectMic, PCMEncoder, Playback } from "./realtime-audio"
+import { LiveTranscript, type Line, type SpeechRecognition } from "./realtime-transcript"
+import { audioLevel, connectMic, PCMEncoder, Playback } from "./realtime-audio"
 import { VideoInputs, type ScreenCapture, type VideoState } from "./realtime-video"
 
 export type CallModel = { id: string; source: string; model: string; configurable: boolean }
@@ -12,6 +13,10 @@ export type CallState = VideoState & {
   listening: boolean
   level: number
   caption: string
+  lines?: Line[]
+  outputLevel?: number
+  silent?: boolean
+  microphoneLabel?: string
   error?: CallError
 }
 
@@ -61,10 +66,29 @@ export class RealtimeCall {
   private timeout?: number
   private frameTimer?: number
   private nextMeter = 0
+  private readonly transcript = new LiveTranscript(lines => this.update({ lines }))
+  private item = ""
+  private turnCount = 0
+  private captionId = ""
+
+  showText(visible: boolean, recognition?: SpeechRecognition) {
+    if (visible) {
+      this.transcript.enable(recognition)
+      if (this.state.listening && this.item) this.transcript.start(this.item)
+      if (this.state.caption && this.captionId) this.transcript.answer(this.captionId, this.state.caption, true)
+    } else this.transcript.disable()
+  }
+
+  private replaceSource?: (stream: MediaStream) => void
+  private lastSignal = 0
+  private silenceTimer?: number
+  private micGeneration = 0
 
   constructor(private readonly notify: (state: CallState) => void, screen?: ScreenCapture, private readonly native?: NativeDuplex) {
     this.video = new VideoInputs(change => this.update(change), native?.screen ?? screen)
   }
+
+  get stopped() { return this.controller.signal.aborted }
 
   private update(change: Partial<CallState>) {
     if (this.controller.signal.aborted) return
@@ -72,7 +96,46 @@ export class RealtimeCall {
     this.notify(this.state)
   }
 
-  async start(model: string, issue: IssueTicket) {
+  private async acquireMic(deviceId: string) {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: false, audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+        ...(deviceId && { deviceId: { exact: deviceId } }) },
+    })
+    const track = stream.getAudioTracks()[0]
+    if (this.controller.signal.aborted || !track || track.readyState === "ended") {
+      stream.getTracks().forEach(t => t.stop())
+      throw new Error("microphone")
+    }
+    return stream
+  }
+
+  private installMic(stream: MediaStream) {
+    const previous = this.microphone
+    const track = stream.getAudioTracks()[0]
+    track.enabled = !this.state.muted
+    this.replaceSource?.(stream)
+    this.microphone = stream
+    track.onended = () => { if (stream === this.microphone) this.stop("microphone") }
+    previous?.getTracks().forEach(t => { t.onended = null; t.stop() })
+    this.encoder?.silence()
+    this.lastSignal = performance.now()
+    this.update({ microphoneLabel: track.label, level: 0, silent: false })
+  }
+
+  async switchMicrophone(deviceId: string) {
+    if (this.state.phase !== "live" || !this.replaceSource) return false
+    const generation = ++this.micGeneration
+    const stream = await this.acquireMic(deviceId)
+    try {
+      if (generation !== this.micGeneration || this.controller.signal.aborted) return false
+      this.installMic(stream)
+      return true
+    } finally {
+      if (stream !== this.microphone) stream.getTracks().forEach(track => track.stop())
+    }
+  }
+
+  async start(model: string, issue: IssueTicket, deviceId = "", monitorSilence = false) {
     const { signal } = this.controller
     if (signal.aborted || this.state.phase !== "ready") return
     this.update({ phase: "connecting" })
@@ -83,26 +146,36 @@ export class RealtimeCall {
       // Start both inside the user gesture, before fetching a short-lived key.
       const context = this.context = new AudioContext({ latencyHint: "interactive" })
       const resumed = context.resume().then(() => true, () => false)
-      const mic = await navigator.mediaDevices.getUserMedia({
-        video: false, audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      })
+      const mic = await this.acquireMic(deviceId)
       if (signal.aborted) { mic.getTracks().forEach(t => t.stop()); return }
-      this.microphone = mic
-      for (const track of mic.getAudioTracks()) track.onended = () => this.stop("microphone")
+      this.installMic(mic)
       if (!await resumed) throw new Error("audio_context")
       if (signal.aborted) return
       this.playback = new Playback(context, speaking => this.update({ speaking }))
-      const encoder = this.encoder = new PCMEncoder(context.sampleRate, audio => this.send({ type: "input_audio_buffer.append", audio }))
-      await connectMic(context, mic, data => {
+      const encoder = this.encoder = new PCMEncoder(context.sampleRate, (audio, block) => {
+        this.send({ type: "input_audio_buffer.append", audio })
+        if (!this.state.muted) this.transcript.audio(block)
+      })
+      this.replaceSource = await connectMic(context, mic, data => {
         if (this.state.phase !== "live" || signal.aborted) return
         encoder.push(data, this.state.muted)
+        if (monitorSilence && !this.state.muted && data.some(v => Math.abs(v) >= 1 / 32768)) {
+          this.lastSignal = performance.now()
+          if (this.state.silent) this.update({ silent: false })
+        }
         if (performance.now() >= this.nextMeter) {
           this.nextMeter = performance.now() + 100
-          const energy = data.reduce((n, v) => n + v * v, 0)
-          this.update({ level: this.state.muted ? 0 : Math.min(1, Math.sqrt(energy / data.length) * 5) })
+          this.update({ level: this.state.muted ? 0 : audioLevel(data), outputLevel: this.playback?.level() })
         }
       }, signal)
       if (signal.aborted) return
+      if (monitorSilence) {
+        this.silenceTimer = window.setInterval(() => {
+          if (this.state.phase === "live" && !this.state.muted && !this.state.silent && performance.now() - this.lastSignal >= 5000) {
+            this.update({ silent: true })
+          }
+        }, 500)
+      }
       stage = "connection"
       this.timeout = window.setTimeout(() => this.stop("connection"), 25000)
       const ticket = validateTicket(await issue(signal), model)
@@ -150,6 +223,7 @@ export class RealtimeCall {
   }
 
   private live() {
+    this.lastSignal = performance.now()
     clearTimeout(this.timeout)
     this.update({ phase: "live", startedAt: Date.now() })
     this.frameTimer = window.setInterval(() => void this.sample(), 1000)
@@ -161,7 +235,7 @@ export class RealtimeCall {
     try { this.socket.send(JSON.stringify(event)) } catch { this.stop("connection") }
   }
 
-  private handle(event: {type: string; session?: {model?: string}; response_id?: string; response?: {id: string; status: string}; delta?: string}, model: string) {
+  private handle(event: {type: string; item_id?: string; transcript?: string; session?: {model?: string}; response_id?: string; response?: {id: string; status: string}; delta?: string}, model: string) {
     switch (event.type) {
       case "session.created": {
         if (this.state.phase !== "connecting" || event.session?.model !== model) return this.stop("access")
@@ -173,11 +247,20 @@ export class RealtimeCall {
         if (this.state.phase !== "connecting" || event.session?.model !== model) return
         this.live()
         break
+      case "conversation.item.input_audio_transcription.delta":
+        if (event.item_id && typeof event.delta === "string") this.transcript.input(event.item_id, event.delta)
+        break
+      case "conversation.item.input_audio_transcription.completed":
+        if (event.item_id && typeof event.transcript === "string") this.transcript.input(event.item_id, event.transcript, true)
+        break
       case "input_audio_buffer.speech_started":
+        this.item = event.item_id || String(++this.turnCount)
+        this.transcript.start(this.item)
         this.update({ listening: true })
         this.interrupt()
         break
       case "input_audio_buffer.speech_stopped":
+        this.transcript.end()
         this.update({ listening: false })
         break
       case "response.created":
@@ -192,7 +275,16 @@ export class RealtimeCall {
         break
       case "response.output_audio_transcript.delta":
         if (event.response_id && event.response_id !== this.discarded && typeof event.delta === "string") {
+          this.captionId = event.response_id
+          this.transcript.answer(event.response_id, event.delta)
           this.update({ caption: (this.state.caption + event.delta).slice(-1200) })
+        }
+        break
+      case "response.output_audio_transcript.done":
+        if (event.response_id && event.response_id !== this.discarded && typeof event.transcript === "string") {
+          this.captionId = event.response_id
+          this.transcript.answer(event.response_id, event.transcript, true)
+          this.update({ caption: event.transcript.slice(-1200) })
         }
         break
       case "response.done":
@@ -215,14 +307,34 @@ export class RealtimeCall {
     } catch { this.update({ error: "media" }) }
   }
 
-  async toggleVideo(which: "camera" | "screen", flip = false) {
+  async toggleVideo(which: "camera" | "screen", flip = false, deviceId?: string) {
     if (this.state.phase !== "live") return
     this.update({ error: undefined })
     if (this.state[which] && !flip) { this.video.disable(which); return }
     try {
-      await this.video.enable(which, flip && this.state.facing === "user" ? "environment" : "user")
+      await this.video.enable(which, flip && this.state.facing === "user" ? "environment" : "user", deviceId)
       await this.sample()
     } catch { this.update({ error: "media" }) }
+  }
+
+  sendText(text: string) {
+    if (!text.trim() || new TextEncoder().encode(text).length > 2048 || this.state.phase !== "live"
+      || this.socket?.readyState !== WebSocket.OPEN) return false
+    this.send({ type: "conversation.item.create", item: { type: "message", role: "user",
+      content: [{ type: "input_text", text }] } })
+    this.send({ type: "response.create" })
+    if (this.stopped) return false
+    this.transcript.typed(text)
+    return true
+  }
+
+  async switchCamera(deviceId: string) {
+    if (this.state.phase !== "live" || !this.state.camera) return false
+    await this.video.enable("camera", "user", deviceId)
+    if (this.controller.signal.aborted || !this.state.camera) return false
+    this.update({ error: undefined })
+    void this.sample()
+    return true
   }
 
   mute() {
@@ -230,7 +342,8 @@ export class RealtimeCall {
     for (const track of this.microphone?.getAudioTracks() ?? []) track.enabled = !muted
     void this.native?.mute(muted).catch(() => this.stop("microphone"))
     this.encoder?.silence()
-    this.update({ muted, level: 0 })
+    this.lastSignal = performance.now()
+    this.update({ muted, level: 0, silent: false })
   }
 
   interrupt() {
@@ -247,9 +360,11 @@ export class RealtimeCall {
   stop(error?: CallError) {
     if (this.controller.signal.aborted) return
     this.controller.abort()
+    this.transcript.disable(true)
     this.state = { ...initialCall, phase: "stopped", error }
     clearTimeout(this.timeout)
     clearInterval(this.frameTimer)
+    clearInterval(this.silenceTimer)
     this.video.close()
     this.native?.close()
     this.playback?.interrupt()

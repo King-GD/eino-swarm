@@ -61,7 +61,7 @@ describe("duplex audio and images", () => {
       const call = new RealtimeCall(() => undefined)
       const starting = call.start("omni", ticket)
       call.stop()
-      grant({ getTracks: () => [{ stop }] } as unknown as MediaStream)
+      grant({ getTracks: () => [{ stop }], getAudioTracks: () => [] } as unknown as MediaStream)
       await starting
       expect(stop).toHaveBeenCalled()
       expect(close).toHaveBeenCalled()
@@ -98,6 +98,52 @@ it("releases camera when native sharing moves to the background without ending t
     expect(states).toHaveBeenLastCalledWith(expect.objectContaining({ phase: "live", camera: false, screen: true }))
     expect(stopScreen).not.toHaveBeenCalled()
     expect(ended).not.toHaveBeenCalled()
+  } finally {
+    call.stop()
+    play.mockRestore()
+    pause.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
+
+it("requests the selected microphone exactly and never retries another input without consent", async () => {
+  const getUserMedia = vi.fn().mockRejectedValue(new DOMException("removed", "NotFoundError"))
+  vi.stubGlobal("AudioContext", class { async resume() {} async close() {} })
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } })
+  const issue = vi.fn()
+  const states = vi.fn()
+  try {
+    await new RealtimeCall(states).start("omni", issue, "usb-mic")
+    expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({
+      video: false, audio: expect.objectContaining({ deviceId: { exact: "usb-mic" }, echoCancellation: true }),
+    })
+    expect(states).toHaveBeenLastCalledWith(expect.objectContaining({ error: "microphone" }))
+    expect(issue).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it("keeps a live camera on failed replacement and releases a late camera after hanging up", async () => {
+  const makeStream = () => {
+    const track = { stop: vi.fn() }
+    return { getVideoTracks: () => [track], getTracks: () => [track] }
+  }
+  const first = makeStream(), late = makeStream()
+  const getUserMedia = vi.fn().mockResolvedValueOnce(first).mockRejectedValueOnce(new Error("busy"))
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } })
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined)
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {})
+  const call = new RealtimeCall(vi.fn())
+  try {
+    await call.video.enable("camera", "user", "cam-a")
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: false, video: expect.objectContaining({ deviceId: { exact: "cam-a" } }) })
+    await expect(call.video.enable("camera", "user", "cam-b")).rejects.toThrow()
+    expect(first.getTracks()[0].stop).not.toHaveBeenCalled()
+    getUserMedia.mockResolvedValueOnce(late)
+    const pending = call.video.enable("camera", "user", "cam-b")
+    call.stop()
+    await pending
+    expect(first.getTracks()[0].stop).toHaveBeenCalledOnce()
+    expect(late.getTracks()[0].stop).toHaveBeenCalledOnce()
   } finally {
     call.stop()
     play.mockRestore()
