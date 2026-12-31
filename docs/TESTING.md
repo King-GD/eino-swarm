@@ -12567,14 +12567,15 @@ restart-inbox tests retain their original independent-role/roster assertions.
 
 ## Live calls (F-183 / C-067)
 
-Use `internal/server/realtime_test.go` for ordered guidance, stale selection,
-size limits and final-answer isolation. In `frontend/src/lib/realtime-functions.test.ts`
-check duplicate and rejected proposals, cancellation and late results. In
-`frontend/e2e/realtime.spec.ts` run both a structured proposal and a typed
-task on a call without functions. Inspect the real offline conversation and
-workspace tool results. Verify no turn starts before confirmation and only the
-public answer returns. The WebSocket and inference fixtures do not establish
-live model function support.
+Use `internal/server/realtime_test.go` for ordered guidance, source restrictions,
+a real file read and write, plan mode, revocation, replay and teardown. Run
+`go test -race ./internal/engine -run TestVoiceTool` for schema projection.
+In `frontend/src/lib/realtime-functions.test.ts` check malformed requests,
+declined calls, cancellation and late results. In `frontend/e2e/realtime.spec.ts`
+verify the on-screen arguments, single approval, matching result ID and resume,
+no tool session handle on the socket and no agent turn. Also exercise a model
+without function negotiation. Browser fixtures simulate the model and tool
+endpoint. Confirm native support separately on the live model.
 
 Run `go test -race ./internal/{remote,provider,server,desktop} -run 'TestRealtime|TestDiscoveryFailure'` and `python3 -B tools/model_check.py --fetch live-call-current live-call-scope live-call-late-grant live-call-consent live-call-retain live-call-barge live-call-reach-both live-call-reach-ended`. Verify denial after a source change, the legacy projection and refusal of stale captures. Run `npx vitest run realtime` and `npm run e2e -- realtime.spec.ts` in frontend and mobile against the offline fixture. The browser tests exercise simultaneous capture and playback, video composition, interruption, mute, minimization and teardown with synthetic media.
 

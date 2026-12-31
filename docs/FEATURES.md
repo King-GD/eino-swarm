@@ -518,7 +518,7 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-183 Live voice and video calls
 
-- 桌面和 Web 通话沿用当前来源的账号指令、全局个性化和已保存的项目指令。输入任务后点扳手，或查看通话模型通过 `ask_agent` 提出的任务。确认后由当前对话主智能体沿用已有权限和审批处理。见 `frontend/src/lib/realtime-functions.ts` 和 `internal/server/realtime.go`。
+- 桌面和 Web 通话沿用账号指令、全局个性化和已保存的项目指令。支持工具的语音模型可直接请求当前对话允许的兼容工具。通话内展示工具名称和实际参数，逐次确认后执行，结果回到同一语音会话。普通语音模型显示“工具未启用”。见 `frontend/src/lib/realtime-functions.ts` 和 `internal/engine/realtime_tools.go`。
 
 - 入口：已登录的桌面、Web、配对手机及直聊手机用户可在输入框点「实时通话」。手机也可在等待电脑接入页直接通话，保留隐藏的直聊标签。需要本机账号对所选来源具备 `realtime` 角色和对应端点的使用权限。固定接入只允许使用下发的角色。多个可配置模型可在开始前选择。
 - 桌面与 Web 使用当前对话栏。声球随输入和播放音量变化，配色随主题切换。打开「显示文字」后，模型回复靠左，手动发送的消息和通话服务返回的本人发言靠右。服务未提供本人发言字幕时留空。通话不另行调用语音识别服务。

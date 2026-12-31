@@ -8,9 +8,9 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
-- Desktop and web calls use account, personal and project guidance. Review a
-  proposed task or type one and use the wrench to ask the current chat’s main
-  agent. The agent uses its existing tools and approval rules.
+- Desktop and web calls use account, personal and project guidance. A compatible
+  voice model can request a tool directly. Review the tool and its arguments
+  in the call and approve one execution to return the result to that model.
 
 ### Fixed
 

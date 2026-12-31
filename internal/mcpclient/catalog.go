@@ -143,3 +143,7 @@ func ToolIndex(tools []ToolDescriptor) string {
 	}
 	return b.String()
 }
+
+// ConnectionIdentity binds an in-memory offer to its original server
+// configuration. Never send this fingerprint to models or clients.
+func ConnectionIdentity(server config.MCPServer) string { return fingerprint(server) }

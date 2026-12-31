@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { Wrench, AudioLines, Captions, LoaderCircle, Mic, MicOff, Minimize2, Phone, PhoneOff, Settings2, ScreenShare, ScreenShareOff, SwitchCamera, Video, VideoOff, X } from "lucide-react"
+import { AudioLines, Captions, LoaderCircle, Mic, MicOff, Minimize2, Phone, PhoneOff, Settings2, ScreenShare, ScreenShareOff, SwitchCamera, Video, VideoOff, X } from "lucide-react"
 import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog"
 import { initialCall, RealtimeCall, type CallModel, type NativeDuplex, type Ticket } from "../../lib/realtime-call"
-import type { AskAgent } from "../../lib/realtime-functions"
+import type { ToolRunner } from "../../lib/realtime-functions"
 import type { SpeechDetectorFactory } from "../../lib/realtime-echo"
 import type { ScreenCapture } from "../../lib/realtime-video"
 import { CallDevices, useCallDevices, type DeviceSelection } from "./realtime-devices"
@@ -22,7 +22,7 @@ type Props = {
   preferredMic?: string
   phone?: boolean
   showLabel?: boolean
-  createAgent?: () => AskAgent
+  createToolRunner?: () => ToolRunner
   createSpeechDetector?: SpeechDetectorFactory
   createNative?: () => NativeDuplex
   onOpen?: () => void
@@ -47,7 +47,7 @@ function Clock({ start }: { start: number }) {
   return <span className="rt-time">{Math.floor(seconds / 60).toString().padStart(2, "0")}:{(seconds % 60).toString().padStart(2, "0")}</span>
 }
 
-export function RealtimePanel({ locale, models, issue, disabled, installBack, phone, preferredMic, showLabel, screen, createNative, createSpeechDetector, createAgent, onOpen }: Props) {
+export function RealtimePanel({ locale, models, issue, disabled, installBack, phone, preferredMic, showLabel, screen, createNative, createSpeechDetector, createToolRunner, onOpen }: Props) {
   const t = callLabels[locale]
   const [open, setOpen] = useState(false)
   const [text, setText] = useState(false)
@@ -142,7 +142,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
         setBusy(undefined)
         setSwitchFailed(false)
       }
-    }, screen, createNative?.(), createSpeechDetector, createAgent?.())
+    }, screen, createNative?.(), createSpeechDetector, createToolRunner?.())
     current.current = call
     if (text && !phone) call.showText(true)
     void call.start(model.model, signal => issue(model, signal), devices.microphone, !phone)
@@ -196,7 +196,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
     </header>
     {phone ? <DialogDescription className="rt-intro">{active ? t.videoNotice : t.phoneConsent}</DialogDescription>
       : <div className="rt-intro">
-        {!active && <p>{t.consent}</p>}
+        {!active && <p>{t.consent}{createToolRunner && t.toolConsent}</p>}
         {hasVideo && <p>{t.videoNotice}</p>}
         {!active && text && <p>{t.captionNotice}</p>}
       </div>}
@@ -217,7 +217,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
         disabled={starting || !!busy} onChange={choose} />}
       {live && state.task && <div className="rt-task" aria-live="polite">
         {state.task.phase === "confirm" && <>
-          <p dir="auto">{state.task.task}</p>
+          <p dir="ltr" className="whitespace-pre-wrap break-all font-mono">{state.task.task}</p>
           <small>{t.confirmTask}</small>
           <div>
             <Button type="button" variant="ghost" size="sm" onClick={() => current.current?.functions?.dismiss()}>{t.declineTask}</Button>
@@ -230,18 +230,15 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
           <Action label={t.close} onClick={() => current.current?.functions?.dismiss()}><X /></Action>
         </div>}
       </div>}
-      {live && !phone && <CallInput t={t} agentHint={!!createAgent && !state.task} draft={message} setDraft={setMessage} send={message => current.current?.sendText(message) ?? false} />}
+      {live && !phone && <CallInput t={t} draft={message} setDraft={setMessage} send={message => current.current?.sendText(message) ?? false} />}
       <div className="rt-toolbar">
         {live && !phone && <Action label={t.devices} selected={!!showDevices} onClick={() => setSettings(!settings)}><Settings2 /></Action>}
-        {live && createAgent && !state.task && <Action label={state.functionsEnabled ? t.agent : t.typedAgent}
-          disabled={!message.trim() || message.trim().startsWith("/") || new TextEncoder().encode(message).length > 2048}
-          onClick={() => { if (current.current?.functions?.propose(message.trim())) setMessage("") }}><Wrench /></Action>}
         {!active && models.length > 1 ? <label className="rt-choices">
             {models.some(m => m.configurable) ? t.model : t.source}
             <select value={selection} onChange={e => setSelection(e.target.value)}>
               {models.map(m => <option value={m.id} key={m.id}>{m.source}{m.configurable ? " · " + m.model : ""}</option>)}
             </select>
-          </label> : <div className="rt-source">{model?.source}{model?.configurable ? " · " + model.model : ""}</div>}
+          </label> : <div className="rt-source">{model?.source}{model?.configurable ? " · " + model.model : ""}{live && createToolRunner && (state.functionsEnabled ? t.toolsOn : t.toolsOff)}</div>}
         {active ? <div className="rt-controls">
             {starting ? <LoaderCircle className="size-5 motion-safe:animate-spin" /> : <>
               <Action label={state.muted ? t.mic : t.mute} selected={state.muted} onClick={() => current.current?.mute()}>
