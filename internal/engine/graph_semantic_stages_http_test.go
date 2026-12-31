@@ -190,7 +190,10 @@ func TestBasicGraphUsesGroundedAliasAndNeverAttachesAnUnrelatedQuote(t *testing.
 			}
 			links := []graphStageLink{{From: "s2", To: "s1", Rel: "supplied", Quote: "Harbor Crew supplied Folio Works."}}
 			if relationCalls.Add(1) == 1 {
-				links = append(links, graphStageLink{From: "s1", To: "s2", Rel: "owns", Quote: "The package label is collectible."})
+				links = append(links,
+					graphStageLink{From: "s1", To: "s2", Rel: "owns", Quote: "The package label is collectible."},
+					graphStageLink{From: "unknown", To: "s1", Rel: "supplied", Quote: "Harbor Crew supplied Folio Works."},
+				)
 			} else if len(input.Subjects) != 3 || input.Subjects[0].Name != "Folio Works" || input.Subjects[1].Name != "Old Harbor Cooperative" || input.Subjects[2].Name != "Pallet Yard" {
 				t.Errorf("retry lost previously committed subjects: %+v", input.Subjects)
 			}
@@ -208,8 +211,9 @@ func TestBasicGraphUsesGroundedAliasAndNeverAttachesAnUnrelatedQuote(t *testing.
 	}
 	source := saveGraphReplaySource(t, e, thread.ID, "Read the shipment inventory", store.TurnDone)
 	event := replayFixtureEvent(t, e, source, store.Event{Kind: "done", Text: original})
-	if done := runBasicGraph(t, e, thread.ID); done.Status != store.TurnError {
-		t.Fatalf("partial subject or relationship acceptance must be visible: %+v", done)
+	if done := runBasicGraph(t, e, thread.ID); done.Status != store.TurnError ||
+		!strings.Contains(done.Error, "refused 1 subject") || !strings.Contains(done.Error, "refused 1 relationship") {
+		t.Fatalf("the invented quotation and unknown handle must remain retryable: %+v", done)
 	}
 	partial := readBasicGraph(t, e, thread.ID)
 	if len(partial.Subjects) != 2 || len(partial.Links) != 1 || partial.Links[0].Rel != "supplied" ||
@@ -330,4 +334,90 @@ func readBasicGraph(t *testing.T, e *Engine, owner string) store.GraphView {
 		t.Fatal(err)
 	}
 	return view
+}
+
+func TestBasicGraphAbstainsOnUnsupportedIdentitiesAndRelationshipEvidence(t *testing.T) {
+	const original = "Catalog: *.example.org. North Lab maintains edge.example.org. It also maintains the spare."
+	for _, tc := range []struct {
+		name      string
+		wantLinks int
+	}{
+		{"no supported links", 0},
+		{"supported sibling", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req scheduleCompletionRequest
+				if !decodeBasicGraphRequest(t, w, r, &req) {
+					return
+				}
+				calls.Add(1)
+				switch prompt := req.Messages[0].Content; {
+				case strings.HasPrefix(prompt, graphStageSubjectPrompt):
+					writeBasicGraphResponse(t, w, req, map[string]any{"subjects": []graphStageSubject{
+						{Kind: "domain", Attrs: map[string]any{"domain": "*.example.org"}, Quote: "Catalog: *.example.org."},
+						{Kind: "domain", Attrs: map[string]any{"domain": "edge.example.org"}, Quote: "edge.example.org"},
+						{Kind: "company", Attrs: map[string]any{"name": "North Lab"}, Quote: "North Lab"},
+					}})
+				case strings.HasPrefix(prompt, graphStageLinkPrompt):
+					var input graphStageLinkInput
+					if json.Unmarshal([]byte(req.Messages[1].Content), &input) != nil || len(input.Subjects) != 2 || input.Subjects[1].Name != "edge.example.org" {
+						t.Error("only supported identities may be offered")
+					}
+					links := []graphStageLink{
+						{From: "North Lab", To: "edge.example.org", Rel: "operates", Quote: "It also maintains the spare."},
+						{From: "s1", To: "s2", Rel: "owns", Quote: "maintains edge.example.org."},
+					}
+					if tc.wantLinks == 1 {
+						links = append(links, graphStageLink{From: "North Lab", To: "edge.example.org", Rel: "maintains", Quote: "North Lab maintains edge.example.org."})
+					}
+					writeBasicGraphResponse(t, w, req, map[string]any{"links": links})
+				default:
+					t.Error("unexpected stage")
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			t.Cleanup(endpoint.Close)
+			e := newGraphReplayAccountEngine(t, endpoint.URL+"/v1")
+			thread, err := e.CreateThread("Catalog review", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := saveGraphReplaySource(t, e, thread.ID, "Check records", store.TurnDone)
+			event := replayFixtureEvent(t, e, source, store.Event{Kind: "done", Text: original})
+			done := runBasicGraph(t, e, thread.ID)
+			if done.Status != store.TurnDone || !strings.Contains(done.Final, "Skipped 1 subject") || !strings.Contains(done.Final, "2 relationship") {
+				t.Fatalf("expected a completed review with skip counts, got %s %s %s", done.Status, done.Error, done.Final)
+			}
+			view := readBasicGraph(t, e, thread.ID)
+			if len(view.Subjects) != 2 || len(view.Links) != tc.wantLinks {
+				t.Fatalf("wrong grounded graph: %+v", view)
+			}
+			for _, link := range view.Links {
+				if link.Rel != "maintains" || len(link.Evidence) != 1 || link.Evidence[0].Seq != event.Seq {
+					t.Fatalf("incorrect link or original evidence: %+v", link)
+				}
+			}
+			events, err := e.store.ListTurnEvents(done.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reviews strings.Builder
+			for _, ev := range events {
+				if ev.Kind == KindGraphEnrichmentReview {
+					reviews.WriteString(ev.Text)
+				}
+			}
+			trace := reviews.String()
+			if strings.Count(trace, `"verdict":"unsupported"`) != 3 || strings.Count(trace, `"reason":"missing_endpoint_evidence"`) != 2 ||
+				!strings.Contains(trace, `"reason":"unsupported_identity"`) || !strings.Contains(trace, `"section":"subjects"`) ||
+				!strings.Contains(trace, `"section":"links"`) || strings.Contains(trace, "example.org") || strings.Contains(trace, "North Lab") || strings.Contains(trace, "spare") {
+				t.Fatalf("missing or unredacted trace: %s", trace)
+			}
+			if next := runBasicGraph(t, e, thread.ID); next.Status != store.TurnDone || calls.Load() != 2 || readBasicGraph(t, e, thread.ID).Revision != view.Revision {
+				t.Fatalf("a reviewed excerpt was repeated: %s, %d requests", next.Status, calls.Load())
+			}
+		})
+	}
 }

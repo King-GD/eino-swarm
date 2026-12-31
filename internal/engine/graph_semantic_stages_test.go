@@ -24,8 +24,8 @@ func TestBasicGraphFiltersOnlyInvalidSubjectProposals(t *testing.T) {
 		{Kind: "repo", Attrs: map[string]any{"url": "notes"}, Quote: "notes and"},
 		{Kind: "repo", Attrs: map[string]any{"vcs": "git"}, Quote: "crew/records"},
 	})
-	if len(batches) != 3 || refused != 6 {
-		t.Fatalf("wanted three independent valid entries: %d accepted and %d refused", len(batches), refused)
+	if len(batches) != 3 || refused.invalid+len(refused.skipped) != 6 {
+		t.Fatalf("wanted three independent valid entries: %d accepted and %+v refused", len(batches), refused)
 	}
 	if batches[1].Subjects[0].Attrs["url"] == nil || batches[2].Subjects[0].Attrs["path"] != "crew/records" || batches[2].Subjects[0].Attrs["url"] != nil {
 		t.Fatalf("a full address and a hostless path have distinct identities: %+v", batches)
@@ -77,8 +77,8 @@ func TestBasicGraphDeduplicatesCommittedSubjectHandlesAndRelationships(t *testin
 		{From: "s1", To: "s1", Rel: "owns", Quote: original},
 		{From: "s2", To: "missing", Rel: "supplies", Quote: original},
 	})
-	if len(batches) != 1 || refused != 2 || batches[0].Links[0].From != "oak" || batches[0].Links[0].To != "bay" {
-		t.Fatalf("a relationship must resolve two distinct durable handles: %+v, %d refused", batches, refused)
+	if len(batches) != 1 || refused.invalid != 2 || len(refused.skipped) != 0 || batches[0].Links[0].From != "oak" || batches[0].Links[0].To != "bay" {
+		t.Fatalf("a relationship must resolve two distinct durable handles: %+v, %+v refused", batches, refused)
 	}
 	names := graphStageNames("青石工作室（简称青石社）供货给沿海仓库。", "青石工作室")
 	if len(names) != 2 || names[1] != "青石社" {
@@ -95,15 +95,32 @@ func TestBasicGraphOnlyCollapsesAnExplicitAliasWhenItsOriginalIdentityIsPresent(
 	canonical := graphStageSubject{Kind: "company", Attrs: map[string]any{"name": "青石设备股份有限公司"}, Quote: "青石设备股份有限公司"}
 	alias := graphStageSubject{Kind: "person", Attrs: map[string]any{"name": "青石设备"}, Quote: "下文简称「青石设备」"}
 	batches, refused := graphStageSubjects(source, []graphStageSubject{alias, canonical})
-	if len(batches) != 1 || refused != 0 || batches[0].Subjects[0].Kind != "company" || batches[0].Subjects[0].Attrs["name"] != "青石设备股份有限公司" {
-		t.Fatalf("a named alias must not become an extra subject in a different kind: %+v, %d refused", batches, refused)
+	if len(batches) != 1 || refused.invalid+len(refused.skipped) != 0 || batches[0].Subjects[0].Kind != "company" || batches[0].Subjects[0].Attrs["name"] != "青石设备股份有限公司" {
+		t.Fatalf("a named alias must not become an extra subject in a different kind: %+v, %+v refused", batches, refused)
 	}
 	batches, refused = graphStageSubjects(source, []graphStageSubject{alias})
-	if len(batches) != 1 || refused != 0 || batches[0].Subjects[0].Kind != "person" {
-		t.Fatalf("an alias alone must not cause a host-invented type: %+v, %d refused", batches, refused)
+	if len(batches) != 1 || refused.invalid+len(refused.skipped) != 0 || batches[0].Subjects[0].Kind != "person" {
+		t.Fatalf("an alias alone must not cause a host-invented type: %+v, %+v refused", batches, refused)
 	}
 	const ambiguous = "南岸团队（以下简称简报组）；北岸协会（以下简称简报组）。"
 	if alias := graphStageDeclaredAliases(ambiguous, []string{"南岸团队", "北岸协会"})["简报组"]; alias != "" {
 		t.Fatalf("ambiguous shorthand was assigned to %q", alias)
+	}
+}
+
+func TestBasicGraphResolvesOnlyUniqueOfferedNamesAndPreservesHandleScope(t *testing.T) {
+	_, known := graphStageOptions("West Pier (called Dock Crew)", []graph.SubjectResult{
+		{ID: "one", Kind: "company", Name: "West Pier"},
+		{ID: "two", Kind: "company", Name: "Shared"},
+		{ID: "three", Kind: "person", Name: "Shared"},
+		{ID: "four", Kind: "person", Name: "s90"},
+	})
+	for _, ref := range []string{"Shared", "Dock Crew", "west pier", "West Pier ", "s90", ""} {
+		if got := graphStageResolve(known, ref); got.id != "" {
+			t.Fatalf("unsafe endpoint %q mapped to %q", ref, got.id)
+		}
+	}
+	if graphStageResolve(known, "s1").id != "two" || graphStageResolve(known, "West Pier").id != "one" {
+		t.Fatal("a supplied handle or unambiguous display name did not resolve")
 	}
 }

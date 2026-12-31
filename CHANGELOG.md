@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- **Subjects and relationships** now keeps supported entries when an excerpt
+  also contains an unusable identifier or fails to name both ends of a
+  proposed relationship. Trace shows why each unsupported entry was skipped.
+
 - Live calls follow the theme. Desktop and web calls stay in the conversation
   column. Show text to see replies, typed messages and any speech captions
   the call supplies. Live calls no longer upload audio to a second recognizer

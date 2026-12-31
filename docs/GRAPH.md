@@ -540,7 +540,14 @@ graph storage, evidence and task-to-project merge rules unchanged.
   same sources. A source can produce subjects without a relationship. A
   failed relationship request leaves the saved subjects available. Repeating
   the action can finish an incomplete stage without duplicating its writes.
-  The process is the same for every supported conversation model.
+  An exact quote can still contain a pattern that cannot identify a subject
+  or refer to one endpoint by implication. The engine skips these proposals
+  and records a reason in Trace, even when no relationship qualifies.
+  It accepts a name in place of a handle only if it exactly matches one
+  offered subject. Both endpoints must still appear independently in the
+  quote, either by name or by an explicitly introduced alias. Missing or
+  ambiguous references, invented quotes and write failures keep the affected
+  stage retryable. The process is the same for every supported conversation model.
 - **Enrich from text** is available from the same task view for updates to
   existing relationships and to-dos. It processes bounded windows
   from terminal turns in chronological order, with relevant earlier turns and

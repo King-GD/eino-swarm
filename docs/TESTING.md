@@ -1147,6 +1147,11 @@ availability and focus. The model checks the protocol, not Go's atomicity.
   replay, per-owner revisions, owner and project deletion, paging/search and
   credential masking. The store package is large; add `-run` with a graph test
   name for a focused run.
+- `go test -race ./internal/engine -run TestBasicGraph` checks subject and
+  relationship extraction with an HTTP model fixture. It covers unique and
+  ambiguous name references, unsupported identities, missing endpoint evidence,
+  redacted Trace records, retries after malformed responses and completed
+  stages with no accepted links.
 - `internal/store/graph_evidence_window_test.go` fills a subject and link's
   evidence window before citing a new event, reopens a truncated database where
   a later turn reused the old sequence, and reads a page holding 32,800 distinct
