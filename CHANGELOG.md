@@ -14,7 +14,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 - Desktop and web live calls now start with the microphone chosen for voice
   input. Choose a microphone and camera before or during the call. A warning
-  appears if the unmuted microphone delivers no signal for five seconds.
+  appears if a newly opened microphone delivers no signal in its first five
+  unmuted seconds. Pauses after speaking leave the controls alone.
 
 ### Changed
 

@@ -80,7 +80,8 @@ export class RealtimeCall {
   }
 
   private replaceSource?: (stream: MediaStream) => void
-  private lastSignal = 0
+  private signalCheckStarted = 0
+  private receivedSignal = false
   private silenceTimer?: number
   private micGeneration = 0
 
@@ -118,7 +119,8 @@ export class RealtimeCall {
     track.onended = () => { if (stream === this.microphone) this.stop("microphone") }
     previous?.getTracks().forEach(t => { t.onended = null; t.stop() })
     this.encoder?.silence()
-    this.lastSignal = performance.now()
+    this.signalCheckStarted = performance.now()
+    this.receivedSignal = false
     this.update({ microphoneLabel: track.label, level: 0, silent: false })
   }
 
@@ -159,8 +161,8 @@ export class RealtimeCall {
       this.replaceSource = await connectMic(context, mic, data => {
         if (this.state.phase !== "live" || signal.aborted) return
         encoder.push(data, this.state.muted)
-        if (monitorSilence && !this.state.muted && data.some(v => Math.abs(v) >= 1 / 32768)) {
-          this.lastSignal = performance.now()
+        if (monitorSilence && !this.receivedSignal && !this.state.muted && data.some(v => Math.abs(v) >= 1 / 32768)) {
+          this.receivedSignal = true
           if (this.state.silent) this.update({ silent: false })
         }
         if (performance.now() >= this.nextMeter) {
@@ -171,7 +173,10 @@ export class RealtimeCall {
       if (signal.aborted) return
       if (monitorSilence) {
         this.silenceTimer = window.setInterval(() => {
-          if (this.state.phase === "live" && !this.state.muted && !this.state.silent && performance.now() - this.lastSignal >= 5000) {
+          // Once this input has delivered sound, a pause is normal even if
+          // noise suppression turns the entire pause into digital silence.
+          if (!this.receivedSignal && this.state.phase === "live" && !this.state.muted
+            && !this.state.silent && performance.now() - this.signalCheckStarted >= 5000) {
             this.update({ silent: true })
           }
         }, 500)
@@ -223,7 +228,7 @@ export class RealtimeCall {
   }
 
   private live() {
-    this.lastSignal = performance.now()
+    this.signalCheckStarted = performance.now()
     clearTimeout(this.timeout)
     this.update({ phase: "live", startedAt: Date.now() })
     this.frameTimer = window.setInterval(() => void this.sample(), 1000)
@@ -342,7 +347,7 @@ export class RealtimeCall {
     for (const track of this.microphone?.getAudioTracks() ?? []) track.enabled = !muted
     void this.native?.mute(muted).catch(() => this.stop("microphone"))
     this.encoder?.silence()
-    this.lastSignal = performance.now()
+    this.signalCheckStarted = performance.now()
     this.update({ muted, level: 0, silent: false })
   }
 

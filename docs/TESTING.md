@@ -12572,7 +12572,8 @@ recognition. Run `npx vitest run realtime speech-media` in the frontend.
 The desktop call test also supplies a preferred audio input through the speech
 snapshot, simulates digital silence and a busy device, and switches inputs
 during one ticket. Check that the muted replacement remains muted, audio
-resumes on unmute, the camera stays off until enabled, old tracks stop, and
+resumes on unmute, six seconds of silence after speech raise no warning,
+the camera stays off until enabled, old tracks stop, and
 reopening restores the saved preference. On a Mac with an external microphone,
 check the selected input with the lid closed and confirm speech and playback.
 

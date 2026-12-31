@@ -53,7 +53,7 @@ test("live call uses the dictation microphone, detects silence and changes both 
       tracks.push(track)
       return stream
     }
-    Object.assign(window, { liveInputs: () => ({ ids, live: tracks.filter(t => t.readyState === "live").map(t => [t.label, t.enabled]) }) })
+    Object.assign(window, { pauseSpeech: () => { tracks[tracks.length - 1].enabled = false }, liveInputs: () => ({ ids, live: tracks.filter(t => t.readyState === "live").map(t => [t.label, t.enabled]) }) })
   })
   const inputs = () => page.evaluate(() => (window as unknown as { liveInputs: () => unknown }).liveInputs())
   await page.route("**/api/meta", async route => {
@@ -116,7 +116,7 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await expect(page.getByText(/Couldn’t switch/)).toBeVisible()
   await expect(mic).toHaveValue("desk")
   await button("Mute").click()
-  await expect(page.getByText("No microphone signal")).toHaveCount(0)
+  await expect(page.getByText("No microphone signal")).toHaveCount(0, { timeout: 1500 })
   await mic.selectOption("headset")
   await expect.poll(inputs).toEqual({ ids: ["desk", "busy", "headset"], live: [["headset", false]] })
   expect(transcriptions).toBe(0)
@@ -126,6 +126,13 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await expect(surface.locator('[data-speaker="user"]')).toContainText("Can you hear me?")
   await expect(surface.locator('[data-speaker="model"]')).toContainText("Loud and clear.")
   expect(transcriptions).toBe(1)
+  // A long, digitally silent pause after successful capture is not a missing input.
+  const before = silent
+  await page.evaluate(() => (window as unknown as { pauseSpeech: () => void }).pauseSpeech())
+  await expect.poll(() => silent - before).toBeGreaterThan(60)
+  await expect(page.getByText("No microphone signal")).toHaveCount(0, { timeout: 1500 })
+  await button("Mute").click()
+  await button("Unmute").click()
   await surface.getByRole("textbox").fill("One more")
   await surface.getByRole("textbox").press("Enter")
   await expect.poll(() => typed).toBe("One more")

@@ -27,7 +27,7 @@ Choose a different microphone or **Camera input** before or during a call.
 Switching applies to this call only and keeps mute on if you muted the call.
 Camera selection alone leaves video off. Some browsers show device names only
 after you grant access. If the selected input is missing, choose another device
-or **System default**. After five seconds without a microphone signal, check
+or **System default**. If a newly opened microphone gives no signal for five seconds, check
 the selected device or use an external microphone with a closed laptop.
 
 **Camera** and **Share screen** start separately. After you select a display
