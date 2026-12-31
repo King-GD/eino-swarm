@@ -122,3 +122,30 @@ test("phone waiting screen approves a voice search once and declines the next wi
   await button("挂断").click()
   await expect(page.getByTestId("pc-wait")).toBeVisible()
 })
+
+test("phone drops a disabled default, hides an empty call list and restores on refresh", async ({ page }) => {
+  await prepareCall(page, true)
+  const call = page.getByRole("button", { name: "实时通话", exact: true })
+  await expect(call).toBeVisible()
+  let rows = ["remaining"]
+  await page.route("https://phone-calls.invalid/v1/models", async route => {
+    if (route.request().method() === "OPTIONS") return route.fallback()
+    await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: {
+      data: [{ id: "chat", model_type: "chat" }, ...rows.map(id => ({ id, model_type: "realtime" }))],
+    } })
+  })
+  await call.click()
+  await expect(page.getByText(/video-call/)).toHaveCount(0)
+  await expect(call).toBeVisible()
+  await call.click()
+  await expect(page.locator(".rt-source")).toContainText("remaining")
+  rows = []
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event("zwai.gateway.capabilities.refresh")))
+  await refresh()
+  await expect(call).toHaveCount(0)
+  await expect(page.locator(".rt-panel")).toHaveCount(0)
+  rows = ["video-call"]
+  await refresh()
+  await expect(call).toBeVisible()
+  await expect(page.getByTestId("pc-wait")).toBeVisible()
+})

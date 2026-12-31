@@ -348,3 +348,24 @@ for (const native of [true, false]) test(`${native ? "Negotiated tool" : "Ordina
   await button("End call").click()
   await expect.poll(() => closed).toBe(true)
 })
+
+test("opening the call refreshes desktop authority and removes a withdrawn call entry", async ({ page }) => {
+  let available = true
+  await page.route("**/api/meta", async route => {
+    const data = await (await route.fetch()).json()
+    const account = { authorized: true, available: true, configurable: true,
+      capabilities: { realtime: { ...realtimeCapability, available, endpoints: available ? ["realtime"] : [] } } }
+    await route.fulfill({ json: { ...data, model_policy: { ...data.model_policy, account_sources: { "gateway:call": account } } } })
+  })
+  await page.route("**/api/realtime/models", route => route.fulfill({ json: {
+    models: [{ id: "one", source: "Test", model: "old-voice", configurable: true }],
+  } }))
+  await page.route("**/api/realtime/client_secrets", () => { throw new Error("unexpected ticket") })
+  await page.goto("/")
+  const call = page.getByRole("button", { name: "Live call", exact: true })
+  await expect(call).toBeVisible()
+  available = false
+  await call.click()
+  await expect(call).toHaveCount(0)
+  await expect(page.getByText(/old-voice/)).toHaveCount(0)
+})

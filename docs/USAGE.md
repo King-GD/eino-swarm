@@ -7,6 +7,8 @@ behavior boundaries in [FEATURES](FEATURES.md) and [CONTRACTS](CONTRACTS.md).
 
 ## Live calls
 
+Opening a call refreshes the available models. When a model goes offline, the next refresh removes it from the list. If no models remain, the call button disappears.
+
 For phone calls, see [phone tools and permissions](../mobile/README.md#live-calls).
 The phone uses its own web settings and asks you to approve each request.
 

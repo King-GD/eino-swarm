@@ -518,6 +518,8 @@ This is the current user-facing capability map. The code and tests named below a
 
 ### F-183 Live voice and video calls
 
+- 桌面、网页和手机在打开通话时刷新授权。可选模型只来自当前来源的实时目录，默认值只调整顺序。下线某个模型不影响其他模型，全部不可用时隐藏通话入口。
+
 - 手机通话使用所选来源的账号指令。兼容的语音模型可直接请求手机允许的网页搜索和网页读取。用户逐次确认后将结果返回同一通话。最小化时显示待确认提示。等待电脑、已配对和独立直聊共用手机自身授权。见 `mobile/src/lib/gateway-realtime.ts` 和 `mobile/src/lib/realtime-native.ts`。
 
 - 桌面和 Web 通话沿用账号指令、全局个性化和已保存的项目指令。支持工具的语音模型可直接请求当前对话允许的兼容工具。通话内展示工具名称和实际参数，逐次确认后执行，结果回到同一语音会话。普通语音模型显示“工具未启用”。见 `frontend/src/lib/realtime-functions.ts` 和 `internal/engine/realtime_tools.go`。

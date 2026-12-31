@@ -199,7 +199,11 @@ func catalogRow(raw json.RawMessage) (string, int, string, []string) {
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return id, 0, strings.TrimSpace(head.ModelType), nil
 	}
-	return id, windowFromObject(obj, 0), strings.TrimSpace(head.ModelType), ParseReasoningEfforts(obj["reasoning_efforts"])
+	kind := strings.TrimSpace(head.ModelType)
+	if kind == "realtime" && string(obj["enabled"]) == "false" {
+		return "", 0, "", nil
+	}
+	return id, windowFromObject(obj, 0), kind, ParseReasoningEfforts(obj["reasoning_efforts"])
 }
 
 // conversationalModelType is the server's admin classification for a catalog

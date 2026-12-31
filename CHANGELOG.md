@@ -18,6 +18,8 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Live calls now hide disabled models after refresh, even when a phone still has the old default. With no available call models, the call button disappears.
+
 - Desktop and web calls now check for sustained speech locally even before
   the first audio arrives. Interrupted captions are marked. Speaker echo and background noise are less likely to interrupt
   playback. You can still speak over a reply or click **Interrupt**.

@@ -12567,6 +12567,8 @@ restart-inbox tests retain their original independent-role/roster assertions.
 
 ## Live calls (F-183 / C-067)
 
+Run `go test -race ./internal/provider -run TestRealtimeCatalog`. The two Realtime browser suites exercise withdrawn models at call open. On the phone, retain a stale bootstrap default, remove that model from the catalog, then return an empty list and restore it. Verify that only the surviving model appears and the call button hides and returns without a new login. Check a rejected ticket in `mobile/src/lib/gateway-realtime.test.ts`.
+
 In `mobile`, run `npm test -- realtime gateway-account openai-client-web-tools`
 and `npm run e2e -- realtime.spec.ts`. Check preset allowlists, native Gateway
 Web permission, disabled Web, revocation during execution, bounded UTF-8
