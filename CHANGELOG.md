@@ -113,6 +113,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Windows updates can now restart the engine when Windows allows stopping
+  and waiting for it but restricts process queries. If Windows denies the
+  required access, the launcher reports the cause before pausing tasks.
+
 - Cancelling a side question after the model finishes no longer saves that
   answer into the conversation history. A failed history write is reported
   instead of returning an unsaved answer as success.
