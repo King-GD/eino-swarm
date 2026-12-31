@@ -63,6 +63,7 @@ export async function callFixture(page: Page, expect: typeof check, origin: stri
   return async function verify(mobile = false) {
     const button = (name: string) => page.getByRole("button", { name, exact: true })
     await button(mobile ? "实时通话" : "Live call").click()
+    if (!mobile) await button("Show text").click()
     await button(mobile ? "开始通话" : "Start call").click()
     await expect(page.getByText("Welcome", { exact: true })).toBeVisible()
     await expect.poll(() => cancelled).toBe(true)

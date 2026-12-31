@@ -50,9 +50,10 @@ function release(track?: Track) {
   track.source.srcObject = null
 }
 
-export type VideoState = { camera: boolean; screen: boolean; facing: "user" | "environment" }
+export type VideoState = { camera: boolean; cameraLabel?: string; screen: boolean; facing: "user" | "environment" }
 
 export class VideoInputs {
+  private pending: Partial<Record<"camera" | "screen", Track>> = {}
   private camera?: Track
   private screen?: Track
   private nativeScreen = false
@@ -69,13 +70,15 @@ export class VideoInputs {
   private update() {
     this.revision++
     this.canvas.width = this.canvas.height = 1
-    if (!this.closed) this.changed({ camera: !!this.camera, screen: !!this.screen || this.nativeScreen, facing: this.facing })
+    if (!this.closed) this.changed({ camera: !!this.camera, cameraLabel: this.camera?.stream.getVideoTracks()[0]?.label, screen: !!this.screen || this.nativeScreen, facing: this.facing })
   }
 
   get sharingInBackground() { return this.nativeScreen && this.native?.background }
 
   disable(which: "screen" | "camera") {
     this.generation[which]++
+    release(this.pending[which])
+    delete this.pending[which]
     if (which === "screen" && (this.nativeScreen || this.startingScreen)) {
       this.nativeScreen = false
       void this.native?.stop().catch(() => undefined)
@@ -85,9 +88,15 @@ export class VideoInputs {
     this.update()
   }
 
-  async enable(which: "screen" | "camera", facing: VideoState["facing"] = "user") {
+  async enable(which: "screen" | "camera", facing: VideoState["facing"] = "user", deviceId?: string) {
     if (this.closed) return
-    this.disable(which)
+    // Phones release the lens before flipping. Desktop replacements keep
+    // the old track until the new camera can actually play.
+    if (which === "camera" && deviceId !== undefined && this.camera) {
+      this.generation.camera++
+      release(this.pending.camera)
+      delete this.pending.camera
+    } else this.disable(which)
     const version = this.generation[which]
     const stale = () => this.closed || version !== this.generation[which]
     if (which === "screen" && this.native) {
@@ -103,28 +112,36 @@ export class VideoInputs {
     }
     const stream = which === "screen"
       ? await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 2, max: 5 } }, audio: false })
-      : await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 8 } }, audio: false })
+      : await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facing } }),
+            width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 8 },
+          },
+        })
     const source = document.createElement("video")
     const track = { source, stream }
     if (stale()) return release(track)
-    this[which] = track
+    this.pending[which] = track
     source.autoplay = source.muted = source.playsInline = true
     source.srcObject = stream
     const video = stream.getVideoTracks()[0]
-    if (!video) {
-      this.disable(which)
-      throw new Error("no_video")
-    }
-    video.onended = () => { if (!stale()) this.disable(which) }
     try {
+      if (!video) throw new Error("no_video")
       await source.play()
-      if (stale()) return release(track)
-      if (which === "camera") this.facing = facing
-      this.update()
+      if (video.readyState === "ended") throw new Error("camera_ended")
     } catch (error) {
-      if (!stale()) this.disable(which)
+      if (this.pending[which] === track) release(track)
       throw error
+    } finally {
+      if (this.pending[which] === track) delete this.pending[which]
     }
+    if (stale()) return
+    release(this[which])
+    this[which] = track
+    video.onended = () => { if (this[which] === track) this.disable(which) }
+    if (which === "camera") this.facing = facing
+    this.update()
   }
 
   async sample() {

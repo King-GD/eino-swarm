@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { AudioLines, LoaderCircle, Mic, MicOff, Minimize2, Phone, PhoneOff, ScreenShare, ScreenShareOff, SwitchCamera, Video, VideoOff, X } from "lucide-react"
+import { AudioLines, Captions, LoaderCircle, Mic, MicOff, Minimize2, Phone, PhoneOff, Settings2, ScreenShare, ScreenShareOff, SwitchCamera, Video, VideoOff, X } from "lucide-react"
 import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog"
 import { initialCall, RealtimeCall, type CallModel, type NativeDuplex, type Ticket } from "../../lib/realtime-call"
 import type { ScreenCapture } from "../../lib/realtime-video"
+import { CallDevices, type DeviceSelection } from "./realtime-devices"
+import type { SpeechRecognition } from "../../lib/realtime-transcript"
+import { CallInput, CallTranscript, VoiceOrb } from "./realtime-conversation"
 import { callLabels } from "../../lib/realtime-labels"
 import "../../styles/realtime.css"
 
@@ -15,6 +18,8 @@ type Props = {
   issue: (model: CallModel, signal: AbortSignal) => Promise<Ticket>
   installBack?: (handler: () => boolean) => () => void
   screen?: ScreenCapture
+  preferredMic?: string
+  recognition?: SpeechRecognition
   phone?: boolean
   showLabel?: boolean
   createNative?: () => NativeDuplex
@@ -40,13 +45,20 @@ function Clock({ start }: { start: number }) {
   return <span className="rt-time">{Math.floor(seconds / 60).toString().padStart(2, "0")}:{(seconds % 60).toString().padStart(2, "0")}</span>
 }
 
-export function RealtimePanel({ locale, models, issue, disabled, installBack, phone, showLabel, screen, createNative, onOpen }: Props) {
+export function RealtimePanel({ locale, models, issue, disabled, installBack, phone, preferredMic, recognition, showLabel, screen, createNative, onOpen }: Props) {
   const t = callLabels[locale]
   const [open, setOpen] = useState(false)
+  const [text, setText] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const [message, setMessage] = useState("")
+  const trigger = useRef<HTMLButtonElement>(null)
+  const stage = useRef<HTMLElement | null>(null)
   const [small, setSmall] = useState(false)
   const [state, setState] = useState(initialCall)
   const [selection, setSelection] = useState("")
-  const [busy, setBusy] = useState<"camera" | "screen">()
+  const [busy, setBusy] = useState<"camera" | "screen" | "microphone">()
+  const [devices, setDevices] = useState<DeviceSelection>({ microphone: "", camera: "" })
+  const [switchFailed, setSwitchFailed] = useState(false)
   const current = useRef<RealtimeCall | undefined>(undefined)
   const preview = useRef<HTMLDivElement>(null)
   const caption = useRef<HTMLParagraphElement>(null)
@@ -61,6 +73,10 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
     current.current = undefined
     call?.stop()
     setOpen(false)
+    setText(false)
+    setMessage("")
+    setSettings(false)
+    queueMicrotask(() => trigger.current?.focus({ preventScroll: true }))
     setSmall(false)
     setBusy(undefined)
     setState(initialCall)
@@ -93,11 +109,21 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
   }, [hasVideo, appSharing, small, live])
   useEffect(() => {
     if (caption.current) caption.current.scrollTop = caption.current.scrollHeight
-  }, [state.caption, small])
+  }, [state.caption, small, text])
+  useEffect(() => {
+    if (open && !small && !phone) stage.current?.querySelector<HTMLElement>(".rt-inline")?.focus({ preventScroll: true })
+  }, [open, small, phone])
+  useEffect(() => { if (state.silent) setSettings(true) }, [state.silent])
   if (!models.length) return null
 
   const show = () => {
+    if (open) { setSmall(false); return }
+    stage.current = trigger.current?.closest("[data-composer-stage]") ?? null
+    setSettings(false)
+    setText(!!phone)
     onOpen?.()
+    setDevices({ microphone: preferredMic ?? "", camera: "" })
+    setSwitchFailed(false)
     if (!model) setSelection(models[0].id)
     setSmall(false)
     setOpen(true)
@@ -107,68 +133,95 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
     const call = new RealtimeCall(next => {
       if (call !== current.current) return
       setState(next)
-      if (next.phase === "stopped") setSmall(false)
+      if (next.phase === "stopped") {
+        setMessage("")
+        setSmall(false)
+        setBusy(undefined)
+        setSwitchFailed(false)
+      }
     }, screen, createNative?.())
     current.current = call
-    void call.start(model.model, signal => issue(model, signal))
+    if (text && !phone) call.showText(true, recognition)
+    void call.start(model.model, signal => issue(model, signal), devices.microphone, !phone)
+  }
+  const choose = async (kind: keyof DeviceSelection, id: string) => {
+    if (busy || starting) return
+    setSwitchFailed(false)
+    const call = current.current
+    if (live && call && (kind === "microphone" || state.camera)) {
+      setBusy(kind)
+      try {
+        const ok = await (kind === "microphone" ? call.switchMicrophone(id) : call.switchCamera(id))
+        if (!ok || current.current !== call) return
+      } catch {
+        if (current.current === call && !call.stopped) setSwitchFailed(true)
+        return
+      } finally { if (current.current === call) setBusy(undefined) }
+    }
+    setDevices(prev => ({ ...prev, [kind]: id }))
   }
   const toggleVideo = async (kind: "camera" | "screen", flip = false) => {
     const call = current.current
     if (busy || !call) return
     setBusy(kind)
-    try { await call.toggleVideo(kind, flip) }
+    setSwitchFailed(false)
+    try { await call.toggleVideo(kind, flip, phone ? undefined : devices.camera) }
     finally { if (call === current.current) setBusy(undefined) }
   }
   const label = starting ? t.connecting : !live ? t.ready : state.speaking ? t.speaking
-    : state.muted ? t.muted : state.listening ? t.sending : t.idle
+    : state.muted ? t.muted : state.silent ? t.noSignal : state.listening ? t.sending : t.idle
+  const toggleText = () => {
+    if (!phone && active) current.current?.showText(!text, recognition)
+    setText(!text)
+  }
   const action = <Action label={t.hangup} onClick={close} danger><PhoneOff /></Action>
   const canShare = createNative || screen || typeof navigator.mediaDevices?.getDisplayMedia === "function"
-  return <>
-    <Button variant="secondary" className={showLabel ? "min-h-11 w-full" : phone ? "size-9 shrink-0 rounded-full" : "size-8 shrink-0 rounded-full"} size={showLabel ? "default" : "icon"}
-      type="button" disabled={disabled && !open} onClick={show} aria-label={t.title} title={t.title} aria-haspopup={phone ? undefined : "dialog"} aria-expanded={open && !small}>
-      <AudioLines aria-hidden />{showLabel && t.title}
-    </Button>
-    {small && live && createPortal(<div className="rt-pill" role="group" aria-label={t.title}>
-      <button type="button" onClick={() => setSmall(false)}>
-        {state.screen ? <ScreenShare /> : state.camera ? <Video /> : state.muted ? <MicOff /> : <AudioLines />}
-        {state.screen ? t.sharing : label}
-      </button>
-      {action}
-    </div>, document.body)}
-    <Dialog open={open && !small} onOpenChange={value => { if (!value) close() }}>
-      <DialogContent hideClose className="rt-panel" overlayClassName="rt-overlay" onPointerDownOutside={event => {
-        if (active) event.preventDefault()
-      }}>
-        <header>
-          <DialogTitle>{t.title}</DialogTitle>
-          <div className="rt-tools">
-            {live && state.startedAt !== undefined && <Clock start={state.startedAt} />}
-            {live && <Action label={t.minimize} onClick={() => setSmall(true)}><Minimize2 /></Action>}
-            {!active && <Action label={t.close} onClick={close}><X /></Action>}
-          </div>
-        </header>
-        <DialogDescription className="rt-intro">{active ? t.videoNotice : t.consent}</DialogDescription>
-        <div className="rt-main">
-          {hasVideo && !appSharing
-            ? <div className="rt-preview" ref={preview} role="img" aria-label={t.shared} />
-            : <div aria-hidden className="rt-wave" data-live={live} data-speaking={state.speaking}>
-              {[0.36, 0.65, 0.92, 0.56, 1, 0.72, 0.38].map((height, index) =>
-                <i key={index} style={{ height: (24 + height * (live ? 21 + state.level * 55 : 45)) + "%", animationDelay: -index * 0.23 + "s" }} />)}
-            </div>}
-          <strong className="rt-status" role="status">{label}</strong>
-          {appSharing && <p>{t.sharingApp}</p>}
-          {state.caption && <p ref={caption} className="rt-caption" dir="auto">{state.caption}</p>}
-          {state.error && <p role="alert" className="rt-error">{t[state.error]}</p>}
-          {live && state.speaking && <button type="button" className="rt-interrupt" onClick={() => current.current?.interrupt()}>{t.interrupt}</button>}
-        </div>
-        <footer>
-          {!active && models.length > 1 ? <label className="rt-choices">
+  const showDevices = !phone && (settings || !active)
+  const notice = recognition ? t.speechNotice + " " + (recognition.label || t.recognition) : t.replyOnly
+  const content = <>
+    <header>
+      {phone ? <DialogTitle>{t.title}</DialogTitle> : <h2>{t.title}</h2>}
+      <div className="rt-tools">
+        {live && state.startedAt !== undefined && <Clock start={state.startedAt} />}
+        <Button type="button" variant="ghost" size="sm" className="rt-text-toggle"
+          aria-pressed={text} title={phone ? undefined : notice} onClick={toggleText}>
+          <Captions />{text ? t.hide : t.show}
+        </Button>
+        {live && <Action label={t.minimize} onClick={() => setSmall(true)}><Minimize2 /></Action>}
+        {!active && <Action label={t.close} onClick={close}><X /></Action>}
+      </div>
+    </header>
+    {phone ? <DialogDescription className="rt-intro">{active ? t.videoNotice : t.consent}</DialogDescription>
+      : <div className="rt-intro">
+        {!active && <p>{t.consent}</p>}
+        {hasVideo && <p>{t.videoNotice}</p>}
+        {(!active || !text || !recognition) && <p>{notice}</p>}
+      </div>}
+    {!phone && text && live && <CallTranscript state={state} t={t} />}
+    <div className="rt-main" data-compact={!phone && text && live}>
+      {hasVideo && !appSharing && <div className="rt-preview" ref={preview} role="img" aria-label={t.shared} />}
+      <VoiceOrb state={state} />
+      <strong className="rt-status" role="status">{label}</strong>
+      {state.silent && <p className="rt-error">{t.checkMic}</p>}
+      {switchFailed && <p role="alert" className="rt-error">{t.switchFailed}</p>}
+      {appSharing && <p>{t.sharingApp}</p>}
+      {phone && text && state.caption && <p ref={caption} className="rt-caption" dir="auto">{state.caption}</p>}
+      {state.error && <p role="alert" className="rt-error">{t[state.error]}</p>}
+      {live && state.speaking && <Button type="button" variant="ghost" size="sm" className="rt-interrupt" onClick={() => current.current?.interrupt()}>{t.interrupt}</Button>}
+    </div>
+    <footer>
+      {showDevices && <CallDevices locale={locale} value={devices} state={state}
+        disabled={starting || !!busy} onChange={choose} />}
+      {live && !phone && <CallInput t={t} draft={message} setDraft={setMessage} send={message => current.current?.sendText(message) ?? false} />}
+      <div className="rt-toolbar">
+        {live && !phone && <Action label={t.devices} selected={!!showDevices} onClick={() => setSettings(!settings)}><Settings2 /></Action>}
+        {!active && models.length > 1 ? <label className="rt-choices">
             {models.some(m => m.configurable) ? t.model : t.source}
             <select value={selection} onChange={e => setSelection(e.target.value)}>
               {models.map(m => <option value={m.id} key={m.id}>{m.source}{m.configurable ? " · " + m.model : ""}</option>)}
             </select>
           </label> : <div className="rt-source">{model?.source}{model?.configurable ? " · " + model.model : ""}</div>}
-          {active ? <div className="rt-controls">
+        {active ? <div className="rt-controls">
             {starting ? <LoaderCircle className="size-5 motion-safe:animate-spin" /> : <>
               <Action label={state.muted ? t.mic : t.mute} selected={state.muted} onClick={() => current.current?.mute()}>
                 {state.muted ? <MicOff /> : <Mic />}
@@ -185,8 +238,33 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
           </div> : <Button className="rt-start" type="button" onClick={start} disabled={!model || disabled}>
             <Phone />{state.error ? t.retry : t.start}
           </Button>}
-        </footer>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </footer>
+  </>
+  const inline = <section className="rt-inline" aria-label={t.title} tabIndex={-1}
+    onKeyDown={event => {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+        event.stopPropagation()
+        if (live) setSmall(true)
+        else close()
+      }
+    }}>{content}</section>
+  return <>
+    <Button ref={trigger} variant="secondary" className={showLabel ? "min-h-11 w-full" : phone ? "size-9 shrink-0 rounded-full" : "size-8 shrink-0 rounded-full"} size={showLabel ? "default" : "icon"}
+      type="button" disabled={disabled && !open} onClick={show} aria-label={t.title} title={t.title} aria-expanded={open && !small}>
+      <AudioLines aria-hidden />{showLabel && t.title}
+    </Button>
+    {small && live && createPortal(<div className="rt-pill" role="group" aria-label={t.title}>
+      <button type="button" onClick={() => setSmall(false)}>
+        {state.screen ? <ScreenShare /> : state.camera ? <Video /> : state.muted ? <MicOff /> : <AudioLines />}
+        {state.screen ? t.sharing : label}
+      </button>
+      {action}
+    </div>, document.body)}
+    {phone ? <Dialog open={open && !small} onOpenChange={value => { if (!value) close() }}>
+      <DialogContent hideClose className="rt-panel" overlayClassName="rt-overlay" onPointerDownOutside={event => {
+        if (active) event.preventDefault()
+      }}>{content}</DialogContent>
+    </Dialog> : open && !small && (stage.current ? createPortal(inline, stage.current) : inline)}
   </>
 }

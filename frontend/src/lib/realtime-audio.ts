@@ -5,7 +5,7 @@ export class PCMEncoder {
   private sum = 0
   private offset = 0
   private pcm = new DataView(new ArrayBuffer(4800))
-  constructor(private readonly rate: number, private readonly emit: (base64: string) => void) {
+  constructor(private readonly rate: number, private readonly emit: (base64: string, block: Uint8Array) => void) {
     if (!Number.isSafeInteger(rate) || rate < 8000 || rate > 384000) throw new Error("sample_rate")
   }
   push(input: Float32Array, muted = false) {
@@ -22,7 +22,8 @@ export class PCMEncoder {
         this.phase = this.sum = 0
         this.offset += 2
         if (this.offset === this.pcm.byteLength) {
-          this.emit(btoa(String.fromCharCode(...new Uint8Array(this.pcm.buffer))))
+          const block = new Uint8Array(this.pcm.buffer)
+          this.emit(btoa(String.fromCharCode(...block)), block)
           this.offset = 0
         }
       }
@@ -45,11 +46,30 @@ export function decodePCM(value: string) {
   return samples
 }
 
+export function audioLevel(samples: Float32Array) {
+  const power = samples.reduce((sum, v) => sum + v * v, 0) / samples.length
+  return Math.min(1, Math.sqrt(power) * 7)
+}
+
 export class Playback {
   private until = 0
   private active = new Set<AudioBufferSourceNode>()
   private cancelled = new Set<string>()
-  constructor(private readonly context: AudioContext, private readonly playing: (active: boolean) => void) {}
+  private meter?: AnalyserNode
+  private samples = new Float32Array(1024)
+  constructor(private readonly context: AudioContext, private readonly playing: (active: boolean) => void) {
+    if (context.createAnalyser) {
+      this.meter = context.createAnalyser()
+      this.meter.fftSize = this.samples.length
+      this.meter.connect(context.destination)
+    }
+  }
+
+  level() {
+    if (!this.active.size || !this.meter) return 0
+    this.meter.getFloatTimeDomainData(this.samples)
+    return audioLevel(this.samples)
+  }
 
   push(id: string, data: string) {
     if (this.cancelled.has(id)) return
@@ -60,7 +80,7 @@ export class Playback {
     buffer.copyToChannel(samples, 0)
     const source = ctx.createBufferSource()
     source.buffer = buffer
-    source.connect(ctx.destination)
+    source.connect(this.meter ?? ctx.destination)
     const at = Math.max(ctx.currentTime + 0.04, this.until)
     this.until = at + buffer.duration
     source.onended = () => {
@@ -106,7 +126,7 @@ const processor = [
 ].join("\n")
 
 export async function connectMic(context: AudioContext, stream: MediaStream, onChunk: (data: Float32Array) => void, signal: AbortSignal) {
-  const source = context.createMediaStreamSource(stream)
+  let source = context.createMediaStreamSource(stream)
   const sink = context.createGain()
   sink.gain.value = 0
   let capture: AudioWorkletNode | ScriptProcessorNode
@@ -135,9 +155,16 @@ export async function connectMic(context: AudioContext, stream: MediaStream, onC
     if ("port" in capture) capture.port.close()
     else capture.onaudioprocess = null
   }
-  if (signal.aborted) return release()
+  if (signal.aborted) { release(); return }
   signal.addEventListener("abort", release, { once: true })
   source.connect(capture)
   capture.connect(sink)
   sink.connect(context.destination)
+  // Keep one processor and one playback clock across microphone changes.
+  return (next: MediaStream) => {
+    const replacement = context.createMediaStreamSource(next)
+    replacement.connect(capture)
+    source.disconnect()
+    source = replacement
+  }
 }
