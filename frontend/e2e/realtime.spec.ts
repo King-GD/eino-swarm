@@ -4,11 +4,11 @@ import { callFixture, realtimeCapability, sampleTicket } from "./realtime-media"
 test.use({ launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--disable-audio-output"] } })
 test("desktop composer streams microphone and both video sources while receiving audio", async ({ page }) => {
   const origin = "https://calls.test"
-  const verify = await callFixture(page, expect, origin)
+  const verify = await callFixture(page, expect, origin, true)
   await page.route("**/api/meta", async route => {
     const data = await (await route.fetch()).json()
     const account = { authorized: true, available: true, configurable: true, capabilities: { realtime: realtimeCapability } }
-    await route.fulfill({ json: { ...data, model_policy: { ...data.model_policy, account_sources: { "gateway:call": account } } } })
+    await route.fulfill({ json: { ...data, speech: { ...data.speech, input: { ...data.speech?.input, device_id: "expired" } }, model_policy: { ...data.model_policy, account_sources: { "gateway:call": account } } } })
   })
   await page.route("**/api/realtime/models", route => route.fulfill({ json: {
     models: [{ id: "call-choice", model: "video-call", source: "Testing", configurable: true }],
@@ -110,10 +110,17 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await expect(surface).toBeVisible()
   await expect(surface.locator(".rt-orb")).toBeVisible()
   await expect(mic).toHaveValue("desk")
+  const byVoice = page.getByRole("switch", { name: "Interrupt by speaking" })
+  await expect(byVoice).toBeChecked()
+  await byVoice.click()
+  await expect(byVoice).not.toBeChecked()
   await lens.selectOption("front")
   expect(await inputs()).toEqual({ ids: [], live: [] })
   await button("Start call").click()
   await expect(page.getByText("No microphone signal")).toBeVisible()
+  await expect(byVoice).not.toBeChecked()
+  await byVoice.click()
+  await expect(byVoice).toBeChecked()
   expect(silent).toBeGreaterThan(0)
   expect(audible).toBe(0)
   await mic.selectOption("busy")

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { AudioLines, Captions, LoaderCircle, Mic, MicOff, Minimize2, Phone, PhoneOff, Settings2, ScreenShare, ScreenShareOff, SwitchCamera, Video, VideoOff, X } from "lucide-react"
+import { Switch } from "../ui/switch"
 import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog"
 import { initialCall, RealtimeCall, type CallModel, type NativeDuplex, type Ticket } from "../../lib/realtime-call"
 import type { ScreenCapture } from "../../lib/realtime-video"
-import { CallDevices, type DeviceSelection } from "./realtime-devices"
+import { CallDevices, useCallDevices, type DeviceSelection } from "./realtime-devices"
 import { CallInput, CallTranscript, VoiceOrb } from "./realtime-conversation"
 import { callLabels } from "../../lib/realtime-labels"
 import "../../styles/realtime.css"
@@ -47,6 +48,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
   const t = callLabels[locale]
   const [open, setOpen] = useState(false)
   const [text, setText] = useState(false)
+  const [voiceInterrupt, setVoiceInterrupt] = useState(true)
   const [settings, setSettings] = useState(false)
   const [message, setMessage] = useState("")
   const trigger = useRef<HTMLButtonElement>(null)
@@ -56,6 +58,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
   const [selection, setSelection] = useState("")
   const [busy, setBusy] = useState<"camera" | "screen" | "microphone">()
   const [devices, setDevices] = useState<DeviceSelection>({ microphone: "", camera: "" })
+  const directory = useCallDevices(open && !phone && !!models.length, state, devices.microphone)
   const [switchFailed, setSwitchFailed] = useState(false)
   const current = useRef<RealtimeCall | undefined>(undefined)
   const preview = useRef<HTMLDivElement>(null)
@@ -119,6 +122,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
     stage.current = trigger.current?.closest("[data-composer-stage]") ?? null
     setSettings(false)
     setText(!!phone)
+    setVoiceInterrupt(true)
     onOpen?.()
     setDevices({ microphone: preferredMic ?? "", camera: "" })
     setSwitchFailed(false)
@@ -127,7 +131,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
     setOpen(true)
   }
   const start = () => {
-    if (!model || active) return
+    if (!model || active || !directory.canStart) return
     const call = new RealtimeCall(next => {
       if (call !== current.current) return
       setState(next)
@@ -139,6 +143,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
       }
     }, screen, createNative?.())
     current.current = call
+    if (!phone) call.allowVoiceInterrupt(voiceInterrupt)
     if (text && !phone) call.showText(true)
     void call.start(model.model, signal => issue(model, signal), devices.microphone, !phone)
   }
@@ -156,6 +161,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
         return
       } finally { if (current.current === call) setBusy(undefined) }
     }
+    if (kind === "microphone" && !live && (state.error === "microphone" || state.error === "permission")) setState(initialCall)
     setDevices(prev => ({ ...prev, [kind]: id }))
   }
   const toggleVideo = async (kind: "camera" | "screen", flip = false) => {
@@ -207,8 +213,16 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
       {live && state.speaking && <Button type="button" variant="ghost" size="sm" className="rt-interrupt" onClick={() => current.current?.interrupt()}>{t.interrupt}</Button>}
     </div>
     <footer>
-      {showDevices && <CallDevices locale={locale} value={devices} state={state}
+      {showDevices && <CallDevices directory={directory} locale={locale} value={devices} state={state}
         disabled={starting || !!busy} onChange={choose} />}
+      {showDevices && <div className="rt-barge">
+        <Switch aria-label={t.voiceInterrupt} checked={voiceInterrupt} disabled={starting} onCheckedChange={enabled => {
+          setVoiceInterrupt(enabled)
+          if (live) current.current?.allowVoiceInterrupt(enabled)
+        }} />
+        <span>{t.voiceInterrupt}</span>
+        <span>{t.interruptHint}</span>
+      </div>}
       {live && !phone && <CallInput t={t} draft={message} setDraft={setMessage} send={message => current.current?.sendText(message) ?? false} />}
       <div className="rt-toolbar">
         {live && !phone && <Action label={t.devices} selected={!!showDevices} onClick={() => setSettings(!settings)}><Settings2 /></Action>}
@@ -232,7 +246,7 @@ export function RealtimePanel({ locale, models, issue, disabled, installBack, ph
               </Action>}
             </>}
             {action}
-          </div> : <Button className="rt-start" type="button" onClick={start} disabled={!model || disabled}>
+          </div> : <Button className="rt-start" type="button" onClick={start} disabled={!model || disabled || !directory.canStart}>
             <Phone />{state.error ? t.retry : t.start}
           </Button>}
       </div>

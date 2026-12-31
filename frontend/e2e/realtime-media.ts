@@ -4,15 +4,31 @@ export const callSession = { type: "realtime", model: "video-call" }
 export const sampleTicket = () => ({ value: "ek_" + "c".repeat(64), session: callSession, expires_at: Math.floor(Date.now()/1000) + 45 })
 export const realtimeCapability = { supported: true, available: true, configurable: true, endpoints: ["realtime"] }
 
-export async function callFixture(page: Page, expect: typeof check, origin: string) {
+export async function callFixture(page: Page, expect: typeof check, origin: string, maskedMicrophones = false) {
   // Microphone and camera use Chromium's synthetic devices. Screen sharing
   // uses a known canvas rather than any pixels from the operator's desktop.
-  await page.addInitScript(() => {
+  await page.addInitScript(masked => {
     const media = navigator.mediaDevices
     const get = media.getUserMedia.bind(media)
     const tracks: MediaStreamTrack[] = []
     const observe = (stream: MediaStream) => { tracks.push(...stream.getTracks()); return stream }
-    media.getUserMedia = async options => observe(await get(options))
+    if (masked) {
+      // Like a WebView on first open, disclose names only while a track is live.
+      media.enumerateDevices = async () => (tracks.some(t => t.readyState === "live")
+        ? [{ kind: "audioinput", deviceId: "built-in", label: "MacBook Pro Microphone" },
+          { kind: "audioinput", deviceId: "external", label: "Camera 100-Audio" }]
+        : [{ kind: "audioinput", deviceId: "", label: "" }]) as MediaDeviceInfo[]
+    }
+    media.getUserMedia = async options => {
+      if (!masked || !options?.audio) return observe(await get(options))
+      if (!tracks.length) {
+        if (options.audio !== true || options.video !== false) throw new Error("unexpected discovery constraints")
+      } else {
+        const device = (options.audio as MediaTrackConstraints).deviceId as ConstrainDOMStringParameters
+        if (device?.exact !== "external") throw new Error("wrong mic")
+      }
+      return observe(await get({ audio: true, video: false }))
+    }
     Object.defineProperty(media, "getDisplayMedia", { configurable: true, value: async () => {
       const canvas = document.createElement("canvas")
       canvas.width = 800
@@ -28,7 +44,7 @@ export async function callFixture(page: Page, expect: typeof check, origin: stri
       return observe(stream)
     } })
     Object.assign(window, { callTracks: () => tracks.map(t => t.readyState) })
-  })
+  }, maskedMicrophones)
   let packets = 0, cancelled = false, closed = false, sent = false, image = ""
   await page.routeWebSocket(origin.replace("https:", "wss:") + "/v1/realtime?model=video-call", ws => {
     const send = (data: object) => ws.send(JSON.stringify(data))
@@ -77,7 +93,20 @@ export async function callFixture(page: Page, expect: typeof check, origin: stri
       })
       expect(colors.after[0]).not.toBe(colors.before[0])
       expect(colors.after[1]).not.toBe(colors.before[1])
-    } else await button("Show text").click()
+    } else {
+      const states = () => page.evaluate(() => (window as Window & { callTracks?: () => string[] }).callTracks?.())
+      await expect(button("Show microphones")).toBeEnabled()
+      await expect(button("Start call")).toBeDisabled()
+      expect(await states()).toEqual([])
+      await button("Show microphones").click()
+      await expect(page.getByText(/previous microphone is unavailable/)).toBeVisible()
+      await expect(button("Start call")).toBeDisabled()
+      await expect.poll(states).toEqual(["ended"])
+      const mic = page.getByRole("combobox", { name: "Microphone", exact: true })
+      await mic.selectOption({ label: "Camera 100-Audio" })
+      await expect(mic).toHaveValue("external")
+      await button("Show text").click()
+    }
     await button(mobile ? "开始通话" : "Start call").click()
     await expect(page.getByText("Welcome", { exact: true })).toBeVisible()
     await expect.poll(() => cancelled).toBe(true)
@@ -101,6 +130,6 @@ export async function callFixture(page: Page, expect: typeof check, origin: stri
     await button(mobile ? "正在共享屏幕" : "Sharing screen").click()
     await button(mobile ? "挂断" : "End call").click()
     await expect.poll(() => closed).toBe(true)
-    await expect.poll(() => page.evaluate(() => (window as Window & { callTracks?: () => string[] }).callTracks?.())).toEqual(["ended", "ended", "ended"])
+    await expect.poll(() => page.evaluate(() => (window as Window & { callTracks?: () => string[] }).callTracks?.())).toEqual(Array(mobile ? 3 : 4).fill("ended"))
   }
 }

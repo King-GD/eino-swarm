@@ -1,3 +1,5 @@
+import { PlaybackInput } from "./realtime-echo"
+
 /** PCM16LE, mono, 24 kHz. Preserve fractional sample boundaries across render
  * quanta, including the common iOS 44.1 kHz clock. Send 100 ms per packet. */
 export class PCMEncoder {
@@ -5,7 +7,7 @@ export class PCMEncoder {
   private sum = 0
   private offset = 0
   private pcm = new DataView(new ArrayBuffer(4800))
-  constructor(private readonly rate: number, private readonly emit: (base64: string) => void) {
+  constructor(private readonly rate: number, private readonly emit: (base64: string) => void, private readonly playback?: Playback) {
     if (!Number.isSafeInteger(rate) || rate < 8000 || rate > 384000) throw new Error("sample_rate")
   }
   push(input: Float32Array, muted = false) {
@@ -23,13 +25,16 @@ export class PCMEncoder {
         this.offset += 2
         if (this.offset === this.pcm.byteLength) {
           const block = new Uint8Array(this.pcm.buffer)
-          this.emit(btoa(String.fromCharCode(...block)))
+          const encoded = btoa(String.fromCharCode(...block))
+          if (this.playback) this.playback.filterInput(new Int16Array(block.buffer), encoded, this.emit)
+          else this.emit(encoded)
           this.offset = 0
         }
       }
     }
   }
   silence() {
+    this.playback?.resetInput()
     this.sum = 0
     new Uint8Array(this.pcm.buffer).fill(0)
   }
@@ -52,17 +57,31 @@ export function audioLevel(samples: Float32Array) {
 }
 
 export class Playback {
+  private input?: PlaybackInput
   private until = 0
   private active = new Set<AudioBufferSourceNode>()
   private cancelled = new Set<string>()
   private meter?: AnalyserNode
   private samples = new Float32Array(1024)
-  constructor(private readonly context: AudioContext, private readonly playing: (active: boolean) => void) {
+  constructor(private readonly context: AudioContext, private readonly playing: (active: boolean) => void, voiceInterrupt?: boolean) {
+    if (voiceInterrupt !== undefined) this.allowVoiceInterrupt(voiceInterrupt)
     if (context.createAnalyser) {
       this.meter = context.createAnalyser()
       this.meter.fftSize = this.samples.length
       this.meter.connect(context.destination)
     }
+  }
+
+  allowVoiceInterrupt(enabled: boolean) {
+    this.input ??= new PlaybackInput()
+    this.input.allow(enabled)
+  }
+
+  resetInput() { this.input?.resetInput() }
+
+  filterInput(block: Int16Array, encoded: string, emit: (data: string) => void) {
+    if (!this.input) { emit(encoded); return }
+    this.input.filter(block, encoded, this.context.currentTime, this.active.size > 0, emit)
   }
 
   level() {
@@ -90,6 +109,7 @@ export class Playback {
     }
     this.active.add(source)
     source.start(at)
+    this.input?.schedule(samples, at, ctx.currentTime)
     this.playing(true)
   }
 
@@ -98,6 +118,7 @@ export class Playback {
       this.cancelled.add(id)
       if (this.cancelled.size > 64) this.cancelled.delete(this.cancelled.values().next().value!)
     }
+    this.input?.clear()
     this.until = 0
     for (const node of this.active) {
       node.onended = null
