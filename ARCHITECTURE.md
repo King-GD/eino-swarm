@@ -4544,3 +4544,9 @@ never fetches PC HTTP or HTML and never starts the source. A full-screen sheet
 retains its iframe and zoom when hidden; PC/thread/data-generation changes fence
 old results. See the finite `models/panels/MobileTaskPanel.tla` refinement and
 the same `C-050` contract.
+
+## Live audio and video (F-183 / C-067)
+
+`internal/remote` negotiates desktop grants. `internal/provider/realtime.go` resolves a public choice and exchanges the device grant for a one-use ticket. The same-origin handlers in `internal/server/realtime.go` return no device credential. The desktop renderer or browser then opens one WebSocket to the Gateway. A paired phone uses its own `mobile/src/lib/gateway-realtime.ts` discovery and ticket exchange. Pairlink, the conversation engine and saved history carry no live media.
+
+`realtime-panel.tsx` owns the call lifecycle. `realtime-call.ts` handles the browser audio graph, independent input and output clocks and one-frame-per-second camera/display sampling. The macOS picker is scoped to the app window. Native phones use a per-call Capacitor bridge for capture, playback and WSS, allowing shared display frames to continue if the WebView is suspended. Android uses MediaProjection and a foreground service. iOS uses the system picker where available and a ReplayKit upload extension otherwise. The extension sends bounded JPEG frames through an ephemeral local socket in the shared group. Media is never written to the group directory. Closing the owner invalidates late callbacks and releases all media.

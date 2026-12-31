@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(IncomingSharePlugin.class);
         registerPlugin(StreamBodyPlugin.class);
+        registerPlugin(RealtimePlugin.class);
         registerPlugin(PairlinkLANPlugin.class);
         registerPlugin(FileSavePlugin.class);
         registerPlugin(LoopbackMediaPlugin.class);

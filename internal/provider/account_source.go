@@ -86,6 +86,7 @@ type ModelKinds struct {
 	Decisions           int      `json:"decisions"`
 	Transcription       int      `json:"transcription"`
 	Speech              int      `json:"speech"`
+	Realtime            int      `json:"realtime,omitempty"`
 	Image               int      `json:"image"`
 	Other               int      `json:"other"`
 	Unclassified        int      `json:"unclassified"`
@@ -94,6 +95,7 @@ type ModelKinds struct {
 	SpeechModels        []string `json:"speech_models,omitempty"`
 	OCRModels           []string `json:"ocr_models,omitempty"`
 	ImageModels         []string `json:"image_models,omitempty"`
+	RealtimeModels      []string `json:"realtime_models,omitempty"`
 }
 
 // NewAccountSource builds the projection of one account catalog. The id must
@@ -284,6 +286,9 @@ func (s *AccountSource) Kinds() ModelKinds {
 		case "speech":
 			kinds.Speech++
 			kinds.SpeechModels = append(kinds.SpeechModels, name)
+		case "realtime":
+			kinds.Realtime++
+			kinds.RealtimeModels = append(kinds.RealtimeModels, name)
 		case "image":
 			kinds.Image++
 			kinds.ImageModels = append(kinds.ImageModels, name)

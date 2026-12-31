@@ -2,6 +2,7 @@ import { PendingAskDock } from "./ask-card"
 import { CapabilityNotice } from "./capability-notice"
 import { ocrLabel } from "@/lib/ocr"
 import { ComposerContextMeter, ComposerSlashMenu } from "./composer-widgets"
+import { DesktopRealtime } from "./desktop-realtime"
 import { VoiceInputControl } from "./voice-input-control"
 import { useComposerSpeech } from "@/lib/use-composer-speech"
 import { afterBrandLaunch } from "@/lib/brand-launch"
@@ -816,6 +817,7 @@ export function Composer({
                   ) : <Square className="size-3.5 fill-current" />}
                 </Button>
               ) : null}
+              <DesktopRealtime disabled={Boolean(disabled) || speechInput.busy} scope={draftKey} />
               <VoiceInputControl control={speechInput} />
               {running && activeTurnId && !waitingForAnswer && corner.send && !slash ? (
                 <DeliveryMenu disabled={sendUnavailable || !submittable || Boolean(modelSettingsPending)} onSelect={(mode) => void submit(mode)} />

@@ -4,6 +4,37 @@ import XCTest
 /// POST /api/remote/offer on the simulator pasteboard first:
 /// `xcrun simctl pbcopy booted < offer.txt`
 final class BindFlowTests: XCTestCase {
+  /// Use an isolated, English simulator with the scripted device grant,
+  /// no paired PCs, and microphone permission denied before the test.
+  func testLiveCallFromWaitingPageWithoutMicrophoneAccess() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launch()
+    let waiting = app.staticTexts["Waiting for a computer"].firstMatch
+    XCTAssertTrue(waiting.waitForExistence(timeout: 12))
+    let entry = app.buttons["Live call"].firstMatch
+    XCTAssertTrue(entry.waitForExistence(timeout: 8))
+    entry.tap()
+    let start = app.buttons["Start call"].firstMatch
+    XCTAssertTrue(start.waitForExistence(timeout: 5))
+    let ready = XCTAttachment(screenshot: app.screenshot())
+    ready.name = "Live call before microphone consent"
+    ready.lifetime = .keepAlways
+    add(ready)
+    start.tap()
+    let denied = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Allow microphone access'")).firstMatch
+    XCTAssertTrue(denied.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Try again"].firstMatch.exists)
+    XCTAssertFalse(app.buttons["Share screen"].firstMatch.exists)
+    let shot = XCTAttachment(screenshot: app.screenshot())
+    shot.name = "Live call microphone permission denied"
+    shot.lifetime = .keepAlways
+    add(shot)
+    app.buttons["Close"].firstMatch.tap()
+    XCTAssertTrue(waiting.waitForExistence(timeout: 5))
+    XCTAssertTrue(entry.exists)
+  }
   func testNativeIOSMenuHidesAndroidUpdateCheck() throws {
     let app = XCUIApplication()
     app.launch()

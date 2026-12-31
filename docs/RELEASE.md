@@ -436,18 +436,21 @@ batches still need the live qualification audit and complete finalized workset.
 Run `make release-check VERSION=x.y.z` before expensive test runs. The four
 GitHub installer platforms share one version and gh executable probe per
 invocation. A failure applies to all of them, and iOS still reports its own
-result. For new iOS archives the check and the archive validate the same two
+result. For new iOS archives the check and the archive validate the same three
 distinct profile entries in the configured export options. A retained IPA
 or a matching upload can be inspected without provisioning a new archive.
 Profile names alone cannot establish Apple-side validity or group membership.
 
-Register the share extension `com.lubyruffy.zwai.share` alongside
-`com.lubyruffy.zwai`. Enable the `group.com.lubyruffy.zwai.share` App Group
-for both identifiers. Use separate App Store distribution profiles with that
-entitlement and include both bundle IDs in the private export options'
-`provisioningProfiles` dictionary. Archive assigns the matching profile to
-each target. Check the embedded ShareExtension.appex and the signed group
-entitlements on both targets before distribution.
+Register the share extension `com.lubyruffy.zwai.share` and the ReplayKit
+upload extension `com.lubyruffy.zwai.broadcast` alongside `com.lubyruffy.zwai`.
+Enable the `group.com.lubyruffy.zwai.share` App Group for all three identifiers.
+Use distinct App Store distribution profiles with that entitlement. Include
+each bundle ID in the private export options' `provisioningProfiles` dictionary.
+Archive supplies `ZWAI_APP_PROFILE`, `ZWAI_SHARE_PROFILE` and
+`ZWAI_BROADCAST_PROFILE` to the corresponding Xcode targets. Check the
+embedded ShareExtension.appex and BroadcastExtension.appex, their matching
+build and version strings, and all three signed group entitlements before
+distribution.
 
 Use the documented existing signing and App Manager CLI; browser login is unnecessary.
 Set `IOS_RELEASE_CONFIG` or create `~/.zwai-swarm/ios-signing/release-config.json`

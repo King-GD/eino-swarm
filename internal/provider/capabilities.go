@@ -45,18 +45,18 @@ func ParseCapabilities(raw []byte) (*ClientCapabilities, error) {
 	var envelope struct {
 		Data ClientCapabilities `json:"data"`
 	}
-	if json.Unmarshal(raw, &envelope) != nil || envelope.Data.Version != 1 || envelope.Data.ModelRolesVersion != 3 {
+	if json.Unmarshal(raw, &envelope) != nil || envelope.Data.Version != 1 || (envelope.Data.ModelRolesVersion != 3 && envelope.Data.ModelRolesVersion != 4) {
 		return nil, errors.New("provider: unsupported capability manifest")
 	}
 	if len(envelope.Data.Sources) != 2 || envelope.Data.Sources["preset"] == nil || envelope.Data.Sources["gateway"] == nil {
 		return nil, errors.New("provider: missing capability sources")
 	}
 	for _, source := range envelope.Data.Sources {
-		if source == nil || len(source.Capabilities) > 10 {
+		if source == nil || len(source.Capabilities) > len(config.ModelRoles()) {
 			return nil, errors.New("provider: invalid capability source")
 		}
 		for role, capability := range source.Capabilities {
-			if !config.KnownModelRole(role) || len(capability.Endpoints) > 16 || len(capability.ResponsesModes) > 16 || len(capability.Reason) > 256 {
+			if (role == "realtime" && envelope.Data.ModelRolesVersion != 4) || !config.KnownModelRole(role) || len(capability.Endpoints) > 16 || len(capability.ResponsesModes) > 16 || len(capability.Reason) > 256 {
 				return nil, errors.New("provider: invalid role capability")
 			}
 			for _, endpoint := range capability.Endpoints {
@@ -84,6 +84,8 @@ func ImplementedEndpoints(role string) []string {
 		return []string{"audio_speech"}
 	case "image":
 		return []string{"images"}
+	case "realtime":
+		return []string{"realtime"}
 	default:
 		return nil
 	}

@@ -5598,19 +5598,23 @@ A valid managed profile is not followed by a `/v1/models` discovery. The PC send
 the alias `account` and the paired phone uses its filtered catalog/policy; the
 phone does not create a direct gateway chat provider or expose a presentation switch.
 
-Optional `models.configurable` is the server-owned edit permission. Optional
-客户端请求 Gateway bootstrap 时发送 `X-AIGateway-Model-Roles: 2`，声明支持包含翻译和命名的十一角色列表。网关未实现协商时仍兼容原有九角色响应；角色协商不改变模型授权或配置权限。
+Optional `models.configurable` is the server-owned edit permission. Clients
+send `X-AIGateway-Model-Roles: 4` on bootstrap and capability requests. The
+v4 projection adds `realtime` to the ten v3 roles. A v3 gateway can serve a
+second v3 bootstrap for translation and image defaults only when the account
+and sources still match. Negotiation never grants access.
 
-`models.defaults` maps the eight functional roles listed above to nonblank model
+`models.defaults` maps supported role keys to nonblank model
 names (maximum 256 bytes, known role keys, no control characters). If permission
 is omitted, a legacy profile or fixed role list implies managed; a normal catalog
-is editable. A managed defaults-only preset requires `conversation` and avoids
-broader discovery. Explicit false cannot be overridden by a local preference.
-These are supported client fields; this change does not deploy a gateway producer.
+is editable. A managed defaults-only preset uses the enabled roles without
+broader discovery. Chat requires a conversation binding. Explicit false cannot be overridden by a local preference.
 
 Phone Account mode requires a selected same-account PC with a live link and
 `meta.startup: ready`. Connecting/restoring/offline states retain the waiting page,
 with installation/sign-in/connection guidance and no direct chat fallback.
+A separately authorized live call can start while waiting. It needs no PC and
+never creates a direct chat or changes the selected computer.
 `meta` and `catalog` phone RPC responses carry `model_policy`; an unconfigurable
 policy also refuses `refresh_catalog` and explicit model changes at the PC.
 
@@ -5653,3 +5657,10 @@ Browser task panels negotiate `panels=1` on the existing conversation events URL
 Paired phones read through Pairlink `task_panels`, `task_panel_read` and `task_panel_cancel`. `task_panel_close {thread_id,panel_id}` performs the same persistent close as HTTP and requires an active paired link. The manifest contains no bulk state. A read freezes one `{panel}` snapshot or an exact-base `{change}` patch, transferred in at most36KiB raw/base64 chunks under the sealed frame cap. `panel_transfer` binds token, thread/panel identity, revision, complete size and SHA-256 to every offset. Continuation/cancel requests must name the same thread, panel and token. The complete envelope is at most64MiB; oversized manifests/transfers return `too_large`, invalid scope/offset `bad_request`, missing instances `not_found`, and stale tokens `transfer_expired`. One connection retains one immutable body until replacement, exact cancel or close. New manifest revisions never change an in-flight body. See [mobile transport details](TASK_PANELS.md#paired-mobile-transport).
 
 The manifest and first read accept `easm_panel_version` (`"1"` or `"2"`). Omission selects v1 for an EASM panel stored at v2. This advertises a v1 manifest entry and sends a full snapshot matching the v1 definition. Version `"2"` allows the stored EASM definition and its eligible patch. Legacy PCs ignore the optional field. Other panel types retain their normal format.
+
+## Live call API (F-183 / C-067)
+
+- `GET /api/realtime/models` returns `{"models":[{"id":"<opaque>","source":"Gateway","model":"<public model>","configurable":true}]}` for the active desktop policy. Empty means there is no eligible call. The opaque ID belongs to this account source and model. A fixed role can return the alias `realtime`.
+- `POST /api/realtime/client_secrets` accepts exactly `{"id":"<opaque>"}`. The engine rechecks the choice and device identity around the gateway request. Success returns `{"value":"ek_…","url":"wss://gateway.example.org/client/desktop/v1/realtime?model=…","expires_at":<unix-seconds>}` with `Cache-Control: no-store`. Invalid input returns 400, lost access 403, and a failed exchange 502. Both endpoints use the local app origin policy.
+- Phone calls use the phone's own source and device Bearer. Append `/realtime/client_secrets` to the authenticated same-origin `/v1` or `/client/models/v1/gateway` base. POST `{"session":{"type":"realtime","model":"<name>"}}`. Verify the model, type and short credential before opening `/realtime?model=<url-encoded-name>` at that base. Browser WebSockets offer `realtime` and `openai-insecure-api-key.<ticket>` as subprotocols. Native phones present the same one-use ticket as a Bearer. Never use a persistent key in the socket URL.
+- Exchange `session.created`, `session.update`, `session.updated`. Send continuous Base64 mono PCM16 LE at 24 kHz via `input_audio_buffer.append`. Send a user message in `conversation.item.create` with a single inline JPEG `input_image` when sharing video. Read `response.output_audio.delta` and `response.output_audio_transcript.delta` while capture continues. On `input_audio_buffer.speech_started` or manual interruption, cancel the current response and discard its remaining playback. A close or error ends the call. A retry requires a new ticket and confirmation.

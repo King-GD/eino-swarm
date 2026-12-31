@@ -68,14 +68,18 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Allow zwai to connect directly to your paired computer on the same local network.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>The camera reads the pairing QR shown on the computer.</string>
+	<string>Use the camera for pairing codes and to share images with your selected model when you turn on video in live calls.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>The microphone records speech that you choose to transcribe into your message draft.</string>
+	<string>Use your microphone for dictation and to speak with your selected model in live calls.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>The camera component references the photo library. This app reads the pairing code with the camera and does not open photos.</string>
+	<string>The camera component references the photo library. Pairing and live calls use the camera without opening photos.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>The camera component references saving a photo. This app reads the pairing code with the camera and does not save photos.</string>
+	<string>The camera component references saving a photo. Pairing and live calls use the camera without saving photos.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

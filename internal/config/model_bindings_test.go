@@ -17,6 +17,7 @@ func TestFunctionalBindingsAreValidatedAndDetached(t *testing.T) {
 		{"bad", "title", "own", "small", false}, {"local", "unknown", "own", "small", false},
 		{"local", "title", "", "small", false}, {"local", "title", "own", "", false},
 		{"local", "title", "gateway:account", "small", true},
+		{"local", "realtime", "own", "voice", false}, {"gateway:scope", "realtime", "gateway:account", "voice", false},
 	} {
 		t.Run(tc.scope+tc.role+tc.provider+tc.model, func(t *testing.T) {
 			cfg := Default()
@@ -39,7 +40,7 @@ func TestFunctionalBindingsAreValidatedAndDetached(t *testing.T) {
 	if err := Default().validateModelBindings(); err != nil {
 		t.Fatal(err)
 	}
-	if KnownModelRole("unknown") || len(ModelRoles()) != 10 {
+	if KnownModelRole("unknown") || !KnownModelRole("realtime") || len(ModelRoles()) != 11 {
 		t.Fatal("role validation")
 	}
 }

@@ -7,6 +7,7 @@ import UIKit
 @objc(BridgeViewController)
 public class BridgeViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
     private let loopbackMediaPlugin = LoopbackMediaPlugin()
+    private let realtimePlugin = RealtimePlugin()
     private let fileSavePlugin = FileSavePlugin()
     private let pairlinkLANPlugin = PairlinkLANPlugin()
     private var bootstrapFailed = false
@@ -14,6 +15,7 @@ public class BridgeViewController: CAPBridgeViewController, UIGestureRecognizerD
     override public func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(StreamBodyPlugin())
+        bridge?.registerPluginInstance(realtimePlugin)
         bridge?.registerPluginInstance(IncomingSharePlugin())
         bridge?.registerPluginInstance(pairlinkLANPlugin)
         bridge?.registerPluginInstance(fileSavePlugin)
@@ -70,6 +72,7 @@ public class BridgeViewController: CAPBridgeViewController, UIGestureRecognizerD
     }
 
     deinit {
+        realtimePlugin.invalidate()
         fileSavePlugin.cancelForDestroy()
         loopbackMediaPlugin.invalidate()
         pairlinkLANPlugin.invalidate()

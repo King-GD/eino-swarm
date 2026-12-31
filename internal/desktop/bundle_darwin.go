@@ -145,7 +145,9 @@ func macInfoPlist(version, displayName string) string {
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>` + DisplayName + ` lists models and talks to endpoints on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>` + DisplayName + ` records audio when you use voice input.</string>
+	<string>` + DisplayName + ` records audio when you use voice input. During live calls, it sends your voice to your selected model.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Share camera images with your selected model when you turn on video in live calls.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

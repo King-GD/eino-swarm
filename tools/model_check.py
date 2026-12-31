@@ -21,6 +21,8 @@ models/scheduling/ScheduleAnswerAdmission.tla checks external observations,
 mixed local claims and current evidence at answer publication (C-012).
 models/stream/ManagerCommentary.tla checks the order and privacy of admitted
 manager commentary before it enters the event stream.
+models/account/LiveCall.tla checks device and model scope, capture consent,
+revocation during an OS picker and interrupted playback (C-067).
 models/account/ConversationShare.tla checks explicit consent, snapshot and account
 binding, one submission per decision and anonymous read authority (C-066).
 models/account/DeviceLogin.tla checks validated public-link publication, manual
@@ -147,6 +149,9 @@ MODELS = {
               ("SkipCheck", "TrustInsert", "LoseOwner", "ForgetMode", "LateRead",
                "EraseStart", "KeepInvalid", "CommitCancelled", "PublishFailed"),
               ("TypeOK", "Atomic", "Confirmed", "Published", "Stopped"), ()),
+        Model("live-call", ROOT / "models/account/LiveCall.tla",
+              ("ReuseScope", "SkipConsent", "LateGrant", "KeepMedia", "IgnoreBarge"),
+              ("TypeOK", "Scoped", "Consented", "Stopped", "Interrupted"), ()),
         Model("conversation-share", ROOT / "models/account/ConversationShare.tla",
               ("Implicit", "AcceptNull", "ReuseRevision", "SwitchOwner", "SendAll",
                "Replay", "AcceptID", "ReadRetired", "DropValid"),
@@ -901,6 +906,14 @@ CASES: tuple[Case, ...] = (
     _case("history-receipt-reach-rollback", "C-036 witness", witness="NeverRollback", model="history-receipt"),
     _case("history-receipt-reach-late", "C-036 witness", witness="NeverLate", model="history-receipt"),
     _case("history-receipt-reach-edit", "C-036 witness", witness="NeverEdit", model="history-receipt"),
+    _case("live-call-current", "C-067 owner, consent and teardown", model="live-call"),
+    _case("live-call-scope", "C-067 changed account or model", ("ReuseScope",), "Scoped", model="live-call"),
+    _case("live-call-consent", "C-067 capture without a request", ("SkipConsent",), "Consented", model="live-call"),
+    _case("live-call-late-grant", "C-067 stale permission after close", ("LateGrant",), "Stopped", model="live-call"),
+    _case("live-call-retain", "C-067 camera kept on revocation", ("KeepMedia",), "Stopped", model="live-call"),
+    _case("live-call-barge", "C-067 interruption ignored", ("IgnoreBarge",), "Interrupted", model="live-call"),
+    _case("live-call-reach-both", "C-067 camera plus display", witness="NeverShared", model="live-call"),
+    _case("live-call-reach-ended", "C-067 stop after interruption", witness="NeverClean", model="live-call"),
     _case("conversation-share-current", "C-066 reviewed snapshot", model="conversation-share"),
     _case("conversation-share-null", "C-066 JSON null selects message zero", ("AcceptNull",), "Unambiguous", model="conversation-share"),
     _case("conversation-share-implicit", "C-066 local download or dismissal", ("Implicit",), "Explicit", model="conversation-share"),

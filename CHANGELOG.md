@@ -43,6 +43,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Added
 
+- Live calls on desktop, web and phone support speaking over an answer,
+  optional camera and screen sharing together, mute and a minimized view.
+  The button appears for signed-in devices with a live model grant.
+
 - [Component usage and examples](docs/COMPONENTS.md) for desktop, Web and
   phone, including the differences between client APIs.
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_channel">实时通话</string>
+    <string name="sharing_screen">正在向 zwai 共享屏幕</string>
+    <string name="sharing_detail">共享期间通话将继续，点此返回通话。</string>
+    <string name="end_call">挂断</string>
+</resources>

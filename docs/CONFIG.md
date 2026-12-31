@@ -1225,3 +1225,14 @@ EASM portraits are read-only. Existing YAML files may still contain the
 retired `task_panels.easm` block. The loader ignores it, and the settings API
 omits it when reading settings and rejects it when writing settings. See
 [EASM portrait](TASK_PANELS.md#easm-portrait) for saved data compatibility.
+
+## Live call models
+
+A live call uses the signed-in device and its negotiated `realtime` role.
+The Gateway supplies the public endpoint, selectable model catalog and
+optional `defaults.realtime`. Fixed sources retain their authorized alias or
+default. The selection applies only to the call. It does not change the chat
+model, speech input, speech output or saved functional bindings. Personal
+Chat providers cannot be used as a live audio endpoint. Missing discovery,
+a v3 capability manifest or loss of the grant hides the entry while keeping
+other settings.

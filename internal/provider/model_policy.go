@@ -42,6 +42,7 @@ type FunctionalCatalog struct {
 	SpeechModels        []string `json:"speech_models,omitempty"`
 	OCRModels           []string `json:"ocr_models,omitempty"`
 	ImageModels         []string `json:"image_models,omitempty"`
+	RealtimeModels      []string `json:"realtime_models,omitempty"`
 }
 
 // SetModelPolicy installs the server's edit permission and role defaults.
@@ -146,12 +147,12 @@ func (p *Pool) functionalCatalogs() []FunctionalCatalog {
 		}
 		seen[src.id] = true
 		kinds := src.Kinds()
-		if len(kinds.EmbeddingModels) == 0 && len(kinds.TranscriptionModels) == 0 && len(kinds.SpeechModels) == 0 && len(kinds.ImageModels) == 0 && len(kinds.OCRModels) == 0 {
+		if len(kinds.EmbeddingModels) == 0 && len(kinds.TranscriptionModels) == 0 && len(kinds.SpeechModels) == 0 && len(kinds.ImageModels) == 0 && len(kinds.OCRModels) == 0 && len(kinds.RealtimeModels) == 0 {
 			return
 		}
 		out = append(out, FunctionalCatalog{
 			ProviderID: src.id, Label: strings.TrimSpace(src.label), CatalogGroup: src.catalogGroup,
-			EmbeddingModels: kinds.EmbeddingModels, TranscriptionModels: kinds.TranscriptionModels, SpeechModels: kinds.SpeechModels, ImageModels: kinds.ImageModels, OCRModels: kinds.OCRModels,
+			EmbeddingModels: kinds.EmbeddingModels, TranscriptionModels: kinds.TranscriptionModels, SpeechModels: kinds.SpeechModels, ImageModels: kinds.ImageModels, RealtimeModels: kinds.RealtimeModels, OCRModels: kinds.OCRModels,
 		})
 	}
 	if p.localExecution() {

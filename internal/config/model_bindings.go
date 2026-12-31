@@ -18,10 +18,10 @@ const ComposerPredictionRole = "composer_prediction"
 
 // ModelRoles is the existing functional model surface, in settings order.
 func ModelRoles() []string {
-	return []string{"conversation", "title", "compact", "translation", "embedding", "ocr", "decisions", "transcription", "speech", "image"}
+	return []string{"conversation", "title", "compact", "translation", "embedding", "ocr", "decisions", "transcription", "speech", "image", "realtime"}
 }
 
-// KnownModelRole validates a functional binding without accepting arbitrary keys.
+// KnownModelRole identifies a negotiated gateway role. Some roles are transient.
 func KnownModelRole(role string) bool {
 	for _, known := range ModelRoles() {
 		if known == role {
@@ -48,6 +48,11 @@ func (c *Config) validateModelBindings() error {
 			return errors.New("config: invalid model binding scope")
 		}
 		for role, ref := range refs {
+			// A live call picks an authorized source from the current device at
+			// dial time. It is never a persisted personal-provider binding.
+			if role == "realtime" {
+				return errors.New("config: realtime model selection belongs to the call")
+			}
 			if ref.FollowConversation {
 				if (role != "compact" && role != "translation" && !(role == "title" && scope == ProductModeLocal)) || ref.ProviderID != "" || ref.Model != "" {
 					return errors.New("config: invalid conversation-following binding")

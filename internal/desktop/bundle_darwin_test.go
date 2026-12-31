@@ -48,6 +48,8 @@ func TestWriteAppBundleInstallsPlistAndExecutable(t *testing.T) {
 		"<string>AppIcon.icns</string>",
 		"NSLocalNetworkUsageDescription",
 		"NSMicrophoneUsageDescription",
+		"NSCameraUsageDescription",
+		"live calls",
 		"NSAllowsLocalNetworking",
 		"<key>CFBundleDisplayName</key>\n\t<string>" + macBundleName + "</string>",
 		"<key>CFBundleName</key>\n\t<string>" + DisplayName + "</string>",

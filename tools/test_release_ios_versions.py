@@ -34,8 +34,22 @@ class TestFlightVersionTests(unittest.TestCase):
         self.assertIn('CURRENT_PROJECT_VERSION=120', args)
         self.assertIn('ZWAI_APP_PROFILE=app profile', args)
         self.assertIn('ZWAI_SHARE_PROFILE=share profile', args)
+        self.assertIn('ZWAI_BROADCAST_PROFILE=broadcast profile', args)
         self.assertFalse(any(a.startswith('PROVISIONING_PROFILE_SPECIFIER=') for a in args))
         self.assertEqual(ios.state['ios']['marketing_version'], '0.1.18')
+
+    def test_broadcast_extension_requires_a_distinct_profile(self):
+        path = self.root / 'exportOptions.plist'
+        settings = plistlib.loads(path.read_bytes())
+        profiles = settings['provisioningProfiles']
+        for value in [None, '  ', 'app profile', ' share profile ']:
+            profiles['com.lubyruffy.zwai.broadcast'] = value
+            if value is None:
+                del profiles['com.lubyruffy.zwai.broadcast']
+            path.write_bytes(plistlib.dumps(settings))
+            with self.assertRaisesRegex(ValueError, 'separate distribution profiles'):
+                self.ios().export_settings()
+        self.run.assert_not_called()
 
     def test_share_extension_requires_its_own_profile_before_building(self):
         ios = self.ios()
