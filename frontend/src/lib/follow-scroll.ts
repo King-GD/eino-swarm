@@ -26,6 +26,22 @@ export type FollowEvent =
   | { type: "arrive"; latest?: boolean }
   | { type: "user-scroll"; atBottom: boolean; latest?: boolean }
 
+export type AnswerIdentity = {
+  id: string
+  messageId?: string
+  seq?: number
+  turnId?: string
+}
+
+export function sameAnswerIdentity(a?: AnswerIdentity, b?: AnswerIdentity): boolean {
+  if (!a || !b) return false
+  if (a.id === b.id) return true
+  if ((a.turnId ?? "") !== (b.turnId ?? "")) return false
+  if (a.messageId && b.messageId) return a.messageId === b.messageId
+  if (a.messageId || b.messageId) return false
+  return Boolean(a.seq && b.seq && a.seq === b.seq)
+}
+
 export function isFollowBottom(
   scrollHeight: number,
   scrollTop: number,
@@ -134,7 +150,9 @@ export function useTranscriptFollow({
   turnId,
   smooth = false,
   answerId,
+  answerIdentity,
   latestAnswerId,
+  latestAnswerIdentity,
   answerStreaming = false,
   onUserScroll,
 }: {
@@ -146,7 +164,9 @@ export function useTranscriptFollow({
   turnId?: string
   smooth?: boolean
   answerId?: string
+  answerIdentity?: AnswerIdentity
   latestAnswerId?: string
+  latestAnswerIdentity?: AnswerIdentity
   answerStreaming?: boolean
   onUserScroll?: (el: HTMLElement, state: { atBottom: boolean; fromPinned: boolean }) => void
 }) {
@@ -158,17 +178,19 @@ export function useTranscriptFollow({
   const gestureTop = useRef<number | undefined>(undefined)
   const missedFollow = useRef(false)
   const answer = useRef<HTMLElement | null>(null)
-  const answerIdRef = useRef(answerId)
-  answerIdRef.current = answerId
-  const latestAnswerIdRef = useRef(latestAnswerId ?? answerId)
-  latestAnswerIdRef.current = latestAnswerId ?? answerId
+  const currentAnswer = answerIdentity ?? (answerId ? { id: answerId, turnId } : undefined)
+  const currentLatestAnswer = latestAnswerIdentity ?? (latestAnswerId ? { id: latestAnswerId, turnId } : currentAnswer)
+  const answerIdentityRef = useRef<AnswerIdentity | undefined>(currentAnswer)
+  answerIdentityRef.current = currentAnswer
+  const latestAnswerIdentityRef = useRef<AnswerIdentity | undefined>(currentLatestAnswer)
+  latestAnswerIdentityRef.current = currentLatestAnswer
   const answerStreamingRef = useRef(answerStreaming)
   answerStreamingRef.current = answerStreaming
   const onUserScrollRef = useRef(onUserScroll)
   onUserScrollRef.current = onUserScroll
   // Answers ineligible to start a fresh opening-anchor: either already settled
   // when the thread opened, or explicitly skipped by returning to the bottom.
-  const settledAnswer = useRef<string | undefined>(undefined)
+  const settledAnswer = useRef<AnswerIdentity | undefined>(undefined)
   const followRaf = useRef(0)
   const resumeRaf = useRef(0)
   const openingRaf = useRef(0)
@@ -211,8 +233,8 @@ export function useTranscriptFollow({
     const finish = () => {
       write(el.scrollHeight)
       if (followRef.current.mode === "return") {
-        const currentAnswerId = answerIdRef.current ?? latestAnswerIdRef.current
-        const skip = Boolean(currentAnswerId && settledAnswer.current === currentAnswerId)
+        const active = answerIdentityRef.current ?? latestAnswerIdentityRef.current
+        const skip = sameAnswerIdentity(settledAnswer.current, active)
         dispatchFollow({ type: "arrive", latest: skip })
         return
       }
@@ -304,11 +326,11 @@ export function useTranscriptFollow({
   }, [clearSmooth, dispatchFollow, stop])
 
   const markSkippedIfOverflowing = useCallback((el: HTMLElement | null): boolean => {
-    const currentAnswerId = answerIdRef.current ?? latestAnswerIdRef.current
+    const active = answerIdentityRef.current ?? latestAnswerIdentityRef.current
     const fromOpening = followRef.current.mode === "follow" && followRef.current.target === "opening"
-    const row = el ? findAnswerRow(el, currentAnswerId) : null
+    const row = el ? findAnswerRow(el, active?.id) : null
     const skip = fromOpening || Boolean(el && row && answerMetrics(el, row).overflows)
-    settledAnswer.current = skip && currentAnswerId ? currentAnswerId : undefined
+    settledAnswer.current = skip && active ? active : undefined
     return skip
   }, [])
 
@@ -505,10 +527,10 @@ export function useTranscriptFollow({
     openingRaf.current = window.requestAnimationFrame(() => {
       openingRaf.current = 0
       scrollToLatest()
-      const initialId = answerIdRef.current
-      const initialRow = initialId ? findAnswerRow(el, initialId) : null
-      if (initialId && (!answerStreamingRef.current || Boolean(initialRow && answerMetrics(el, initialRow).overflows))) {
-        settledAnswer.current = initialId
+      const initial = answerIdentityRef.current
+      const initialRow = initial ? findAnswerRow(el, initial.id) : null
+      if (initial && (!answerStreamingRef.current || Boolean(initialRow && answerMetrics(el, initialRow).overflows))) {
+        settledAnswer.current = initial
       }
       openingRef.current = false
     })
@@ -539,15 +561,20 @@ export function useTranscriptFollow({
     // Folding can remount the same message outside the process. Resolve
     // its row again before following growth, including a terminal batch.
     let current = followRef.current
-    if (answerId && !openingRef.current && settledAnswer.current && answerId !== settledAnswer.current) {
-      settledAnswer.current = undefined
-      if (current.mode === "follow" && current.target === "latest") {
-        dispatchFollow({ type: "turn" })
-        current = followRef.current
+    const active = answerIdentityRef.current
+    if (active && !openingRef.current && settledAnswer.current) {
+      if (sameAnswerIdentity(settledAnswer.current, active)) {
+        settledAnswer.current = active
+      } else {
+        settledAnswer.current = undefined
+        if (current.mode === "follow" && current.target === "latest") {
+          dispatchFollow({ type: "turn" })
+          current = followRef.current
+        }
       }
     }
-    const settled = Boolean(answerId && settledAnswer.current === answerId)
-    const returningForNewAnswer = current.mode === "return" && Boolean(answerId && !settled)
+    const settled = sameAnswerIdentity(settledAnswer.current, active)
+    const returningForNewAnswer = current.mode === "return" && Boolean(active && !settled)
     if (!answerId || openingRef.current || settled || (current.mode === "follow" && current.target === "latest") ||
       (current.mode !== "follow" && !returningForNewAnswer)) {
       answer.current = null
@@ -559,7 +586,7 @@ export function useTranscriptFollow({
     }
     dispatchFollow({ type: "content" })
     scrollToLatest()
-  }, [answerId, turnId, growthKey, loaded, dispatchFollow, scrollerRef, scrollToLatest])
+  }, [answerId, currentAnswer?.messageId, currentAnswer?.seq, turnId, growthKey, loaded, dispatchFollow, scrollerRef, scrollToLatest])
 
   return {
     showJump: shouldShowJump(follow),

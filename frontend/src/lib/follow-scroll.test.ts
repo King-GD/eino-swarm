@@ -6,6 +6,7 @@ import {
   eventIsFromNestedScroller,
   isFollowBottom,
   reduceFollow,
+  sameAnswerIdentity,
   shouldShowJump,
   type FollowState,
 } from "./follow-scroll"
@@ -102,5 +103,47 @@ describe("eventIsFromNestedScroller", () => {
     root.appendChild(nested)
     expect(eventIsFromNestedScroller(inner, root)).toBe(true)
     expect(eventIsFromNestedScroller(root, root)).toBe(false)
+  })
+})
+
+describe("sameAnswerIdentity", () => {
+  it("matches rebuilt answers by stable output identity without conflating distinct or unidentified answers", () => {
+    expect(sameAnswerIdentity(
+      { id: "t1:manager:answer:d1:10", messageId: "m1", seq: 41, turnId: "t1" },
+      { id: "t1:manager:answer:41:500", messageId: "m1", seq: 41, turnId: "t1" },
+    )).toBe(true)
+    expect(sameAnswerIdentity(
+      { id: "t1:manager:answer:d1:10", messageId: "m1", seq: 0, turnId: "t1" },
+      { id: "t1:manager:answer:41:500", messageId: "m1", seq: 41, turnId: "t1" },
+    )).toBe(true)
+    expect(sameAnswerIdentity(
+      { id: "t1:manager:answer:open:1", seq: 41, turnId: "t1" },
+      { id: "t1:manager:answer:41:500", seq: 41, turnId: "t1" },
+    )).toBe(true)
+    expect(sameAnswerIdentity(
+      { id: "t1:manager:answer:open:1", seq: 0, turnId: "t1" },
+      { id: "t1:manager:answer:open:1", seq: 41, turnId: "t1" },
+    )).toBe(true)
+    // Distinct answers, mixed identified/unidentified, seq=0 streams, and other turns must not match.
+    expect(sameAnswerIdentity(
+      { id: "a", messageId: "m1", seq: 41, turnId: "t1" },
+      { id: "b", messageId: "m2", seq: 45, turnId: "t1" },
+    )).toBe(false)
+    expect(sameAnswerIdentity(
+      { id: "a", messageId: "m1", seq: 41, turnId: "t1" },
+      { id: "b", seq: 41, turnId: "t1" },
+    )).toBe(false)
+    expect(sameAnswerIdentity(
+      { id: "a", seq: 41, turnId: "t1" },
+      { id: "b", seq: 45, turnId: "t1" },
+    )).toBe(false)
+    expect(sameAnswerIdentity(
+      { id: "open:1", seq: 0, turnId: "t1" },
+      { id: "open:2", seq: 0, turnId: "t1" },
+    )).toBe(false)
+    expect(sameAnswerIdentity(
+      { id: "a", messageId: "m1", seq: 41, turnId: "t1" },
+      { id: "b", messageId: "m1", seq: 41, turnId: "t2" },
+    )).toBe(false)
   })
 })

@@ -110,6 +110,19 @@ function visibleGrowthState(blocks: Block[]): { count: number; key: string } {
   return { count, key: `${count}:${chars}:${active}:${last}` }
 }
 
+function findAnswerIdentity(items: ReturnType<typeof foldTurnItems> | undefined, id: string | undefined) {
+  if (!id) return undefined
+  if (items) {
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i]
+      if (item?.type === "block" && item.block.id === id) {
+        return { id: item.block.id, messageId: item.block.messageId, seq: item.block.seq, turnId: item.block.turnId }
+      }
+    }
+  }
+  return { id }
+}
+
 function liveProcessPosition(el: HTMLElement): "in" | "above" | "below" | undefined {
   const view = el.getBoundingClientRect()
   if (view.height <= 0) return undefined
@@ -287,7 +300,9 @@ export function Transcript({
     turnId: latest?.turnId,
     smooth: collapseProcess,
     answerId: collapseProcess ? answerId : undefined,
+    answerIdentity: collapseProcess ? findAnswerIdentity(latestItems, answerId) : undefined,
     latestAnswerId: collapseProcess ? latestAnswer : undefined,
+    latestAnswerIdentity: collapseProcess ? findAnswerIdentity(latestItems, latestAnswer) : undefined,
     answerStreaming: collapseProcess ? answerStreaming : undefined,
     onUserScroll,
   })
