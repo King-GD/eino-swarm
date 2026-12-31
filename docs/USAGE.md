@@ -15,6 +15,12 @@ and allow access if prompted. Speak naturally
 while the model responds. To stop the current answer, speak over it or press
 **Interrupt**. **Mute** keeps playback on.
 
+Desktop and web calls filter likely speaker echo and brief sounds during
+playback. In a noisy room, open **Microphone and camera** and turn off
+**Interrupt by speaking**. While a reply plays, the call sends silence
+instead of microphone sound. Click **Interrupt** to speak immediately.
+Each new call starts with voice interruption enabled.
+
 Desktop and web calls occupy the current conversation column. The orb follows
 the theme and responds to microphone and playback levels. Choose **Show text**
 to move it above the call input. Replies appear on the left. Typed messages

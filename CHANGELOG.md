@@ -8,6 +8,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ### Fixed
 
+- Desktop and web live calls filter speaker echo and short noises during
+  replies. Turn off **Interrupt by speaking** for this call if background
+  sounds still interrupt playback. The **Interrupt** button remains available.
+
 - **Subjects and relationships** now keeps supported entries when an excerpt
   also contains an unusable identifier or fails to name both ends of a
   proposed relationship. Trace shows why each unsupported entry was skipped.

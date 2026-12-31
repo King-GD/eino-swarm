@@ -60,6 +60,7 @@ export class RealtimeCall {
   private microphone?: MediaStream
   private encoder?: PCMEncoder
   private playback?: Playback
+  private voiceInterrupt = true
   private socket?: WebSocket
   private response?: string
   private discarded?: string
@@ -134,7 +135,7 @@ export class RealtimeCall {
     }
   }
 
-  async start(model: string, issue: IssueTicket, deviceId = "", monitorSilence = false) {
+  async start(model: string, issue: IssueTicket, deviceId = "", desktop = false) {
     const { signal } = this.controller
     if (signal.aborted || this.state.phase !== "ready") return
     this.update({ phase: "connecting" })
@@ -150,14 +151,14 @@ export class RealtimeCall {
       this.installMic(mic)
       if (!await resumed) throw new Error("audio_context")
       if (signal.aborted) return
-      this.playback = new Playback(context, speaking => this.update({ speaking }))
+      this.playback = new Playback(context, speaking => this.update({ speaking }), desktop ? this.voiceInterrupt : undefined)
       const encoder = this.encoder = new PCMEncoder(context.sampleRate, audio => {
         this.send({ type: "input_audio_buffer.append", audio })
-      })
+      }, desktop ? this.playback : undefined)
       this.replaceSource = await connectMic(context, mic, data => {
         if (this.state.phase !== "live" || signal.aborted) return
         encoder.push(data, this.state.muted)
-        if (monitorSilence && !this.receivedSignal && !this.state.muted && data.some(v => Math.abs(v) >= 1 / 32768)) {
+        if (desktop && !this.receivedSignal && !this.state.muted && data.some(v => Math.abs(v) >= 1 / 32768)) {
           this.receivedSignal = true
           if (this.state.silent) this.update({ silent: false })
         }
@@ -167,7 +168,7 @@ export class RealtimeCall {
         }
       }, signal)
       if (signal.aborted) return
-      if (monitorSilence) {
+      if (desktop) {
         this.silenceTimer = window.setInterval(() => {
           // Once this input has delivered sound, a pause is normal even if
           // noise suppression turns the entire pause into digital silence.
@@ -356,6 +357,11 @@ export class RealtimeCall {
     this.encoder?.silence()
     this.signalCheckStarted = performance.now()
     this.update({ muted, level: 0, silent: false })
+  }
+
+  allowVoiceInterrupt(enabled: boolean) {
+    this.voiceInterrupt = enabled
+    this.playback?.allowVoiceInterrupt(enabled)
   }
 
   interrupt() {

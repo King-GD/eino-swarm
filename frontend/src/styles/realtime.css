@@ -49,6 +49,9 @@
 .rt-devices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .rt-devices select { text-overflow: ellipsis; font-size: 14px; }
 .rt-devices .rt-choices button { display: flex; width: 100%; margin-top: 6px; }
+.rt-barge { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.rt-barge > span:first-of-type { flex-shrink: 0; }
+.rt-barge > span:last-child { color: hsl(var(--muted-foreground)); }
 .rt-device-hint { grid-column: 1 / -1; font-size: 13px; color: hsl(var(--muted-foreground)); }
 .rt-devices select:disabled { opacity: .65; }
 
