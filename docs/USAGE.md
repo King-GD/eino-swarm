@@ -7,6 +7,22 @@ behavior boundaries in [FEATURES](FEATURES.md) and [CONTRACTS](CONTRACTS.md).
 
 ## Live calls
 
+Starting a desktop or web call shares the selected account’s instructions,
+your personal instructions and the current project’s saved instructions with
+the call model. If they exceed 4,096 UTF-8 bytes in total, shorten them first.
+Chat history stays with the main agent.
+
+For work that needs chat context or tools, type a task in the call input,
+click the wrench, review the text and choose **Run with agent**. Pressing Enter
+sends text to the call model instead. Models with function support can also
+propose a task by voice. You can dismiss a proposal without starting work.
+
+A confirmed task is saved in the current chat, or starts a chat if needed.
+Minimize the call to handle normal tool approvals. The public answer appears
+in the call. Short answers also go to the call model for a spoken summary.
+Hanging up stops sharing results. Check the chat for work already started,
+including any task still pending after five minutes.
+
 Choose **Live call** beside the composer. Select an available source or model
 if offered. If device names are hidden, choose **Show microphones** and
 allow access. This local check closes the microphone as soon as it reads

@@ -65,6 +65,7 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await page.route("**/api/realtime/models", route => route.fulfill({ json: {
     models: [{ id: "fixed", model: "video-call", source: "Testing", configurable: false }],
   } }))
+  let returns = 0, executed = 0, result = ""
   let tickets = 0, audible = 0, silent = 0, transcriptions = 0, typed = ""
   await page.route("**/api/audio/transcriptions**", async route => {
     transcriptions++
@@ -73,7 +74,7 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await page.route("**/api/realtime/client_secrets", async route => {
     tickets++
     expect(route.request().postDataJSON()).toEqual({ id: "fixed" })
-    await route.fulfill({ json: { ...sampleTicket(), url: "wss://calls.test/v1/realtime?model=video-call" } })
+    await route.fulfill({ json: { ...sampleTicket(), instructions: "Use the project language.", url: "wss://calls.test/v1/realtime?model=video-call" } })
   })
   let emit!: (event: object) => void
   await page.routeWebSocket("wss://calls.test/v1/realtime?model=video-call", ws => {
@@ -83,6 +84,8 @@ test("live call uses the dictation microphone, detects silence and changes both 
       const message = JSON.parse(raw.toString())
       if (message.type === "session.update") {
         expect(message.session.audio.input).not.toHaveProperty("transcription")
+        expect(message.session.instructions).toBe("Use the project language.")
+        expect(message.session.tools.map((t: {name:string}) => t.name)).toEqual(["ask_agent"])
         emit({ type: "session.updated", session })
       }
       if (message.type === "input_audio_buffer.append") {
@@ -94,11 +97,15 @@ test("live call uses the dictation microphone, detects silence and changes both 
           ws.send(JSON.stringify({ type: "response.created", response: { id: "reply" } }))
           ws.send(JSON.stringify({ type: "response.output_audio_transcript.delta", response_id: "reply", delta: "Loud and clear." }))
         }
+      } else if (message.type === "conversation.item.create" && message.item.type === "function_call_output") {
+        expect(message.item.call_id).toBe("call_1")
+        returns++
+        result = JSON.parse(message.item.output).answer
       } else if (message.type === "conversation.item.create" && message.item.content[0].type === "input_text") {
         typed = message.item.content[0].text
       }
     })
-    ws.send(JSON.stringify({ type: "session.created", session }))
+    ws.send(JSON.stringify({ type: "session.created", session: { ...session, tools: [], tool_choice: "auto" } }))
   })
   await page.goto("/")
   const button = (name: string) => page.getByRole("button", { name, exact: true })
@@ -202,6 +209,29 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await lens.selectOption("external")
   await expect.poll(inputs).toEqual({ ids: ["desk", "busy", "headset", "front", "external"], live: [["headset", true], ["external", true]] })
   await expect(lens).toHaveValue("external")
+  await page.route("**/api/threads", async route => {
+    if (route.request().method() !== "POST") return route.continue()
+    await route.fulfill({ json: {thread: {id:"th_live"}} })
+  })
+  await page.route("**/api/threads/th_live/turns", async route => {
+    expect(route.request().postDataJSON().text).toBe("List project files")
+    executed++
+    await route.fulfill({json:{turn:{id:"tn_live",thread_id:"th_live",status:"running"}}})
+  })
+  await page.route("**/api/realtime/threads/th_live/turns/tn_live", route => route.fulfill({json:{status:"done",answer:"Found notes.txt"}}))
+  const proposed = { type:"response.done",response:{id:"r_task",status:"completed",output:[
+    {type:"function_call",name:"ask_agent",status:"completed",call_id:"call_1",arguments:JSON.stringify({task:"List project files"})}
+  ]}}
+  emit(proposed)
+  await expect(button("Run with agent")).toBeVisible()
+  expect(executed).toBe(0)
+  await button("Run with agent").click()
+  await expect.poll(()=>result).toBe("Found notes.txt")
+  emit(proposed)
+  await expect(surface.getByText("Found notes.txt")).toBeVisible()
+  await expect(button("Run with agent")).toHaveCount(0)
+  expect(returns).toBe(1)
+  expect(executed).toBe(1)
   await button("End call").click()
   await expect.poll(inputs).toMatchObject({ live: [] })
   await button("Live call").click()
@@ -209,4 +239,77 @@ test("live call uses the dictation microphone, detects silence and changes both 
   await expect(lens).toHaveValue("")
   expect(tickets).toBe(1)
   expect(transcriptions).toBe(0)
+})
+
+for (const native of [true, false]) test(`${native ? "Voice proposal" : "Typed call task"} uses the open conversation’s real turn and workspace tools`, async ({ page }) => {
+  const title = native ? "Voice task workspace" : "Typed task workspace"
+  const created = await page.request.post("/api/threads", { data: { title } })
+  await expect(created).toBeOK()
+  const { thread } = await created.json()
+  const path = "/api/threads/" + thread.id
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "enumerateDevices", {
+      value: async () => [{ kind: "audioinput", deviceId: "test", label: "Test microphone" }],
+    })
+  })
+  await page.route("**/api/meta", async route => {
+    const data = await (await route.fetch()).json()
+    const account = { authorized: true, available: true, configurable: true, capabilities: { realtime: realtimeCapability } }
+    await route.fulfill({ json: { ...data, model_policy: { ...data.model_policy, account_sources: { "gateway:call": account } } } })
+  })
+  await page.route("**/api/realtime/models", route => route.fulfill({ json: {
+    models: [{ id: "fixed", model: "video-call", source: "Testing", configurable: false }],
+  } }))
+  await page.route("**/api/realtime/client_secrets", async route => {
+    expect(route.request().postDataJSON()).toEqual({ id: "fixed", thread_id: thread.id })
+    await route.fulfill({ json: { ...sampleTicket(), url: "wss://calls.test/v1/realtime?model=video-call" } })
+  })
+  let output = ""
+  let next = false
+  const task = "Prepare two brief notes in the workspace"
+  await page.routeWebSocket("wss://calls.test/v1/realtime?model=video-call", ws => {
+    const session = native ? { ...sampleTicket().session, tools: [], tool_choice: "auto" } : sampleTicket().session
+    const emit = (e: object) => ws.send(JSON.stringify(e))
+    ws.onMessage(raw => {
+      const e = JSON.parse(raw.toString())
+      if (e.type === "session.update") {
+        emit({ type: "session.updated", session })
+        if (!native) { expect(e.session.tools).toBeUndefined(); return }
+        emit({ type: "response.created", response: { id: "r1" } })
+        emit({ type: "response.done", response: { id: "r1", status: "completed", output: [
+          { type: "function_call", name: "ask_agent", status: "completed", call_id: "call_confirmed", arguments: JSON.stringify({ task }) },
+        ] } })
+      }
+      if (e.item?.type === "function_call_output") {
+        expect(e.item.call_id).toBe("call_confirmed")
+        output = JSON.parse(e.item.output).answer
+      }
+      if (!native && e.item?.type === "message") output = e.item.content[0].text
+      if (e.type === "response.create" && output) next = true
+    })
+    emit({ type: "session.created", session })
+  })
+  await page.goto("/")
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  await page.getByTestId("dest-chats").click()
+  await button(title).click()
+  await button("Live call").click()
+  await button("Start call").click()
+  if (!native) {
+    const input = page.getByRole("textbox", { name: "Message in this call" })
+    await expect(input).toHaveAttribute("placeholder", /wrench/)
+    await input.fill(task)
+    await button("Send typed text to the main agent").click()
+  }
+  await expect(button("Run with agent")).toBeVisible()
+  const turns = async () => (await (await page.request.get(path + "/turns")).json()).turns ?? []
+  expect(await turns()).toHaveLength(0)
+  await button("Run with agent").click()
+  await expect.poll(() => next, { timeout: 45000 }).toBe(true)
+  expect(output).toContain(task)
+  expect(output).not.toContain("mock-spawn")
+  expect(await turns()).toMatchObject([{ user_text: task, status: "done" }])
+  const log = await (await page.request.get(path + "/log")).json()
+  expect(log.events.some((e: {kind: string}) => e.kind === "tool_result")).toBe(true)
+  await button("End call").click()
 })

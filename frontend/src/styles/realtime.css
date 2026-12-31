@@ -144,3 +144,8 @@
   .rt-inline .rt-tools, .rt-inline .rt-toolbar { gap: 2px; }
   .rt-inline .rt-text-toggle { padding: 0 4px; }
 }
+
+.rt-task { display: grid; gap: 6px; padding: 8px; background: hsl(var(--muted) / .55); border-radius: var(--radius-md, 8px); }
+.rt-task > div { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
+.rt-task p { margin: 0; flex: 1; font-size: 14px; max-height: 18vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rt-task small { color: hsl(var(--muted-foreground)); line-height: 1.5; }

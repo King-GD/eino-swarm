@@ -95,6 +95,19 @@ func (p *Pool) RealtimeModels() []RealtimeModel {
 	return choices
 }
 
+// RealtimeInstruction selects only the profile belonging to this call.
+// An independent gateway must never receive another account's guidance.
+func (p *Pool) RealtimeInstruction(id string) (string, error) {
+	for _, src := range p.realtimeSources() {
+		for _, model := range src.realtimeModels() {
+			if model.ID == id {
+				return src.Instruction(), nil
+			}
+		}
+	}
+	return "", ErrModelPolicy
+}
+
 // Re-resolve on use. The caller supplies only an opaque choice ID. Neither
 // an arbitrary URL nor a chat model name can be used to redeem a device grant.
 func (p *Pool) RealtimeClientSecret(ctx context.Context, id string) (RealtimeTicket, error) {

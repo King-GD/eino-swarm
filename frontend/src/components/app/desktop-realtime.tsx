@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
+import { api, request } from "@/lib/api"
+import { composerDraftSession } from "@/lib/composer-draft"
+import type { AskAgent } from "@/lib/realtime-functions"
 import { capabilityAllows } from "@/lib/capabilities"
 import { refreshCapabilities } from "@/lib/refresh-capabilities"
 import type { CallModel, Ticket } from "@/lib/realtime-call"
@@ -9,15 +12,49 @@ import { nativeDesktopScreen } from "@/lib/realtime-screen"
 import { createSpeechDetector } from "@/lib/realtime-speech-detector"
 import { RealtimePanel } from "./realtime-panel"
 
-async function issue(model: CallModel, signal: AbortSignal): Promise<Ticket> {
+function callScope(scope?: string) {
+  if (scope?.startsWith("thread:")) return { thread_id: scope.slice(7) }
+  if (scope?.startsWith("new:") && scope !== "new:home") return { project_id: scope.slice(4) }
+  return {}
+}
+
+// A new call remains ephemeral until the first approved task. Keep a single
+// conversation for follow-ups without navigating away from the live call.
+function callAgent(scope?: string): AskAgent {
+  const { project_id, thread_id } = callScope(scope)
+  let thread = thread_id
+  return async (task, signal) => {
+    if (!thread) {
+      const choice = scope ? composerDraftSession(scope).getSnapshot().draft.selection : undefined
+      const created = await api.createThread("", choice?.provider_id, project_id, choice)
+      thread = created.id
+    }
+    signal.throwIfAborted()
+    const turn = await api.startTurn(thread, task)
+    if (!turn.id || turn.thread_id !== thread) throw new Error("scope")
+    void useApp.getState().refreshThreads()
+    const path = "/api/realtime/threads/" + encodeURIComponent(thread) + "/turns/" + encodeURIComponent(turn.id)
+    for (let i = 0; i < 300; i++) {
+      signal.throwIfAborted()
+      const receipt = await request<{status:string;answer?:string}>(path, { signal, cache: "no-store", redirect: "error" })
+      if (receipt.status === "done" && receipt.answer) return receipt.answer
+      if (receipt.status !== "running") break
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+    throw new Error("no answer")
+  }
+}
+
+async function issue(model: CallModel, signal: AbortSignal, scope?: string): Promise<Ticket> {
   const response = await fetch("/api/realtime/client_secrets", {
-    method: "POST", body: JSON.stringify({ id: model.id }), headers: { "Content-Type": "application/json" },
+    method: "POST", body: JSON.stringify({ id: model.id, ...callScope(scope) }), headers: { "Content-Type": "application/json" },
     signal, redirect: "error", cache: "no-store",
   })
   if (response.status === 401 || response.status === 403) {
     void refreshCapabilities().catch(() => undefined)
     throw new Error("access")
   }
+  if (response.status === 422) throw new Error("instructions")
   if (!response.ok) throw new Error("connection")
   return response.json()
 }
@@ -41,5 +78,5 @@ export function DesktopRealtime({ disabled, scope }: { disabled?: boolean; scope
     return () => pending.abort()
   }, [signature, available])
   if (!available) return null
-  return <RealtimePanel createSpeechDetector={createSpeechDetector} preferredMic={snapshot?.input?.device_id ?? ""} screen={screen} key={scope} models={models} issue={issue} disabled={disabled} locale={t.locale} />
+  return <RealtimePanel createAgent={() => callAgent(scope)} createSpeechDetector={createSpeechDetector} preferredMic={snapshot?.input?.device_id ?? ""} screen={screen} key={scope} models={models} issue={(model, signal) => issue(model, signal, scope)} disabled={disabled} locale={t.locale} />
 }
