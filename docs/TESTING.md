@@ -12578,6 +12578,12 @@ the orb in both palettes and modes. Switch the phone theme before dialing.
 Hide and restore text, then confirm hangup clears the transcript.
 Run `npx vitest run realtime speech-media` in the frontend.
 
+Simulate a browser that hides microphone IDs until an audio track is live.
+Check that opening the panel never captures media, **Show microphones** uses
+only local audio and releases it before dialing, and a missing input blocks
+dialing until reselected. Verify explicit permission retry, device changes,
+and a late permission grant after closing and reopening the call panel.
+
 The desktop call test also supplies a preferred audio input through the speech
 snapshot, simulates digital silence and a busy device, and switches inputs
 during one ticket. Check that the muted replacement remains muted, audio

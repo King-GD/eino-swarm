@@ -8,7 +8,10 @@ behavior boundaries in [FEATURES](FEATURES.md) and [CONTRACTS](CONTRACTS.md).
 ## Live calls
 
 Choose **Live call** beside the composer. Select an available source or model
-if offered. Press **Start call**, then allow microphone access. Speak naturally
+if offered. If device names are hidden, choose **Show microphones** and
+allow access. This local check closes the microphone as soon as it reads
+the list. It sends no audio. Pick a microphone, then press **Start call**
+and allow access if prompted. Speak naturally
 while the model responds. To stop the current answer, speak over it or press
 **Interrupt**. **Mute** keeps playback on.
 
@@ -26,9 +29,9 @@ to change devices.
 On desktop and web, **Microphone** starts with your voice input preference.
 Choose a different microphone or **Camera input** before or during a call.
 Switching applies to this call only and keeps mute on if you muted the call.
-Camera selection alone leaves video off. Some browsers show device names only
-after you grant access. If the selected input is missing, choose another device
-or **System default**. If a newly opened microphone gives no signal for five seconds, check
+Camera selection alone leaves video off. If the saved microphone is missing,
+choose another device or **System default** to enable **Start call**.
+If a newly opened microphone gives no signal for five seconds, check
 the selected device or use an external microphone with a closed laptop.
 
 **Camera** and **Share screen** start separately. After you select a display

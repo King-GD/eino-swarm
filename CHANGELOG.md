@@ -17,8 +17,10 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   the call supplies. Live calls no longer upload audio to a second recognizer
   or show transcription progress and errors as chat messages.
 
-- Desktop and web live calls now start with the microphone chosen for voice
-  input. Choose a microphone and camera before or during the call. A warning
+- Desktop and web live calls let you reveal microphone names before dialing.
+  The local check releases the microphone immediately. If your saved input
+  is missing, choose another device or System default before starting.
+  Choose a microphone and camera before or during the call. A warning
   appears if a newly opened microphone delivers no signal in its first five
   unmuted seconds. Pauses after speaking leave the controls alone.
 
