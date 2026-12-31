@@ -82,14 +82,19 @@ func TestRealtimeDeviceTicketNegotiatedSourceAndRevocation(t *testing.T) {
 	selections := func(count int) []struct {
 		ID, Model    string
 		Configurable bool
-	} { t.Helper(); var out struct {
-		Models []struct {
-			ID, Model    string
-			Configurable bool
+	} {
+		t.Helper()
+		var out struct {
+			Models []struct {
+				ID, Model    string
+				Configurable bool
+			}
 		}
-	}; if json.Unmarshal([]byte(request("models", "", 200)), &out) != nil || len(out.Models) != count {
-		t.Fatalf("invalid model projection, wanted %d choices", count)
-	}; return out.Models }
+		if json.Unmarshal([]byte(request("models", "", 200)), &out) != nil || len(out.Models) != count {
+			t.Fatalf("invalid model projection, wanted %d choices", count)
+		}
+		return out.Models
+	}
 	publish("audio_speech", false)
 	selections(0)
 	publish("realtime", false)
