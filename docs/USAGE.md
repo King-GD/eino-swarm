@@ -814,11 +814,15 @@ Lowering it stops the workers that took a slot last and leaves the earlier
 ones running. A stopped worker needs a free slot before it can resume.
 Workers already queued start when a slot opens.
 
-While the model is reasoning, both user view and developer view show the full
-thought in the conversation. Long lines wrap beside the left rule. Click the
-row to hide it while it is still running. When the thought finishes or a later
-tool step appears, it collapses smoothly to **Thought**. Reading the visible
-step after scrolling up delays collapse until you return to the bottom.
+While the model is reasoning, both user view and developer view show the
+thought beside the left rule. Long lines wrap. Short thoughts take up only
+the space they need. After ten lines, scroll inside the thought to read
+earlier text without moving the conversation. The top fades when earlier
+lines are above the visible area. Scroll back to the bottom of the thought to
+follow new text. Click the row to hide it or reopen it from the first line.
+When the thought finishes or a later tool step appears, it collapses smoothly
+to **Thought**. Reading earlier lines or scrolling up in the conversation
+delays collapse until you return to the bottom of the area you scrolled.
 Hovering over the thought also keeps it open until you move the pointer away.
 Reduced motion switches immediately. Chat Completions accepts both `reasoning_content` and newer
 `reasoning` fields. No field-name setting is needed. **User view** (the

@@ -31,7 +31,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { TranscriptViewport, useTranscriptFollow } from "@/lib/follow-scroll"
+import { useTranscriptFollow } from "@/lib/follow-scroll"
 import { MANAGER_ID, type AgentState, type TranscriptState } from "@/lib/transcript"
 import type { FileEntry, FileLocation, FileScope, FileView, Meta, Project, Turn, UsageSnapshot } from "@/lib/types"
 import { fileListingCiteRoot, fileListingLocation } from "@/lib/file-tree"
@@ -711,7 +711,7 @@ function AgentLog({ agent }: { agent: AgentState }) {
   const loading = useApp((s) => s.agentLogLoading === agent.id)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const last = agent.blocks.at(-1)
-  const { showJump, jumpToLatest, context } = useTranscriptFollow({
+  const { showJump, jumpToLatest } = useTranscriptFollow({
     scrollerRef,
     loaded: true,
     threadId: agent.id,
@@ -723,7 +723,6 @@ function AgentLog({ agent }: { agent: AgentState }) {
         ref={scrollerRef}
         data-testid="agent-scroller"
         data-quote-source=""
-        tabIndex={0}
         className="thin-scrollbar min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
       >
         {loading && agent.blocks.length === 0 ? (
@@ -731,9 +730,7 @@ function AgentLog({ agent }: { agent: AgentState }) {
             {t("transcript.agentLoading")}
           </p>
         ) : (
-          <TranscriptViewport.Provider value={context}>
-            <AgentTranscript agent={agent} />
-          </TranscriptViewport.Provider>
+          <AgentTranscript agent={agent} />
         )}
       </div>
       {showJump ? (

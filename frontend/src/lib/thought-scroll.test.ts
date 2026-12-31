@@ -1,8 +1,30 @@
 import { describe, expect, it } from "vitest"
 
-import { thoughtExpanded } from "./thought-scroll"
+import {
+  THOUGHT_VISIBLE_LINES,
+  thoughtExpanded,
+  thoughtFollowsStream,
+  thoughtHasHiddenPrefix,
+} from "./thought-scroll"
 
-describe("thought disclosure", () => {
+describe("thought scroll", () => {
+  it("caps a live thought at ten lines", () => {
+    expect(THOUGHT_VISIBLE_LINES).toBe(10)
+  })
+
+  // Auto-follow lands at the bottom, so the first lines have left the
+  // viewport — without a fade the box looks like it starts mid-sentence.
+  it("fades the top once earlier lines have scrolled away", () => {
+    expect(thoughtHasHiddenPrefix(0)).toBe(false)
+    expect(thoughtHasHiddenPrefix(1)).toBe(false)
+    expect(thoughtHasHiddenPrefix(8)).toBe(true)
+  })
+
+  it("follows the stream only while the reader is at the bottom", () => {
+    expect(thoughtFollowsStream(400, 160, 240)).toBe(true)
+    expect(thoughtFollowsStream(400, 0, 240)).toBe(false)
+  })
+
   // The chevron has to work while tokens are still arriving. Defaulting
   // open is fine; OR-ing streaming on top of the click is what made the
   // button a no-op.

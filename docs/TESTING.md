@@ -1460,9 +1460,12 @@ touch and keyboard input and both scroll/resize callback orders. It covers
 browser clamping, height lost above the reader, growth during a fold and
 programmatic history restoration. `frontend/e2e/transcript-follow.spec.ts`
 uses a local mock server and controlled stream events. Run it headlessly in
-Chromium and WebKit. Check wrapping, the FOFA light bubble, title position
-through an interrupted transition, the reading hold through completion,
-return to the live edge and the visible answer position during collapse.
+Chromium and WebKit. Check natural height at three and four lines, the ten-line
+cap, wrapping and the top fade. Wheel inside the thought and verify that the
+transcript stays put. Reopen the thought at the top. Check the FOFA light
+bubble, title position through an interrupted transition, the reading hold
+through completion, return to the live edge and the visible answer position
+during collapse.
 
 Native WKWebView acceptance repeats that rail/button sequence inside an isolated
 `ci-macOS` case, with a keyless loopback model gating independent tool/message
@@ -9459,8 +9462,8 @@ Several things are tested here, some as pure logic and some in jsdom:
   after the turn ends. The id parser
   behind the roll-up is also unit tested for half-streamed and malformed
   arguments. A streaming answer (manager transcript and a worker's panel) is a
-  heading, not raw hashes. A live thought wraps in the transcript alongside an
-  indented left rule. The
+  heading, not raw hashes. A live thought wraps beside an indented left rule
+  and scrolls within a ten-line window. The
   **Thinking** label sweeps (`MarqueeText`) with a static `Brain` icon until it
   smoothly collapses to **Thought**. Clicking the row hides it while tokens
   still arrive; later deltas do not force it back open. User mode
@@ -9503,11 +9506,12 @@ Several things are tested here, some as pure logic and some in jsdom:
   scroll at 0 while the scroller is opening does not unpin.
 - **`src/lib/follow-scroll.ts`**: whether the reader is at the live edge, whether
   a jump control should show (only after content arrived while unpinned), and
-  whether a wheel started in a nested tool scroller
+  whether a wheel started in a nested tool or thought scroller
   should leave the transcript pinned. `reset` restores the initial pin when the
   open conversation (or the open sub-agent) changes.
-- **`src/lib/thought-scroll.ts`**: `thoughtExpanded` honors the reader's
-  explicit choice while streaming and during a reading hold.
+- **`src/lib/thought-scroll.ts`**: the ten-line limit, the fade above hidden
+  lines, following new tokens at the bottom and `thoughtExpanded` honoring
+  the reader's explicit choice while streaming and during a reading hold.
 - **`src/lib/ime.ts`**: Enter sends only when composition is settled. An IME
   Process key (`keyCode` 229), a live `isComposing` flag, or composition that
   ended in this frame (WebKit fires compositionend *before* the confirming

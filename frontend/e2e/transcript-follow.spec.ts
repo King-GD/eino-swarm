@@ -62,7 +62,7 @@ function gap(root: Locator) {
   return root.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
 }
 
-test("the entire thought wraps in the transcript and the reader can return to the latest output", async ({ page }, info) => {
+test("thoughts wrap within ten lines, scroll independently and let the reader return to latest", async ({ page }, info) => {
   const root = await openStream(page)
   const bubble = root.getByTestId("user-message").last()
   await expect(bubble).toHaveCSS("background-image", /linear-gradient.*linear-gradient/)
@@ -71,35 +71,78 @@ test("the entire thought wraps in the transcript and the reader can return to th
     return [style.getPropertyValue("--user-bubble-fill"), style.getPropertyValue("--muted")]
   })
   expect(fill[0]).toBe(`hsl(${fill[1].trim()})`)
-  await emit(page, "reasoning_delta", "核对原始记录。\n筛选重复项。\n比较来源。")
   const body = root.getByTestId("thought-scroll")
-  await expect(body).toContainText("比较来源")
-  await expect.poll(() => gap(root)).toBeLessThanOrEqual(1)
-  await page.screenshot({ path: info.outputPath("bubble-and-thought.png") })
-  await emit(page, "reasoning_delta", thought + "\n" + "A".repeat(220))
-  await expect(body).toContainText("第 32 步")
-  await expect.poll(() => gap(root)).toBeLessThanOrEqual(1)
-  await page.screenshot({ path: info.outputPath("thinking.png") })
-  const metrics = await body.evaluate(el => ({
-    height: el.clientHeight,
-    overflow: el.scrollHeight - el.clientHeight,
-    horizontal: el.scrollWidth - el.clientWidth,
-    border: getComputedStyle(el).borderLeftWidth,
-  }))
-  console.log("Thought geometry", metrics)
-  expect(metrics.height).toBeGreaterThan(32 * 18)
-  expect(metrics.overflow).toBe(0)
-  expect(metrics.horizontal).toBe(0)
-  expect(metrics.border).toBe("2px")
+  const fade = root.getByTestId("thought-fade")
+  for (const lines of [3, 4, 10, 11, 14, 32]) {
+    const text = thought.split("\n").slice(0, lines).join("\n")
+    await emit(page, "reasoning_delta", text)
+    await expect(body).toHaveText(text)
+    await expect.poll(() => gap(root)).toBeLessThanOrEqual(1)
+    await expect.poll(() => gap(body)).toBeLessThanOrEqual(1)
+    const metrics = await body.evaluate(el => ({
+      height: el.clientHeight, content: el.scrollHeight, top: el.scrollTop,
+      line: parseFloat(getComputedStyle(el.querySelector("p")!).lineHeight),
+    }))
+    console.log("Thought geometry", { lines, ...metrics })
+    expect(Math.abs(metrics.height - Math.min(lines, 10) * metrics.line)).toBeLessThanOrEqual(1)
+    if (lines <= 10) {
+      expect(metrics.content).toBe(metrics.height)
+      await expect(fade).toHaveCount(0)
+    } else {
+      expect(metrics.content).toBeGreaterThan(metrics.height)
+      await expect(fade).toBeVisible()
+    }
+    if (lines === 3) await page.screenshot({ path: info.outputPath("bubble-and-thought.png") })
+  }
+  await expect(body).toHaveCSS("border-left-width", "2px")
   await expect(body).toHaveCSS("border-top-width", "0px")
   await expect(body).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
-  await expect(body).toHaveCSS("overflow-y", "visible")
+  await expect(body).toHaveCSS("overflow-y", "auto")
+  await expect(body).toHaveCSS("overscroll-behavior-y", "contain")
+  const outer = await root.evaluate(el => el.scrollTop)
+  await body.hover()
+  await page.mouse.wheel(0, -160)
+  await expect.poll(() => gap(body)).toBeGreaterThan(100)
+  const inner = await body.evaluate(el => el.scrollTop)
+  const wrapped = thought + "\n" + "A".repeat(220)
+  await emit(page, "reasoning_delta", wrapped)
+  await expect(body).toHaveText(wrapped)
+  await expect.poll(() => gap(body)).toBeGreaterThan(160)
+  expect(await body.evaluate(el => el.scrollTop)).toBe(inner)
+  expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.mouse.wheel(0, -inner)
+  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBe(0)
+  await expect(fade).toHaveCount(0)
+  await page.mouse.wheel(0, -120)
+  await expect.poll(() => root.evaluate(async el => {
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+    return el.scrollTop
+  })).toBe(outer)
+  // Cross the window in two gestures so the second can finish a native
+  // overscroll rebound at the top before reaching the live edge.
+  await page.mouse.wheel(0, 160)
+  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await page.mouse.wheel(0, await gap(body) + 30)
+  await expect.poll(() => gap(body)).toBeLessThanOrEqual(1)
+  await expect(fade).toBeVisible()
+  await page.mouse.wheel(0, 120)
+  await expect.poll(() => root.evaluate(async el => {
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+    return el.scrollTop
+  })).toBe(outer)
+  await page.screenshot({ path: info.outputPath("thinking.png") })
+  const outerAfter = await root.evaluate(el => el.scrollTop)
+  console.log("Inner wheel", { inner, outer, outerAfter })
+  expect(outerAfter).toBe(outer)
+  await expect(page.getByTestId("jump-to-latest")).toBeHidden()
 
   await root.hover({ position: { x: 16, y: 80 } })
   await page.mouse.wheel(0, -230)
   await expect.poll(() => gap(root)).toBeGreaterThan(150)
   const top = await root.evaluate(el => el.scrollTop)
-  await emit(page, "reasoning", thought + "\n" + "A".repeat(220), 8)
+  await emit(page, "reasoning", wrapped, 8)
   await emit(page, "delta", answer)
   await expect(root.getByTestId("assistant-message").last()).toContainText("第 35 条")
   await expect(root.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
@@ -133,8 +176,6 @@ test("a manual process toggle keeps the selected title in place, including a rev
   await expect.poll(async () => Math.abs((await process.boundingBox())!.y - 250)).toBeLessThanOrEqual(1)
   const heading = (await process.boundingBox())!
   const start = heading.y
-  await process.hover()
-  await expect(page.getByRole("tooltip")).toHaveText("展开执行过程")
   await process.click()
   const toggle = root.getByTestId("thought-toggle")
   await expect(toggle).toBeVisible()
@@ -146,22 +187,45 @@ test("a manual process toggle keeps the selected title in place, including a rev
   })
   await expect(process).toHaveAttribute("aria-expanded", "true")
   await expect(toggle).toBeVisible()
-  await expect.poll(() => root.locator("[data-slot=process-rows]").evaluate(el => el.getAnimations().length)).toBe(0)
-  await expect.poll(() => toggle.evaluate(el => {
+  await expect.poll(() => toggle.evaluate(async el => {
+    // The reversed grid can still be translating when the button first
+    // becomes visible. Sample the title once the grid is fully open.
+    await new Promise(requestAnimationFrame)
     const rect = el.getBoundingClientRect()
-    return el.contains(document.elementFromPoint(rect.x + 20, rect.y + rect.height / 2))
+    const grid = el.closest("[data-slot=process-rows]")!
+    return grid.getAnimations().length === 0 && getComputedStyle(grid).transform === "none" &&
+      grid.getBoundingClientRect().bottom >= rect.bottom &&
+      el.contains(document.elementFromPoint(rect.x + 20, rect.y + rect.height / 2))
   })).toBe(true)
   // A locator click can scroll a nested disclosure into view even when the
   // pointer is already over it. Measure the actual click, without that scroll.
   const target = (await toggle.boundingBox())!
-  const top = await root.evaluate(el => el.scrollTop)
+  await page.mouse.move(target.x + 20, target.y + target.height / 2)
   await page.mouse.click(target.x + 20, target.y + target.height / 2)
   await expect(root.getByTestId("thought-scroll")).toBeVisible()
-  await expect.poll(() => root.locator("[data-slot=thought-collapse]").evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(590)
+  const thoughtBody = root.getByTestId("thought-scroll")
+  await expect.poll(() => thoughtBody.evaluate(el => el.clientHeight)).toBe(195)
+  expect(await thoughtBody.evaluate(el => el.scrollTop)).toBe(0)
+  await expect(root.getByTestId("thought-fade")).toHaveCount(0)
   await expect(toggle).toHaveAttribute("aria-expanded", "true")
-  expect(await root.evaluate(el => el.scrollTop)).toBe(top)
+  await expect.poll(() => thoughtBody.evaluate(el => el.closest("[data-slot=thought-collapse]")!.getAnimations().length)).toBe(0)
+  expect(Math.abs((await toggle.boundingBox())!.y - target.y)).toBeLessThanOrEqual(1)
   expect(Math.abs((await process.boundingBox())!.y - start)).toBeLessThanOrEqual(1)
   await page.screenshot({ path: info.outputPath("expanded.png") })
+  await thoughtBody.hover()
+  await page.mouse.wheel(0, 120)
+  await expect.poll(() => thoughtBody.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  const scrolled = await thoughtBody.evaluate(el => el.scrollTop)
+  await page.mouse.click(target.x + 20, target.y + target.height / 2)
+  await expect(thoughtBody).toHaveCount(0)
+  await page.mouse.click(target.x + 20, target.y + target.height / 2)
+  await expect(thoughtBody).toBeVisible()
+  await expect.poll(() => thoughtBody.evaluate(el => el.closest("[data-slot=thought-collapse]")!.getAnimations().length)).toBe(0)
+  const reopened = await thoughtBody.evaluate(el => el.scrollTop)
+  console.log("Reopened thought", { scrolled, reopened })
+  expect(reopened).toBe(0)
+  await expect(root.getByTestId("thought-fade")).toHaveCount(0)
+  expect(Math.abs((await toggle.boundingBox())!.y - target.y)).toBeLessThanOrEqual(1)
   await page.mouse.click(heading.x + 10, start + heading.height / 2)
   await expect(root.locator("[data-slot=process-rows]")).toHaveCount(0)
   await expect(root.getByTestId("thought-scroll")).toHaveCount(0)
@@ -178,9 +242,10 @@ test("a reader holds the live process across completion and releases it with End
   await expect(root.getByTestId("thought-scroll")).toContainText("第 32 步")
   await expect.poll(() => gap(root)).toBeLessThanOrEqual(1)
   await expect(root.locator("[data-live=true] [data-slot=process-rows]")).toBeVisible()
-  await root.focus()
-  await page.keyboard.press("PageUp")
-  await expect.poll(() => gap(root)).toBeGreaterThan(100)
+  await root.hover({ position: { x: 16, y: 80 } })
+  await page.mouse.wheel(0, -60)
+  await expect.poll(() => gap(root)).toBeGreaterThan(40)
+  await expect(root.getByTestId("thought-scroll")).toBeInViewport({ ratio: 0.2 })
   await expect.poll(() => root.evaluate(async el => {
     const top = el.scrollTop
     await new Promise(requestAnimationFrame)
@@ -198,6 +263,7 @@ test("a reader holds the live process across completion and releases it with End
   console.log("Reading position", { before, after })
   expect(Math.abs(after - before)).toBeLessThanOrEqual(1)
   await page.screenshot({ path: info.outputPath("held.png") })
+  await root.focus()
   await page.keyboard.press("End")
   await expect(process).toHaveAttribute("aria-expanded", "false")
   await expect(root.locator("[data-slot=process-rows]")).toHaveCount(0)

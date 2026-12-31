@@ -3358,14 +3358,21 @@ loading the sheet, saving a project) is a toast portaled onto `document.body`
 (`frontend/src/components/app/toast-stack.tsx`, `.toast-layer` above dialog
 `z-50`) so the error is visible while the page is scrolled to the control.
 Those pages used to paint the error at the top of their own scrollport.
-A live thought wraps in the transcript column with an indented left rule.
+A live thought wraps beside an indented left rule. `ThoughtBody` uses
+`--thought-lines` and a 1.5rem line height to cap the body at ten lines.
+Shorter thoughts keep their natural height. The inner scroller follows
+incoming tokens until the reader scrolls up. Its top fade stays inside the
+thought, and contained overscroll keeps wheel input out of the transcript.
+Reopening a thought starts at the top.
 The **Thinking** label uses a static `Brain` icon and `MarqueeText` shimmer.
 User view and developer/Agents inspection surfaces stream thoughts open.
 `ProcessRows` animates both thought and process height and opacity with WAAPI
 and switches instantly under `prefers-reduced-motion: reduce`. A finished or
 superseded thought stays open while the reader is viewing it away from the
-live edge or hovering inside it. Returning to the edge releases the reading
-hold. A completed process also waits for the reader to leave it.
+live edge, reading earlier lines inside it or hovering over the body.
+Each scroller releases its hold on returning to its own bottom. A completed
+process waits for the reader to leave it. Interleaved slices of one turn
+share the same process hold and disclosure.
 Finished thoughts and tool details start collapsed; an explicit toggle click
 always wins, and streaming must preserve the user's disclosure choice.
 `ui.transcript_mode` (`user` default, `developer`) changes what the main

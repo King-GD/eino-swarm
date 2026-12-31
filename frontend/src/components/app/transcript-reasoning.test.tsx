@@ -22,6 +22,11 @@ function thoughtBlock(text: string, streaming: boolean): Block {
   }
 }
 
+function mockScrollBox(el: HTMLElement, metrics: { scrollHeight: number; clientHeight: number }) {
+  Object.defineProperty(el, "scrollHeight", { value: metrics.scrollHeight, configurable: true })
+  Object.defineProperty(el, "clientHeight", { value: metrics.clientHeight, configurable: true })
+}
+
 function visibleThought(pinned: boolean, streaming: boolean) {
   const scroller = document.createElement("div")
   scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300)
@@ -39,6 +44,53 @@ describe("Reasoning smooth collapse and reading protection", () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("keeps a live thought open after finish while the reader scrolled up, until explicitly collapsed", () => {
+    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
+    const el = screen.getByTestId("thought-scroll")
+    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
+    el.scrollTop = 12
+    fireEvent.scroll(el)
+
+    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByTestId("thought-scroll")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId("thought-toggle"))
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("thought-scroll")).toBeNull()
+  })
+
+  it("resumes auto-collapse once the reader scrolls back to the bottom before finish", () => {
+    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
+    const el = screen.getByTestId("thought-scroll")
+    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
+    el.scrollTop = 12
+    fireEvent.scroll(el)
+    el.scrollTop = 160
+    fireEvent.scroll(el)
+
+    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("thought-scroll")).toBeNull()
+  })
+
+  it("auto-collapses once the reader scrolls back to the bottom after streaming has ended", () => {
+    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
+    const el = screen.getByTestId("thought-scroll")
+    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
+    el.scrollTop = 12
+    fireEvent.scroll(el)
+
+    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByTestId("thought-scroll")).toBeInTheDocument()
+
+    el.scrollTop = 160
+    fireEvent.scroll(el)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("thought-scroll")).toBeNull()
   })
 
   it.each(["manual close", "return to latest"])("keeps the thought open until %s", action => {
@@ -86,6 +138,47 @@ describe("Reasoning smooth collapse and reading protection", () => {
     expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
     view.rerender(visibleThought(true, false))
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
+  })
+
+  it("keeps an inner scroll hold after a hovered thought finishes and the pointer leaves", () => {
+    const { rerender } = render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
+    const body = screen.getByTestId("thought-scroll")
+    mockScrollBox(body, { scrollHeight: 400, clientHeight: 240 })
+    fireEvent.pointerEnter(body)
+    rerender(<Reasoning block={thoughtBlock("first line\nsecond line", false)} />)
+    body.scrollTop = 24
+    fireEvent.scroll(body)
+    fireEvent.pointerLeave(body)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByTestId("thought-scroll")).toBe(body)
+    body.scrollTop = 160
+    fireEvent.scroll(body)
+    expect(screen.getByTestId("thought-toggle")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByTestId("thought-scroll")).toBeNull()
+  })
+
+  it("resets the inner scroll on reopening before the collapse animation ends", () => {
+    const reverse = vi.fn()
+    const animate = vi.fn(() => ({ playState: "running", reverse, cancel: vi.fn() } as unknown as Animation))
+    const original = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animate
+    try {
+      render(<Reasoning block={thoughtBlock("first line\nsecond line", true)} />)
+      const body = screen.getByTestId("thought-scroll")
+      mockScrollBox(body, { scrollHeight: 400, clientHeight: 240 })
+      body.scrollTop = 120
+      fireEvent.scroll(body)
+      expect(screen.getByTestId("thought-fade")).toBeInTheDocument()
+      const toggle = screen.getByTestId("thought-toggle")
+      fireEvent.click(toggle)
+      fireEvent.click(toggle)
+      expect(reverse).toHaveBeenCalledOnce()
+      expect(screen.getByTestId("thought-scroll")).toBe(body)
+      expect(body.scrollTop).toBe(0)
+      expect(screen.queryByTestId("thought-fade")).toBeNull()
+    } finally {
+      HTMLElement.prototype.animate = original
+    }
   })
 
   it("animates collapse via Web Animations and unmounts once the transition finishes", () => {

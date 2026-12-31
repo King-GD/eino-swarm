@@ -406,7 +406,7 @@ describe("Agent log follow", () => {
     expect(el.scrollTop).toBe(120)
     expect(screen.getByTestId("agent-jump-to-latest")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }))
-    await waitFor(() => expect(el.scrollTop).toBeGreaterThanOrEqual(160))
+    await waitFor(() => expect(el.scrollTop).toBe(400))
     expect(screen.queryByTestId("agent-jump-to-latest")).toBeNull()
   })
 

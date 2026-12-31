@@ -144,7 +144,6 @@ export function TurnBlockList({
     if (id === anchor && !running) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
         testId="turn-process" className="wb-thread-work"
-        hint={t(expanded ? "transcript.hideProcess" : "transcript.showProcess")}
         summary={<><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
     }
     const start = i

@@ -590,7 +590,7 @@ describe("live thinking", () => {
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
   })
 
-  it("keeps the full thought in the conversation column", () => {
+  it("keeps a live thought inside a scrolling box", () => {
     render(
       <Transcript
         state={reasoningState("still working it out", true)}
@@ -601,7 +601,7 @@ describe("live thinking", () => {
     expect(screen.getByTestId("thought-scroll")).toBeInTheDocument()
     const body = screen.getByTestId("thought-scroll")
     expect(body).toHaveClass("border-l-2", "border-border", "pl-3")
-    expect(body).not.toHaveClass("thought-scroll", "thin-scrollbar")
+    expect(body).toHaveClass("thought-scroll", "thin-scrollbar")
     expect(body.querySelector("p")).toHaveClass("stream-text")
   })
 
@@ -673,7 +673,7 @@ describe("live thinking", () => {
     expect(screen.queryByTestId("thought-scroll")).toBeNull()
   })
 
-  it("opens a finished thought in the same column", () => {
+  it("opens a finished thought into the same scrolling box", () => {
     render(
       <Transcript
         state={reasoningState("that is the plan", false)}
@@ -683,6 +683,75 @@ describe("live thinking", () => {
     )
     fireEvent.click(screen.getByText("Thought"))
     expect(screen.getByTestId("thought-scroll")).toBeInTheDocument()
+  })
+
+  // Auto-follow lands at the newest tokens; the fade is how you can tell
+  // the first lines are still above, not that the thought starts here.
+  it("fades the top once earlier lines have scrolled away", () => {
+    render(
+      <Transcript
+        state={reasoningState("still working it out", true)}
+        loaded
+        onSelectAgent={() => {}}
+      />,
+    )
+    const el = screen.getByTestId("thought-scroll")
+    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
+    el.scrollTop = 80
+    fireEvent.scroll(el)
+    expect(el).toHaveAttribute("data-overflow-top", "true")
+    expect(screen.getByTestId("thought-fade")).toBeInTheDocument()
+    expect(screen.getByTestId("thought-fade").parentElement).toHaveClass("isolate")
+    el.scrollTop = 0
+    fireEvent.scroll(el)
+    expect(el).not.toHaveAttribute("data-overflow-top")
+    expect(screen.queryByTestId("thought-fade")).toBeNull()
+  })
+
+  it("follows new tokens to the bottom of a long thought", async () => {
+    const { rerender } = render(
+      <Transcript
+        state={reasoningState("first line", true)}
+        loaded
+        onSelectAgent={() => {}}
+      />,
+    )
+    const el = screen.getByTestId("thought-scroll")
+    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
+    rerender(
+      <Transcript
+        state={reasoningState("first line\nsecond line", true)}
+        loaded
+        onSelectAgent={() => {}}
+      />,
+    )
+    await flushFollow()
+    expect(el.scrollTop).toBe(400)
+  })
+
+  // Same contract as the transcript scroller: a reader who scrolled up
+  // is reading, not waiting to be yanked back to the live edge.
+  it("does not yank the thought back when the reader has scrolled up", async () => {
+    const { rerender } = render(
+      <Transcript
+        state={reasoningState("first line", true)}
+        loaded
+        onSelectAgent={() => {}}
+      />,
+    )
+    const el = screen.getByTestId("thought-scroll")
+    mockScrollBox(el, { scrollHeight: 400, clientHeight: 240 })
+    el.scrollTop = 12
+    fireEvent.scroll(el)
+    rerender(
+      <Transcript
+        state={reasoningState("first line\nsecond line", true)}
+        loaded
+        onSelectAgent={() => {}}
+      />,
+    )
+    await flushFollow()
+    expect(el.scrollTop).toBe(12)
   })
 
   it("keeps the conversation in place when a long thought grows during reading", async () => {
@@ -695,11 +764,13 @@ describe("live thinking", () => {
     root.scrollTop = 460
     fireEvent.scroll(root)
     const text = Array.from({ length: 24 }, (_, i) => `Line ${i}`).join("\n")
+    const body = screen.getByTestId("thought-scroll")
+    mockScrollBox(body, { scrollHeight: 468, clientHeight: 195 })
     rerender(<Transcript state={reasoningState(text, true)} loaded onSelectAgent={() => {}} />)
     await flushFollow()
     expect(root.scrollTop).toBe(460)
-    expect(screen.getByTestId("thought-scroll").textContent).toBe(text)
-    expect(screen.queryByTestId("thought-fade")).toBeNull()
+    expect(body.textContent).toBe(text)
+    expect(screen.getByTestId("thought-fade")).toBeInTheDocument()
   })
 })
 

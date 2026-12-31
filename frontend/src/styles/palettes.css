@@ -106,6 +106,9 @@
     --titlebar-control: 28px;
     --titlebar-icon: 16px;
 
+    /* Visible lines of a live thought. Keep THOUGHT_VISIBLE_LINES in sync. */
+    --thought-lines: 10;
+
     /* Space the transcript leaves under the last line so it is not hiding
        behind the composer. The composer overwrites this from its own height;
        the fallback is only the first paint and jsdom. */

@@ -504,6 +504,41 @@
   @apply whitespace-pre-wrap wrap-break-word;
 }
 
+@utility thought-scroll {
+  /* A thought is a 10-line window, not a wall. leading-6 is 1.5rem. */
+  max-height: calc(var(--thought-lines) * 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@utility thought-fade {
+  /* Wash the top of a thought that is pinned at the bottom, so it does
+     not look like the reasoning starts mid-sentence. Token, not a hex:
+     the pane is --background in the transcript and --card in Agents. */
+  background: linear-gradient(
+    to bottom,
+    hsl(var(--background)) 0%,
+    hsl(var(--background) / 0) 100%
+  );
+  .bg-card & {
+    background: linear-gradient(
+      to bottom,
+      hsl(var(--card)) 0%,
+      hsl(var(--card) / 0) 100%
+    );
+  }
+}
+
+@utility bg-card {
+  & .thought-fade {
+    background: linear-gradient(
+      to bottom,
+      hsl(var(--card)) 0%,
+      hsl(var(--card) / 0) 100%
+    );
+  }
+}
+
 @utility composer-slab {
   /* One plate behind goal / plan / wait pins and the input. Chip gaps
      used to show transcript; stretching a % opaque fade over the hang
