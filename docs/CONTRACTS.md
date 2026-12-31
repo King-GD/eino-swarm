@@ -6,6 +6,10 @@ The [formal coverage index](FORMAL_COVERAGE.md) identifies the bounded protocol 
 
 ## C-067 Live calls require a current device grant and explicit media choices
 
+- 桌面和 Web 的 `POST /api/realtime/client_secrets` 可携带互斥的 `thread_id` 或 `project_id`。本机按所选来源、个人、项目的顺序组装指令。超过 4096 UTF-8 字节返回 422。首次 `session.update` 携带指令，不附聊天记录、项目提案或额外转写。
+- 仅当 `session.created` 声明空 `tools` 和自动选择时，注册单个客户端函数 `ask_agent`。只接受已完成回复中已完成的调用。按 `call_id` 去重，每次连接至多记录 256 个，最多一个待确认或运行中任务。任务限 2048 字节，禁用斜杠命令。普通通话也支持手动输入任务。字幕永不触发执行。
+- 确认后调用普通对话的创建轮次接口，按原权限审批。仅从匹配对话和轮次的 `GET /api/realtime/threads/:id/turns/:turn` 获取公开终稿，禁止转发工具日志、错误详情或内部推理。按原调用编号回传 `function_call_output` 并发出 `response.create`。结果 JSON 超过 8192 字节时提示查看对话。手动任务的摘要请求超过 2048 字节时仅显示原文。结束通话停止等待和分享，不重放或取消已提交的轮次。
+
 - `F-183` 使用本机登录凭据协商角色版本 4。来源、可用角色和端点必须同时匹配。固定角色只用已启用的别名。可编辑来源只列已授权的实时模型。切换账号、失去权限或来源改变后丢弃旧凭据和迟到的回调。签发、建连、运行中撤权由网关独立校验。
 - 桌面和 Web 通话默认关闭文字。显示时仅呈现本次连接返回的公开字幕和用户主动发送的文字。不请求额外转写，不向听写接口发送音频。语音检测事件仅用于排序和打断。按 `item_id` 合并 `conversation.item.input_audio_transcription.delta`、`conversation.item.input_audio_transcription.completed` 与用户消息的 `input_audio.transcript`。按 `response_id` 合并 `response.output_audio_transcript.delta`、`response.output_audio_transcript.done` 或 `response.output_text.delta`、`response.output_text.done`，有完整回复时使用 `response.done` 内的助手消息校正。未返回用户文字时不生成气泡。最多保留 32 行临时文本，每行最多 4096 个 UTF-16 码元，挂断清空。
 - 桌面和 Web 播放时，在发送前对照本次播放时钟最近 500 毫秒的延迟范围过滤回声。持续输入最多暂存首个 100 毫秒包，下一包确认后按顺序发送，未确认时以等长静音替换。静音、换麦、打断或关闭时丢弃待确认的声音。桌面和 Web 按通话延迟加载随包提供的 RNNoise，在本地对播放期间的麦克风输入计算人声概率，仅用于决定是否放行原始音频。加载期间或 WebAssembly 不可用时，沿用回声和连续能量检测。无需文字事件或额外转写请求。手动打断和服务端发出的打断事件仍立即清空播放队列。参考音频仅保留在内存中。见 `frontend/src/lib/realtime-echo.ts` 和 `frontend/src/lib/realtime-speech-detector.ts`。

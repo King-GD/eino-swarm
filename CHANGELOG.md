@@ -6,6 +6,12 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
 
 ## Unreleased
 
+### Added
+
+- Desktop and web calls use account, personal and project guidance. Review a
+  proposed task or type one and use the wrench to ask the current chat’s main
+  agent. The agent uses its existing tools and approval rules.
+
 ### Fixed
 
 - Desktop and web live calls now check for sustained speech locally during

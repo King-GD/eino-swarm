@@ -1,11 +1,12 @@
+import { CallFunctions, type AgentTask, type AskAgent } from "./realtime-functions"
 import { PlaybackInput, type SpeechDetectorFactory } from "./realtime-echo"
 import { LiveTranscript, messageText, type CallEvent, type Line } from "./realtime-transcript"
 import { audioLevel, connectMic, PCMEncoder, Playback } from "./realtime-audio"
 import { VideoInputs, type ScreenCapture, type VideoState } from "./realtime-video"
 
 export type CallModel = { id: string; source: string; model: string; configurable: boolean }
-export type Ticket = { url: string; value: string; expires_at: number }
-export type CallError = "permission" | "microphone" | "connection" | "slow" | "access" | "device" | "ended" | "media"
+export type Ticket = { url: string; value: string; expires_at: number; instructions?: string }
+export type CallError = "instructions" | "permission" | "microphone" | "connection" | "slow" | "access" | "device" | "ended" | "media"
 export type CallState = VideoState & {
   phase: "ready" | "connecting" | "live" | "stopped"
   startedAt?: number
@@ -19,6 +20,8 @@ export type CallState = VideoState & {
   silent?: boolean
   microphoneLabel?: string
   error?: CallError
+  task?: AgentTask
+  functionsEnabled?: boolean
 }
 
 export const initialCall: CallState = {
@@ -54,6 +57,7 @@ export type NativeDuplex = {
 }
 
 export class RealtimeCall {
+  readonly functions?: CallFunctions
   readonly video: VideoInputs
   private readonly controller = new AbortController()
   private state = initialCall
@@ -84,7 +88,8 @@ export class RealtimeCall {
   private micGeneration = 0
 
   constructor(private readonly notify: (state: CallState) => void, screen?: ScreenCapture, private readonly native?: NativeDuplex,
-    private readonly createSpeechDetector?: SpeechDetectorFactory) {
+    private readonly createSpeechDetector?: SpeechDetectorFactory, ask?: AskAgent) {
+    if (ask) this.functions = new CallFunctions(ask, event => this.send(event), task => this.update({ task }), this.controller.signal)
     this.video = new VideoInputs(change => this.update(change), native?.screen ?? screen)
   }
 
@@ -187,12 +192,13 @@ export class RealtimeCall {
       const socket = this.socket = new WebSocket(ticket.url, ["realtime", "openai-insecure-api-key." + ticket.value])
       socket.onmessage = event => {
         if (signal.aborted) return
-        try { this.handle(JSON.parse(event.data), model) } catch { this.stop("connection") }
+        try { this.handle(JSON.parse(event.data), model, ticket.instructions) } catch { this.stop("connection") }
       }
       socket.onerror = () => this.stop("connection")
       socket.onclose = event => this.stop(event.code === 1008 ? "access" : event.code === 1000 ? "ended" : "connection")
     } catch (err) {
       if (!signal.aborted) this.stop(err instanceof Error && err.name === "NotAllowedError" ? "permission"
+        : err instanceof Error && err.message === "instructions" ? "instructions"
         : err instanceof Error && err.message === "access" ? "access" : stage)
     }
   }
@@ -248,12 +254,14 @@ export class RealtimeCall {
     if (caption !== this.state.caption) this.update({ caption })
   }
 
-  private handle(event: CallEvent, model: string) {
+  private handle(event: CallEvent, model: string, instructions?: string) {
     switch (event.type) {
       case "session.created": {
         if (this.state.phase !== "connecting" || event.session?.model !== model) return this.stop("access")
         const format = { type: "audio/pcm", rate: 24000 }
-        this.send({ type: "session.update", session: { type: "realtime", output_modalities: ["audio"], audio: { input: { format }, output: { format } } } })
+        const offer = this.functions?.offer(event.session)
+        this.update({ functionsEnabled: !!offer?.tools })
+        this.send({ type: "session.update", session: { type: "realtime", ...offer, instructions, output_modalities: ["audio"], audio: { input: { format }, output: { format } } } })
         break
       }
       case "session.updated":
@@ -301,6 +309,9 @@ export class RealtimeCall {
         break
       case "response.done":
         if (event.response?.status === "completed" && Array.isArray(event.response.output)) {
+          if (this.state.phase === "live" && event.response.id && event.response.id !== this.discarded) {
+            this.functions?.receive(event.response.output)
+          }
           this.caption(event.response.id, event.response.output.map(item => messageText(item, "assistant")).join(""), true)
         }
         if (event.response?.status === "cancelled") this.playback?.interrupt(event.response.id)

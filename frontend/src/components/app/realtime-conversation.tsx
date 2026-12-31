@@ -34,7 +34,8 @@ export function CallTranscript({ state, t }: { state: CallState; t: Labels }) {
   </div>
 }
 
-export function CallInput({ t, draft, setDraft, send }: {
+export function CallInput({ t, draft, setDraft, send, agentHint }: {
+  agentHint?: boolean
   t: Labels
   draft: string
   setDraft: (value: string) => void
@@ -46,7 +47,7 @@ export function CallInput({ t, draft, setDraft, send }: {
     if (text && !tooLong && send(text)) setDraft("")
   }
   return <div className="rt-write">
-    <Textarea rows={1} value={draft} placeholder={t.write} aria-label={t.write} maxLength={2048}
+    <Textarea rows={1} value={draft} placeholder={agentHint ? t.agentHint : t.write} aria-label={t.write} maxLength={2048}
       onChange={event => setDraft(event.target.value)} onKeyDown={event => {
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
           event.preventDefault()

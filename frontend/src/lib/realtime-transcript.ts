@@ -1,7 +1,7 @@
 export type Line = { id: string; speaker: "user" | "model"; text: string }
 
 type Part = { type: string; text?: string; transcript?: string }
-type Item = { id?: string; type: string; role: string; content?: Part[] }
+type Item = { id?: string; type: string; role?: string; name?: string; arguments?: string; call_id?: string; status?: string; content?: Part[] }
 
 export type CallEvent = {
   type: string
@@ -9,7 +9,7 @@ export type CallEvent = {
   item?: Item
   transcript?: string
   text?: string
-  session?: { model?: string }
+  session?: { model?: string; tools?: unknown; tool_choice?: unknown }
   response_id?: string
   response?: { id: string; status: string; output?: Item[] }
   delta?: string
