@@ -7024,7 +7024,8 @@ the feed error. The browser walkthrough does not check on its own, so
 `mobile/e2e/version-check.spec.ts` drives the menu against a fixture feed.
 Its Android bridge fixture holds an install open while navigating through
 the inbox, User center and New chat, then opens and closes the manual
-update sheet. It requires the same byte progress on each screen, one install
+update sheet using its enabled Close button while Update remains disabled.
+It requires the same byte progress on each screen, one install
 call and one progress listener that is removed after completion.
 For packaged Android verification, use a disposable offline emulator and
 a throttled fixture APK. Drive the same navigation in the WebView, verify

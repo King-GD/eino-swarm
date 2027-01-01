@@ -100,31 +100,14 @@ export function VersionCheck({ onClose }: { onClose: () => void }) {
         </div>
       ) : null}
       <div className="mt-4 flex justify-end gap-2 pb-4">
+        <Button type="button" variant={offer ? "ghost" : "outline"} onClick={onClose}>
+          {offer && !download ? t("update.later") : t("home.close")}
+        </Button>
         {offer ? (
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={Boolean(download)}
-              aria-label={t("update.later")}
-              onClick={onClose}
-            >
-              {t("update.later")}
-            </Button>
-            <Button
-              type="button"
-              disabled={Boolean(download)}
-              aria-label={t("update.upgrade")}
-              onClick={onUpgrade}
-            >
-              {t("update.upgrade")}
-            </Button>
-          </>
-        ) : (
-          <Button type="button" variant="outline" aria-label={t("home.close")} onClick={onClose}>
-            {t("home.close")}
+          <Button type="button" disabled={Boolean(download)} onClick={onUpgrade}>
+            {t("update.upgrade")}
           </Button>
-        )}
+        ) : null}
       </div>
     </Sheet>
   )
