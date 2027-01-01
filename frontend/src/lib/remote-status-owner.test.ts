@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { RemoteStatusOwner, remoteAuthorityKey } from "./remote-status-owner"
+import { api } from "./api"
+import { cancelDesktopSignIn, RemoteStatusOwner, remoteAuthorityKey } from "./remote-status-owner"
 import type { RemoteStatus } from "./types"
 
 const signedOut: RemoteStatus = {
@@ -81,6 +82,30 @@ describe("shared desktop remote status owner", () => {
     leave()
   })
 
+  it("limits an unconfirmed cancellation to its authority and current operation", async () => {
+    let current = authorized
+    const owner = new RemoteStatusOwner(async () => current)
+    const leave = owner.subscribe(vi.fn())
+    const cancel = vi.spyOn(api, "cancelRemoteLogin").mockRejectedValueOnce(new Error("offline")).mockResolvedValue(authorized)
+    try {
+      await settle()
+      await expect(owner.perform(cancelDesktopSignIn)).rejects.toThrow("offline")
+      await owner.refresh()
+      expect(owner.getSnapshot()).toMatchObject({ status: authorized, cancelRequested: true })
+      await owner.perform(async () => authorized)
+      expect(owner.getSnapshot().cancelRequested).toBeFalsy()
+      await owner.perform(cancelDesktopSignIn)
+      await owner.refresh()
+      expect(owner.getSnapshot().cancelRequested).toBe(true)
+      current = { ...authorized, hub_url: "https://next.example" }
+      await owner.refresh()
+      expect(owner.getSnapshot().cancelRequested).toBeFalsy()
+    } finally {
+      cancel.mockRestore()
+      leave()
+    }
+  })
+
   it("shares one poll and never notifies unchanged status", async () => {
     vi.useFakeTimers()
     const read = vi.fn(async () => signedOut)
@@ -126,11 +151,13 @@ describe("shared desktop remote status owner", () => {
     const owner = new RemoteStatusOwner(async () => current)
     const leave = owner.subscribe(vi.fn())
     await settle()
-    const action = owner.perform(() => login.promise)
+    const accepted = vi.fn()
+    const action = owner.perform(() => login.promise, accepted)
     current = { ...signedOut, hub_url: "https://next.example" }
     owner.configurationChanged(remoteAuthorityKey(current))
     login.resolve(authorized)
     await action; await settle()
+    expect(accepted).not.toHaveBeenCalled()
     expect(owner.getSnapshot().status?.hub_url).toBe(current.hub_url)
     expect(owner.getSnapshot().status?.login?.state).toBe("signed_out")
     leave()
@@ -156,9 +183,12 @@ describe("shared desktop remote status owner", () => {
     const owner = new RemoteStatusOwner(async () => authorized)
     const leave = owner.subscribe(vi.fn())
     await settle()
-    await expect(owner.perform(async () => { throw new Error("failed") })).rejects.toThrow("failed")
+    const accepted = vi.fn()
+    await expect(owner.perform(async () => { throw new Error("failed") }, accepted)).rejects.toThrow("failed")
+    expect(accepted).not.toHaveBeenCalled()
     expect(owner.getSnapshot()).toMatchObject({ status: authorized, busy: false })
-    await owner.perform(async () => signedOut)
+    await owner.perform(async () => signedOut, accepted)
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(signedOut)
     expect(owner.getSnapshot().status).toEqual(signedOut)
     leave()
   })
@@ -168,15 +198,17 @@ describe("shared desktop remote status owner", () => {
     const owner = new RemoteStatusOwner(async () => signedOut)
     const leave = owner.subscribe(vi.fn())
     await settle()
-    const oldAction = owner.perform(() => login.promise)
+    const accepted = vi.fn()
+    const oldAction = owner.perform(() => login.promise, accepted)
     leave()
     const leaveAgain = owner.subscribe(vi.fn())
     const logout = vi.fn(async () => signedOut)
-    await owner.perform(logout)
+    await owner.perform(logout, accepted)
     expect(logout).not.toHaveBeenCalled()
     expect(owner.getSnapshot().busy).toBe(true)
     login.resolve(authorized)
     await oldAction; await settle()
+    expect(accepted).not.toHaveBeenCalled()
     expect(owner.getSnapshot()).toMatchObject({ busy: false, status: signedOut })
     leaveAgain()
   })

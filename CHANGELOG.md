@@ -63,6 +63,21 @@ at [v0.1.0](https://github.com/LubyRuffy/eino-swarm/releases/tag/v0.1.0).
   quotation beside the question.
 - Soften final answers and brighten unselected sidebar labels in FOFA One dark mode.
 
+- In FOFA mode, both desktop palettes now show browser sign-in progress
+  and let you reopen the same verification link without starting over.
+  The account menu starts the same flow as the welcome button. Quick approval
+  and appearance changes keep sign-in progress visible until the account
+  catalog catches up. Signing out
+  returns to the welcome screen without opening account details, even when
+  the account loads before the rest of the workspace. Sign-in progress and
+  the welcome screen stay visible while the desktop catches up after recovery.
+  If the gateway rejects a saved device sign-in, you can sign in again
+  from the welcome screen even if the cancellation reply was lost. If the
+  initial sign-in reply is lost, retrying checks for an existing request
+  or restored access before starting another sign-in.
+
+- Long build versions now fit in the app menu. Hover to see the full version.
+
 - On enrolled Macs, the release runner now starts the pinned UTM guest,
   waits for desktop login and stable capacity, checks the guest resolution,
   and runs smoke and recovery in one connection. It verifies cleanup and

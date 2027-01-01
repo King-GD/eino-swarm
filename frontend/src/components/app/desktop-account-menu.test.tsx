@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { DestRail } from "./dest-rail"
+import { DesktopAccountMenu } from "./desktop-account-menu"
+import { showLoginGate } from "@/lib/account-models"
+import { refreshMetaAndModels } from "@/store/app-models"
 import type { Meta, RemoteStatus } from "@/lib/types"
 import { useApp } from "@/store/app"
 import { useSettingsSheet } from "@/store/settings-sheet"
@@ -12,25 +15,30 @@ const fake = vi.hoisted(() => ({
   unavailable: false,
   busy: false,
   refresh: vi.fn(async () => {}),
-  perform: vi.fn(async (action: () => Promise<RemoteStatus>) => { await action() }),
+  isCurrent: vi.fn(() => true),
+  perform: vi.fn(async (action: () => Promise<RemoteStatus>, accepted?: (status: RemoteStatus) => void) => {
+    const receipt = await action()
+    accepted?.(receipt)
+  }),
   start: vi.fn(),
   cancel: vi.fn(),
   logout: vi.fn(),
   settings: vi.fn(),
   saveSettings: vi.fn(),
   remoteStatus: vi.fn(),
-  meta: vi.fn(async () => ({ product_mode: "local" })),
+  meta: vi.fn(async (): Promise<Partial<Meta>> => ({ product_mode: "local" })),
   models: vi.fn(async () => ({ models: [] })),
 }))
 
 vi.mock("@/lib/use-remote-status", () => ({
   useDesktopAccount: () => ({
     status: fake.status, unavailable: fake.unavailable, busy: fake.busy,
-    refresh: fake.refresh, perform: fake.perform,
+    refresh: fake.refresh, perform: fake.perform, isCurrent: fake.isCurrent,
   }),
 }))
 vi.mock("@/lib/api", () => ({
   api: {
+    threads: async () => [],
     clients: async () => ({ enabled: false, pending: false, tools: [] }),
     startRemoteLogin: fake.start,
     cancelRemoteLogin: fake.cancel,
@@ -333,6 +341,267 @@ describe("desktop account entry", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Refresh account status" }))
     expect(fake.refresh).toHaveBeenCalledOnce()
     expect(fake.start).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["menu", "fofa", true, "signed_out", true],
+    ["details", "fofa", true, "signed_out", true],
+    ["details", "fofa", true, "error", false],
+    ["details", "fofa", true, "cancelled", false],
+    ["menu", "local", true, "signed_out", false],
+    ["menu", "fofa", false, "signed_out", false],
+    ["details", "local", true, "signed_out", false],
+    ["details", "fofa", false, "signed_out", false],
+  ] as const)("handles %s sign-out in %s (desktop %s, %s)", async (entry, mode, desktop, state, closes) => {
+    window.history.replaceState(null, "", desktop ? "/?shell=desktop" : "/")
+    try {
+      useApp.setState({ meta: { product_mode: mode, models_revision: 12, account_models: { state: "ready" } } as Meta })
+      fake.status = { ...anonymous, auth_mode: "account", login: { state: "authorized" } }
+      const receipt: RemoteStatus = { ...anonymous, auth_mode: "account", login: { state } }
+      let finish!: (value: RemoteStatus) => void
+      fake.logout.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      const { rerender } = render(<DesktopAccountMenu />)
+      if (entry === "menu") fireEvent.click(within(openMenu()).getByRole("menuitem", { name: "Sign out" }))
+      else fireEvent.click(within(openAccount()).getByRole("button", { name: "Sign out" }))
+      expect(fake.logout).toHaveBeenCalledOnce()
+      fake.busy = true
+      rerender(<DesktopAccountMenu />)
+      // Metadata alone cannot dismiss the panel while the operation is pending.
+      if (entry === "details") {
+        await act(async () => {
+          useApp.setState({ meta: { product_mode: mode, account_models: { state: "signed_out" } } as Meta })
+        })
+      }
+      if (entry === "menu" && closes) expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      else expect(screen.getByTestId("desktop-account-dialog")).toBeVisible()
+      await act(async () => { finish(receipt) })
+      fake.status = receipt
+      fake.busy = false
+      rerender(<DesktopAccountMenu />)
+      if (closes) {
+        expect(screen.queryByTestId("desktop-account-dialog")).not.toBeInTheDocument()
+        expect(showLoginGate(useApp.getState().meta)).toBe(true)
+        if (entry === "menu") expect(useApp.getState().meta?.models_revision).toBeUndefined()
+        else expect(useApp.getState().meta?.account_models?.state).toBe("signed_out")
+        // Let the previous Radix focus scope restore focus to the trigger.
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+        // After sign-out, menu sign-in hands off to the welcome screen.
+        const login = within(openMenu()).getByRole("menuitem", { name: "Sign in" })
+        await act(async () => { fireEvent.click(login) })
+        expect(fake.start).toHaveBeenCalledExactlyOnceWith(false, true)
+        expect(screen.queryByTestId("desktop-account-dialog")).toBeNull()
+        fake.status = { ...receipt, login: { state: "authorization_pending" } }
+        rerender(<DesktopAccountMenu />)
+        const reopened = openAccount()
+        await act(async () => {
+          useApp.setState({ meta: { product_mode: mode, account_models: { state: "signed_out" } } as Meta })
+        })
+        rerender(<DesktopAccountMenu />)
+        expect(reopened).toBeVisible()
+      } else {
+        expect(screen.getByTestId("desktop-account-dialog")).toBeVisible()
+      }
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it.each([
+    ["fofa", true, true, false],
+    ["fofa", true, false, false],
+    ["local", true, true, true],
+    [undefined, true, true, true],
+    ["fofa", false, false, true],
+  ] as const)("starts menu sign-in in %s (desktop %s, cold %s)", async (mode, desktop, cold, panel) => {
+    window.history.replaceState(null, "", desktop ? "/?shell=desktop" : "/")
+    try {
+      const meta = { product_mode: mode, account_models: { state: "signed_out" } } as Meta
+      if (cold) fake.meta.mockResolvedValueOnce(meta)
+      else useApp.setState({ meta })
+      render(<DesktopAccountMenu />)
+      const login = within(openMenu()).getByRole("menuitem", { name: "Sign in" })
+      await act(async () => { fireEvent.click(login) })
+      expect(fake.start).toHaveBeenCalledExactlyOnceWith(false, true)
+      expect(!!screen.queryByTestId("desktop-account-dialog")).toBe(panel)
+      expect(fake.meta).toHaveBeenCalledTimes(cold ? 1 : 0)
+      if (!panel) expect(showLoginGate(useApp.getState().meta)).toBe(true)
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it.each(["login", "logout"])("retains a restoring snapshot when cold %s is refused, then retries", async (action) => {
+    window.history.replaceState(null, "", "/?shell=desktop")
+    try {
+      const logout = action === "logout"
+      const meta = {
+        product_mode: "fofa", startup: "restoring", models_revision: logout ? 12 : 13,
+        account_models: { state: logout ? "ready" : "signed_out", models: logout ? 1 : 0 },
+      } as Meta
+      fake.meta.mockResolvedValueOnce(meta)
+      if (logout) fake.status = { ...anonymous, auth_mode: "account", login: { state: "authorized" } }
+      const post = logout ? fake.logout : fake.start
+      post.mockRejectedValueOnce(new Error("restoring"))
+      render(<DesktopAccountMenu />)
+      const submit = () => within(openMenu()).getByRole("menuitem", { name: logout ? "Sign out" : "Sign in" })
+      const first = submit()
+      await act(async () => { fireEvent.click(first) })
+      expect(post).toHaveBeenCalledOnce()
+      expect(useApp.getState().meta).toEqual(meta)
+      expect(showLoginGate(useApp.getState().meta)).toBe(!logout)
+      const retry = submit()
+      await act(async () => { fireEvent.click(retry) })
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(fake.meta).toHaveBeenCalledOnce()
+      expect(useApp.getState().meta?.startup).toBe("restoring")
+      expect(showLoginGate(useApp.getState().meta)).toBe(true)
+      expect(screen.queryByTestId("desktop-account-dialog")).toBeNull()
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it("does not submit a cold account action after the account changes during discovery", async () => {
+    window.history.replaceState(null, "", "/?shell=desktop")
+    try {
+      fake.isCurrent.mockReturnValueOnce(false)
+      fake.meta.mockResolvedValueOnce({ product_mode: "fofa" })
+      render(<DesktopAccountMenu />)
+      const login = within(openMenu()).getByRole("menuitem", { name: "Sign in" })
+      await act(async () => { fireEvent.click(login) })
+      expect(fake.start).not.toHaveBeenCalled()
+      expect(useApp.getState().meta).toBeUndefined()
+      expect(screen.queryByRole("dialog")).toBeNull()
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it.each(["menu", "details"])("resolves the desktop mode before %s sign-out when the account loads first", async (entry) => {
+    window.history.replaceState(null, "", "/?shell=desktop")
+    try {
+      fake.status = { ...anonymous, auth_mode: "account", login: { state: "authorized" } }
+      fake.meta.mockRejectedValueOnce(new Error("offline"))
+      const ready = { product_mode: "fofa", models_revision: 12, account_models: { state: "ready", models: 1 } } as const
+      fake.meta.mockResolvedValueOnce(ready)
+      render(<DesktopAccountMenu />)
+      const panel = entry === "details" ? openAccount() : undefined
+      const signOut = () => panel
+        ? within(panel).getByRole("button", { name: "Sign out" })
+        : within(openMenu()).getByRole("menuitem", { name: "Sign out" })
+      const first = signOut()
+      await act(async () => { fireEvent.click(first) })
+      expect(fake.logout).not.toHaveBeenCalled()
+      expect(useApp.getState().meta).toBeUndefined()
+      if (panel) expect(within(panel).getByRole("alert")).toBeVisible()
+      else expect(useToasts.getState().toasts).toHaveLength(1)
+
+      let finish!: (status: RemoteStatus) => void
+      fake.logout.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      const retry = signOut()
+      await act(async () => { fireEvent.click(retry) })
+      expect(fake.logout).toHaveBeenCalledOnce()
+      expect(fake.models).not.toHaveBeenCalled()
+      expect(screen.queryByRole("dialog")).toBe(panel ?? null)
+      expect(showLoginGate(useApp.getState().meta)).toBe(false)
+      await act(async () => { finish({ ...anonymous, auth_mode: "account", login: { state: "signed_out" } }) })
+      expect(screen.queryByRole("dialog")).toBeNull()
+      expect(showLoginGate(useApp.getState().meta)).toBe(true)
+      expect(useApp.getState().meta?.models_revision).toBeUndefined()
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it("keeps menu sign-out out of the dialog and preserves details opened during retry", async () => {
+    window.history.replaceState(null, "", "/?shell=desktop")
+    try {
+      useApp.setState({ meta: { product_mode: "fofa", account_models: { state: "ready" } } as Meta })
+      fake.status = { ...anonymous, auth_mode: "account", login: { state: "authorized" } }
+      fake.logout.mockRejectedValueOnce(new Error("private error"))
+      const view = render(<DesktopAccountMenu />)
+      const signOut = within(openMenu()).getByRole("menuitem", { name: "Sign out" })
+      await act(async () => { fireEvent.click(signOut) })
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(useToasts.getState().toasts.map((toast) => toast.message)).toEqual([
+        "The account action could not finish. Refresh the status or try again.",
+      ])
+      expect(showLoginGate(useApp.getState().meta)).toBe(false)
+
+      fake.status = { ...fake.status, has_token: true, login: { state: "error", host_id: "host", user_id: "user" } }
+      let finish!: (value: RemoteStatus) => void
+      fake.logout.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      view.rerender(<DesktopAccountMenu />)
+      fireEvent.click(within(openMenu()).getByRole("menuitem", { name: "Retry sign-out" }))
+      fake.busy = true
+      view.rerender(<DesktopAccountMenu />)
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      await waitFor(() => expect(screen.getByTestId("desktop-account-trigger")).toHaveFocus())
+      const panel = openAccount()
+      expect(within(panel).getByRole("button", { name: "Retry sign-out" })).toBeDisabled()
+      await act(async () => { finish({ ...anonymous, auth_mode: "account", login: { state: "signed_out" } }) })
+      expect(showLoginGate(useApp.getState().meta)).toBe(true)
+      expect(screen.getByTestId("desktop-account-dialog")).toBe(panel)
+      expect(useToasts.getState().toasts).toHaveLength(0)
+      expect(fake.logout).toHaveBeenCalledTimes(2)
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it.each([false, true])("applies an accepted sign-out after Escape (reopen %s)", async (reopen) => {
+    window.history.replaceState(null, "", "/?shell=desktop")
+    try {
+      useApp.setState({ meta: { product_mode: "fofa", account_models: { state: "ready" } } as Meta })
+      fake.status = { ...anonymous, auth_mode: "account", login: { state: "authorized" } }
+      let finish!: (value: RemoteStatus) => void
+      fake.logout.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      const view = render(<DesktopAccountMenu />)
+      fireEvent.click(within(openAccount()).getByRole("button", { name: "Sign out" }))
+      fake.busy = true
+      view.rerender(<DesktopAccountMenu />)
+      const original = screen.getByTestId("desktop-account-dialog")
+      fireEvent.keyDown(original, { key: "Escape" })
+      await waitFor(() => expect(original).not.toBeInTheDocument())
+      const next = reopen ? openAccount() : null
+      expect(showLoginGate(useApp.getState().meta)).toBe(false)
+      await act(async () => {
+        fake.status = { ...anonymous, auth_mode: "account", login: { state: "signed_out" } }
+        fake.busy = false
+        finish(fake.status)
+      })
+      view.rerender(<DesktopAccountMenu />)
+      expect(showLoginGate(useApp.getState().meta)).toBe(true)
+      expect(screen.queryByTestId("desktop-account-dialog")).toBe(next)
+      expect(fake.logout).toHaveBeenCalledOnce()
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it.each(["sidebar", "capabilities"])("rejects a late %s catalog without losing sign-out", async (source) => {
+    window.history.replaceState(null, "", "/?shell=desktop")
+    try {
+      const ready = { product_mode: "fofa", models_revision: 12, account_models: { state: "ready", models: 1 } } as const
+      useApp.setState({ meta: ready as Meta, modelsRevision: 12 })
+      fake.status = { ...anonymous, auth_mode: "account", login: { state: "authorized" } }
+      const { rerender } = render(<DesktopAccountMenu />)
+      const panel = openAccount()
+      let release!: (value: typeof ready) => void
+      fake.meta.mockReturnValueOnce(new Promise<typeof ready>((resolve) => { release = resolve }))
+      const read = source === "sidebar" ? useApp.getState().syncThreads() : refreshMetaAndModels()
+      const receipt: RemoteStatus = { ...anonymous, auth_mode: "account", login: { state: "signed_out" } }
+      fake.logout.mockResolvedValueOnce(receipt)
+      await act(async () => { fireEvent.click(within(panel).getByRole("button", { name: "Sign out" })) })
+      fake.status = receipt
+      rerender(<DesktopAccountMenu />)
+      expect(showLoginGate(useApp.getState().meta)).toBe(true)
+      await act(async () => { release(ready); await read })
+      expect(showLoginGate(useApp.getState().meta)).toBe(true)
+      expect(screen.queryByTestId("desktop-account-dialog")).not.toBeInTheDocument()
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
   })
 
   it("uses real logout, keeps errors visible, and does not clear the confirmed account locally", async () => {

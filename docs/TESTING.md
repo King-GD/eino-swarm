@@ -1621,6 +1621,42 @@ picker's actual `/api/models` response.
 Frontend unit tests cover the pure rules (`account-models.test.ts`), the
 welcome gate and banner (`welcome-gate.test.tsx`, `configured-banner.test.tsx`),
 the Models card, the sync hook and the settings-persist omit-keeps behaviour.
+`welcome-gate.test.tsx` checks that the FOFA desktop gate on both palettes
+keeps one waiting screen from startup through authorization, including
+administrator approval and rejection messages. Check that
+cancel works during startup, reopening stays disabled until a link is ready,
+and both controls are disabled during the handoff to the workspace. Tests
+also cover reopening the same request, browser failure without a visible code
+or URL, switching palettes mid-request and the original Web gate. On a status
+read failure, verify that the last confirmed screen stays in place with all
+actions disabled and no link. Only a fresh response can restore a link.
+With a saved local authorization and a rejected device catalog, check that
+both palettes offer sign-in. Cancel from the main screen or account details
+and check that sign-in returns. A repeated rejection from the old revision
+must not interrupt a new request, but a new rejection must allow retry.
+In `account-sign-in.test.tsx`, approve directly from both entries without
+rendering a pending state. Change appearance during sign-in and delay the
+saved catalog across approval. Verify that a new rejection arriving before
+the status read still allows retry after a matching post-approval read.
+Exhaust the bounded refresh with list failures. Without changing focus,
+check that sidebar sync retries a cached rejection until a matching pair
+is accepted. Metadata alone, a mismatched list and a list from another
+read must not enable retry. Confirm that only a click starts sign-in again.
+Drop the initial sign-in reply and skip the pending state. Retry from either
+entry before the next status read. Check that a pending login resumes and
+that a delayed ready catalog prevents a second POST. Repeat with an
+undelivered request. A fresh status and matching rejection must allow a
+manual retry. Change configuration while the list is outstanding and verify
+that the old pair cannot publish or start another request.
+Drop the cancellation reply after the host restores the saved sign-in.
+Check that a fresh pending read can restore
+its link, a manual retry checks for approval first, and a new account
+configuration cannot inherit the cancellation. Hold the manual model list
+while a background refresh starts. Complete the reads in both orders and
+fail the background read separately. Only a published, still-current
+rejection may start another sign-in.
+In light and dark modes, check the FOFA globe on both screens and the gradient
+on the welcome title only. FOFA One should show neither effect.
 `frontend/e2e/account-welcome.spec.ts` rewrites only `/api/meta` (and answers
 the settings write by echoing stored settings) so the offline server shows a
 first run without touching the shared data directory: "Not now" is remembered
@@ -1685,6 +1721,34 @@ must release checking, late results cannot fetch for an old flow or overwrite
 a retry, and **Cancel sign-in** remains usable. The account browser tests
 hold a saved session's verification and check that **Sign out** appears only
 after authorization. Cancelling a pending login sends no logout request.
+In both FOFA desktop palettes, sign in from the account menu before and
+after a completed sign-out. Verify one browser request, no automatic account
+panel, and the same progress, retry, cancellation and reopen controls as on
+the welcome screen. Try both buttons during one request. Delay startup
+metadata separately from the model and thread lists. With the account
+available first, check both actions, including a failed mode read and retry.
+Keep Local and Web sign-in in the account dialog.
+
+Hold the desktop readiness read after the engine resumes. Start sign-in or
+sign out while the client still reports recovery, including when the menu
+reads the product mode first. Release an earlier read and fail the next one.
+Check every frame for the waiting or welcome screen and an inert composer.
+Try focusing and typing without sending. Verify retry after a real recovery
+refusal and editing once the new account catalog is ready.
+
+In the FOFA desktop shell, check sign-out from both the menu and account
+details. With both immediate and delayed replies, menu sign-out must never
+open the panel, take focus into it or add a scrim. Verify failure feedback
+and retry from the same entry. When starting from details, delay the reply
+and leave the panel open, press Escape, or reopen it.
+After success, fail metadata and model reads and try typing without sending.
+Only the initiating panel should close. The welcome screen must stay visible
+and the composer inert. Repeat with the initial thread list held back after
+startup read the old catalog. Release it before and after the signed-out
+catalog arrives. Check sidebar, capability, manual model and restoration
+reads across the same boundary. Preserve thread and pin updates, a valid
+initial load after a failed refresh, and the new catalog after signing in
+again.
 `desktop-account.spec.ts` exercises replacement cancellation and sign-out
 through the engine and a loopback Gateway. The Go relay test checks that the
 original device reconnects once and retains the pending proof. Phone tests
@@ -9686,7 +9750,11 @@ Several things are tested here, some as pure logic and some in jsdom:
   control — those live on the window title bar. Settings and the app menu
   (conversation width, developer view, theme, language, which other shells are open, build version)
   are icon buttons near the bottom of that rail, above the circular Account
-  entry; all stay when the list column hides. Projects and Conversations are separate rail pages; each section still uses
+  entry; all stay when the list column hides. A long build version stays
+  on one line inside the menu. Hover to check the full value wraps beside
+  the menu without covering actions or leaving the viewport. Select the
+  row to check the full text is preserved.
+  Projects and Conversations are separate rail pages; each section still uses
   `sidebar-section-label`. Wrapping the project
   section in a second `px-2` is rejected. The list starts at
   360px, the arrow keys change that width (CSS variable, not a React `width`
