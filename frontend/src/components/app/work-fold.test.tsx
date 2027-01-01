@@ -110,7 +110,7 @@ describe("WorkFold live ticker", () => {
     expect(grid?.firstElementChild).toHaveClass("min-w-0")
     expect(grid?.querySelector(":scope > div > .flex")).toHaveClass("min-w-0")
     for (const row of screen.getAllByTestId("single-work")) expect(row).toHaveClass("min-w-0")
-    const css = readFileSync(join(process.cwd(), "src/styles/workbench.css"), "utf8")
+    const css = readFileSync(join(import.meta.dirname, "../../styles/workbench.css"), "utf8")
     expect(css).toMatch(/\[data-slot=process-rows\] \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
   })
 

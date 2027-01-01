@@ -3423,7 +3423,9 @@ for continued unsegmented same-stream thinking after completed cloud tools
 running tool's spinner). Answers split adjacent work groups. Once the turn
 finishes, the user view folds the turn's execution process under one
 elapsed-time `turn-process` disclosure, keeping its final answer visible even
-within a multi-turn goal session. Earlier standalone incomplete multi-row work
+within a multi-turn goal session. Interleaved slices share the same disclosure
+and reading hold. `ProcessRows` collapses adjacent steps together and closes
+oversized groups immediately. Earlier standalone incomplete multi-row work
 groups keep the collapsed `WorkFold` thought / tool count.
 Developer view keeps every thought and tool row ungrouped. `ask_user`,
 iteration-limit, errors and notices stay outside the fold. Find still opens a
@@ -3462,7 +3464,13 @@ so a live token cannot yank the viewport back to the bottom.
 The transcript follows the live edge until the reader wheels up
 (`frontend/src/lib/follow-scroll.ts`). After that, new tokens stay put and a
 jump-to-latest control appears; clicking it (or scrolling back to the bottom)
-re-pins. The scroll listener binds when `loaded` becomes true — the first paint
+re-pins. The hook tracks automatic follow, reading and returning. A new human
+message or thread resets follow. Automatic continuation preserves reading.
+In user view a single animation follows the moving bottom, accounting for
+the height of rows still collapsing. Reading a visible live process delays
+its collapse until the reader returns. History restoration, Find and turn
+jumps report programmatic scrolls to the hook.
+The scroll listener binds when `loaded` becomes true — the first paint
 is a skeleton with no scroller. Opening a conversation resets the pin and
 ignores the layout `scroll` at 0 that a fresh overflow box fires, otherwise a
 switch would paint the top of the history and never offer the jump control.

@@ -437,6 +437,7 @@ export const zh: { [K in keyof typeof en]: string } = {
   "transcript.interruptSteerNamed": "中断当前工具并立刻注入排队的引导",
   "transcript.deleteSteerNamed": "撤回这条未读引导",
   "transcript.editSteer": "编辑这条未读引导",
+  "transcript.viewLatest": "查看最新",
   "transcript.jumpLatest": "跳到最新",
   "transcript.earlier": "更早",
   "transcript.thinking": "思考中",

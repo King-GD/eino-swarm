@@ -441,6 +441,7 @@ export const en = {
     "Abort the current tool and inject queued steering",
   "transcript.deleteSteerNamed": "Remove this unread steering",
   "transcript.editSteer": "Edit this unread steering",
+  "transcript.viewLatest": "Jump to latest",
   "transcript.jumpLatest": "Jump to latest",
   "transcript.earlier": "Earlier",
   "transcript.thinking": "Thinking",

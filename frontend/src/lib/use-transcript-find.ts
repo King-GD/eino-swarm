@@ -16,6 +16,7 @@ export function useTranscriptFind({
   index,
   onCount,
   unpin,
+  onProgrammaticScroll,
 }: {
   scrollerRef: RefObject<HTMLDivElement | null>
   loaded: boolean
@@ -24,6 +25,7 @@ export function useTranscriptFind({
   index: number
   onCount?: (total: number) => void
   unpin: () => void
+  onProgrammaticScroll?: (before: number, smoothTarget?: number) => void
 }) {
   const scrolled = useRef<{ key: string; scroller: HTMLElement; root: HTMLElement } | null>(null)
   const paint = useCallback(() => {
@@ -49,10 +51,12 @@ export function useTranscriptFind({
     const key = `${threadId}\0${query}\0${index}`
     if (scrolled.current?.key !== key || scrolled.current.scroller !== current.scroller || scrolled.current.root !== current.root) {
       scrolled.current = { key, scroller: current.scroller, root: current.root }
+      const before = current.scroller === root ? root.scrollTop : 0
       if (current.scroller === root) unpin()
-      scrollRangeIntoView(current.scroller, current.range)
+      const smoothTarget = scrollRangeIntoView(current.scroller, current.range)
+      if (current.scroller === root) onProgrammaticScroll?.(before, typeof smoothTarget === "number" ? smoothTarget : undefined)
     }
-  }, [scrollerRef, threadId, query, index, onCount, unpin])
+  }, [scrollerRef, threadId, query, index, onCount, unpin, onProgrammaticScroll])
 
   // Query and index changes can reveal rows in this render.
   useLayoutEffect(() => {

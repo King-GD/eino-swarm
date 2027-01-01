@@ -33,8 +33,16 @@ const EMPTY_REVEAL = new Set<string>()
 export interface SharedTurnFold {
   items?: ReturnType<typeof foldTurnItems>
   standaloneActivity?: boolean
+  reading?: boolean
   open: boolean
   setOpen: (open: boolean) => void
+}
+
+export function lastAnswerBlock(blocks: Block[]): Block | undefined {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]
+    if (block.kind === "answer" && block.text.trim()) return block
+  }
 }
 
 export function TurnBlockList({
@@ -67,10 +75,13 @@ export function TurnBlockList({
   const t = useT()
   const [historyOpen, setHistoryOpen] = useState(false)
   const turnFold = view === "user" && (running || Boolean(completedAnswer || completedWithoutAnswer))
-  // Until completion, the last piece of prose may be the final answer. Once
-  // another action follows it, it belongs to the execution history.
-  const tail = processItems.at(-1)
-  const visibleAnswer = completedAnswer ?? (running && tail?.type === "block" && tail.block.kind === "answer" ? tail.block.id : undefined)
+  const turnBlocks = useMemo(
+    () => (shared?.items ? flattenTurnItems(shared.items) : blocks),
+    [shared?.items, blocks],
+  )
+  // A later action does not replace the displayed prose. Only a newer
+  // answer makes the previous one part of the execution history.
+  const visibleAnswer = running ? lastAnswerBlock(turnBlocks)?.id : completedAnswer
   const hasStreamingAnswer = processItems.some((item) =>
     item.type === "block" && item.block.kind === "answer" && Boolean(item.block.streaming),
   )
@@ -84,14 +95,10 @@ export function TurnBlockList({
     (item.type === "work"
       ? item.blocks.some((block) => matchesProcessFind(block, needle, revealIds, t.locale))
       : matchesProcessFind(item.block, needle, revealIds, t.locale))))
-  const expanded = running || opened || found
+  const expanded = running || opened || found || Boolean(shared?.reading)
   const setOpen = shared?.setOpen ?? setHistoryOpen
   const paths = useContext(ToolPathContext)
   const frame = liveItem?.type === "work" ? workTickerFrames(liveItem.blocks, running, t.locale, paths)[0] : undefined
-  const turnBlocks = useMemo(
-    () => (shared?.items ? flattenTurnItems(shared.items) : blocks),
-    [shared?.items, blocks],
-  )
   const supersededThoughtIds = useMemo(() => findSupersededStreamingThoughts(turnBlocks), [turnBlocks])
   const continuedSupersededThinking = supersededThoughtIds.size > 0 && frame?.kind === "thinking"
   const hiddenPending = liveItem?.type === "work" && hasHiddenPendingTool(liveItem.blocks)
@@ -140,13 +147,15 @@ export function TurnBlockList({
       continue
     }
     const id = item.type === "block" ? item.block.id : item.blocks[0].id
-    if (id === anchor && !running) {
+    if (id === anchor && !running && (!shared?.reading || shared.items)) {
       rows.push(<Disclosure key="process-heading" open={expanded} onOpenChange={setOpen}
         testId="turn-process" className="wb-thread-work"
         summary={<><ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", expanded && "rotate-90")} />{label}</>} />)
     }
     const start = i
-    while (i + 1 < items.length && isProcess(items[i + 1])) i++
+    // Each work group owns its keyed subtree. Earlier prose joining the
+    // process must not remount a thought that the reader has kept open.
+    while (i + 1 < items.length && items[i + 1].type !== "work" && isProcess(items[i + 1])) i++
     rows.push(<ProcessRows key={id} open={expanded}>{items.slice(start, i + 1).map((row) => renderItem(row, true))}</ProcessRows>)
   }
   const liveThinking = frame?.kind === "thinking" || (!frame && !planningTail)

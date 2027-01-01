@@ -46,6 +46,17 @@ describe("workbench stylesheets", () => {
     expect(sheets[0][1].match(/--wb-ink:[^;]+;/g)).toEqual(["--wb-ink: hsl(var(--interaction-foreground));"])
   })
 
+  it("keeps the FOFA One light user bubble neutral muted without a cyan border while preserving text ink and FOFA palette", () => {
+    const palettes = readFileSync(path.resolve(__dirname, "palettes.css"), "utf8")
+    const zwaiLight = palettes.match(/:root\s*\{[\s\S]*?\n  \}/)?.[0]
+    expect(zwaiLight).toBeTruthy()
+    expect(zwaiLight).toMatch(/--user-bubble-fill:\s*hsl\(var\(--muted\)\);/)
+    expect(zwaiLight).toMatch(/--user-bubble-ink:\s*hsl\(185 61% 16%\);/)
+    expect(zwaiLight).toMatch(/--user-bubble-edge:\s*transparent;/)
+    const fofaLight = palettes.match(/html\[data-palette="fofa"\]\s*\{[\s\S]*?\n  \}/)?.[0]
+    expect(fofaLight).toMatch(/--user-bubble-fill:\s*color-mix\(/)
+  })
+
   it("keeps the FOFA light sidebar tinted rather than pure white", () => {
     const palettes = readFileSync(path.resolve(__dirname, "palettes.css"), "utf8")
     const fofaLight = palettes.match(/html\[data-palette="fofa"\]\s*\{[\s\S]*?\n  \}/)?.[0]

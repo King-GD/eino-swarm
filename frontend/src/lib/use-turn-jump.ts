@@ -16,6 +16,7 @@ export function useTurnJump({
   threadId,
   pinned,
   unpin,
+  onProgrammaticScroll,
   loadUntilTurn,
   startId,
 }: {
@@ -25,6 +26,7 @@ export function useTurnJump({
   /** Following the live edge supersedes any earlier rail navigation. */
   pinned: boolean
   unpin: () => void
+  onProgrammaticScroll?: (before: number) => void
   loadUntilTurn: (turnId: string, clientHeight?: number) => Promise<boolean>
   /** Earliest human turn. That jump opens the top of the log instead of
    *  pinning the bubble over whatever sits above it. */
@@ -36,10 +38,14 @@ export function useTurnJump({
     (id: string) => {
       const root = scrollerRef.current
       if (!root) return false
-      if (startId && id === startId) return scrollTurnToStart(root, id)
-      return scrollTurnIntoView(root, id, true)
+      const before = root.scrollTop
+      const ok = startId && id === startId
+        ? scrollTurnToStart(root, id)
+        : scrollTurnIntoView(root, id, true)
+      if (ok) onProgrammaticScroll?.(before)
+      return ok
     },
-    [scrollerRef, startId],
+    [onProgrammaticScroll, scrollerRef, startId],
   )
 
   useLayoutEffect(() => {
