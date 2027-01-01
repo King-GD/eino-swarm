@@ -1551,6 +1551,44 @@ device-code exchange owner. A declared configuration must first be observed in
 a matching status receipt; an old-origin echo cannot repopulate the account.
 After confirmation, polling can discover later external configuration changes.
 
+The desktop account menu can become usable before startup publishes the
+model and thread lists. If metadata is still missing, a sign-in or sign-out
+reads it directly under the account mutation fence. Only FOFA desktop uses
+the welcome screen for menu sign-in. Both entries share the status owner.
+The desktop retains a restoring snapshot from this read even when the
+engine refuses the action. Recovery still protects writes. It cannot hide
+the sign-in screen while the current account catalog is missing or signed out.
+A rejected catalog can coexist with a saved local authorization. The desktop
+offers sign-in again in that case. The shared account owner tracks an accepted
+request from either entry even when the first receipt already shows approval.
+Appearance saves can advance the catalog revision during authorization.
+A changed rejection ends the handoff only when a matching metadata and model
+list read started after approval publishes it for the same request. If the
+bounded refresh stops first, sidebar sync can confirm the rejection. It
+reads the list even at a cached revision while confirmation is outstanding.
+A usable catalog, sign-out or change of authority ends the attempt.
+
+A missing start reply leaves the result unknown. A manual retry from either
+entry first reads status under the same mutation fence. An active login
+resumes. Otherwise the retry checks a fresh catalog pair against the current
+account snapshot. A saved authorization alone cannot distinguish a lost
+reply from an undelivered request.
+
+Cancellation can restore the saved authorization, and approval can win the
+race with cancellation. Both can return the same status. The shared reader
+withdraws the link during cancellation and rechecks status after a lost
+reply. A fresh pending status restores the current link. If the old rejection
+remains alongside a local authorization, the desktop offers a manual retry
+and checks the catalog again before starting another request. Only a
+matching metadata and model list published by that check can authorize
+a retry. If a background read supersedes it, the user can try again.
+
+In FOFA desktop mode, an accepted sign-out invalidates outstanding catalog
+reads even if the initiating panel has closed. Startup, sidebar, recovery
+and model refreshes check the current catalog before publishing. A failed
+refresh does not invalidate startup, and thread updates keep their own
+ordering rules.
+
 `internal/remote/logout.go` owns explicit Gateway device logout. It publishes
 `signing_out`, reserves a non-blocking account operation across enable/save/
 reload/start and logout, cancels and joins the login flow,

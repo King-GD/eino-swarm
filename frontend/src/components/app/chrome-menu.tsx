@@ -4,6 +4,7 @@ import { useRef, useState } from "react"
 import { isDark } from "@/components/app/app-chrome"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { toggleContentWidth, toggleTranscriptMode } from "@/lib/appearance"
 import { requestDesktopUpdateCheck } from "@/components/app/desktop-update"
 import { desktopShell, uniqueSurfaces } from "@/lib/shell"
@@ -123,12 +124,30 @@ export function ChromeMenu({
               </p>
             ) : null}
             {version ? (
-              <p
-                data-testid="app-version"
-                className="px-2 py-1.5 text-(length:--chrome-font-size) text-muted-foreground"
-              >
-                {t("sidebar.version", { version })}
-              </p>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <p
+                    data-testid="app-version"
+                    className="truncate px-2 py-1.5 text-(length:--chrome-font-size) text-muted-foreground"
+                    onPointerMove={(event) => {
+                      const row = event.currentTarget
+                      if (row.scrollWidth <= row.clientWidth) event.preventDefault()
+                    }}
+                  >
+                    {t("sidebar.version", { version })}
+                  </p>
+                </TooltipTrigger>
+                <TooltipContent
+                  variant="bordered"
+                  side="right"
+                  align="end"
+                  sideOffset={12}
+                  collisionPadding={8}
+                  className="wb-menu max-w-[min(36ch,var(--radix-tooltip-content-available-width))] font-mono text-balance break-all"
+                >
+                  {version}
+                </TooltipContent>
+              </Tooltip>
             ) : null}
           </div>
         ) : null}

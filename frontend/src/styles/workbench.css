@@ -122,6 +122,12 @@ html[data-palette=fofa].dark [data-workspace-sidebar] {
   min-height: 0; overflow: clip; pointer-events: none;
   mask-image: radial-gradient(ellipse 58% 88% at 50% 100%, black 44%, transparent 94%);
 }
+.wb-login-screen > .wb-home-earth {
+  width: min(472px, 88%, 56vh);
+  aspect-ratio: 2.2;
+  height: auto;
+  max-height: max(0px, calc(50% - 8rem));
+}
 :root.dark .wb-home-earth { mix-blend-mode: screen; }
 :root:not(.dark) .wb-home-earth { mix-blend-mode: multiply; }
 .wb-earth-frame {

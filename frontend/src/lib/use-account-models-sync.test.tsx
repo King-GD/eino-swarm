@@ -11,13 +11,14 @@ import {
 const fake = vi.hoisted(() => ({
   status: undefined as RemoteStatus | undefined,
   unavailable: false,
+  attempt: undefined as { revision: number } | undefined,
   meta: vi.fn(),
   models: vi.fn(),
   refreshCapabilities: vi.fn(async () => {}),
 }))
 
 vi.mock("@/lib/use-remote-status", () => ({
-  useDesktopAccount: () => ({ status: fake.status, unavailable: fake.unavailable }),
+  useDesktopAccount: () => ({ status: fake.status, unavailable: fake.unavailable, attempt: fake.attempt }),
 }))
 vi.mock("@/lib/api", () => ({ api: { meta: fake.meta, models: fake.models } }))
 // Capability discovery has its own request/refresh lifecycle. This suite counts
@@ -40,6 +41,7 @@ function Probe() {
 
 beforeEach(() => {
   vi.useFakeTimers()
+  fake.attempt = undefined
   fake.unavailable = false
   fake.meta.mockReset()
   fake.models.mockReset()
@@ -75,6 +77,19 @@ describe("account model sync", () => {
     expect(useApp.getState().meta?.account_models?.state).toBe("signed_out")
   })
 
+  it("keeps the same polling budget across signed-out receipts without an attempt", async () => {
+    fake.status = signedIn("cancelled")
+    const previous = meta({ state: "ready", models: 1 })
+    useApp.setState({ meta: previous })
+    fake.meta.mockResolvedValue(previous)
+    const view = render(<Probe />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(ACCOUNT_MODELS_POLL_MS * ACCOUNT_MODELS_POLL_MAX) })
+    fake.status = signedIn("signed_out")
+    view.rerender(<Probe />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(ACCOUNT_MODELS_POLL_MS) })
+    expect(fake.meta).toHaveBeenCalledTimes(ACCOUNT_MODELS_POLL_MAX)
+  })
+
   it("stops looking after a bounded number of tries when the server never answers", async () => {
     fake.status = signedIn("authorized")
     useApp.setState({ meta: meta({ state: "pending", models: 0 }) })
@@ -82,6 +97,22 @@ describe("account model sync", () => {
     render(<Probe />)
     await act(async () => { await vi.advanceTimersByTimeAsync(ACCOUNT_MODELS_POLL_MS * (ACCOUNT_MODELS_POLL_MAX + 10)) })
     expect(fake.meta.mock.calls.length).toBe(ACCOUNT_MODELS_POLL_MAX)
+  })
+
+  it("checks a directly approved replacement even after the previous poll stopped", async () => {
+    fake.status = signedIn("authorized")
+    const old = meta({ state: "signed_out", reason: "rejected", models: 0 })
+    useApp.setState({ meta: old })
+    fake.meta.mockResolvedValue(old)
+    const view = render(<Probe />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(ACCOUNT_MODELS_POLL_MS * (ACCOUNT_MODELS_POLL_MAX + 1)) })
+    expect(fake.meta).toHaveBeenCalledTimes(ACCOUNT_MODELS_POLL_MAX)
+    fake.attempt = { revision: 13 }
+    fake.meta.mockResolvedValue(meta({ state: "ready", models: 1 }))
+    view.rerender(<Probe />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(fake.meta).toHaveBeenCalledTimes(ACCOUNT_MODELS_POLL_MAX + 1)
+    expect(useApp.getState().meta?.account_models?.state).toBe("ready")
   })
 
   it("does nothing while sign-in is mid-flight or the status is unreadable", async () => {

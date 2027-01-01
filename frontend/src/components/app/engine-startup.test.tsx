@@ -4,6 +4,7 @@ import { api } from "@/lib/api"
 import { notifyEngineRestoring } from "@/lib/engine-startup"
 import type { Meta } from "@/lib/types"
 import { useApp } from "@/store/app"
+import { invalidateSignedOutCatalog } from "@/store/app-models"
 import { EngineStartupBanner } from "./engine-startup"
 
 const progress = { startup: "restoring", restore: { completed: 1, total: 3 } } as Meta
@@ -35,6 +36,22 @@ describe("engine startup status", () => {
     expect(screen.getByTestId("engine-startup")).toHaveTextContent("Restoring unfinished tasks 0/0")
     await act(() => vi.advanceTimersByTimeAsync(1000))
     expect(api.meta).toHaveBeenCalled()
+  })
+
+  it("does not restore an earlier account when a readiness read outlives sign-out", async () => {
+    vi.useFakeTimers()
+    const old = { ...progress, product_mode: "fofa", account_models: { state: "ready" }, models_revision: 12 } as Meta
+    let finish!: (meta: Meta) => void
+    vi.mocked(api.meta).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    useApp.setState({ meta: old })
+    render(<EngineStartupBanner />)
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    act(() => invalidateSignedOutCatalog())
+    await act(async () => { finish({ ...old, startup: "ready" }) })
+    expect(useApp.getState().meta?.account_models).toBeUndefined()
+    vi.mocked(api.meta).mockResolvedValueOnce({ ...old, startup: "ready", account_models: { state: "signed_out", models: 0 }, models_revision: 13 })
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(useApp.getState().meta?.models_revision).toBe(13)
   })
 
   it("ignores a late readiness read after unmount", async () => {

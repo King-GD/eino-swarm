@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import { modelCatalog, modelCatalogForRevision } from "@/store/app-models"
+import { beginCatalogRead, catalogReadGuard, catalogSnapshot, modelCatalog } from "@/store/app-models"
 
 function shownComposerModel(
   state: { models: ModelInfo[]; threads: Thread[]; meta?: Meta },
@@ -324,6 +324,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     // The theme menu works before /api/meta answers. A choice made meanwhile
     // is newer than whatever the reply carries.
     const themeChoice = themeChoices()
+    const canPublish = catalogReadGuard()
     const baseline = get()
     try {
       const [meta, models, threads] = await Promise.all([
@@ -344,7 +345,8 @@ export const useApp = create<AppState>((set, get, store) => ({
       ])
       if (get().threadPins.generation !== baseline.threadPins.generation) return
       set((s) => ({
-        meta, ...modelCatalog(models), threads: applyThreadListing(s, threads, baseline),
+        ...(canPublish(meta) ? catalogSnapshot(meta, models) : {}),
+        threads: applyThreadListing(s, threads, baseline),
       }))
       await get().refreshSchedules()
       // Home page on launch. Nothing is selected: sidebar order is not
@@ -362,6 +364,7 @@ export const useApp = create<AppState>((set, get, store) => ({
   /** Keep folder progress current without toasting on a dropped packet. */
   syncThreads: async () => {
     const baseline = get()
+    const read = beginCatalogRead()
     const { meta: baselineMeta, models: baselineModels, modelsRevision } = baseline
     try {
       const [incoming, meta] = await Promise.all([
@@ -369,19 +372,24 @@ export const useApp = create<AppState>((set, get, store) => ({
         api.meta().catch(() => undefined),
       ])
       if (meta?.startup === "ready") void resumeThemeMigration(themeStore)
-      const listed = meta && await modelCatalogForRevision(meta.models_revision, modelsRevision)
+      const listed = meta && await read.modelCatalogForRevision(meta, modelsRevision)
       if (get().threadPins.generation !== baseline.threadPins.generation) return
-      if (meta && dataGenerationChanged(baselineMeta?.data_generation, meta.data_generation)) {
+      const changed = meta && dataGenerationChanged(baselineMeta?.data_generation, meta.data_generation)
+      if (changed) {
         await useProjects.getState().refresh({ revision: meta.projects_revision })
         if (get().threadPins.generation !== baseline.threadPins.generation) return
         clearAskSubmissions()
+      }
+      const publish = meta && read.canPublish(meta)
+      const accepted = publish && get().models === baselineModels ? listed : undefined
+      const catalog = publish ? { meta, ...(accepted ? modelCatalog(accepted) : {}) } : {}
+      if (changed) {
         set((s) => {
           const still = s.activeId != null && incoming.some((row) => row.id === s.activeId)
           return {
             threads: incoming,
             threadPins: newThreadPins(),
-            meta,
-            ...(listed && s.models === baselineModels ? modelCatalog(listed) : {}),
+            ...catalog,
             ...(still ? {} : {
               activeId: undefined,
               transcript: emptyTranscript(),
@@ -389,19 +397,11 @@ export const useApp = create<AppState>((set, get, store) => ({
             }),
           }
         })
-        return
+      } else {
+        set((s) => ({ threads: applyThreadListing(s, incoming, baseline), ...catalog }))
       }
-      // The account portrait can switch modes while the listing is in flight.
-      const currentMeta = get().meta
-      const sameMode = currentMeta?.product_mode === meta?.product_mode &&
-        currentMeta?.model_policy?.mode === meta?.model_policy?.mode
-      const publish = meta && (currentMeta === baselineMeta || (sameMode && currentMeta?.models_revision === meta.models_revision))
-      set((s) => ({
-        threads: applyThreadListing(s, incoming, baseline),
-        ...(publish ? { meta } : {}),
-        ...(publish && listed && s.models === baselineModels ? modelCatalog(listed) : {}),
-      }))
-      if (meta?.projects_revision) {
+      if (meta && accepted) read.confirm(meta, accepted)
+      if (!changed && meta?.projects_revision) {
         await useProjects.getState().refresh({ revision: meta.projects_revision, silent: true })
       }
     } catch {
@@ -410,6 +410,7 @@ export const useApp = create<AppState>((set, get, store) => ({
   },
 
   refreshCatalogs: async () => {
+    const canPublish = catalogReadGuard()
     const baseline = get().models
     try {
       await api.refreshModelCatalogs()
@@ -418,6 +419,7 @@ export const useApp = create<AppState>((set, get, store) => ({
     }
     try {
       const listed = await api.models()
+      if (!canPublish()) return
       set((s) => s.models !== baseline && s.modelsRevision !== listed.models_revision ? {} : modelCatalog(listed))
     } catch (e) {
       set({ error: message(e) })

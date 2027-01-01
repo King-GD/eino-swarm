@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 import { ChromeMenu } from "./chrome-menu"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { useApp } from "@/store/app"
 
 describe("ChromeMenu", () => {
@@ -31,7 +32,7 @@ describe("ChromeMenu", () => {
     const onToggleTheme = vi.fn()
     const onToggleLocale = vi.fn()
     render(
-      <ChromeMenu onToggleTheme={onToggleTheme} onToggleLocale={onToggleLocale} />,
+      <TooltipProvider><ChromeMenu onToggleTheme={onToggleTheme} onToggleLocale={onToggleLocale} /></TooltipProvider>,
     )
     fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     fireEvent.click(screen.getByRole("menuitem", { name: "Switch theme" }))
@@ -41,6 +42,21 @@ describe("ChromeMenu", () => {
     expect(onToggleLocale).toHaveBeenCalled()
     fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
     expect(screen.getByTestId("app-version")).toHaveTextContent("Version v0.1.11")
+  })
+
+  it("keeps the full build identifier in the truncated version row and its tooltip", async () => {
+    const version = "0123456789abcdef".repeat(4)
+    useApp.setState({ meta: { ...metaWith([]), version } })
+    render(<TooltipProvider delayDuration={0}><ChromeMenu onToggleTheme={vi.fn()} onToggleLocale={vi.fn()} /></TooltipProvider>)
+    fireEvent.keyDown(screen.getByRole("button", { name: "App menu" }), { key: "Enter" })
+    const row = screen.getByTestId("app-version")
+    expect(row).toHaveTextContent(`Version ${version}`)
+    expect(row).toHaveClass("truncate")
+    Object.defineProperty(row, "scrollWidth", { value: 500 })
+    fireEvent.pointerMove(row, { pointerType: "mouse" })
+    const tooltip = await screen.findByRole("tooltip")
+    expect(tooltip).toHaveTextContent(version)
+    expect(tooltip.closest(".wb-menu")).toHaveClass("bg-popover", "text-popover-foreground")
   })
 
   it("omits the version row until the engine has reported one", () => {
